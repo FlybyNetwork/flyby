@@ -9,7 +9,7 @@ const PER_PAGE = 200;
 
 /** Reads a contract's events: first back to the newest `few`, or through `most` pages, or all of the last `blocks`, and then only what
  * came since. Oldest first, and the last block's are given again. If a page fails, the next look goes on from it. */
-export function since<T>(client: Client, filters: Asked["filters"], read: (event: Page["events"][number]["event"]) => T | undefined, { few = Infinity, most = Infinity, blocks }: { few?: number; most?: number; blocks?: bigint }) {
+export function since<T>(client: Client, filters: Asked["filters"], read: (event: Page["events"][number]["event"], block: bigint) => T | undefined, { few = Infinity, most = Infinity, blocks }: { few?: number; most?: number; blocks?: bigint }) {
   /** Where the look before this one ended, and where this one will. */
   let [from, until]: (bigint | undefined)[] = [];
   let [cursor, pages, found]: [string | null, number, T[]] = [null, 0, []];
@@ -27,8 +27,8 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
         if (cursor && e?.context?.kind === "invalidCursor") [cursor, pages, found] = [null, 0, []];
         throw e;
       });
-      for (const { event } of page.events) {
-        const one = read(event);
+      for (const { event, blockHeight } of page.events) {
+        const one = read(event, blockHeight);
         if (one !== undefined) found.push(one);
       }
       until ??= page.latestIndexedBlockHeight;

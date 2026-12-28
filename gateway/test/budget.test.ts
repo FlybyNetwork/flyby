@@ -3,21 +3,23 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Keypair } from "@stellar/stellar-sdk";
-import type { ContractAddress } from "@thruputchain/client";
 import { engineAddress, type Flyby, friendbot, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { localStorage } from "../../apps/pretend.ts";
 import type { SignedIn } from "../../apps/signin.ts";
 import { budget } from "../../apps/budget/src/budget.ts";
 import { Owner } from "../../apps/budget/src/owner.ts";
-import { PRICE } from "../../apps/budget/src/shop.ts";
+import { PRICE, type Sold } from "../../apps/budget/src/shop.ts";
 
 const net = NETWORKS.local;
 const root = join(import.meta.dirname, "../..");
@@ -51,9 +53,22 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const me = new Owner(flyby, contracts);
   await me.start(() => {}, () => {});
 
-  const agent = spawn("node", ["apps/budget/agent.ts", URL, contracts.app], { cwd: root });
+  // The shop, and the server of the page that has its answers.
+  const page = join(dir, "page");
+  const shopkeeper = spawn("node", ["shop/main.ts", "--gateway", URL, "--dir", join(dir, "app"), "--page", page], { cwd: join(root, "apps/budget"), stdio: ["ignore", "ignore", "inherit"] });
+  const file = (name: string) => JSON.parse(readFileSync(join(page, name), "utf8"));
+  const server = createServer(({ url }, answer) => {
+    const from = join(page, url!);
+    if (existsSync(from)) return answer.end(readFileSync(from));
+    answer.writeHead(404).end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const agent = spawn("node", ["apps/budget/agent.ts", URL, contracts.app, `http://127.0.0.1:${(server.address() as AddressInfo).port}/`], { cwd: root });
   t.after(() => {
     agent.kill();
+    shopkeeper.kill();
+    server.close();
+    server.closeAllConnections();
     rmSync(join(root, `apps/budget/data/agent-${contracts.app}.json`), { force: true });
   });
   let said = "";
@@ -66,7 +81,8 @@ test("a program outside the page spends the budget it was given, and Stellar pay
     await friendbot(net, key.publicKey());
     return { address: key.publicKey(), how: "wallet", signer: async () => key } as unknown as SignedIn;
   })) as [SignedIn, SignedIn];
-  const shop = new Uint8Array(32).fill(7) as ContractAddress;
+  await until("the shop", async () => existsSync(join(page, "shop.json")) && file("shop.json").at > 0);
+  const shop = engineAddress(file("shop.json").address);
   const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
   const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
   const home = new Home({ ...readOptions(net), contractId: contracts.home });
@@ -86,6 +102,12 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   assert.ok(over.spent > LIMIT && over.spent <= LIMIT + (LIMIT * BigInt(TIME)) / 60n, `spent ${over.spent}: ${said}`);
   const coin = flyby.status.tokens[0]!;
   assert.deepEqual([await flyby.balance(engineAddress(coin.engine), shop), over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
+
+  // Each payment bought another second, and the program read them all.
+  const count = Number(over.spent / PRICE);
+  await until("the last answer", async () => new RegExp(`Budget ${id}: all it bought is Bitcoin's price in ${count} seconds`).test(said)).catch((e) => { throw new Error(`${e.message}: ${said}`); });
+  const sold: Sold = file(`shop/${contracts.app}/${id}.json`);
+  assert.deepEqual([sold.count, sold.paid, new Set(sold.bought.map(({ second }) => second)).size], [count, String(over.spent), count]);
 
   assert.equal(over.returned, AMOUNT - over.spent);
   assert.equal(await me.returned(id, over), true);

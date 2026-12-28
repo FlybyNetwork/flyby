@@ -1,5 +1,5 @@
 import { engineAddress, fromEngine, NoAnswer, TOKEN } from "@flyby/sdk";
-import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
@@ -13,7 +13,8 @@ import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place, START } from "./owner.ts";
-import { exact, newest, type Payment, PRICE, Shop } from "./shop.ts";
+import { all, priceOf } from "./buyer.ts";
+import { CLOSED_MS, clockOf, exact, PRICE, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -46,15 +47,16 @@ const signIn = startSignIn({
 const { flyby, contracts } = await joined;
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
-const till = flyby.wallet(me.shopKey).account.address;
-const shop = new Shop(flyby, contracts.app, till, SHOWN);
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 const { FundEvent, PayEvent } = budget.v0_1;
 
-let earned = 0n;
-let price: bigint | undefined;
+/** The shop, as its program told of it last. Not known until it was asked. */
+let sign: Sign | undefined;
+let isAsked = false;
+/** What the budget that this page shows has got from it. */
+let sold: Sold | undefined;
 /** The budget that this tab's program spends. */
 let running: Place | undefined;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
@@ -131,11 +133,10 @@ const { on, say, draw } = buttons(() => [
     returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
-  $("there").hidden = !(open || now?.spent) || isHere() || isTheirs();
+  $("there").hidden = !isElsewhere() || isTheirs();
   $("run").textContent = isOn() ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs() || (isTaken && !isOn());
   $("pace").textContent = pace();
-  $("earned").textContent = xlm(earned);
 
   // Before there is a budget, the board shows the one they are filling in.
   const [amount, limit] = open ? [now!.left + now!.spent, now!.per_minute] : [plan("amount"), plan("limit")];
@@ -144,9 +145,11 @@ const { on, say, draw } = buttons(() => [
   // In full once it no longer grows, and rounded down until then.
   $("can").textContent = (can < most ? Math.floor(can / 1e5) / 100 : most / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
   $("now").textContent = open ? `of ${exact(limit)} XLM it can spend now` : "XLM it could spend at once";
-  $("none").textContent = earned < PRICE ? `Nothing bought yet.${open ? "" : " The program starts by itself once a budget is open."}`
-    : `You have spent ${xlm(earned)} XLM here. The single purchases are too far back to show.`;
-  $("none").hidden = !!$("orders").childElementCount || !$("there").hidden || (open && !isHere());
+  $("got").textContent = sold?.count ? `This budget has bought ${all(sold)}.` : "";
+  $("none").textContent = isAsked && !isShopOpen() ? "The shop is closed right now. This page keeps looking."
+    : (now?.spent ?? 0n) < PRICE ? `Nothing bought yet.${open ? "" : " The program starts by itself once a budget is open."}`
+    : "The shop's answers aren't here yet. It keeps them for four days.";
+  $("none").hidden = (!!sold?.count && isShopOpen()) || !$("there").hidden;
   board(amount, open ? now!.spent : 0n, can);
 
   // What makes no sense now is not there.
@@ -169,8 +172,9 @@ function isOn() { return !!running && running.session === session; }
 const shown = () => running ?? me.place;
 /** Whether the program that spends it runs in this browser. */
 const isOurs = () => !!shown()?.key;
-/** Whether its purchases show here: another browser has a shop of its own. */
-const isHere = () => !!now && toBase58(now.to) === toBase58(till);
+/** Whether it pays another shop than this page's, whose answers are not here. */
+const isElsewhere = () => !!now && !!sign && toBase58(now.to) !== sign.address;
+const isShopOpen = () => !!sign && Math.abs(clock.now() - sign.at) < CLOSED_MS;
 /** Whether it waits for its first money, which only the browser that opened it can put in. */
 const isTheirs = () => isOpen() && isWaiting(now!) && toBase58(now!.from) !== toBase58(me.address);
 
@@ -191,7 +195,7 @@ function pace() {
   const { length } = paid.filter(({ id }) => id === session);
   const count = `${length} ${length === 1 ? "payment" : "payments"} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
   if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}It runs while this page is open.` : isTaken ? `${length ? `${count} ` : ""}${OTHER_TAB}` : why;
-  if (!isHere() || isWaiting(now)) return "";
+  if (isWaiting(now)) return "";
   if (length) return count;
   if (left() <= 0) return "The budget's time is up.";
   return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs. Add to the budget, or your program can't buy anything.` : "Your program has spent the budget.") : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
@@ -246,32 +250,24 @@ function board(all: bigint, spent: bigint, can: number) {
 }
 
 async function read() {
-  if (!signIn.who) return { mine: 0n, approved: false, shops: 0n, found: undefined, session: undefined, stored: undefined };
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, session: undefined };
   const place = shown();
-  const [mine, approved, shops, found, , quote] = await Promise.all([
+  const [mine, approved, found] = await Promise.all([
     me.balance(),
     me.approved(),
-    flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), till),
     place && me.look(place.session),
-    shop.look(),
-    // The stream only has what comes next, and prices may have stopped for now.
-    price === undefined ? FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined }) : undefined,
     findTab(),
   ]);
-  return { mine, approved, shops, found, session: place?.session, stored: quote?.value?.price };
+  return { mine, approved, found, session: place?.session };
 }
 
-function show({ mine, approved, shops, found, session: its, stored }: Awaited<ReturnType<typeof read>>) {
-  price ??= stored;
-  if (price !== undefined) {
-    const paid = shop.take().slice(-SHOWN);
-    for (const payment of paid) receipt(payment, price);
-    if (paid.length) localStorage.setItem(ANSWERS, JSON.stringify((answers = newest(answers, 2 * SHOWN))));
-  }
+function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof read>>) {
   const ran = isOpen(), was = session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
-  [balance, ready, earned, now, session] = [mine, approved && mine >= TOKEN, shops, found, its];
+  if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
+  [balance, ready, now, session] = [mine, approved && mine >= TOKEN, found, its];
+  void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
   // What was said of it while it ran is no longer so.
   if (ran && isOfBudget && (now?.over || session !== was)) say("");
@@ -318,20 +314,44 @@ async function work(id: bigint) {
   await again();
 }
 
-/** The shop's answers, so that a page opened again shows the prices that were bought. */
-const ANSWERS = `budget-answers-${contracts.app}-${toBase58(till)}`;
-/** They were kept for all contracts together before. Those whose order is a time are of one purchase all the same. */
-const earlier = Object.entries<string>(JSON.parse(localStorage.getItem(`budget-answers-${toBase58(till)}`) ?? "{}")).filter(([key]) => Number(key.split("/")[1]) > 1e12);
-let answers: Record<string, string> = { ...Object.fromEntries(earlier), ...JSON.parse(localStorage.getItem(ANSWERS) ?? "{}") };
-/** The shop's answer to an order. */
-function receipt({ budget, amount, order }: Payment, now: bigint) {
-  const key = `${budget}/${order}`;
-  const price = BigInt((answers[key] ??= String(now)));
-  const row = document.createElement("li");
-  const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  row.append(...[`No. ${String(order % 100_000n).padStart(5, "0")}`, dollars, `${xlm(amount)} XLM`].map((text) => Object.assign(document.createElement("span"), { textContent: text })));
-  $("orders").prepend(row);
+async function askShop() {
+  try {
+    [sign, isAsked] = [await signAt("", contracts.app), true];
+    draw();
+  } catch (e) {
+    // It counts as open for as long as it last said.
+    console.warn("Could not look for the shop:", e);
+  }
+}
+
+let isCollecting = false;
+/** Reads what the shop has answered, until it is all that the budget has paid for. Often at first, then now and then. */
+async function collect() {
+  if (isCollecting) return;
+  isCollecting = true;
+  for (let [tries, of] = [0, session]; now && session !== undefined && !isElsewhere() && BigInt(sold?.paid ?? 0) < now.spent; tries++) {
+    if (of !== session) [tries, of] = [0, session];
+    const got = await soldTo("", contracts.app, session).catch((e) => void console.warn("Could not read the shop's answers:", e));
+    if (of === session && got && got.paid !== sold?.paid) {
+      tries = 0;
+      write(got);
+    }
+    await new Promise((done) => setTimeout(done, tries < 20 ? 500 : 5000));
+  }
+  isCollecting = false;
+}
+/** Writes down the newest that it has got. */
+function write(got: Sold) {
+  const before = sold?.block ? new Set(sold.bought.map(({ order }) => order)) : new Set();
+  sold = got;
+  for (const one of got.bought.slice(-SHOWN)) {
+    if (before.has(one.order)) continue;
+    const row = document.createElement("li");
+    row.append(...[clockOf(one.second), priceOf(one)].map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+    $("orders").prepend(row);
+  }
   while ($("orders").children.length > SHOWN) $("orders").lastElementChild!.remove();
+  draw();
 }
 
 const RUNS = "You already have an open budget.";
@@ -367,6 +387,9 @@ on("open", "", async () => {
     if (isOpen()) return RUNS;
   }
   const who = await signIn.need();
+  if (!isShopOpen()) await askShop();
+  if (!isShopOpen()) throw new Told("The shop is closed right now, so there's nothing to buy. Try again in a minute.");
+  const to = engineAddress(sign!.address);
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
@@ -385,7 +408,7 @@ on("open", "", async () => {
   say(`Signing the limits on Stellar: ${confirm(who)}`);
   let opened: Place;
   try {
-    opened = await me.open(who, { perMinute, time, to: till, agent });
+    opened = await me.open(who, { perMinute, time, to, agent });
   } catch (e) {
     if (!(e instanceof NoAnswer)) throw e;
     say("No answer yet. Looking if your budget is open");
@@ -461,12 +484,11 @@ const { again } = flyby.watch({
       const quote = PriceEvent.decode(e);
       if (quote) {
         clock.heard(quote.fields.at);
-        price = quote.fields.price;
         continue;
       }
       ours = true;
       const pay = PayEvent.decode(e);
-      if (pay && toBase58(pay.topics.to) === toBase58(till)) paid.push({ id: pay.topics.budget, at: performance.now() });
+      if (pay && pay.topics.budget === session) paid.push({ id: pay.topics.budget, at: performance.now() });
       const id = (pay ?? FundEvent.decode(e))?.topics.budget;
       if (id !== undefined) void heard(id);
     }
@@ -537,10 +559,14 @@ function link(id: string, kind: string, address: string) {
   $<HTMLAnchorElement>(id).href = `https://testnet.steexp.com/${kind}/${address}`;
 }
 link("contract", "contract", contracts.home);
-$("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app}`;
+$("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
 
 signIn.onChange(() => void lookFor());
 setInterval(draw, 250);
+void askShop();
+const seeShop = () => { if (!document.hidden) void askShop(); };
+setInterval(seeShop, 10_000);
+document.addEventListener("visibilitychange", seeShop);
 // The other one may be closed, and then nothing else tells this one.
 setInterval(() => void findTab(), 1000);
 $("notice").textContent = "";

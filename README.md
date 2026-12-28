@@ -143,7 +143,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 | Prices | Bitcoin's from Binance, XLM's from five exchanges, checked against two other sources | |
 | Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
 | The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
-| Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop runs in the page, and so does the program unless you run yours |
+| Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop is a program of ours that sells free prices, and nothing makes it answer. The program runs in the page unless you run yours |
 | Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
 | Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns. We bought some models, moves and sounds, and may not pass them on |
 

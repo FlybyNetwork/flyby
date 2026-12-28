@@ -4,10 +4,11 @@ import { register } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { address, anything, session, Store } from "../../pretend.ts";
 import { budget } from "./budget.ts";
 import { Program } from "./program.ts";
+import { PRICE } from "./shop.ts";
 
 const BUTTONS = ["out", "open", "add", "run", "end", "close"];
 type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; click: () => Promise<void> };
@@ -31,7 +32,7 @@ Object.assign(globalThis, {
     hidden: false, activeElement: null, getElementById: part, createElement: () => element(),
     querySelectorAll: (of: string) => (of.startsWith(".") ? [part(of)] : BUTTONS.map(part)),
   }),
-  sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
+  location: { origin: "https://budget.test" }, sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
 });
 Object.defineProperty(globalThis, "navigator", { value: { locks: {
   query: async () => ({ held: [...held].map((name) => ({ name })) }),
@@ -70,16 +71,24 @@ let wanted: string | undefined;
 /** What they hold. */
 let has = 100n * TOKEN;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
-Object.assign(flyby, { balance: async () => earned });
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: () => ({ who, need: async () => who, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });
 modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, told: async () => { ahead = 0; } }) } });
 const { FundEvent, PayEvent } = budget.v0_1;
-modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: 7n }, fields: { order: 1n, amount: 1n } }) as never);
+modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: e.to === shop ? 7n : 8n }, fields: { order: 1n, amount: 1n } }) as never);
 modules.method(FundEvent, "decode", ((e: { funded?: bigint }) => e.funded && { topics: { budget: e.funded } }) as never);
 modules.method(flyby_engine.v0_1.PriceEvent, "decode", () => undefined);
-modules.method(FlybyFeed.v0_1.quote, "view", async () => ({ value: { price: 100_000n * 10n ** 8n } }));
+/** The files of the shop: its sign of life, and what each budget has got. */
+let sign: (() => object) | undefined;
+let sold: Record<string, object> = {};
+let asked: string[] = [];
+modules.method(globalThis, "fetch", async (url: string) => {
+  asked.push(url);
+  const file = url === "/shop.json" ? sign?.() : sold[url];
+  // As a server that gives its page for what it doesn't have.
+  return new Response(file ? JSON.stringify(file) : "<!doctype html>");
+});
 
 const at = (seconds: number) => BigInt(Date.now() + seconds * 1000) * 1_000_000n;
 const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, over: false, returned: 0n, over_in: 0n });
@@ -91,7 +100,6 @@ let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
 let does: Record<"open" | "fund" | "find" | "end", () => Promise<void>>;
 /** Budgets of other browsers and people, by their number, and what the page asked for. */
-let earned = 0n;
 let others: Record<string, typeof now> = {};
 let programs: bigint[] = [];
 let ended: bigint[] = [];
@@ -100,7 +108,6 @@ const { isWaiting } = await import("./owner.ts");
 modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: class {
   address = here;
   get place() { return place; }
-  shopKey = new Uint8Array(32);
   program = async (id: bigint) => (programs.push(id), new Program(flyby, address(1), address(3)));
   balance = async () => has;
   approved = async () => true;
@@ -137,7 +144,8 @@ const GOES_ON = `budget-running-${app}`;
 async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does> = {}, goesOn?: string | null) {
   if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
   else sessionStorage.removeItem(GOES_ON);
-  [now, place, refuses, elements, others, programs, ended] = [budget, kept, "", new Map(), {}, [], []];
+  [now, place, refuses, elements, others, programs, ended, sold] = [budget, kept, "", new Map(), {}, [], [], {}];
+  sign = () => ({ app, address: toBase58(shop), at: Date.now() + ahead });
   const nothing = async () => {};
   does = { open: nothing, fund: nothing, find: nothing, end: nothing, ...more };
   Object.assign(part("amount"), { value: "5" });
@@ -473,51 +481,72 @@ test("after a reload the program goes on, also if the clock here is fast", async
   await until(() => spending === 0);
 });
 
-test("after a while in a busy session the purchases are too far back to find, and it says so", async () => {
-  await visit(over(), mine);
-  assert.match(text("none"), /^Nothing bought yet\./);
-  earned = 5n * TOKEN;
-  await again();
-  assert.deepEqual([text("none"), part("none").hidden], ["You have spent 5 XLM here. The single purchases are too far back to show.", false]);
-  earned = 0n;
-  // Bought in another browser.
-  now = { ...over(), to: address(5) };
-  await again();
-  assert.deepEqual([part("none").hidden, part("there").hidden], [true, false]);
-});
+const second = (order: number, at: number) => ({ order: String(order), second: at, low: at, high: at + 0.5 });
+const got = (count: number, paid = count) => ({ first: 60, last: 59 + count, low: 60, high: 60 + count, count, paid: String(BigInt(paid) * PRICE), block: String(count), bought: Array.from({ length: count }, (_, i) => second(i, 60 + i)) });
 
-test("however many payments came while it slept, only the last ones are written down", async () => {
-  await visit(running(), mine);
-  let kept = 0;
-  mock.method(Store.prototype as Pick<Storage, "setItem">, "setItem", function (this: Record<string, string>, key: string, value: string) {
-    if (key.startsWith("budget-answers-")) kept++;
-    this[key] = value;
-  });
-  let order = 1n;
-  mock.method(PayEvent, "decode", () => ({ topics: { to: shop, budget: 7n }, fields: { order: order++, amount: TOKEN / 100n } }));
-  mock.method(flyby.client, "getEvents", async () => ({ events: Array(6000).fill({ event: {} }), nextCursor: null, latestIndexedBlockHeight: 1n }));
-  // The first look goes back only to the newest few.
-  await again();
-  await again();
-  const [key] = Object.keys(localStorage).filter((name) => name.startsWith("budget-answers-"));
-  const orders = Object.keys(JSON.parse(localStorage.getItem(key!)!));
-  assert.deepEqual([kept, orders.length, orders.at(-1)], [2, 16, `7/${order - 1n}`]);
-});
-
-test("prices that were kept for all contracts together before still show, but not at another purchase of the same number", async () => {
+test("the page shows what the shop has answered, each purchase once, and asks until it has all", async (t) => {
+  // Pages of the tests before still ask for theirs.
   await visit(undefined);
-  const time = 1_766_900_000_000n;
-  localStorage.setItem(`budget-answers-${toBase58(shop)}`, JSON.stringify({ [`7/${time}`]: "1", "7/2": "1" }));
-  await visit(running(), mine);
-  const orders = [time, 2n];
-  mock.method(PayEvent, "decode", (event: { order: bigint }) => ({ topics: { to: shop, budget: 7n }, fields: { order: event.order, amount: TOKEN / 100n } }));
-  mock.method(flyby.client, "getEvents", async () => ({ events: orders.map((order) => ({ event: { order } })), nextCursor: null, latestIndexedBlockHeight: 1n }));
+  const rows: string[] = [];
+  Object.assign(part("orders"), { prepend: (row: { cells: string[] }) => rows.push(row.cells.join(" ")) });
+  const { createElement } = document;
+  t.after(() => Object.assign(document, { createElement }));
+  Object.assign(document, { createElement: () => {
+    const cells: string[] = [];
+    return Object.assign(element(), { cells, append: (...all: { textContent: string }[]) => cells.push(...all.map(({ textContent }) => textContent)) });
+  } });
+  [now, place, asked] = [{ ...running(), spent: 2n * PRICE }, { ...mine, session: 70n }, []];
   await again();
+  await wait(10);
+  assert.deepEqual([asked.filter((url) => url.endsWith("/70.json")), rows, text("none"), part("none").hidden], [[`/shop/${app}/70.json`], [], "The shop's answers aren't here yet. It keeps them for four days.", false]);
+  sold[`/shop/${app}/70.json`] = got(1);
+  await until(() => rows.length === 1);
+  assert.deepEqual([rows, part("none").hidden, text("got")], [["00:01:00 $60.00 to $60.50"], true, "This budget has bought 1 second, 00:01:00 UTC, $60.00 to $61.00."]);
+  sold[`/shop/${app}/70.json`] = got(2);
+  await until(() => rows.length === 2);
+  assert.equal(rows[1], "00:01:01 $61.00 to $61.50");
+  // It has all that was paid for, and asks for no more until there is more.
+  const count = () => asked.filter((url) => url.endsWith("/70.json")).length, before = count();
+  await wait(600);
   await again();
-  const [key] = Object.keys(localStorage).filter((name) => name.startsWith("budget-answers-") && name !== `budget-answers-${toBase58(shop)}`);
-  const kept = JSON.parse(localStorage.getItem(key!)!);
-  assert.equal(kept[`7/${time}`], "1");
-  assert.notEqual(kept["7/2"], "1");
+  assert.equal(count(), before);
+  now = { ...running(), spent: 12n * PRICE };
+  sold[`/shop/${app}/70.json`] = got(12);
+  await again();
+  await until(() => rows.length === 10);
+  assert.equal(rows[2], "00:01:04 $64.00 to $64.50", "only the newest eight");
+  // The next budget begins with none of it.
+  [now, place] = [{ ...running(), spent: 0n }, { ...mine, session: 8n }];
+  await again();
+  assert.deepEqual([text("got"), text("none")], ["", "Nothing bought yet."]);
+});
+
+test("a budget that pays another shop says that its purchases are not here", async () => {
+  await visit({ ...over(), to: address(5) }, mine);
+  await until(() => !part("there").hidden);
+  asked = [];
+  await again();
+  assert.deepEqual([part("none").hidden, asked], [true, []]);
+});
+
+test("no budget is opened while the shop is closed, and it is looked for once more first", async () => {
+  await visit(undefined);
+  part("agent").value = toBase58(address(6));
+  let opened = 0;
+  does.open = async () => { opened++; [now, place] = [waiting(), mine]; };
+  for (const its of [undefined, () => ({ app, address: toBase58(shop), at: Date.now() - 60_000 }), () => ({ app: "another", address: toBase58(shop), at: Date.now() })]) {
+    sign = its;
+    await part("open").click();
+    // What it heard before still counts for a while.
+    if (its === undefined) assert.equal(opened, 1);
+    else assert.match(text("notice"), /^The shop is closed right now/);
+    [now, place] = [undefined, undefined];
+    ahead += 60_000;
+    await again();
+  }
+  assert.equal(opened, 1);
+  assert.equal(text("none"), "The shop is closed right now. This page keeps looking.");
+  ahead = 0;
 });
 
 test("if the page can't see the rest arrive, it says where to look", async () => {

@@ -68,16 +68,6 @@ export class Owner extends Account {
     throw new Error("The budget's program isn't in this browser");
   }
 
-  /** The key of the shop that this player's program buys from, which earns only from them. */
-  get shopKey() {
-    const place = this.mine("budget-key-shop");
-    const saved = localStorage.getItem(place);
-    if (saved) return Uint8Array.from(JSON.parse(saved));
-    const key = fresh();
-    localStorage.setItem(place, JSON.stringify([...key]));
-    return key;
-  }
-
   /** Has the next budget's program ready. It can take a while, so it goes before the press that `open` needs. */
   prepare() {
     return new Program(this.flyby, this.app, this.#key).ready();

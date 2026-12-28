@@ -57,7 +57,7 @@
           <button id="close" disabled hidden>Take back what's left</button>
         </div>
         <p id="state" class="small"></p>
-        <p id="there" class="small" hidden>You opened it in another browser. Its purchases show there.</p>
+        <p id="there" class="small" hidden>This budget pays another shop. What it buys doesn't show here.</p>
         <p id="links" class="small" hidden>On Stellar: <a id="contract" target="_blank" rel="noopener">the budgets</a> and <a id="yours" target="_blank" rel="noopener">your account</a></p>
         <p class="small plan">"Most at once" is what it can spend in one go. That refills over a minute.</p>
       </section>
@@ -74,7 +74,8 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The program buys Bitcoin's price from a shop, for 0.01 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p class="small">The program buys Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice.</p>
+        <p id="got" class="small"></p>
         <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
@@ -101,7 +102,7 @@
         <ol>
           <li>In a copy of the repository, run <code>npm ci</code> once, and then <pre tabindex="0"><code id="command">node apps/budget/agent.ts</code></pre></li>
           <li>Paste the address it prints next to the limits, and open the budget.</li>
-          <li>It finds the budget by itself and starts to buy. It spends every budget that names it, also one that somebody else opened.</li>
+          <li>It finds the budget by itself, starts to buy and prints what it gets. It spends every budget that names it, also one that somebody else opened.</li>
         </ol>
         <p>To have it do something else, change <code>agent.ts</code>.</p>
       </section>
@@ -115,12 +116,13 @@
         <ul>
           <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
+          <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
         </ul>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>The shop runs in this page, and so does the program unless you run your own. Each has its own key. The program pays with an order number, and the shop answers once that number is paid. No account or API key is involved.</p>
+        <p>The shop is a program of ours. When it sees a payment on the session, it writes the next second of the price to the budget's file, which this page and your program read. The program that buys runs in this page unless you run your own. No account or API key is involved.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/budget/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- myapp --from budget</code></pre>
       </section>

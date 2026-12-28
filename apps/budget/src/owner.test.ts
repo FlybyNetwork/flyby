@@ -55,22 +55,20 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   assert.deepEqual(Uint8Array.from(asked[2]!.args[1] as Uint8Array), address(5), "a program that runs elsewhere signs with its own key");
 });
 
-test("each player has a budget and a shop of their own, and what is from before there was a sign-in goes on", async () => {
+test("each player has a budget of their own, and what is from before there was a sign-in goes on", async () => {
   localStorage.setItem(`${place}-another`, "theirs");
   localStorage.setItem(place, JSON.stringify({ id: "1", session: "2", key: [7] }));
-  localStorage.setItem("budget-key-shop", "[8]");
   const { me, asked } = owner();
   const account = Keypair.random().publicKey();
   const who: SignedIn = { address: account, how: "wallet", signer: async () => signer(account) };
   assert.deepEqual(me.place, { id: 1n, session: 2n, key: Uint8Array.of(7), owner: undefined });
-  assert.deepEqual(me.shopKey, Uint8Array.of(8));
   await assert.rejects(me.end(who), /far enough/);
   localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", key: [7], owner: account }));
   await assert.rejects(me.end(who), /far enough/);
   assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);
-  assert.deepEqual([place, "budget-key-shop"].map((key) => localStorage.getItem(key)), [null, null]);
+  assert.equal(localStorage.getItem(place), null);
   assert.equal(localStorage.getItem(`${place}-another`), "theirs");
 });
 

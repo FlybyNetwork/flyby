@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { address } from "../../pretend.ts";
+import { toBase58 } from "@thruputchain/client";
+import { type Payment, PRICE, type Sold } from "../src/shop.ts";
+import { type Feed, Files, next, nothing, open, Shop } from "./shop.ts";
+
+/** A feed that has a price in these seconds. Each is worth its own number. */
+function feed(has: (second: number) => boolean, newest = 1000) {
+  const it = { newest, asked: 0, isDown: false };
+  const from: Feed = {
+    newest: async () => it.newest,
+    range: async (first, seconds) => {
+      it.asked++;
+      if (it.isDown) throw new Error("The session is away");
+      if (seconds > 200) throw new Error("Contract view faulted");
+      const found = Array.from({ length: seconds }, (_, i) => first + i).filter((second) => second <= it.newest && has(second));
+      return found.length ? { low: found[0]!, high: found.at(-1)! + 0.5 } : undefined;
+    },
+  };
+  return Object.assign(it, { from });
+}
+const app = "contract";
+const folder = () => {
+  const root = mkdtempSync(join(tmpdir(), "shop-"));
+  return { kept: join(root, "data"), page: join(root, "public"), served: join(root, "dist") };
+};
+const pay = (block: number, budget = 1, amount = PRICE): Payment => ({ budget: BigInt(budget), order: BigInt(block * 10), amount, block: BigInt(block) });
+const seconds = (sold: Sold | undefined) => sold?.bought.map(({ second }) => second);
+
+test("each payment gets a second that the budget has not got yet: first the newest, then those before", async () => {
+  const prices = feed(() => true), at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(prices.from, files);
+  shop.take([pay(1), pay(2), pay(3)]);
+  await shop.answer();
+  assert.deepEqual(files.read(1n), {
+    first: 998, last: 1000, low: 998, high: 1000.5, count: 3, paid: String(3n * PRICE), block: "3",
+    bought: [{ order: "10", second: 1000, low: 1000, high: 1000.5 }, { order: "20", second: 999, low: 999, high: 999.5 }, { order: "30", second: 998, low: 998, high: 998.5 }],
+  });
+  // What has passed meanwhile comes before what is older.
+  prices.newest = 1002;
+  shop.take([pay(4), pay(5), pay(6)]);
+  await shop.answer();
+  assert.deepEqual(seconds(files.read(1n)), [1000, 999, 998, 1001, 1002, 997]);
+  // Another budget begins anew, and what is known is not asked for again.
+  prices.asked = 0;
+  shop.take([pay(7, 2)]);
+  await shop.answer();
+  assert.deepEqual([seconds(files.read(2n)), prices.asked], [[1002], 0]);
+});
+
+test("a shop that starts again goes on where it was, and answers nothing twice", async () => {
+  const prices = feed(() => true), at = folder(), files = new Files(at.kept, at.page, at.served, app);
+  const before = new Shop(prices.from, files);
+  before.take([pay(1), pay(2)]);
+  await before.answer();
+  const shop = new Shop(prices.from, files);
+  // The last ones are read again, and one was paid while it was away.
+  shop.take([pay(1), pay(2), pay(3)]);
+  shop.take([pay(3)]);
+  await shop.answer();
+  assert.deepEqual(seconds(files.read(1n)), [1000, 999, 998]);
+  assert.equal(shop.isBehind, false);
+});
+
+test("a payment that no second is left for waits for the next one", async () => {
+  // A session that has just begun.
+  const prices = feed((second) => second >= 1000), at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(prices.from, files);
+  shop.take([pay(1), pay(2), pay(3)]);
+  await shop.answer();
+  assert.deepEqual([seconds(files.read(1n)), shop.isBehind], [[1000], true]);
+  prices.newest = 1005;
+  await shop.answer();
+  assert.deepEqual([seconds(files.read(1n)), shop.isBehind], [[1000, 1001, 1002], false]);
+});
+
+test("while the session is away nothing is lost, and what was answered before is kept", async () => {
+  const prices = feed(() => true), at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(prices.from, files);
+  prices.isDown = true;
+  shop.take([pay(1)]);
+  await assert.rejects(shop.answer(), /away/);
+  assert.deepEqual([files.read(1n), shop.isBehind], [undefined, true]);
+  prices.isDown = false;
+  shop.take([pay(2)]);
+  await shop.answer();
+  assert.deepEqual(files.read(1n)?.bought.map(({ order }) => order), ["10", "20"]);
+});
+
+test("what comes while it answers is answered too", async () => {
+  const prices = feed(() => true), at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(prices.from, files);
+  shop.take([pay(1)]);
+  const answered = shop.answer();
+  shop.take([pay(2)]);
+  await answered;
+  await shop.answer();
+  assert.equal(files.read(1n)?.count, 2);
+});
+
+test("less than the price buys nothing, and counts as seen", async () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  shop.take([pay(1, 1, PRICE - 1n)]);
+  await shop.answer();
+  assert.deepEqual([files.read(1n)?.count, files.read(1n)?.paid], [0, String(PRICE - 1n)]);
+  shop.take([pay(2)]);
+  await shop.answer();
+  assert.deepEqual([files.read(1n)?.low, files.read(1n)?.count], [1000, 1]);
+});
+
+test("only the newest answers stay in the file, however many there were", async () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  shop.take(Array.from({ length: 200 }, (_, i) => pay(i + 1)));
+  await shop.answer();
+  const sold = files.read(1n)!;
+  assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 64, 801, 1000, 801]);
+});
+
+test("the next second is found across a time without prices, and never one that has none", async () => {
+  for (const [from, to] of [[1, 1], [1, 2], [3, 50], [1, 101], [1, 102], [1, 598]] as const) {
+    const has = (second: number) => second <= 5000 - to || second > 5000 - from;
+    const prices = feed(has, 6000).from;
+    assert.deepEqual((await next(prices, { first: 5000 - from + 1, last: 6000 }))?.[0], 5000 - to, `back over ${from} to ${to}`);
+    assert.deepEqual((await next(prices, { first: 1, last: 5000 - to }))?.[0], 5000 - from + 1, `on over ${from} to ${to}`);
+  }
+  // Longer than it looks back, but it always finds what has come since.
+  const prices = feed((second) => second <= 1000 || second > 5000, 6000).from;
+  assert.equal(await next(prices, { first: 5001, last: 6000 }), undefined);
+  assert.equal((await next(prices, { first: 900, last: 1000 }))?.[0], 5001);
+  assert.equal(await next(feed(() => false).from, {}), undefined);
+});
+
+test("a page has the files too, also one that is built or put in place later", () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app);
+  const sold = (count: number): Sold => ({ low: 1, high: 1, count, paid: "0", block: "0", bought: [] });
+  const countIn = (root: string, budget = 1) => JSON.parse(readFileSync(join(root, "shop", app, `${budget}.json`), "utf8")).count;
+  files.write(1n, sold(1));
+  assert.deepEqual([countIn(at.page), existsSync(at.served)], [1, false], "there is no page to serve yet");
+  mkdirSync(at.served);
+  files.serve(60_000);
+  files.write(2n, sold(2));
+  assert.deepEqual([countIn(at.served), countIn(at.served, 2)], [1, 2]);
+  // An update brings a new folder for the page, and the shop's data stays.
+  rmSync(at.page, { recursive: true });
+  assert.equal(files.read(1n)?.count, 1);
+  files.serve(60_000);
+  assert.equal(countIn(at.page), 1);
+  // A power cut leaves half a file.
+  writeFileSync(join(at.kept, "shop", app, "3.json"), "{\"cou");
+  assert.equal(files.read(3n), undefined);
+});
+
+test("old files go everywhere, whichever contract they are of, and new ones stay", () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app);
+  mkdirSync(at.served);
+  for (const budget of [1n, 2n]) files.write(budget, nothing());
+  mkdirSync(join(at.page, "shop/earlier"));
+  writeFileSync(join(at.page, "shop/earlier/7.json"), "{}");
+  utimesSync(join(at.page, "shop/earlier/7.json"), 0, 0);
+  const all = [at.kept, at.page, at.served];
+  for (const root of all) utimesSync(join(root, "shop", app, "1.json"), 0, 0);
+  files.drop(60_000);
+  assert.deepEqual(all.map((root) => readdirSync(join(root, "shop", app))), [["2.json"], ["2.json"], ["2.json"]]);
+  assert.deepEqual(readdirSync(join(at.page, "shop/earlier")), []);
+});
+
+test("it answers as it hears of a payment, one look at a time, and gives signs of life only while it can look", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  let [looks, abreast, most, isDown, found]: [number, number, number, boolean, Payment[]] = [0, 0, 0, false, []];
+  let hear = () => {};
+  const signs: number[] = [], said: object[] = [];
+  const stop = open({ follow: ({ take }) => ((hear = () => take([])), () => {}) }, toBase58(address(1)), shop, files, async () => {
+    looks++;
+    most = Math.max(most, ++abreast);
+    await new Promise((done) => setImmediate(done));
+    abreast--;
+    if (isDown) throw new Error("away");
+    return found.splice(0);
+  }, { report: (event) => said.push(event), alive: (now) => signs.push(now) });
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+  await settled();
+  assert.deepEqual([looks, signs], [1, [0, 1_000_000]]);
+  found = [pay(1)];
+  hear();
+  hear();
+  hear();
+  await settled();
+  assert.deepEqual([looks, most, files.read(1n)?.count], [3, 1, 1]);
+  isDown = true;
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(5000);
+    await settled();
+  }
+  assert.deepEqual([signs.length, said.length], [2, 1], "the same trouble is told once");
+  isDown = false;
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.equal(signs.length, 3);
+  stop();
+});

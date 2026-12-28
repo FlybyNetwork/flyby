@@ -1,0 +1,257 @@
+// The shop's side: which second of the price a payment gets, and what is kept of it.
+
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { engineAddress, type Flyby } from "@flyby/sdk";
+import { type Payment, PRICE, type Sign, type Sold } from "../src/shop.ts";
+
+export interface Range { low: number; high: number }
+/** Bitcoin's price on the session. */
+export interface Feed {
+  /** The last second that is over. */
+  newest(): Promise<number | undefined>;
+  /** The lowest and highest price of these seconds, if there was one. */
+  range(from: number, seconds: number): Promise<Range | undefined>;
+}
+
+/** So many answers are kept in a budget's file: a program that asks twice a second misses none. */
+const KEPT = 64;
+/** A longer time without prices ends the look back, in seconds. */
+const GAP = 600;
+/** So many the feed can look through in one call. From about 300 on, that costs too much. */
+const AT_ONCE = 100;
+
+/** Asks for each second once: one that is over has the same price for whoever buys it. */
+export function keeping({ newest, range }: Feed): Feed {
+  const seen = new Map<number, Range>();
+  return {
+    newest,
+    async range(from, seconds) {
+      const found = (seconds === 1 && seen.get(from)) || await range(from, seconds);
+      if (seconds === 1 && found) {
+        if (seen.size >= 20_000) seen.delete(seen.keys().next().value!);
+        seen.set(from, found);
+      }
+      return found;
+    },
+  };
+}
+
+/** The nearest second with a price among `count` from `from` on, or among as many before it with `step` -1. */
+async function nearest(feed: Feed, from: number, step: 1 | -1, count: number) {
+  const first = count > 0 && (await feed.range(from, 1));
+  if (first) return [from, first] as [number, Range];
+  for (let gone = 1; gone < count; gone += AT_ONCE) {
+    const found = await among(feed, from + step * gone, step, Math.min(AT_ONCE, count - gone));
+    if (found) return found;
+  }
+  return undefined;
+}
+async function among(feed: Feed, start: number, step: 1 | -1, left: number): Promise<[number, Range] | undefined> {
+  const has = (start: number, many: number) => feed.range(step > 0 ? start : start - many + 1, many);
+  if (!(await has(start, left))) return undefined;
+  while (left > 1) {
+    const half = Math.ceil(left / 2);
+    if (await has(start, half)) left = half;
+    else [start, left] = [start + step * half, left - half];
+  }
+  return [start, (await feed.range(start, 1))!];
+}
+
+/** The second that a budget gets next: one that has passed since, or else the one before all it has. So what it has got never
+ * repeats, and has no holes. Nothing if there is none yet. */
+export async function next(feed: Feed, { first, last }: Pick<Sold, "first" | "last">): Promise<[number, Range] | undefined> {
+  const newest = await feed.newest();
+  if (newest === undefined) return undefined;
+  if (first === undefined || last === undefined) return nearest(feed, newest, -1, GAP);
+  return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);
+}
+
+export const nothing = (): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: "-1", bought: [] });
+
+/** Answers payments in the order they came, each once, also after it was started again. */
+export class Shop {
+  #feed: Feed;
+  #files: Files;
+  #sold = new Map<bigint, Sold>();
+  #waiting = new Map<bigint, Payment[]>();
+
+  constructor(feed: Feed, files: Files) {
+    this.#feed = keeping(feed);
+    this.#files = files;
+  }
+
+  /** Whether some were paid for and not answered. */
+  get isBehind() {
+    return this.#waiting.size > 0;
+  }
+
+  take(paid: Payment[]) {
+    for (const one of paid) {
+      const queue = this.#waiting.get(one.budget) ?? [];
+      const last = queue.at(-1)?.block ?? BigInt(this.#of(one.budget).block);
+      if (one.block <= last) continue;
+      // The same list, as `answer` may be at it.
+      queue.push(one);
+      this.#waiting.set(one.budget, queue);
+    }
+  }
+
+  /** Answers what it can. What has no second left to sell waits for the next. */
+  async answer() {
+    for (const [budget, queue] of this.#waiting) {
+      const sold = this.#of(budget);
+      let isNew = false;
+      try {
+        for (; queue.length; queue.shift()) {
+          const [{ order, amount, block }] = queue as [Payment];
+          if (amount >= PRICE) {
+            const found = await next(this.#feed, sold);
+            if (!found) break;
+            const [second, { low, high }] = found;
+            Object.assign(sold, {
+              first: Math.min(sold.first ?? second, second), last: Math.max(sold.last ?? second, second),
+              low: Math.min(sold.low, low), high: Math.max(sold.high, high), count: sold.count + 1,
+              bought: [...sold.bought, { order: String(order), second, low, high }].slice(-KEPT),
+            });
+          }
+          Object.assign(sold, { paid: String(BigInt(sold.paid) + amount), block: String(block) });
+          isNew = true;
+        }
+      } finally {
+        if (isNew) this.#files.write(budget, sold);
+      }
+      if (!queue.length) this.#waiting.delete(budget);
+    }
+  }
+
+  /** Forgets budgets that got nothing lately. Their files have it all. */
+  rest() {
+    for (const budget of this.#sold.keys()) if (!this.#waiting.has(budget)) this.#sold.delete(budget);
+  }
+
+  #of(budget: bigint) {
+    const known = this.#sold.get(budget);
+    if (known) return known;
+    const sold = this.#files.read(budget) ?? nothing();
+    this.#sold.set(budget, sold);
+    return sold;
+  }
+}
+
+/** Between two signs of life. The page believes one for `CLOSED_MS`. */
+const SIGN_MS = 10_000;
+/** While some wait for the next second, and so often it looks again in case it heard of no payment. */
+const [SOON_MS, IDLE_MS] = [500, 5000];
+const MINUTE_MS = 60_000;
+/** A budget runs for three days at most. */
+const OLD_MS = 4 * 24 * 60 * MINUTE_MS;
+
+/** Answers whatever `look` finds, as soon as it hears of a payment, until the function that it gives is called. */
+export function open(
+  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve" | "drop">, look: () => Promise<Payment[]>,
+  { report, alive }: { report(event: object): void; alive(at: number): void },
+) {
+  let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
+  async function act() {
+    isWanted = true;
+    if (isBusy) return;
+    isBusy = true;
+    while (isWanted) {
+      isWanted = false;
+      try {
+        shop.take(await look());
+        await shop.answer();
+        last = "";
+        if (Date.now() - signed >= SIGN_MS) alive((signed = Date.now()));
+      } catch (e) {
+        const why = String(e);
+        if (why !== last) report({ kind: "trouble", why });
+        last = why;
+      }
+    }
+    isBusy = false;
+  }
+  const tidy = () => {
+    shop.rest();
+    files.serve(10 * MINUTE_MS);
+    files.drop(OLD_MS);
+  };
+  files.drop(OLD_MS);
+  files.serve(OLD_MS);
+  // Before the page is built, which takes the file along.
+  alive(0);
+  const unfollow = follow({ contracts: [engineAddress(app)], connected: act, take: () => void act() });
+  const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(act, IDLE_MS), setInterval(tidy, MINUTE_MS)];
+  void act();
+  return () => {
+    unfollow();
+    timers.forEach(clearInterval);
+  };
+}
+
+/** What a budget has got, in a file of its own. The shop goes by the one in `kept`, among its data. Pages and programs read the copies: in the
+ * page's folder, and in the one that a live page was built into and is served from, once that is there. */
+export class Files {
+  readonly served: string;
+  #kept: string;
+  #page: string;
+  #folder: string;
+
+  constructor(kept: string, page: string, served: string, app: string) {
+    [this.#kept, this.#page, this.served, this.#folder] = [kept, page, served, join("shop", app)];
+  }
+
+  /** Leaves the shop's sign of life in the page's folder, and says in which file. */
+  sign(sign: Sign) {
+    const file = join(this.#page, "shop.json");
+    put(file, JSON.stringify(sign));
+    return file;
+  }
+
+  read(budget: bigint): Sold | undefined {
+    try {
+      const sold = JSON.parse(readFileSync(join(this.#kept, this.#folder, `${budget}.json`), "utf8"));
+      // JSON has no Infinity.
+      return { ...sold, low: sold.low ?? Infinity };
+    } catch (e) {
+      // A power cut can leave one half written.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" || e instanceof SyntaxError) return undefined;
+      throw e;
+    }
+  }
+
+  write(budget: bigint, sold: Sold) {
+    for (const root of [this.#kept, ...this.#shown()]) put(join(root, this.#folder, `${budget}.json`), JSON.stringify(sold));
+  }
+
+  /** Copies what is new since `ms` ago once more: a page that was built meanwhile took older ones along, or none. */
+  serve(ms: number) {
+    const from = join(this.#kept, this.#folder);
+    for (const name of list(from)) {
+      if (Date.now() - statSync(join(from, name)).mtimeMs >= ms) continue;
+      for (const root of this.#shown()) put(join(root, this.#folder, name), readFileSync(join(from, name), "utf8"));
+    }
+  }
+
+  /** Drops what is older, of every contract that had its shop here. */
+  drop(ms: number) {
+    for (const all of [this.#kept, ...this.#shown()].map((root) => join(root, "shop"))) {
+      for (const app of list(all)) {
+        for (const name of list(join(all, app))) if (Date.now() - statSync(join(all, app, name)).mtimeMs > ms) rmSync(join(all, app, name), { force: true });
+      }
+    }
+  }
+
+  #shown() {
+    return [this.#page, ...(isThere(this.served) ? [this.served] : [])];
+  }
+}
+
+function put(file: string, text: string) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.new`, text);
+  renameSync(`${file}.new`, file);
+}
+const isThere = (folder: string) => statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const list = (folder: string) => (isThere(folder) ? readdirSync(folder) : []);
