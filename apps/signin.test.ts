@@ -387,6 +387,15 @@ test("an app that cannot answer yet keeps nobody from signing in or out", async 
   }
 });
 
+test("a tab that slept while somebody came and went does not go on with keys that are an account's now", async () => {
+  const asleep = await open();
+  assert.notEqual(asleep.keys, null);
+  localStorage.setItem(`app-keys-${address}`, asleep.keys);
+  localStorage.removeItem("app-test-keys");
+  await look("focus");
+  assert.equal(page.reloads, 1);
+});
+
 test("signing out leaves the keys with the account, and the next page has new ones", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   const { signIn, keys } = await open();
