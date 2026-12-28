@@ -30,7 +30,7 @@ test("a chip goes down after the sign-in if its round still takes bets, and in t
   await turns();
   await press("Use a Test Account");
   assert.equal(await later, false);
-  assert.match(said.pop()!, /have closed\. Tap number 17 again/);
+  assert.match(said.pop()!, /^You're logged in, but bets on that round have closed\. Tap number 17 again/);
   assert.equal(await seated(signIn, tap, open(8), say), true);
   assert.equal(dialog(), undefined);
 });
