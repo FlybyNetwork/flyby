@@ -4,7 +4,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** What the app is called until it has a name. */
 export const NAME = "yourapp";
@@ -41,9 +41,11 @@ function create(name = "", sdk = SDK) {
   if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: name }).status) spawnSync("git", ["init", "-q"], { cwd: name });
   install();
 
+  const stellar = process.platform === "darwin" ? "brew install stellar-cli"
+    : `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${resolve(name, ".tools/bin")}"`;
   console.log(`
 Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v1-none\`, and
-\`stellar\` 30 or newer: brew install stellar-cli, or https://developers.stellar.org/docs/tools/cli
+\`stellar\` 30 or newer: ${stellar}
 
   cd ${name}
   npm run setup          once: the session's compiler, which takes some minutes
