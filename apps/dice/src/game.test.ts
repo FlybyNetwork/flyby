@@ -38,7 +38,7 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   options;
   constructor(options: { publicKey: string }) { this.options = options; }
   keep = async (call: object) => ({ call, payer: this.options.publicKey });
-  offer = async () => slow("offer");
+  offer = async (_: object, { timeoutInSeconds }: { timeoutInSeconds: number }) => (assert(timeoutInSeconds <= 30), slow("offer"));
   delegate = async () => slow("delegate");
   request_undelegation = async () => slow("bring home");
   best_of = async ({ who }: { who: string }) => ({ result: { unwrap: () => ({ user: who, best: 0, ...bests[who] }) } });
@@ -185,6 +185,19 @@ test("the calls of the browser's key go to Stellar one after the other, and a pr
   record = undefined;
   calls[3]!.answer(true);
   assert.equal(await home, true);
+  // Another tab has the same key.
+  const other = new Game(flyby as never, contracts, keys);
+  const theirs = other.offer("C");
+  await settled();
+  const again = game.start();
+  await settled();
+  assert.deepEqual(names().slice(4), ["offer"]);
+  calls[4]!.answer(true);
+  await theirs;
+  await settled();
+  assert.deepEqual(names().slice(4), ["offer", "delegate"]);
+  calls[5]!.answer(true);
+  await again;
 });
 
 test("a roll goes with the game it was in, however that ends or the next one opens", async () => {

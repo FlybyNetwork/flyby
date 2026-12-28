@@ -3,7 +3,7 @@
 
 import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, isOutdated } from "./account.ts";
+import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
@@ -31,6 +31,8 @@ export interface SignIn {
   moneyAgain(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
+  /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It is back when they sign out. */
+  readonly left: string | undefined;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
@@ -390,6 +392,12 @@ export function startSignIn(options: SignInOptions): SignIn {
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
+  const waiting = `${app}-left`;
+
+  function startOver() {
+    answerOf(() => saveKeys(app));
+    location.reload();
+  }
 
   /** False if the account has keys of its own here, and the page has others. */
   function enter(kept: Who, goesAlong?: boolean) {
@@ -430,7 +438,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       } catch {
         // Then they press again.
       }
-      location.reload();
+      startOver();
       return;
     }
     for (const tell of told) tell(who);
@@ -604,7 +612,7 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   function out() {
     signedIn();
-    location.reload();
+    startOver();
   }
 
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in, or whose the keys are. */
@@ -612,8 +620,13 @@ export function startSignIn(options: SignInOptions): SignIn {
     const now = whoIs();
     if (who && !isKept) return;
     // Somebody may have come and gone while this tab slept.
-    if (now?.address === who?.address) return isOutdated(app) ? location.reload() : undefined;
-    if (who || !now || !enter(now)) return location.reload();
+    if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
+    if (who || !now) return startOver();
+    const stays = answerOf(() => options.stays?.());
+    if (!enter(now)) {
+      if (stays) sessionStorage.setItem(waiting, stays);
+      return startOver();
+    }
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
     asking?.dialog?.end();
     for (const tell of told) tell(who);
@@ -621,6 +634,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   const before = whoIs();
+  const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
+  answerOf(() => sessionStorage.removeItem(waiting));
   if (before) {
     if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
@@ -636,5 +651,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, onChange: (tell) => void told.push(tell), out };
 }

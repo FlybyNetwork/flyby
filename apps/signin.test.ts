@@ -356,6 +356,20 @@ test("signing out, or in as someone else, in another tab starts this one over", 
   assert.equal(page.reloads, 2);
 });
 
+test("a guest whose account is another's game here hears after the page started over what waits for them, and once", async () => {
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  const stays = () => "A pot of 30";
+  const guest = await open(undefined, undefined, { stays });
+  assert.equal(guest.signIn.left, undefined);
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  const [first, second] = [await open(undefined, undefined, { stays }), await open(undefined, undefined, { stays })];
+  assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30", undefined]);
+  assert.equal(stored()["app-test-keys"], guest.keys, "and is back when they sign out");
+});
+
 test("an app that cannot answer yet keeps nobody from signing in or out", async () => {
   const no = () => { throw new ReferenceError("Cannot access 'balance' before initialization"); };
   makes = async () => wallet(address);

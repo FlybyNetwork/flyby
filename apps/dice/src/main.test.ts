@@ -310,7 +310,7 @@ test("a player hears before they sign in what becomes of the game that the accou
   [table.at(-1)!.account, holder, signIn.who, closes] = [undefined, undefined, undefined, true];
   await look();
   await press("keep");
-  assert.match(asked!.line, /you go on with the game you have now\. The account's open game, or a best round it didn't keep, is lost\.$/);
+  assert.match(asked!.line, /you go on with the game you have now\. This page no longer shows what the account banked before, its open game or a best round it didn't keep\.$/);
   assert.deepEqual([asked!.goesAlong, options.goesAlong()], [true, false]);
   closes = false;
 });
@@ -626,12 +626,17 @@ test("a best round that is not in the table is offered again until it is there, 
   await look();
   assert.deepEqual(calls, ["offer ME"]);
   table.pop();
-  // The account did better with another key.
+  // The account did better with another key. Its row says nothing of this player's.
   [theirs, signIn.who] = [90n, ACCOUNT];
+  table.push({ user: "OTHER", account: ACCOUNT.address, best: 90 });
   const again = "./main.ts?theirs";
   await import(again);
   await settled();
   calls.length = 0;
   await look();
-  assert.deepEqual(calls, [`offer ${ACCOUNT.address}`]);
+  assert.deepEqual(calls, ["offer ME"]);
+  table.pop();
+  await look();
+  await look();
+  assert.deepEqual(calls, ["offer ME", `offer ${ACCOUNT.address}`]);
 });

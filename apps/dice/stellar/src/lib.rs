@@ -112,10 +112,12 @@ impl Dice {
     /// The score on Stellar: the last one banked while on a session.
     pub fn score(env: Env, user: Address) -> Result<Score, Error> {
         let key = user.clone().to_xdr(&env);
-        match hub(&env).record(&env.current_contract_address(), &key) {
-            Some(record) => decode(&record.state).or_else(|_| Ok(stored(&env, &user))),
-            None => Ok(stored(&env, &user)),
-        }
+        // Read in any case. A call may touch only what it did when simulated, and the score can
+        // come home before it lands.
+        let lent = stored(&env, &user);
+        let record = hub(&env).record(&env.current_contract_address(), &key);
+        let away = record.and_then(|record| decode(&record.state).ok());
+        Ok(away.unwrap_or(lent))
     }
 
     /// The best rounds, best first, one for each player.
@@ -243,7 +245,8 @@ fn place(env: &Env, user: Address, best: u32) {
     if new.best == 0 {
         return;
     }
-    if let Some(account) = account.filter(|_| new.best > known) {
+    // Also if it is no better, as a better one can arrive before a call lands that was simulated.
+    if let Some(account) = account {
         env.storage().persistent().set(&Key::Best(account), &new);
     }
     let below = table.iter().position(|place| place.best < new.best);

@@ -31,7 +31,8 @@ const open = async (name: string) => {
 };
 
 test("the button opens the dialog, as often as it is pressed", async () => {
-  localStorage.setItem("dice-keys-GOTHER", "{}");
+  // Under the name that `new.ts` gives an app made from this one, too.
+  localStorage.setItem(`${"dice-test-keys".replace("test-", "")}-GOTHER`, "{}");
   await open("guest");
   for (let i = 0; i < 2; i++) {
     (part("#account").onclick as () => void)();

@@ -3,7 +3,11 @@ extern crate std;
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use flyby_stellar::Record;
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    Symbol,
+};
 
 struct World {
     chain: Env,
@@ -343,6 +347,47 @@ fn an_account_gets_a_row_for_a_round_whose_action_was_dropped() {
     w.dice.keep(&user, &account, &signature(&w, &key, &account));
     assert_eq!(w.table(), [(user, 20)]);
     assert_eq!(w.dice.best_of(&account).best, 20);
+}
+
+/// Stellar lets a call touch only what it touched when it was simulated.
+#[test]
+fn a_round_can_be_kept_whatever_arrives_after_the_simulation() {
+    // Nothing, a better round, and the score itself.
+    for arrives in 0..3 {
+        let w = world();
+        // A contract that calls needs no nonce, which would differ between the two calls.
+        let account = w.chain.register(Dice, (w.user(), w.user()));
+        let [(old_key, old), (key, user)] = [browser(&w, 1), browser(&w, 2)];
+        for (user, best) in [(&old, 50), (&user, 40)] {
+            let id = w.delegate(user);
+            w.commit(user, id, 1, (best as u64, best), false);
+        }
+        w.dice
+            .keep(&old, &account, &signature(&w, &old_key, &account));
+        let signed = signature(&w, &key, &account);
+        let slot = (
+            Symbol::new(&w.chain, "Record"),
+            w.dice.address.clone(),
+            user.clone().to_xdr(&w.chain),
+        );
+        // One call for all of it, as each starts with no footprint.
+        w.chain.as_contract(&account, || {
+            w.dice.keep(&user, &account, &signed);
+            w.chain.as_contract(&w.hub.hub.address, || {
+                let records = w.chain.storage().persistent();
+                let mut record: Record = records.get(&slot).unwrap();
+                if arrives == 1 {
+                    let (total, best) = (60, 60);
+                    record.state = encode(&w.chain, &Score { total, best });
+                    records.set(&slot, &record);
+                } else if arrives == 2 {
+                    records.remove(&slot);
+                }
+            });
+            w.chain.host().switch_to_enforcing_storage().unwrap();
+            w.dice.keep(&user, &account, &signed);
+        });
+    }
 }
 
 #[test]

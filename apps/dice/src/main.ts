@@ -92,7 +92,7 @@ const signIn = startSignIn({
   get line() {
     const others = (!mine || now || best()) && Object.keys(localStorage).some((place) => place.startsWith(THEIRS));
     const then = !others ? "" : ` If you've played with that account in this browser before, ${isKeeping
-      ? "you go on with the game you have now. The account's open game, or a best round it didn't keep, is lost."
+      ? "you go on with the game you have now. This page no longer shows what the account banked before, its open game or a best round it didn't keep."
       : "you go on with that game. The one you have now is back when you log out."}`;
     return `One signature puts your best round on Stellar under your account.${then}`;
   },
@@ -301,27 +301,34 @@ async function goOn() {
   }
 }
 
-/** Their best round belongs in the table and was not there at the last look. */
-let isMissing = false;
-/** The best round that this page has asked for, or is asking for. */
-let offered = 0n;
+/** Whose best round belongs in the table and was not there at the last look. */
+let missing: string[] = [];
+/** The best round of each that this page has asked for, or is asking for. */
+const offered = new Map<string, bigint>();
 /** Others can push a row out and then give up their own, and the call that brings a round to the table can be dropped. Whoever comes
- * back to that has theirs put in again. */
+ * back to that has theirs put in again: this player's, and that of the account that is signed in if another player did better for it. */
 async function comeBack() {
-  const was = isMissing;
-  isMissing = kept > 0n && !table.some((place) => isMine(place) && BigInt(place.best) >= kept) && (table.length < PLACES || kept > BigInt(table.at(-1)!.best));
+  if (!mine) return;
+  const all: { who: string; best: bigint; account?: string | null }[] = [{ who: game.user, ...mine }];
+  if (signIn.who && kept > mine.best) all.push({ who: signIn.who.address, best: kept, account: signIn.who.address });
+  const out = all.filter(({ who, best, account }) => best > 0n
+    && !table.some((place) => (place.user === who || (!!account && place.account === account)) && BigInt(place.best) >= best)
+    && (table.length < PLACES || best > BigInt(table.at(-1)!.best)));
   // Twice, as one look is several reads, and a round may arrive between them. A key without a round of its own cannot pay for it.
-  if (!was || !isMissing || kept <= offered || !mine?.best) return;
-  const last = offered;
-  offered = kept;
-  try {
-    await game.offer(kept > mine.best && !mine.account ? signIn.who!.address : game.user);
-  } catch (e) {
-    // The next look asks for it again.
-    offered = last;
-    throw e;
-  }
-  await stellar();
+  const due = out.filter(({ who, best }) => mine!.best && missing.includes(who) && best > (offered.get(who) ?? 0n));
+  missing = out.map(({ who }) => who);
+  await Promise.all(due.map(async ({ who, best }) => {
+    const last = offered.get(who) ?? 0n;
+    offered.set(who, best);
+    try {
+      await game.offer(who);
+    } catch (e) {
+      // The next look asks for it again.
+      offered.set(who, last);
+      throw e;
+    }
+  }));
+  if (due.length) await stellar();
 }
 
 /** Reads of Stellar that began, and the last one that is on the page. */
@@ -557,5 +564,5 @@ $("proof").addEventListener("beforetoggle", async (e) => {
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 void often();
-say(HELLO);
+say(signIn.left ? `You logged in on another tab, so you play as your account now. ${signIn.left} will be back when you log out.` : HELLO);
 draw();

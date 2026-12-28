@@ -228,6 +228,12 @@ test("the keys that a page plays with replace an account's own only if they go a
   assert.equal(stored(`app-keys-${first}`), "one");
   assert.equal(claim("app", first, true), true);
   assert.deepEqual([stored(`app-keys-${first}`), stored("app-test-keys")], ["two", null]);
+  const next = await page();
+  next.playerKeys("app-test-keys", () => "five");
+  assert.equal(next.claim("app", first, true), true);
+  const older = Object.keys(localStorage).filter((place) => place.startsWith("app-older-")).map(stored);
+  assert.deepEqual(older.sort(), ["one", "two"], "none is gone for good");
+  localStorage.setItem(`app-keys-${first}`, "two");
   // As after a crash, or in a tab that knows nothing of it yet.
   localStorage.setItem("app-test-keys", "two");
   localStorage.setItem(`app-keys-${second}`, "three");
@@ -253,6 +259,20 @@ test("a page knows when its keys went to an account, or others took their place,
   guest.playerKeys("app-test-keys", () => "three");
   for (const place of Object.keys(localStorage)) localStorage.removeItem(place);
   assert.deepEqual([other.isOutdated("app"), guest.isOutdated("app")], [false, false]);
+  assert.equal(guest.claim("app", second), true);
+  assert.equal(stored(`app-keys-${second}`), "three");
+  // Or no longer, once another tab has made new ones.
+  const [left, right] = [await page(), await page()];
+  left.playerKeys("app-test-keys", () => "four");
+  left.saveKeys("app");
+  const kept = () => Object.keys(localStorage).filter((place) => localStorage.getItem(place) === "four");
+  assert.deepEqual(kept(), ["app-test-keys"], "once is enough");
+  localStorage.removeItem("app-test-keys");
+  right.playerKeys("app-test-keys", () => "five");
+  assert.equal(left.isOutdated("app"), true);
+  left.saveKeys("app");
+  left.saveKeys("app");
+  assert.deepEqual(kept(), ["app-older-guest-0"]);
 });
 
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {

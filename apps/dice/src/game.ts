@@ -4,6 +4,7 @@ import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, 
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
+import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
 import { Told } from "../../money.ts";
@@ -16,6 +17,8 @@ const { play, roll, bank } = Dice.v0_1;
 const { RollEvent } = dice.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 
+/** After this long Stellar takes an offer no more, and a press waits no longer for it. */
+const OFFER_S = 30;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
@@ -63,9 +66,9 @@ export class Game {
     this.#delegation = id;
   }
 
-  /** Has one call to Stellar wait for the other. Made at once, both would have the same number, and Stellar takes one. */
+  /** Has one call to Stellar wait for the other, also in other tabs. Made at once, both would have the same number, and Stellar takes one. */
   #inTurn<T>(call: () => Promise<T>) {
-    const done = this.#sent.then(call);
+    const done = this.#sent.then(() => inTurn(`stellar-${this.user}`, call));
     this.#sent = done.catch(() => {});
     return done;
   }
@@ -243,7 +246,7 @@ export class Game {
    * for it, so it waits until no press waits. */
   async offer(who: string) {
     for (let last; last !== this.#sent;) await (last = this.#sent);
-    (await this.#inTurn(async () => send(await this.#home.offer({ who })))).unwrap();
+    (await this.#inTurn(async () => send(await this.#home.offer({ who }, { timeoutInSeconds: OFFER_S })))).unwrap();
   }
 
   async #delegate() {
