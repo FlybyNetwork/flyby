@@ -58,14 +58,13 @@ export class Payments {
     const put = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, since, due, refusals) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
       ON CONFLICT DO UPDATE SET total = excluded.total, amount = excluded.amount, size = excluded.size,
-        due = CASE WHEN refusals > 0 THEN 0 ELSE due END, since = CASE WHEN refusals > 0 THEN excluded.since ELSE since END,
-        tries = tries - refusals, refusals = 0`);
+        due = CASE WHEN refusals > 0 THEN 0 ELSE due END`);
     this.#db.exec("BEGIN");
     try {
       for (const out of outs) {
         const old = this.#find(out);
         // Totals only grow, so the last one covers every exit before it. What Stellar refused may be enough now, as a new
-        // account takes 1 XLM to open. It waits its turn behind those who are here already, or a few could keep everyone else waiting.
+        // account takes 1 XLM to open, so it is due at once. It still counts as refused, or a few could keep everyone else waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
         put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now());

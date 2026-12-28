@@ -302,9 +302,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     async paidOut(token: ContractAddress, receipt: Pick<Awaited<ReturnType<typeof run>>["receipt"], "events">, to?: string) {
       const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
       const { ExitEvent } = flyby_engine.v0_1;
-      const { topics, fields } = to === undefined ? ExitEvent.singleFromReceipt(receipt, { address: token })
+      const exit = to === undefined ? ExitEvent.singleFromReceipt(receipt, { address: token })
         // Each says what was sent there in all, so the last one has the most.
-        : ExitEvent.allFromReceipt(receipt, { address: token }).findLast((exit) => fromEngine(exit.fields.to) === to)!;
+        : ExitEvent.allFromReceipt(receipt, { address: token }).findLast((exit) => fromEngine(exit.fields.to) === to);
+      if (!exit) throw new Error(`This call paid ${to} nothing`);
+      const { topics, fields } = exit;
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
       for (let left = 600_000; left > 0;) {

@@ -690,24 +690,24 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
-test("payments that Stellar refuses hold up nobody, however often a little more is owed", (t) => {
+test("payments that Stellar refuses hold up nobody, however large and however often a little more is owed", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const payments = new Payments(owing([cashOut("bad1", 1n), cashOut("bad2", 1n)]));
+  const payments = new Payments(owing([cashOut("bad", 1_000_000n), cashOut("bad2", 1n)]));
   t.after(() => payments.close());
   for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
   t.mock.timers.tick(3_600_000);
-  payments.owe([cashOut("small", 5n)]);
+  payments.owe(Array.from({ length: 12 }, (_, i) => cashOut(`good${i}`, 1000n)));
   const went: string[] = [];
-  for (let turn = 0; turn < 8 && !went.includes("small"); turn++) {
+  for (let turn = 1; turn <= 13; turn++) {
     t.mock.timers.tick(1000);
-    payments.owe([cashOut("bad1", BigInt(turn + 2), 1n), cashOut("bad2", BigInt(turn + 2), 1n), cashOut(`whale${turn}`, 1000n)]);
+    payments.owe([cashOut("bad", 1_000_000n + BigInt(turn), 1n), cashOut("bad2", BigInt(turn + 1), 1n)]);
     const out = payments.next(turn % 2 === 1)!;
     went.push(out.to);
     if (out.to.startsWith("bad")) payments.failed(out, true);
     else payments.paid(out);
   }
-  assert.deepEqual(went, ["small"]);
-  assert.ok(payments.health().seconds < 60, "a refusal long ago does not look like a payout that is stuck");
+  assert.equal(went.filter((to) => to.startsWith("good")).length, 12);
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 2 }, "a refusal long ago does not look like a payout that is stuck");
 });
 
 test("a payment that was too small for a new account goes at once when more is owed", (t) => {
@@ -722,7 +722,7 @@ test("a payment that was too small for a new account goes at once when more is o
   payments.owe([cashOut("new", 5n)]);
   assert.equal(payments.next(false), undefined, "nothing more is owed");
   payments.owe([cashOut("new", 12n, 7n)]);
-  assert.deepEqual(payments.health(), { waiting: 1, seconds: 0, failed: 0 });
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 1 });
   assert.equal(payments.unpaid().get("xlm"), 11n);
   const out = payments.next(false)!;
   assert.deepEqual(out, cashOut("new", 12n));
@@ -732,7 +732,7 @@ test("a payment that was too small for a new account goes at once when more is o
   assert.equal(payments.unpaid().size, 0);
   payments.failed(out, true);
   assert.equal(payments.next(false), undefined);
-  t.mock.timers.tick(2000);
+  t.mock.timers.tick(600_000);
   assert.deepEqual(payments.next(false), cashOut("new", 13n));
 });
 

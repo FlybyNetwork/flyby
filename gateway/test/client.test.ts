@@ -282,6 +282,12 @@ async function waiting(t: TestContext, look: () => Promise<bigint>) {
   return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
 }
 
+test("who waits for a payout that a call did not make is told so", async (t) => {
+  const { url } = await gateway(t, () => {}, { operator: 3, hub: StrKey.encodeContract(new Uint8Array(32).fill(1)), tokens: [{ stellar: "XLM", engine: toBase58(contract) }] });
+  const flyby = await openFlyby(url);
+  await assert.rejects(flyby.paidOut(contract, { events: [] }, "GNOBODY"), /This call paid GNOBODY nothing/);
+});
+
 test("a cash-out that Stellar paid while the computer slept is heard of after it wakes", async (t) => {
   let [paid, awake] = [0n, true];
   const wait = await waiting(t, async () => {
