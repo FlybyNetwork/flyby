@@ -5,20 +5,17 @@ import {
   ASK_DOWN_MS,
   ASK_UP_MS,
   ASKING,
-  doorAsked,
-  doorSearch,
   frontDoor,
   IDLE_REMOVED,
   isHandheld,
-  lobbySearch,
   NO_ANSWER,
   noAnswerFrom,
-  playSearch,
 } from "./frontDoor.ts";
 import type { Arena, Look } from "../../../src/arenas.ts";
 import { DEFAULT_BINDS, SettingsStore } from "../core/settings.ts";
 import { playsFor } from "../../../../who.ts";
 import { wonRound } from "../link/firstWin.ts";
+import type { Visit } from "./visit.ts";
 
 // The settings page itself needs a real page: here it only notes the store it was opened on.
 const menuStores = vi.hoisted(() => [] as unknown[]);
@@ -52,6 +49,7 @@ const best = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped:
 vi.mock("./winners.ts", () => ({
   winnersOf: () => ({ watch: (arena?: { name: string }) => best.watched.push(arena?.name), stop: () => best.stopped++ }),
 }));
+vi.mock("./film.ts", () => ({ gameFilm: () => document.createElement("video") }));
 const looped = vi.hoisted(() => ({ started: 0, stopped: 0 }));
 vi.mock("../audio/music.ts", () => ({
   menuLoop: () => {
@@ -120,6 +118,9 @@ const down = (): Promise<unknown> => Promise.reject(new TypeError("Failed to fet
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const noStore = new Promise<SettingsStore>(() => {});
 
+/** What the tab's entry says of the page. */
+let here: Visit = {};
+afterEach(() => void (here = {}));
 /** The door drawn at `search`, its session answering as `answer`, on `kept` settings. */
 function drawn(
   search: string,
@@ -131,7 +132,7 @@ function drawn(
   const body = new Node_("body"),
     asked: string[] = [],
     went: string[] = [],
-    moved: string[] = [],
+    moved: unknown[] = [],
     heard: [string, () => void][] = [],
     opened: Node_[] = [],
     credited: Node_[] = [];
@@ -152,12 +153,12 @@ function drawn(
   vi.stubGlobal("document", page);
   vi.stubGlobal("location", at);
   vi.stubGlobal("history", {
-    state: null,
-    pushState: (_s: unknown, _t: string, url: string) => {
-      moved.push(url);
+    state: { holdfast: here },
+    replaceState: (s: { holdfast: Visit }) => {
+      here = s.holdfast;
     },
-    replaceState: (_s: unknown, _t: string, url: string) => {
-      at.search = url;
+    pushState: (s: unknown) => {
+      moved.push(s);
     },
   });
   vi.stubGlobal("addEventListener", (type: string, f: () => void) => {
@@ -169,11 +170,12 @@ function drawn(
   });
   const door = frontDoor(
     kept,
-    (s) => went.push(s),
+    () => went.push("in"),
     (back) => opened.push(back as unknown as Node_),
     (back) => credited.push(back as unknown as Node_),
     arenas,
     signing as Parameters<typeof frontDoor>[5],
+    search.includes("credits"),
   );
   doors.push(door);
   const form = body.all("form")[0],
@@ -277,7 +279,7 @@ describe("the regions", () => {
       "?door=&region=us",
       { "holdfast-region": "us" },
     ]);
-    expect(d.press()).toContain("region=us");
+    expect([d.press(), d.at.search]).toEqual(["in", "?door=&region=us"]);
     const later = await listed("?door", d.local.kept);
     later.tell({ eu: look(20), us: look(150) });
     expect(later.rows()[1]).toMatch(/^\*/);
@@ -285,9 +287,10 @@ describe("the regions", () => {
   it("play in the one an invitation names, and keep the player's own", async () => {
     const d = await listed("?region=eu", { "holdfast-region": "us" });
     d.tell({ eu: look(150), us: look(20) });
-    expect([d.rows()[0], d.press().includes("region=eu"), d.local.kept]).toEqual([
+    expect([d.rows()[0], d.press(), d.at.search, d.local.kept]).toEqual([
       "* Europe 6 bots 150 ms",
-      true,
+      "in",
+      "?region=eu",
       { "holdfast-region": "us" },
     ]);
   });
@@ -475,7 +478,8 @@ describe("Play and its session", () => {
 
 describe("play loading behind the door", () => {
   it("greys Play under the loading bar until it is ready, then goes in without a reload", async () => {
-    const d = drawn("?door&play&online=flyby&preset=high", up),
+    here = { idle: true, preset: "high" };
+    const d = drawn("", up),
       bar = new Node_("div");
     d.door.hold();
     expect((d.load.kids as Node_[]).map((k) => k.kids.join(""))).toEqual(["Loading the game…"]);
@@ -486,17 +490,11 @@ describe("play loading behind the door", () => {
     d.door.ready();
     expect(d.play.disabled).toBe(false);
     d.press();
-    expect([d.moved, d.went, d.at.search], "the door's own entry is left as it was, for Back").toEqual([
-      ["?play&online=flyby&preset=high"],
-      [],
-      "?door&play&online=flyby&preset=high",
-    ]);
-    await expect(d.door.entered).resolves.toBe("?play&online=flyby&preset=high");
-    // Back from the match loads the door again; a second press goes nowhere.
-    expect(d.heard.map(([type]) => type)).toEqual(["popstate"]);
-    d.heard[0][1]();
+    expect([d.moved, d.went], "the match gets an entry of its own, for Back").toEqual([[{ holdfast: { play: true, preset: "high" } }], []]);
+    await expect(d.door.entered).resolves.toBe(undefined);
+    // A second press goes nowhere.
     d.press();
-    expect([d.at.reloads, d.play.disabled, d.moved.length]).toEqual([1, true, 1]);
+    expect([d.play.disabled, d.moved.length]).toEqual([true, 1]);
   });
   it("shows why loading stopped in place of the bar, in words or as drawn for it, with Play left greyed", async () => {
     const d = drawn("?door", up),
@@ -556,11 +554,6 @@ describe("Settings and the rest of the door", () => {
       ["", 0],
     ] as const)
       expect(drawn(search).credited.length, search).toBe(want);
-    expect([doorAsked("?credits"), playSearch("?door&credits"), doorSearch("?play&online=x&credits")]).toEqual([
-      true,
-      "?play&online=flyby",
-      "?door&online=x",
-    ]);
   });
   it("names the player's own keys, and follows a change of them", async () => {
     const store = new SettingsStore(null),
@@ -637,7 +630,7 @@ describe("who plays", () => {
     const s = signIn(),
       d = await at(s);
     expect(d.press()).toBe(undefined);
-    expect([s.asked, d.moved, isOffered(d)]).toEqual([0, ["?play&online=flyby"], false]);
+    expect([s.asked, d.moved, isOffered(d)]).toEqual([0, [{ holdfast: { play: true } }], false]);
   });
   it("is offered an account once, after a first win", async () => {
     const kept = {};
@@ -707,6 +700,27 @@ describe("the winners", () => {
   });
 });
 
+describe("the film of the game", () => {
+  const films = async () => {
+    drawn("", up);
+    await settle();
+    return (document.body as unknown as Node_).all("video").length;
+  };
+  it("is there on a phone, and not where the game itself can be played", async () => {
+    expect(await films()).toBe(0);
+    pointer.fine = false;
+    expect(await films()).toBe(1);
+  });
+});
+
+it("takes the open list of apps along when it closes", () => {
+  const list = { hidePopover: vi.fn() },
+    d = drawn("?door");
+  (document as unknown as { getElementById: (id: string) => unknown }).getElementById = (id) => (id === "apps-list" ? list : null);
+  d.door.close();
+  expect(list.hidePopover).toHaveBeenCalledOnce();
+});
+
 describe("the menu music", () => {
   const gestures = ["pointerdown", "pointerup", "keydown"];
   /** The page's sound, `state` as it is made; each one made is noted. */
@@ -774,38 +788,10 @@ describe("the menu music", () => {
   });
 });
 
-describe("the addresses", () => {
-  it("open the door anywhere but at play's", () => {
-    for (const s of ["", "?", "?fbclid=abc", "?preset=high", "?door", "?door&play"]) expect(doorAsked(s), s).toBe(true);
-    for (const s of ["?play", "?play&online=flyby", "?play&online=flyby&preset=high"])
-      expect(doorAsked(s), s).toBe(false);
-  });
-  it("of play carry the server and the rest of the door's, but no name an old link holds", () => {
-    const online = "online=ws%3A%2F%2F127.0.0.1%3A8080%2Fws";
-    expect(playSearch("")).toBe("?play&online=flyby");
-    expect(playSearch("?door&name=Old&city&step=250")).toBe("?play&online=flyby&city&step=250");
-    expect(playSearch(`?door&${online}&fps`)).toBe(`?play&${online}&fps`);
-  });
-  it("of play loading behind the door keep the door, the server and the rest", () => {
-    expect(lobbySearch("")).toBe("?door&play&online=flyby");
-    expect(lobbySearch("?door&online=x&preset=high")).toBe("?door&play&online=x&preset=high");
-    for (const s of ["", "?preset=high", "?door&online=x"])
-      expect([doorAsked(lobbySearch(s)), playSearch(lobbySearch(s))], s).toEqual([true, playSearch(s)]);
-  });
-  it("of the way back from a match keep the server and the rest, so Play returns there", () => {
-    expect(doorSearch("?play&online=x&preset=high")).toBe("?door&online=x&preset=high");
-    expect(playSearch(doorSearch("?play&online=x&preset=high"))).toBe("?play&online=x&preset=high");
-  });
-  it("of a player freed for being idle say so at the door, and Play leaves the word behind", () => {
-    const back = doorSearch("?play&online=x", "idle");
-    expect([back, playSearch(back), lobbySearch(back)]).toEqual([
-      "?door&idle&online=x",
-      "?play&online=x",
-      "?door&play&online=x",
-    ]);
-    expect([drawn(back).says(`${IDLE_REMOVED}.`), drawn("?door&online=x").says(`${IDLE_REMOVED}.`)]).toEqual([
-      true,
-      false,
-    ]);
-  });
+it("says at the door that a player was removed for being idle", () => {
+  expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(false);
+  here = { idle: true };
+  expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(true);
+  // Coming back to the same entry after a later match, it is no news.
+  expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(false);
 });

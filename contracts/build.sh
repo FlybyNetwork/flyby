@@ -55,10 +55,10 @@ for name in $engine; do
   cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
 for app in $apps; do
-  # Half of the memory a contract gets holds Holdfast's dock, and most of it an arena of Engulf's, so their stacks have less than the usual 30K.
+  # Half of the memory a contract gets holds Holdfast's dock, and most of it an arena of Outgrow's, so their stacks have less than the usual 30K.
   # Others say so in their Cargo.toml, which `npm run new` copies.
   stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
-  case $app in holdfast | engulf) stack="--stack-size 12K" ;; esac
+  case $app in holdfast | outgrow) stack="--stack-size 12K" ;; esac
   (cd engine && thruput build --package "$app" --bindings ts $stack)
   cp "$on_engine/thruput/$app.rv32a" contracts/engine/
   cp "$on_engine/thruput/$app.ts" "apps/$app/src/"

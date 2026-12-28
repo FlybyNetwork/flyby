@@ -20,6 +20,8 @@ import {
   type Told,
   toWorld,
 } from "./link.ts";
+import { net } from "./chip.ts";
+import { machines } from "./names.ts";
 import { type Block, dock, passes, type Point, struck } from "./solid.ts";
 
 const START = [-61, -41, -120] as const;
@@ -185,7 +187,7 @@ async function rig() {
     round: { number: 1, starts: 0, ends: 1e9 },
     fighters,
     here: () => [...fighters.values()],
-    isKept: async () => true,
+    winsOf: async () => 1,
     placed: (f, then) => (f.trail.filter((m) => m.time <= then).at(-1) ?? f.trail[0]!).at,
     tell: (t) => {
       told = t;
@@ -253,6 +255,7 @@ async function rig() {
       told.shot({
         seat: 1,
         time: performance.now(),
+        block: 1,
         from: { ...stood, z: 162 },
         to: stood,
         hit: { seat: 0, zone: 1, damage: 200, health: 0, armor: 0 },
@@ -463,6 +466,7 @@ describe("a hit is shown before it is ruled on", () => {
     told.shot({
       seat: 0,
       time: sent + way,
+      block: 1,
       from,
       to: { x: from.x + ray.x / 10, y: from.y + ray.y / 10, z: from.z + ray.z / 10 },
     });
@@ -811,6 +815,75 @@ it("a player whose seat went to another while their line was down may come in ag
   expect(closed).toEqual([1006]);
 });
 
+it("a player who was just hit is let go as soon as the contract allows it, and nobody waits for a line that is down", async () => {
+  const { open, me } = await rig();
+  const { link } = await open(),
+    from = performance.now(),
+    asked: number[] = [];
+  me.leave = async () => {
+    asked.push(performance.now() - from);
+    if (performance.now() - from < 4000) throw new Error("TooSoon");
+  };
+  let soon = 0;
+  const gone = async () => {
+    let at: number | undefined;
+    soon = 0;
+    void net.leave!(() => soon++).then(() => (at = performance.now() - from));
+    await vi.advanceTimersByTimeAsync(8000);
+    return at;
+  };
+  link.close();
+  const at = await gone();
+  expect(soon).toBeGreaterThan(1);
+  expect(at).toBeGreaterThanOrEqual(4000);
+  expect(at).toBeLessThan(4500);
+  const last = asked.length;
+  me.leave = () => new Promise(() => {});
+  const other = await open(),
+    then = performance.now() - from;
+  other.link.close();
+  expect((await gone())! - then).toBe(1000);
+  // Silence is no hit.
+  expect(soon).toBe(0);
+  expect(asked).toHaveLength(last);
+  // Hit again and again, they go in the end.
+  me.leave = async () => {
+    throw new Error("TooSoon");
+  };
+  const third = await open(),
+    since = performance.now() - from;
+  third.link.close();
+  expect((await gone())! - since).toBeLessThan(6500);
+});
+
+it("a page that stays open gives up the seat of a player who was just hit, unless it gets in again", async () => {
+  const { open, me } = await rig();
+  let from = 0,
+    asked = 0,
+    left = false;
+  me.leave = async () => {
+    asked++;
+    if (performance.now() - from < 4000) throw new Error("TooSoon");
+    left = true;
+  };
+  const close = async () => {
+    const { link } = await open();
+    from = performance.now();
+    asked = 0;
+    link.close();
+  };
+  await close();
+  await vi.advanceTimersByTimeAsync(4500);
+  expect(left).toBe(true);
+  left = false;
+  await close();
+  await vi.advanceTimersByTimeAsync(1000);
+  net.keep!();
+  const before = asked;
+  await vi.advanceTimersByTimeAsync(8000);
+  expect([left, asked]).toEqual([false, before]);
+});
+
 it("a link that is not used leaves the seat to the one that is", async () => {
   const { open, left } = await rig(),
     one = await open(),
@@ -879,15 +952,85 @@ it("a win is told with the way to the winners on Stellar, and one's own is noted
   await vi.waitFor(() => expect(said).toHaveLength(2));
   told().round(undefined);
   // The table is full, and the winner has no more wins than its last.
-  field.isKept = async () => false;
+  field.winsOf = async () => 0;
   told().round(fighters.get(1)!.name);
   await vi.waitFor(() => expect(said).toHaveLength(3));
   expect(said[2]).toEqual([expect.stringContaining("wins the round. Stellar keeps the 20 players with the most wins."), undefined]);
-  field.isKept = () => Promise.reject(new Error("Failed to fetch"));
+  field.winsOf = () => Promise.reject(new Error("Failed to fetch"));
   told().round(fighters.get(1)!.name);
   await vi.waitFor(() => expect(said).toHaveLength(4));
   expect(said[3]).toEqual([expect.stringMatching(/wins the round\.$/), undefined]);
   expect(wins.own).toHaveLength(1);
+  link.close();
+});
+
+it("a win's own transaction is linked once it is on Stellar, unless a round has ended since", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  let found!: (href?: string) => void;
+  const asked: unknown[] = [];
+  Object.assign(field, { winners: "https://explorer.example/C", round: { number: 5, starts: 0, ends: 1e9 } });
+  field.winsOf = async () => 3;
+  field.landed = (win) => (asked.push([win.name, win.wins]), new Promise((done) => (found = done)));
+  const text = expect.stringContaining("The win goes to Stellar.");
+  said.length = 0;
+  told().round(name);
+  await vi.waitFor(() => expect(asked).toEqual([[name, 3]]));
+  found("https://explorer.example/tx");
+  await vi.waitFor(() => expect(said).toHaveLength(2));
+  expect(said).toEqual([
+    [text, { href: "https://explorer.example/C", text: "See it on Stellar" }],
+    [text, { href: "https://explorer.example/tx", text: "See the transaction" }],
+  ]);
+  told().round(name);
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  Object.assign(field, { round: { number: 6, starts: 0, ends: 1e9 } });
+  found("https://explorer.example/late");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(said).toHaveLength(3);
+  link.close();
+});
+
+it("a win's transaction is still linked after a slow answer, and after the link was replaced", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  Object.assign(field, { round: { number: 5, starts: 0, ends: 1e9 } });
+  field.winsOf = () => new Promise((done) => setTimeout(() => done(3), 3000));
+  field.landed = async (_, isOver) => (isOver() ? undefined : "https://explorer.example/tx");
+  said.length = 0;
+  told().round(name);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(said).toEqual([[expect.stringMatching(/wins the round\.$/), undefined]]);
+  link.close();
+  const { link: next } = await open();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(said.slice(1)).toEqual([[expect.stringContaining("The win goes to Stellar."), { href: "https://explorer.example/tx", text: "See the transaction" }]]);
+  next.close();
+});
+
+it("nothing says that a bot's win goes to Stellar, or that the table was full", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  field.winsOf = async () => 0;
+  machines.add(name);
+  said.length = 0;
+  told().round(name);
+  await vi.advanceTimersByTimeAsync(100);
+  machines.delete(name);
+  expect(said).toEqual([[`${name} (bot) wins the round. The table on Stellar is for players only.`]]);
+  link.close();
+});
+
+it("the block of the player's last shot is kept for the menu, and of nobody else's", async () => {
+  const { open, told } = await rig();
+  const { link } = await open();
+  const shot = { time: performance.now(), from: at(0, 0, 162), to: at(0, 500, 162) };
+  told().shot({ ...shot, seat: 0, block: 41 });
+  told().shot({ ...shot, seat: 1, block: 42 });
+  expect(net.block).toBe(41);
   link.close();
 });
 

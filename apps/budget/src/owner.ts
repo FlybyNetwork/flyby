@@ -4,6 +4,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
+import { broke } from "../../broke.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -68,29 +69,19 @@ export class Owner extends Account {
     throw new Error("The budget's program isn't in this browser");
   }
 
-  /** The key of the shop that this player's program buys from, which earns only from them. */
-  get shopKey() {
-    const place = this.mine("budget-key-shop");
-    const saved = localStorage.getItem(place);
-    if (saved) return Uint8Array.from(JSON.parse(saved));
-    const key = fresh();
-    localStorage.setItem(place, JSON.stringify([...key]));
-    return key;
-  }
-
   /** Has the next budget's program ready. It can take a while, so it goes before the press that `open` needs. */
   prepare() {
     return new Program(this.flyby, this.app, this.#key).ready();
   }
 
   /** Has whoever signed in sign the limits on Stellar, and waits until the session has them. What is left goes back to them.
-   * It pays only `to`, and runs for `time` seconds from the first money. `agent` is the address of a program that runs elsewhere. */
-  async open(who: SignedIn, { perMinute, time, to, agent }: { perMinute: bigint; time: number; to: ContractAddress; agent?: ContractAddress }) {
+   * It pays only `to`, takes `total` at most, and runs for `time` seconds from the first money. `agent` is the address of a program that runs elsewhere. */
+  async open(who: SignedIn, { perMinute, time, total, to, agent }: { perMinute: bigint; time: number; total: bigint; to: ContractAddress; agent?: ContractAddress }) {
     const from = await who.signer();
     const key = this.#key;
     const home = this.#home(from);
     const { address } = agent ? { address: agent } : new Program(this.flyby, this.app, key);
-    const terms = { owner: who.address, agent: address, to, per_minute: perMinute, time: BigInt(time), from: this.address };
+    const terms = { owner: who.address, agent: address, to, per_minute: perMinute, time: BigInt(time), total, from: this.address };
     await this.flyby.hasRoom();
     const tx = await home.open(terms);
     this.#key = fresh();
@@ -164,6 +155,12 @@ export class Owner extends Account {
       console.warn("Could not see the rest arrive:", e);
       return false;
     });
+  }
+
+  /** Whether Stellar noted that more was spent than the owner signed for. */
+  broke({ id, owner = this.stellar.publicKey() }: Place) {
+    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+    return broke(async () => (await home.budget({ owner, id })).result.unwrap());
   }
 
   /** Sends back what is left, in case the timer did not. */

@@ -238,7 +238,7 @@ export function settingsMenu(
     canvas?: HTMLCanvasElement;
     onOpen?: () => void;
     onClose?: () => void;
-    status?: () => { ping: number | null } | null;
+    status?: () => { ping: number | null; block?: number; name?: string } | null;
     leave?: () => void;
     region?: { arenas: Arena[]; at(): string | undefined; me(): string | undefined; move(to: string): void };
     /** Play under a canvas pushes into full screen (fullScreenPush.ts). */ fullPush?: boolean;
@@ -1310,6 +1310,7 @@ export function settingsMenu(
   ];
 
   let leaving = false,
+    gone = false,
     credits = false,
     moving: RegionList | null = null;
   const stay = () => {
@@ -1357,6 +1358,7 @@ export function settingsMenu(
     creditsNote = "Loading the credits…";
   // The round trip to the match, kept current while the menu is up.
   const meta = h("p", "meta");
+  const named = h("p", "meta");
   const paintMeta = () => {
     let s: ReturnType<NonNullable<typeof o.status>> = null;
     try {
@@ -1364,7 +1366,10 @@ export function settingsMenu(
     } catch {
       /* no session to ask yet */
     }
-    meta.textContent = s ? `Ping ${s.ping === null ? "–" : `${s.ping} ms`}` : "";
+    named.textContent = s?.name ? `You play as ${s.name}` : "";
+    meta.textContent = s
+      ? `Ping ${s.ping === null ? "–" : `${s.ping} ms`}${s.block ? ` · Your last shot is in block ${s.block.toLocaleString("en")}` : ""}`
+      : "";
   };
   setInterval(() => {
     if (page === "pause" && !leaving && !credits && !moving) paintMeta();
@@ -1387,6 +1392,11 @@ export function settingsMenu(
   const draw = () => {
     if (page === "pause") {
       const panel = h("div", credits ? "panel pause cred" : "panel pause");
+      if (gone) {
+        panel.append(h("h2", "", "Leaving…"), h("p", "", "You were hit just now, so your soldier has to stay a few seconds longer."));
+        el.replaceChildren(panel);
+        return;
+      }
       if (credits) {
         const back = h("button", "", "Back");
         back.onclick = closeCredits;
@@ -1447,7 +1457,7 @@ export function settingsMenu(
       const open2 = h("button", "", "Credits");
       open2.onclick = openCredits;
       panel.append(open2);
-      panel.append(h("p", "", "The match goes on while this is open. Esc resumes."), meta);
+      panel.append(h("p", "", "The match goes on while this is open. Esc resumes."), named, meta);
       el.replaceChildren(panel);
       paintMeta();
       return;
@@ -1667,7 +1677,7 @@ export function settingsMenu(
       [across, down] = step;
     if (!t || !el.contains(t)) {
       e.preventDefault();
-      (page === "pause" ? stops(el)[0] : tabButtons[tab]).focus();
+      (page === "pause" ? stops(el)[0] : tabButtons[tab])?.focus();
       return;
     }
     if (page === "pause") {
@@ -1745,8 +1755,14 @@ export function settingsMenu(
       show("pause");
       openCredits();
     },
+    /** Says that the player is on the way out, until the page goes. */
+    leaving() {
+      gone = true;
+      show("pause");
+    },
     /** Escape, or the mouse let go by the browser: opens the menu; on the settings page goes back; on the menu, resumes. */
     escape(fromKey: boolean) {
+      if (gone) return;
       // The browser can let go of the mouse on the same Escape press its key arrives with: one press, one step.
       if (fromKey && performance.now() - unlockedAt < 300) return;
       if (!fromKey && !page) unlockedAt = performance.now();

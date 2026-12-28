@@ -136,7 +136,7 @@ the timer that ends it. If you need no bids or money, start from the counter and
 
 For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
 after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unless it's locked already (`joined`).
-`apps/engulf` is a whole game on one, with money in it.
+`apps/outgrow` is a whole game on one, with money in it.
 
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 

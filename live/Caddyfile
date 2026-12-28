@@ -42,12 +42,12 @@ import region.Caddyfile
 
 {$WWW_ENGULF:engulf.localhost} {
 	import door
-	redir {$VITE_ENGULF}{uri} permanent
+	redir {$VITE_OUTGROW}{uri} permanent
 }
 
-{$VITE_ENGULF} {
+{$VITE_OUTGROW} {
 	import door
-	root {$DIST:/dist}/engulf
+	root {$DIST:/dist}/outgrow
 	import page
 }
 

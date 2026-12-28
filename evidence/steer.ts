@@ -5,8 +5,8 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, openFlyby, TOKEN, until } from "@flyby/sdk";
-import { Cell, Game } from "../apps/engulf/src/game.ts";
-import { STAKE, STILL } from "../apps/engulf/src/rules.ts";
+import { Cell, Game } from "../apps/outgrow/src/game.ts";
+import { STAKE, STILL } from "../apps/outgrow/src/rules.ts";
 
 const [page = "http://localhost:5184", gateway = "http://127.0.0.1:8787", turns = "100"] = process.argv.slice(2);
 const { app, bots } = await (await fetch(new URL("/game.json", page))).json() as { app: string; bots: string[] };

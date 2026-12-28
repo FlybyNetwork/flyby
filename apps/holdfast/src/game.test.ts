@@ -291,9 +291,9 @@ test("a player's wins are kept if they are in the table, which has no room for o
   mock.method(Holdfast.v0_1.standings, "view", (async () => ({ value: winners, stateBlockHeight: 9n })) as never);
   const flyby = { url: "", wallet: () => ({ account: { address: new Uint8Array(32).fill(99) } }) } as unknown as Flyby;
   const me = new rules.Shooter(flyby, toBase58(new Uint8Array(32).fill(100)), new Uint8Array(32));
-  assert.deepEqual([await me.isKept(), await me.isKept(toBase58(winners[19]!.player as ContractAddress))], [false, true]);
+  assert.deepEqual([await me.winsOf(), await me.winsOf(toBase58(winners[19]!.player as ContractAddress))], [0, 1]);
   winners[19] = { player: new Uint8Array(32).fill(99), wins: 2n };
-  assert.equal(await me.isKept(), true);
+  assert.equal(await me.winsOf(), 2);
 });
 
 test("the page's rules are the contract's", () => {

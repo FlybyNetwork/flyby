@@ -324,19 +324,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "engulf"
-version = "0.1.0"
-dependencies = [
- "engulf",
- "flyby-engine",
- "flyby-port",
- "flyby-tasks",
- "flyby-token",
- "thruput-erc20-if",
- "thruput-sdk",
-]
-
-[[package]]
 name = "escape-bytes"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -599,6 +586,19 @@ dependencies = [
  "flyby-port",
  "flyby-tasks",
  "oracle",
+ "thruput-sdk",
+]
+
+[[package]]
+name = "outgrow"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "flyby-tasks",
+ "flyby-token",
+ "outgrow",
+ "thruput-erc20-if",
  "thruput-sdk",
 ]
 

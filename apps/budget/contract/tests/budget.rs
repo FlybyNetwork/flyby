@@ -9,6 +9,7 @@ const OWNER: StellarAddress = StellarAddress::Account([2; 32]);
 /// Deliveries number everything that arrives, so the budget is the second.
 const ID: u64 = 2;
 const PER_MINUTE: i128 = 600;
+const TOTAL: i128 = 2000;
 const MINUTE: u64 = 60_000;
 const ENDS: u64 = 3 * MINUTE;
 const WAIT_MS: u64 = WAIT / 1_000_000;
@@ -106,7 +107,7 @@ impl World {
         per_minute: i128,
         time_ms: u64,
     ) -> TransactResult {
-        self.receive_for("shop", arrival, app, per_minute, time_ms)
+        self.receive_for("shop", arrival, app, per_minute, time_ms, TOTAL)
     }
 
     fn receive_for(
@@ -116,6 +117,7 @@ impl World {
         app: StellarAddress,
         per_minute: i128,
         time_ms: u64,
+        total: i128,
     ) -> TransactResult {
         self.run("operator", move || {
             let data = [
@@ -124,6 +126,7 @@ impl World {
                 who(to).as_slice(),
                 &per_minute.to_be_bytes(),
                 &(time_ms / 1000).to_be_bytes(),
+                &total.to_be_bytes(),
                 OWNER.to_stellar().as_slice(),
             ]
             .concat();
@@ -223,7 +226,7 @@ fn only_the_program_spends_and_only_from_its_budget() {
 fn each_budget_pays_only_whom_its_owner_named() {
     let w = World::new();
     let next = ID + 1;
-    w.receive_for("another", next, HOME, PER_MINUTE, ENDS)
+    w.receive_for("another", next, HOME, PER_MINUTE, ENDS, TOTAL)
         .assert_success();
     w.at(3);
     let fund = w.run("owner", move || budgets().fund(next, 100));
@@ -354,6 +357,81 @@ fn only_the_one_who_opened_it_starts_its_time() {
 }
 
 #[test]
+fn nobody_puts_in_more_than_the_owner_signed() {
+    let w = World::new();
+    w.run("operator", || port().credit(ID + 1, &XLM, &who("shop"), 5))
+        .assert_success();
+    w.at(10);
+    w.run("shop", || token().adjust_allowance(&who("budgets"), 5))
+        .assert_success();
+    w.at(11);
+    fails(w.fund(TOTAL - 1000 + 1), BudgetError::TooMuch);
+    w.fund(TOTAL - 1000 - 1).assert_success();
+    w.at(12);
+    let add = |amount| w.run("shop", move || budgets().fund(ID, amount));
+    fails(add(2), BudgetError::TooMuch);
+    add(1).assert_success();
+    w.at(13);
+    // What was spent makes no room.
+    w.pay(PER_MINUTE).assert_success();
+    w.at(14);
+    fails(add(1), BudgetError::TooMuch);
+    fails(w.fund(1), BudgetError::TooMuch);
+    let budget = w.budget();
+    assert_eq!(
+        (budget.left, budget.spent, w.balance("budgets")),
+        (TOTAL - PER_MINUTE, PER_MINUTE, TOTAL - PER_MINUTE)
+    );
+}
+
+/// What the contract on Stellar takes for the most: see `most` there.
+#[test]
+fn a_program_that_spends_as_fast_as_it_can_stays_within_what_stellar_allows() {
+    let w = World::new();
+    let next = ID + 1;
+    w.receive_for("shop", next, HOME, PER_MINUTE, ENDS, 3000)
+        .assert_success();
+    w.at(3);
+    w.run("owner", move || budgets().fund(next, 3000))
+        .assert_success();
+    let pay = |amount| w.run("agent", move || budgets().pay(next, amount, 1));
+    w.at(4);
+    pay(PER_MINUTE).assert_success();
+    // 7 come back in 700 ms, and not a millisecond sooner.
+    let mut at = 4;
+    while at + 700 < 3 + ENDS {
+        w.at(at + 699);
+        fails(pay(7), BudgetError::TooFast);
+        at += 700;
+        w.at(at);
+        pay(7).assert_success();
+    }
+    let budget = w.run("operator", move || budgets().budget(next));
+    let spent = budget.assert_return_as::<Option<Budget>>().unwrap().spent;
+    let most = PER_MINUTE * (60 + i128::from(ENDS / 1000)) / 60;
+    assert!(spent <= most && spent > most - 10, "{spent} of {most}");
+}
+
+#[test]
+fn terms_without_a_total_are_refused() {
+    let w = World::new();
+    let received = w.run("operator", || {
+        let data = [
+            who("owner").as_slice(),
+            who("agent").as_slice(),
+            who("shop").as_slice(),
+            &PER_MINUTE.to_be_bytes(),
+            &60_u64.to_be_bytes(),
+            OWNER.to_stellar().as_slice(),
+        ]
+        .concat();
+        let (key, state) = (bytes(&[0; 8]), bytes(&[]));
+        port().receive(ID + 1, &who("budgets"), &HOME, key, state, bytes(&data))
+    });
+    fails(received, BudgetError::BadTerms);
+}
+
+#[test]
 fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
     let w = World::new();
     let next = ID + 1;
@@ -425,11 +503,16 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.receive(next, HOME, MOST + 1, time), BudgetError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), BudgetError::BadTerms);
     // What it paid here would belong to no budget.
-    let itself = w.receive_for("budgets", next, HOME, 1, time);
+    let itself = w.receive_for("budgets", next, HOME, 1, time, TOTAL);
     fails(itself, BudgetError::BadTerms);
-    for amount in [0, -1, MOST, MOST + 1] {
+    for total in [0, -1, MOST + 1] {
+        let odd = w.receive_for("shop", next, HOME, 1, time, total);
+        fails(odd, BudgetError::BadTerms);
+    }
+    for amount in [0, -1, MOST + 1] {
         fails(w.fund(amount), BudgetError::BadAmount);
     }
+    fails(w.fund(MOST), BudgetError::TooMuch);
     let tick = || FlybyTickClient::new(&who("budgets")).flyby_tick(ID);
     fails(w.run("agent", tick), BudgetError::NotAllowed);
     let forged = move || {

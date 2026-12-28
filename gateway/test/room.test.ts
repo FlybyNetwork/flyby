@@ -11,11 +11,11 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, openFlyby, readOptions } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
-import { startHost as startEngulf } from "../../apps/engulf/host/host.ts";
-import { Engulf } from "../../apps/engulf/src/engulf.ts";
-import { best, Cell } from "../../apps/engulf/src/game.ts";
-import { readRounds } from "../../apps/engulf/src/rounds.ts";
-import { STAKE, STILL } from "../../apps/engulf/src/rules.ts";
+import { startHost as startOutgrow } from "../../apps/outgrow/host/host.ts";
+import { Outgrow } from "../../apps/outgrow/src/outgrow.ts";
+import { best, Cell } from "../../apps/outgrow/src/game.ts";
+import { readRounds } from "../../apps/outgrow/src/rounds.ts";
+import { STAKE, STILL } from "../../apps/outgrow/src/rules.ts";
 import { closeRoom, type Room } from "../../apps/room.ts";
 import { startHost as startHoldfast } from "../../apps/holdfast/host/host.ts";
 
@@ -43,33 +43,33 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast]] as const) {
+for (const [name, start] of [["Outgrow", startOutgrow], ["Holdfast", startHoldfast]] as const) {
   test(`${name} opens its room once`, async () => {
     const file = join(dir, `${name}.json`);
     const once = async () => {
       const told: unknown[] = [];
-      const { app, home, bots, stop } = await start(flyby, file, ({ kind }) => told.push(kind));
+      const { stop, ...game } = await start(flyby, file, ({ kind }) => told.push(kind));
       await stop();
-      return { app, home, bots, told };
+      return { ...game, told };
     };
     const first = await once();
-    // Engulf's computers have money of their own, and its rounds a contract on Stellar.
-    const [own, more, kept] = name === "Engulf" ? [["deployed"], ["stocked"], ["pocketed", "rounds"]] : [[], [], []];
+    // Outgrow's computers have money of their own, and its rounds a contract on Stellar.
+    const [own, more, kept] = name === "Outgrow" ? [["deployed"], ["stocked"], ["pocketed", "rounds"]] : [[], [], ["since"]];
     assert.deepEqual(first.told, ["deployed", ...own, "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
     assert.deepEqual(Object.keys(saved).sort(), ["app", ...kept, "bots", "engine", "funded", "hash", "home", "stellar"].sort());
     assert.deepEqual(await once(), { ...first, told: [] });
-    // Holdfast goes to a new arena if this differs, so what only Engulf's page needs must not be in it.
+    // Holdfast goes to a new arena if this differs, so what only Outgrow's page needs must not be in it.
     const sum = createHash("sha256");
-    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/engulf.rv32a", "stellar/flyby_standings.wasm", "stellar/flyby_engulf.wasm"])
+    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/outgrow.rv32a", "stellar/flyby_standings.wasm", "stellar/flyby_outgrow.wasm"])
       sum.update(readFileSync(new URL(`../../contracts/${its}`, import.meta.url)));
     assert.equal(saved.hash, sum.digest("hex"));
   });
 }
 
-test("Stellar has each round of Engulf once it is over, its numbers add up, and a bot that wins one gets no place in the standings", async () => {
-  const { app, home, rounds, bots } = JSON.parse(readFileSync(join(dir, "Engulf.json"), "utf8"));
+test("Stellar has each round of Outgrow once it is over, its numbers add up, and a bot that wins one gets no place in the standings", async () => {
+  const { app, home, rounds, bots } = JSON.parse(readFileSync(join(dir, "Outgrow.json"), "utf8"));
   const read = () => readRounds(flyby.status.network, rounds);
   assert.deepEqual(await read(), []);
   const person = new Cell(flyby, app, new Uint8Array(32).fill(5)), bot = new Cell(flyby, app, Buffer.from(bots[0], "hex"));
@@ -86,7 +86,7 @@ test("Stellar has each round of Engulf once it is over, its numbers add up, and 
     const life = n + 1;
     await cell.enter(0);
     // Whoever wants out before the first step has been in no round.
-    await until("nobody came in", async () => (await Engulf.v0_1.sitters.view(at)).value[0]?.is_in);
+    await until("nobody came in", async () => (await Outgrow.v0_1.sitters.view(at)).value[0]?.is_in);
     await cell.steer({ seat: 0, life }, 1, { ...STILL, leaves: true });
     // Nobody else is there, so the round is over with that.
     await until(`round ${life} is not on Stellar`, async () => (await read())[0]?.number === life);
@@ -102,21 +102,21 @@ test("Stellar has each round of Engulf once it is over, its numbers add up, and 
 });
 
 test("a host that starts while the room is on its way home opens it again, if the session goes on", async () => {
-  const file = join(dir, "Engulf.json"), told: unknown[] = [];
+  const file = join(dir, "Outgrow.json"), told: unknown[] = [];
   assert.ok(await closeRoom(flyby, JSON.parse(readFileSync(file, "utf8")) as Room));
-  const { app, stop } = await startEngulf(flyby, file, ({ kind }) => told.push(kind));
+  const { app, stop } = await startOutgrow(flyby, file, ({ kind }) => told.push(kind));
   stop();
   assert.deepEqual(told, ["opened"]);
   const cell = new Cell(flyby, app, new Uint8Array(32).fill(6));
   await assert.rejects(cell.enter(0), (e: Error) => e.message !== "WrongRoom");
 });
 
-test("Engulf's room goes home from a session that closes, and nobody gets into it any more", async () => {
+test("Outgrow's room goes home from a session that closes, and nobody gets into it any more", async () => {
   await close();
   await open("--closing");
   const once = async () => {
     const told: unknown[] = [];
-    const { app, stop } = await startEngulf(flyby, join(dir, "Engulf.json"), ({ kind }) => told.push(kind));
+    const { app, stop } = await startOutgrow(flyby, join(dir, "Outgrow.json"), ({ kind }) => told.push(kind));
     stop();
     return { app, told };
   };

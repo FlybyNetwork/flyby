@@ -767,7 +767,8 @@ describe("what stands between a sound and the ears", () => {
     let most = 0,
       worst = 0,
       total = 0;
-    const frames = 600;
+    const frames = 600,
+      used = process.cpuUsage();
     for (let f = 0; f < frames; f++) {
       const t = f / 60,
         ear: V3 = [Math.sin(t) * 30, 1.6, t * 4];
@@ -790,7 +791,9 @@ describe("what stands between a sound and the ears", () => {
     console.log(
       `occlusion and surroundings, 16 players firing every frame, 12,600 boxes: ${((total / frames) * 1000).toFixed(0)} µs a frame on average, ${(worst * 1000).toFixed(0)} µs at worst, ${most} rays a frame`,
     );
-    expect(total / frames, "milliseconds a frame").toBeLessThan(1);
+    // Its own time on the processor: by the clock, a busy computer's other programs count too.
+    const { user, system } = process.cpuUsage(used);
+    expect((user + system) / 1000 / frames, "milliseconds a frame").toBeLessThan(1);
   });
 
   it("hears every new sound in a frame by its own place past the guess budget: 20 in the open clear, 20 past a 4 m hill as the land", () => {

@@ -247,7 +247,7 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   #pair { display: none; }
   #last { grid-area: last; }
   #stats { grid-area: stats; justify-self: end; margin: 0; gap: 0.9rem; }
-  #purse { grid-area: purse; justify-content: space-between; }
+  #purse { grid-area: purse; flex-wrap: wrap; justify-content: space-between; row-gap: 0.35rem; }
   #have { gap: 1.25rem; text-align: left; }
   #have div { display: flex; flex-direction: row-reverse; gap: 0.35rem; align-items: baseline; }
   header dd { font-size: 0.75rem; }

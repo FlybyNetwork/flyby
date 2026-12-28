@@ -8,6 +8,7 @@ import { loadIsland } from "./world/land.ts";
 import * as THREE from "three/webgpu";
 import { autoDue, loadedFrom, visitTier, type SettingsStore } from "./core/settings.ts";
 import { lockPointer } from "./play/mouseLook.ts";
+import { noGpuPanel } from "./play/noGpuPanel.ts";
 import { CASCADE_ONLY, Engine, followWaterline } from "./render/engine.ts";
 import { frameClock } from "./render/noise.ts";
 import { loadGroundTextures } from "./render/ground.ts";
@@ -18,7 +19,8 @@ import { surfaceMaterial } from "./render/materials.ts";
 import { boxGeo } from "./world/geo.ts";
 import { castStatic, mergeStatic } from "./world/merge.ts";
 import { areaOver, hiddenFrom, skipInside, viewStretch } from "./world/unseen.ts";
-import { lobbySearch, type Door } from "./play/frontDoor.ts";
+import { gameName, type Door } from "./play/frontDoor.ts";
+import { visit } from "./play/visit.ts";
 import { fetchMatchEarly, playMode, type Play } from "./play/playMode.ts";
 import { cameBackTo, showFinished } from "./play/finishedMatch.ts";
 import { loadingTips, TIP_MS, tipAt } from "./play/loadingTips.ts";
@@ -26,7 +28,7 @@ import { bakeIn, saltSets } from "./render/saltline/bake.ts";
 import { createYards } from "./play/dockYard.ts";
 import { TOWER, codeYardBoxes, dockBodyOnly, dockBoxes } from "./sim/dock.ts";
 import { updatedSinceLoad } from "./errors.ts";
-import { guarded, reloadButton, sayReload, showLoadFailed, showStopped } from "./loadFailed.ts";
+import { guarded, sayReload, showLoadFailed, showStopped } from "./loadFailed.ts";
 import { onPackBytes, onPackSpans, packsReady, servePacks, unpackIn } from "./core/packs.ts";
 import { dropHung, fetchAgain, onArrival } from "./core/download.ts";
 import { live } from "./core/live.ts";
@@ -48,7 +50,6 @@ import {
   fellToWebGL,
   nextFrame,
   noGpuLine,
-  noGpuScreen,
   pageShown,
   startGpu,
   tellLost,
@@ -80,12 +81,7 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
   servePacks(slimPin, dropHung(net), fetchAgain(net));
   onPackSpans(loadSpan);
   unpackIn(() => new Worker(new URL("./core/packWorker.ts", import.meta.url), { type: "module" }));
-  // The front door is drawn already by main.ts: play loads behind it at the play page's address, and its button goes in
-  // once play is ready.
-  if (door) history.replaceState(history.state, "", lobbySearch(location.search));
-  if (!/[?&]online=/.test(location.search))
-    history.replaceState(null, "", `${location.pathname}${location.search}&online=flyby`);
-  const one = new URLSearchParams(location.search);
+  // The front door is drawn already by main.ts: play loads behind it, and its button goes in once play is ready.
   // The packs unpack beside the start of the graphics and the world setup, and what the match reads besides follows on the
   // same line. A failure is reported where play asks for them.
   if (navigator.gpu) void packsReady().then(fetchMatchEarly, () => {});
@@ -114,10 +110,10 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
   // Auto: a card not yet scored is drawn at medium behind the loading screen and scored before play; not where ?preset=
   // sets what is drawn. Numbered, so that a card scored by an older check is scored again.
   const card = `2 ${gpu.name}`;
-  const auto = autoDue(settings.value.video, card) && !one.has("preset");
+  const auto = autoDue(settings.value.video, card) && !visit().preset;
   let score = auto && !gpu.fallback;
   if (score) settings.showTier("medium", true);
-  visitTier(settings, location.search);
+  visitTier(settings, visit().preset);
   let loadedWith = loadedFrom(settings.value);
   // What is being got ready, on the loading screen; the wait lets the screen show it before the work blocks.
   const bootEl = document.getElementById("boot");
@@ -361,10 +357,10 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
     door.ready();
     progress = new LoadProgress(phases.slice(gate), "soldier and guns", 0, performance.now());
     progress.bytes(packs.got, packs.total, packs.firstAt, performance.now());
-    entered = door.entered.then(async (search) => {
+    entered = door.entered.then(async () => {
       // What was built at load from a setting changed at the door, or a newer release than this page: play is loaded afresh.
       if (loadedFrom(settings.value) !== loadedWith || (await updatedSinceLoad())) {
-        location.replace(search);
+        location.reload();
         return new Promise(() => {});
       }
       if (gone() || quit.signal.aborted) return;
@@ -648,31 +644,10 @@ function noWebGPU(door: Door | null, no: NoGpu): void {
   const el = document.getElementById("boot");
   if (!el) return;
   el.classList.remove("done");
-  const box = document.createElement("div"),
-    title = document.createElement("h1"),
-    step = document.createElement("p");
-  box.className = "hf-nogpu";
-  const screen = noGpuScreen(no, browserHere()),
-    code = document.createElement("p");
-  title.textContent = screen.title;
-  step.textContent = screen.step;
-  code.textContent = screen.code;
-  code.className = "hf-nogpu-code";
-  // A page not opened securely comes back the same: its words say what to open instead.
-  const again =
-    no.why === "insecure"
-      ? null
-      : reloadButton("Reload", (why) => {
-          step.textContent = why;
-        });
-  const about = document.createElement("p"),
-    link = document.createElement("a");
-  link.href = "/about/";
-  link.textContent = "See how it works";
-  link.style.color = "#f4c95d";
-  about.append(link, " meanwhile.");
-  box.append(title, step, ...(again ? [again] : []), code, about);
-  el.replaceChildren(box);
+  const top = document.createElement("b");
+  top.className = "hf-name";
+  top.append(gameName());
+  el.replaceChildren(top, noGpuPanel(no));
   console.error(noGpuLine(no));
   loadBar?.stop();
   endLoad("failed");

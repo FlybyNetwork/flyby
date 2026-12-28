@@ -6,16 +6,16 @@
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
-# With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
+# With COUNCIL=2 in front, its first start makes a council of two, which runs beside it. Leave it out once a member was dropped.
 name: flyby-live
 x-names: &names
   VITE_FLYBY: https://flyby.network
   VITE_TAPLINE: https://tapline.trade
   WWW_FLYBY: https://www.flyby.network
   WWW_TAPLINE: https://www.tapline.trade
-  # Its name before.
+  # Outgrow's name before.
   WWW_ENGULF: https://engulf.flyby.network
-  VITE_ENGULF: https://outgrow.flyby.network
+  VITE_OUTGROW: https://outgrow.flyby.network
   VITE_EXCHANGE: https://exchange.flyby.network
   VITE_DICE: https://dice.flyby.network
   VITE_AUCTION: https://auction.flyby.network
@@ -48,7 +48,7 @@ services:
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
-      - engulf:/flyby/apps/engulf/data
+      - outgrow:/flyby/apps/outgrow/data
       - exchange:/flyby/apps/exchange/data
       - dice:/flyby/apps/dice/data
       - auction:/flyby/apps/auction/data
@@ -80,7 +80,7 @@ networks:
 volumes:
   session:
   tapline:
-  engulf:
+  outgrow:
   exchange:
   dice:
   auction:

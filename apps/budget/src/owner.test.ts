@@ -12,7 +12,7 @@ const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrK
 const place = `budget-open-${home}-1`;
 const mine = `-${toBase58(address(2))}`;
 
-const limits = { perMinute: 5n, time: 40, to: address(6) };
+const limits = { perMinute: 5n, time: 40, total: 9n, to: address(6) };
 
 /** Budgets that are over on the session, by their number there. */
 let ended: bigint[] = [];
@@ -45,9 +45,9 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   const [{ source, args }] = asked as [(typeof asked)[0]];
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
-  assert.deepEqual(args.slice(3, 5), [5n, 40n]);
+  assert.deepEqual(args.slice(3, 6), [5n, 40n, 9n]);
   const bytes = (i: number) => Uint8Array.from(args[i] as Uint8Array);
-  assert.deepEqual([bytes(2), bytes(5)], [address(6), address(2)], "it pays only the shop, and only this player's money starts it");
+  assert.deepEqual([bytes(2), bytes(6)], [address(6), address(2)], "it pays only the shop, and only this player's money starts it");
   // Stellar was not asked to open that one, so the program that is ready stays.
   await assert.rejects(me.open(who, limits), /far enough/);
   assert.deepEqual(asked[1]!.args[1], args[1]);
@@ -55,22 +55,20 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   assert.deepEqual(Uint8Array.from(asked[2]!.args[1] as Uint8Array), address(5), "a program that runs elsewhere signs with its own key");
 });
 
-test("each player has a budget and a shop of their own, and what is from before there was a sign-in goes on", async () => {
+test("each player has a budget of their own, and what is from before there was a sign-in goes on", async () => {
   localStorage.setItem(`${place}-another`, "theirs");
   localStorage.setItem(place, JSON.stringify({ id: "1", session: "2", key: [7] }));
-  localStorage.setItem("budget-key-shop", "[8]");
   const { me, asked } = owner();
   const account = Keypair.random().publicKey();
   const who: SignedIn = { address: account, how: "wallet", signer: async () => signer(account) };
   assert.deepEqual(me.place, { id: 1n, session: 2n, key: Uint8Array.of(7), owner: undefined });
-  assert.deepEqual(me.shopKey, Uint8Array.of(8));
   await assert.rejects(me.end(who), /far enough/);
   localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", key: [7], owner: account }));
   await assert.rejects(me.end(who), /far enough/);
   assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);
-  assert.deepEqual([place, "budget-key-shop"].map((key) => localStorage.getItem(key)), [null, null]);
+  assert.equal(localStorage.getItem(place), null);
   assert.equal(localStorage.getItem(`${place}-another`), "theirs");
 });
 
@@ -183,12 +181,13 @@ function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uin
     let retval = number;
     if (args.length > 2) asked.push({ args: args.map((arg) => scValToNative(arg)) });
     else {
-      const [, agent, to, , , from] = asked.at(-1)!.args as Uint8Array[];
+      const [, agent, to, , , , from] = asked.at(-1)!.args as Uint8Array[];
       await meanwhile(agent!);
       const bytes = (it: Uint8Array) => nativeToScVal(Buffer.from(it), { type: "bytes" });
       retval = map({
         agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(1, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
         per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
+        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }), broke: nativeToScVal(false),
       });
     }
     return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder().setReadWrite([written]), result: { auth: [], retval } };

@@ -1,5 +1,5 @@
 /** What each of our apps has its contracts in, at its own address. The others have `app.json`. */
-export const FILES: Record<string, string[]> = { tapline: ["market.json", "market-xlm.json"], exchange: ["market.json"], engulf: ["game.json"], holdfast: ["game.json"] };
+export const FILES: Record<string, string[]> = { tapline: ["market.json", "market-xlm.json"], exchange: ["market.json"], outgrow: ["game.json"], holdfast: ["game.json"] };
 
 /** Tells which app each contract on Stellar belongs to, as soon as that app says so itself. One that doesn't answer is left out. */
 export async function homes(apps: Record<string, string>, hub: string, found: (address: string, app: string) => void) {

@@ -803,13 +803,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flyby-engulf"
-version = "0.1.0"
-dependencies = [
- "soroban-sdk",
-]
-
-[[package]]
 name = "flyby-exchange"
 version = "0.1.0"
 dependencies = [
@@ -842,6 +835,13 @@ dependencies = [
  "ed25519-dalek",
  "flyby-hub",
  "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "flyby-outgrow"
+version = "0.1.0"
+dependencies = [
  "soroban-sdk",
 ]
 
