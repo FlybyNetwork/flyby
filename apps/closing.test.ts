@@ -26,13 +26,15 @@ test("a session that stops answering is said on top of the page until it is back
   mock.timers.enable({ apis: ["setTimeout"] });
   let bar: { textContent: string } | undefined;
   let status: object | undefined = {};
+  let offline = () => {};
   Object.assign(globalThis, {
+    addEventListener: (_: "offline", heard: typeof offline) => (offline = heard),
     document: {
       createElement: () => ({ textContent: "", style: {}, setAttribute() {}, remove() { bar = undefined; } }),
       body: { prepend: (made: typeof bar) => (bar = made) },
     },
   });
-  mock.method(globalThis, "fetch", async () => {
+  const fetches = mock.method(globalThis, "fetch", async () => {
     if (!status) throw new TypeError("Failed to fetch");
     return { json: async () => status };
   });
@@ -41,7 +43,8 @@ test("a session that stops answering is said on top of the page until it is back
     await new Promise(setImmediate);
     return bar?.textContent;
   };
-  whenClosing({ url: "" });
+  const heard: boolean[] = [];
+  whenClosing({ url: "" }, (isOpen) => heard.push(isOpen));
   assert.equal(await after(0), undefined);
   status = undefined;
   assert.equal(await after(60_000), undefined);
@@ -50,4 +53,19 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(await after(5000), undefined);
   status = { closing: true };
   assert.match((await after(60_000))!, /takes no more deposits.*can't be paid out later/);
+  status = { full: true };
+  await after(60_000);
+  assert.deepEqual(heard, [true, true, false, false], "no answer says nothing");
+  // One who goes offline is told in seconds, and it is still looked at once each time.
+  status = {};
+  assert.equal(await after(60_000), undefined);
+  status = undefined;
+  offline();
+  assert.equal(await after(0), undefined);
+  const asked = fetches.mock.callCount();
+  assert.match((await after(5000))!, /isn't answering/);
+  status = {};
+  assert.equal(await after(5000), undefined);
+  await after(55_000);
+  assert.equal(fetches.mock.callCount(), asked + 2);
 });

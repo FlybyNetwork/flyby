@@ -6,7 +6,7 @@
 //! the engine runs the second again in the next. The best players are
 //! committed to Stellar after every round.
 //!
-//! Its Stellar half is the one Overgrow has: a room that keeps the best players.
+//! Its Stellar half is `stellar/standings`: a room that keeps the best players.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;

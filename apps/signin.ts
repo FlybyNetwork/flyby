@@ -143,7 +143,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   const list = el("div", { className: "sign-list", role: "list", ariaLabel: "Wallets" });
   const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => { if (!isIn) show(first, ways[0]!.button); } });
   const first = el("div", { className: "sign-view" },
-    el("h2", { id: "sign-title" }, "Sign up or log in to get started"), ...(line ? [el("p", { className: "sign-line" }, line)] : []),
+    el("h2", {}, "Sign up or log in to get started"), ...(line ? [el("p", { className: "sign-line" }, line)] : []),
     el("div", { className: "sign-ways" }, ...ways.map(({ button }) => button)));
   const second = el("div", { className: "sign-view" },
     el("h2", {}, back, "Connect Wallet"), el("p", { className: "sign-line" }, "Pick yours. It only tells us your address."), list);
@@ -151,13 +151,13 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   const dialog: HTMLDialogElement = el("dialog", { id: "sign" },
     el("div", { className: "sign-box" }, views, fine,
       el("button", { type: "button", className: "sign-round sign-close", ariaLabel: "Close", innerHTML: CROSS, onclick: () => dialog.close() })));
-  dialog.setAttribute("aria-labelledby", "sign-title");
 
   function show(view: HTMLElement, focus?: HTMLElement) {
     begin();
     busy();
     say("");
     for (const one of views.children) (one as HTMLElement).inert = one !== view;
+    dialog.ariaLabel = view.querySelector("h2")?.textContent ?? null;
     focus?.focus();
   }
 
@@ -238,7 +238,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     if (isBusy || isIn) return;
     show(second, back);
     const until = asked.signal;
-    list.replaceChildren(el("p", {}, "Looking for your wallets"));
+    list.replaceChildren(el("p", { role: "listitem" }, "Looking for your wallets"));
     try {
       const wallets = await listWallets();
       if (until.aborted) return;

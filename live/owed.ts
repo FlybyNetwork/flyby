@@ -8,6 +8,7 @@ import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 import { auction, Auction } from "../apps/auction/src/auction.ts";
 import { budget, Budgets } from "../apps/budget/src/budget.ts";
 import { coinflip, Coinflip } from "../apps/coinflip/src/coinflip.ts";
+import { Engulf } from "../apps/engulf/src/engulf.ts";
 import { exchange, Exchange } from "../apps/exchange/src/exchange.ts";
 import { past } from "../apps/past.ts";
 import { due as wonOf } from "../apps/predict/src/player.ts";
@@ -155,6 +156,11 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
     };
   },
 
+  async engulf(address) {
+    const books = Engulf.v0_1.books.viewRequest({ address, args: undefined });
+    return { parts: [{ ask: books, owes: ({ arena, dots, waiting, owed }) => lumens(arena + dots + waiting + owed), stays: true }] };
+  },
+
   async tapline(address) {
     const [taps, settled, opened, closed] = await Promise.all(["TapEvent", "SettleEvent", "OpenEvent", "CloseEvent"].map((name) => all(address, name, tapline.v0_1[name as "TapEvent"])));
     const key = (e: any) => `${e.column} ${e.row} ${toBase58(e.player)}`;
@@ -217,7 +223,7 @@ async function check(name: string, address: ContractAddress) {
 }
 
 const { VITE_TAPLINE } = process.env;
-const files = { exchange: ["market"], auction: ["app"], predict: ["app"], budget: ["app"], stream: ["app"], roulette: ["app"], coinflip: ["app"], tapline: ["market", "market-xlm"] };
+const files = { exchange: ["market"], auction: ["app"], predict: ["app"], budget: ["app"], stream: ["app"], roulette: ["app"], coinflip: ["app"], engulf: ["game"], tapline: ["market", "market-xlm"] };
 const asked = process.argv.slice(2).map((one) => one.split("=") as [string, string]);
 if (!asked.length) {
   for (const [name, all] of Object.entries(files)) {

@@ -6,11 +6,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { clientOptions, deploy, engineAddress, type Flyby, lasting, openHub, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { sameCode } from "./saved.ts";
 
-const WASM = new URL("../contracts/stellar/flyby_overgrow.wasm", import.meta.url);
+const WASM = new URL("../contracts/stellar/flyby_standings.wasm", import.meta.url);
 
 export interface Room {
   stellar: string;
@@ -64,7 +64,16 @@ export async function openRoom(
   // Looked at on every start: if the session was silent for an hour, the room may have been taken home.
   const home = new Standings({ ...options, contractId: saved.home });
   const engine_app = Buffer.from(engineAddress(saved.app));
-  const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
+  const look = () => openHub(network, hub, owner).record({ app: saved.home!, key: Buffer.from("room") });
+  let record = await look();
+  // It is home already or on its way, and nobody could play for long.
+  if (flyby.status.closing && (!record.result || record.result.rollback_from)) return { home: saved.home, app: saved.app, code: saved.hash };
+  // It was asked back, and the session lets it go any moment. Until then no other can be opened.
+  for (let i = 0; record.result?.rollback_from; i++) {
+    if (i > 60) throw new Error("The room is still on its way home");
+    await sleep(2000);
+    record = await look();
+  }
   const delegation =
     record.result?.delegation ??
     (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
@@ -75,4 +84,13 @@ export async function openRoom(
   }
   if (!record.result) report({ kind: "opened", delegation: Number(delegation) });
   return { home: saved.home, app: saved.app, code: saved.hash };
+}
+
+/** Asks for the room back from a session that is about to end. Tells whether it still had to be asked. */
+export async function closeRoom({ status: { network, hub } }: Pick<Flyby, "status">, { stellar, home }: Room) {
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(stellar, "hex"));
+  const { result: record } = await openHub(network, hub, owner).record({ app: home!, key: Buffer.from("room") });
+  if (!record || record.rollback_from) return false;
+  await (await new Standings({ ...clientOptions(network, owner), contractId: home! }).close()).signAndSend();
+  return true;
 }
