@@ -103,7 +103,8 @@ wallet prompt:
 | Dice | Bank your pot before you roll a one | A roll takes a few blocks and no wallet prompt |
 
 [Which template fits, and when not to use it](https://flyby.network/docs/templates/#fit). [What it costs](https://flyby.network/docs/project/#costs): on testnet
-0.018 to 0.043 XLM to lock a record, and 0.0006 to 0.0075 for a commit, which the operator pays.
+[0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays. The first lock with new
+contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's.
 
 ## How it works
 

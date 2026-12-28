@@ -1,21 +1,26 @@
 What Stellar's testnet charged for transactions of ours, after its refund, in stroops. 10,000,000 are 1 XLM.
-Read from Horizon on 28 December 2026, 09:55 UTC, one by one:
+Read from Horizon on 28 December 2026, one by one, the four that start with 08817ffa, 22e208d6, d9e6b982 and 8b53d411 at 22:05 UTC and
+the rest at 09:55:
 
   curl -s https://horizon-testnet.stellar.org/transactions/<transaction> | grep fee_charged
 
   178,168  Lock a counter                                  9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e
   427,195  Lock another counter                            9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d
+  565,910  Lock a new contract's first counter             08817ffa6808a344c6a478c0c5dd1f5d1342f42ac6be407020eb22ba7d7a85a4
     6,401  Commit the prices                               375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b
     6,537  Commit Up or down's rounds                      782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f
     6,575  Commit Roulette's numbers                       88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e
     7,773  Commit Outgrow's room                           4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba
     9,709  Commit a counter, and call a contract           e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f
+   40,173  The same for another counter                    22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559
    11,837  Commit a Dice score, and offer it to the table  dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4
    21,425  Commit Coin flip's count                        5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f
    25,023  Commit Holdfast's winners                       d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8
    74,819  Commit Outgrow's room, another time             0a46d0bc3541b1b09d8c0597793ff17c6a04e91e720308c6d5eda7368540c6e7
     6,548  Ask for a release                               06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0
+    7,474  Ask for the release of another counter          d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d
    25,255  Release a counter                               2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af
+   32,798  Release another counter                         8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1
    11,301  Release a budget                                9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3
    11,302  Release a stream                                ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561
    11,250  Deposit 1,000 XLM                               20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a
@@ -24,3 +29,23 @@ Read from Horizon on 28 December 2026, 09:55 UTC, one by one:
 
 Storage rent is in these. The same record can cost ten times as much at one commit as at another, as Outgrow's shows.
 These are single transactions, not an average. Mainnet's fees can differ.
+
+
+All transactions of the first two hours on our public session's two hubs, in XLM. "9 of 10" cost that or less, and the last column is
+the dearest one. The accounts of whoever sent them were charged this, for the records of all our apps and of a few tests:
+
+$ node evidence/fees.mjs 125
+2026-12-28T22:07:29.794Z, the last 125 minutes at https://session.flyby.network and https://session-us.flyby.network
+
+XLM                           many    least   middle  9 of 10     most
+Lock a record                  162  0.02670  0.02990  0.06257  2.74957  bb4ffc40db4bde4df4accca11c66aac281f4a0628fa72fb71d1632e055c5feae
+Commit                         625  0.00065  0.00069  0.00093  0.04200  57c48981554d201e12dbc3105ad6b2e06a99eb8ed4ccbeb078d072fba831c19a
+Commit, and call a contract     28  0.00097  0.00402  0.01086  0.02181  04e47cfd6af2df1248e44c1e46ea54b2fe1411aed58ae117ffcbd1614a772e34
+Ask for a release               23  0.00075  0.00075  0.00146  0.00146  bf6a43b513b433cf3f95474b0a024acf729e1035277b5ab54aefca963f7bd5bb
+Release                        145  0.00097  0.00161  0.00162  0.00329  0d62b422fb74c9c4ab21435e63cd40fc9b9066dbb873db66a1087f2bf59503cb
+Deposit                         26  0.00091  0.00113  0.01611  0.01624  2233a1ab7df19cd019c3942d079e0425986406aa4f158d132008ff903238ea2c
+Cash out                       142  0.00108  0.00114  0.01627  0.01673  531c793d02228c997cf8f333bbbe2ac9337d6c503e2ccfc984369049894a3fd2
+
+The dearest are rent. A lock keeps its contract, and the contract's code, on Stellar for 30 more days when they have less than half of
+that left. So the first lock after somebody puts new code there pays for the code: 2.75 XLM for our counter's, once. Every other lock
+cost 0.10 at most. The dearest commit was the first of Up or down's table, which had to be stored at its full length.

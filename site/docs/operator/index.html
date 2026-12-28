@@ -38,6 +38,7 @@
     <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays.</p>
     <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says so if it brings none, and once it runs low because that half is reached.</p>
     <p>With a small limit one address can empty the faucet: at 36,000 XLM in about half an hour, at 100,000 in an hour and a half. So give it room, or set no limit. Without one, an order brings up to 45,000 XLM in about a minute, as much as an address may take in 90 minutes.</p>
+    <p>For each new player of Dice the gateway asks Friendbot to make an account on Stellar. All these requests come from the gateway's address. If Friendbot refuses them, new players of Dice can't start until it takes them again.</p>
     <p>Commits and the faucet's orders share an account on Stellar. Stellar takes one transaction of an account at a time, so when two meet, one waits for the other: some seconds, or up to a minute if Stellar is too busy to take it.</p>
   </section>
   <section id="our-engine">
