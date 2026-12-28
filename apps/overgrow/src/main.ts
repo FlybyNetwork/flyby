@@ -4,6 +4,7 @@ import { toBase58 } from "@thruputchain/client";
 import { playerKeys } from "../../account.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { nameOf, nameTag } from "../../names.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import {
   BEAT_MS,
@@ -29,10 +30,8 @@ import { startSounds } from "./sounds.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const KEY = "overgrow-test-key";
-const FIRST = ["Bold", "Cold", "Dark", "Far", "Fast", "High", "Late", "Lone", "Low", "Odd", "Prime", "Quiet", "Sharp", "Still", "Thin", "Wide"];
 /** A press this long before the next seed is ready counts, and waits for it. */
 const EARLY_MS = 400;
-const LAST = ["Array", "Beacon", "Carrier", "Cipher", "Delta", "Lattice", "Mesh", "Node", "Orbit", "Phase", "Prism", "Pulse", "Relay", "Sector", "Vector", "Vertex"];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("garden");
@@ -92,12 +91,6 @@ let rankedAt = 0;
 
 const seatOf = (name?: string) => (name ? players.indexOf(name) : -1);
 
-function called(address: string): string {
-  // From the address alone, so everybody sees the same name and it never changes.
-  const [a, b, c] = engineAddress(address);
-  return `${FIRST[a! % 16]} ${LAST[b! % 16]} ${c! + 1}`;
-}
-
 /** Only what has changed: most of this is asked for in every frame. */
 function put(id: string, text: string) {
   if ($(id).textContent !== text) $(id).textContent = text;
@@ -122,13 +115,13 @@ function describe(cell: number) {
   if (pretending) return "Nobody is playing. Press Play to start a round.";
   const plant = board?.cells[cell];
   const holder = plant && players[plant - 1];
-  const held = !plant ? "empty" : !holder ? "held by someone who left" : holder === me?.name ? "yours" : called(holder);
+  const held = !plant ? "empty" : !holder ? "held by someone who left" : holder === me?.name ? "yours" : nameOf(holder);
   return `Row ${Math.floor(cell / SIDE) + 1}, column ${(cell % SIDE) + 1}: ${held}.`;
 }
 
 function person(address: string) {
   const name = document.createElement("span");
-  name.textContent = called(address);
+  name.append(nameTag(address));
   const tag = address === me?.name ? "you" : bots.includes(address) ? "bot" : "";
   if (tag) name.append(" ", Object.assign(document.createElement("small"), { textContent: tag }));
   return name;
@@ -190,7 +183,7 @@ function showHand(seat: number, step: number, isStill: boolean) {
   const place = held.filter((other) => other > mine).length + 1;
   const [th, count] = [["st", "nd", "rd"][place - 1] ?? "th", players.filter(Boolean).length];
   const by = first === undefined ? undefined : players[first];
-  put("share", !isOver ? percent(mine) : won ? "You won" : first === undefined ? "A draw" : by ? `${called(by)} won` : "Round over");
+  put("share", !isOver ? percent(mine) : won ? "You won" : first === undefined ? "A draw" : by ? `${nameOf(by)} won` : "Round over");
   put("place", !isOver
     ? count > 1 ? `of the board is yours, ${place}${th} of ${count}` : "of the board is yours"
     : won ? `with ${percent(mine)} of the board` : first === undefined ? "Two shared the lead, so nobody won" : `with ${percent(held[first]!)}. You came ${place}${th} with ${percent(mine)}`);

@@ -6,11 +6,11 @@ import { sessionClock } from "../../clock.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
+import { nameTag } from "../../names.ts";
 import { patient } from "../../patient.ts";
 import { ended, unsure } from "../../send.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { WalletError } from "../../wallet.ts";
 import { Bidder, LEAST, NAME, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
@@ -180,7 +180,7 @@ const COLUMNS = 10;
 /** A column for each bid, all alike while they are sealed. An opened one drops to its amount. */
 function columns() {
   const { bids, bid, secret, sale } = seen;
-  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { name: "You", isMine: true, amount: undefined }] : bids;
+  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { address: "", name: "You", isMine: true, amount: undefined }] : bids;
   const [turns, count] = [opened(), turned()];
   const best = phase() === "over" ? sale?.best?.amount : undefined;
   /** Of two alike, the first to be sealed counts as the higher. */
@@ -189,7 +189,7 @@ function columns() {
     .concat(all.filter((b) => !b.isMine && (b.amount === undefined || b.amount !== sale?.best?.amount))).slice(0, COLUMNS);
   while ($("bids").children.length > some.length) $("bids").lastChild!.remove();
   while ($("bids").children.length < some.length) $("bids").append(document.createElement("li"));
-  some.forEach(({ name, isMine, amount }, i) => {
+  some.forEach(({ address, name, isMine, amount }, i) => {
     const column = $("bids").children[i] as HTMLElement;
     const isShown = amount !== undefined && rank(amount) < count;
     const inside = isShown ? amount : isMine ? secret?.amount : undefined;
@@ -197,7 +197,9 @@ function columns() {
     column.style.setProperty("--amount", inside === undefined ? "1" : String(Number(inside) / Number(lot()!.top)));
     if (!column.firstChild) column.innerHTML = "<i><b></b></i><span></span>";
     column.querySelector("b")!.textContent = inside === undefined ? "?" : xlm(inside);
-    column.lastChild!.textContent = name;
+    const whose = column.lastChild as HTMLElement;
+    if (name) whose.textContent = name;
+    else if (whose.querySelector<HTMLElement>("button")?.dataset.player !== address) whose.replaceChildren(nameTag(address));
   });
 }
 
@@ -373,11 +375,7 @@ async function asSeller<T>(work: (seller: Owner) => Promise<T>) {
   await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
   const seller = await who.signer();
   say(`${who.how === "passkey" ? "Confirm it on your device" : "Approve it in your wallet"}. Stellar then takes about 10 seconds.`);
-  try {
-    return await work(seller);
-  } catch (e) {
-    throw e instanceof WalletError ? new Error("you did not approve it") : e;
-  }
+  return work(seller);
 }
 
 /** For who cannot see it on the screen. */

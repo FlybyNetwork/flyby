@@ -41,12 +41,12 @@
 <h2>SDK</h2>
 <h3><code>NotTaken</code></h3>
 <p>The call never ran.</p>
-<div class="wide" tabindex="0" role="region" aria-label="NotTaken errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>Too many calls from your network …</td><td>From <code>openFlyby</code>. The session is up, but your address is over its <a href="/docs/reference/limits/">share</a>. Wait a little</td></tr>
+<div class="wide" tabindex="0" role="region" aria-label="NotTaken errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>Too many calls from your network …</td><td>From <code>openFlyby</code>. The session is up, but your address is over its <a href="/docs/reference/limits/">limit</a>. Wait a little</td></tr>
 <tr><td>Nothing was sent: …</td><td>Read what follows: a value no call can have, or a session that didn't answer</td></tr>
 <tr><td>Too many faucet requests; try again later</td><td>You reached the hourly <a href="/docs/reference/limits/">limit</a></td></tr>
-<tr><td>The gateway turned the call away every time …</td><td>Your address is over its <a href="/docs/reference/limits/">share</a>. Wait a little and send it again</td></tr>
+<tr><td>The gateway turned the call away every time …</td><td>Your address is over its <a href="/docs/reference/limits/">limit</a>. Wait a little and send it again</td></tr>
 <tr><td>This account has too few session tokens …</td><td>Ask <code>flyby.faucet</code> for some. The engine wants all that a call may cost up front</td></tr>
-<tr><td>invalid transaction: …</td><td>The engine won't run it as it is. It may ask for too much gas, for example</td></tr>
+<tr><td>invalid transaction: …</td><td>The engine won't run it as it is, for example because it asks for too much gas</td></tr>
 <tr><td>The engine cannot run this contract: …</td><td>You deployed something that isn't a built contract, or is one for another engine</td></tr>
 <tr><td>It is too large for the gateway</td><td>The contract is over its <a href="/docs/reference/limits/">limit</a>, or the call over 1 MB</td></tr>
 </tbody></table></div>
@@ -57,8 +57,8 @@
 </tbody></table></div>
 <h3>Other errors</h3>
 <div class="wide" tabindex="0" role="region" aria-label="Other SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>
-<tr><td>The faucet refused: …</td><td>You asked for something wrong, or the session couldn't give it. The gateway's own words follow</td></tr>
-<tr><td>`kept` holds a different deposit …</td><td>Clear it after each deposit that is done</td></tr>
+<tr><td>The faucet refused: …</td><td>The gateway says why</td></tr>
+<tr><td>`kept` holds a different deposit …</td><td>Clear it once a deposit is done</td></tr>
 <tr><td>The hub cannot give back what is cashed out to it</td><td>Cash out to an account, not to the hub</td></tr>
 <tr><td>The session does not show block … yet</td><td>Reads are over two seconds behind. The session is overloaded or stopping</td></tr>
 </tbody></table></div>

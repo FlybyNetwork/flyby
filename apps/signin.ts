@@ -5,6 +5,7 @@ import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
@@ -64,10 +65,10 @@ const PATIENCE_MS = 10_000;
 const WANTED_MS = 30_000;
 
 const isTestnet = (net: StellarNetwork) => net.passphrase.startsWith("Test");
-const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is worth nothing.`;
+const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is test money.`;
 const WAYS = [
   { how: "wallet", label: "Connect Wallet", what: "Freighter, LOBSTR, xBull and others", now: "" },
-  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN. No app, no seed phrase", now: "Your device asks you to confirm" },
+  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN", now: "Your device asks you to confirm" },
   { how: "old", label: "Log In With Existing Passkey Wallet", what: "Made one before? Use it again", now: "Pick your passkey on your device" },
   { how: "test", label: "Use a Test Account", what: "This browser makes and keeps its key. For this private network only", now: "" },
 ] as const;
@@ -96,19 +97,19 @@ function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}
 function whyNoPasskey(net?: StellarNetwork) {
   if (net && !isTestnet(net)) return "Works on Stellar's test network only";
   if (/^[\d.]+$|:/.test(site())) return "Open this page by its name instead of its number: a passkey belongs to a name";
-  if (!("PublicKeyCredential" in window)) return "This browser cannot use passkeys. Try a newer one";
+  if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
 function whyNot(e: unknown, way: Way) {
-  if (e instanceof NoAccount) return "That passkey has no account on Stellar right now. Log in with it once more, and one is made.";
-  if (e instanceof NeedsMemo) return "Payments to that address need a memo, so what you win could not reach it. Use an account of your own, not an exchange's.";
+  if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
+  if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
-  if (e instanceof NoSession) return "The session does not answer right now. Try again in a moment.";
+  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
-    return way === "new" ? "Your device did not confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
+    return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
-  return way === "wallet" ? "The wallets did not load. Check your connection and try again." : "That did not work. Check your connection and try again.";
+  return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
 /** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
@@ -297,7 +298,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     /** In place of the ways to sign in. */
     put(view: HTMLElement) {
       views.append(view);
-      show(view, view.querySelector("h2") ?? undefined);
+      show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
     },
     /** Says what is wrong. Done once they want it tried again, or the browser is online again. */
     trouble: (text: string) => new Promise<void>((again) => {
@@ -313,12 +314,8 @@ const WIDE = 288;
 
 /** The address, and the way out. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
-  const copy = el("button", { type: "button", onclick: () => {
-    navigator.clipboard.writeText(address).then(() => {
-      copy.textContent = "Copied";
-      setTimeout(() => { copy.textContent = "Copy address"; }, 1500);
-    }, () => { copy.textContent = "Select it above to copy"; });
-  } }, "Copy address");
+  const name = nameField();
+  const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = stays();
     if (!left) return out();
@@ -331,7 +328,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const actions = el("div", {}, copy, look, leave);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
@@ -339,6 +336,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     actions.hidden = false;
     sure.hidden = true;
     look.hidden = !isPublic();
+    name.show();
     // Below the button, and on the page also where that is narrow.
     const { bottom, right } = button.getBoundingClientRect();
     const wide = document.documentElement.clientWidth;
@@ -359,8 +357,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   const { app, name, network, button } = options;
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
-  /** From the first question until they can play, or have closed the dialog. */
-  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask> } | undefined;
+  /** From the first question until they can play and were asked for a name, or have closed the dialog. */
+  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask>; isIn?: SignedIn } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
@@ -400,7 +398,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     const now = asking!;
     if (!enter(kept)) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return "This browser does not let the page remember you, and it has to for this account. Allow cookies and site data, then try again.";
+      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
@@ -411,7 +409,8 @@ export function startSignIn(options: SignInOptions): SignIn {
       return;
     }
     for (const tell of told) tell(who);
-    void settle(now, who!);
+    // Asked now, as they have a name of the usual kind before the money is there.
+    void settle(now, who!, offerName(() => now.dialog?.end()));
   }
 
   function begin(wanted?: string) {
@@ -429,12 +428,13 @@ export function startSignIn(options: SignInOptions): SignIn {
     return now.answer;
   }
 
-  /** What they wanted does not go on. The money does, if it is on its way. */
+  /** What they wanted goes on if they are in and only the name was left. If not, just the money does, if it is on its way. */
   function closed() {
     const now = asking;
     if (!now) return;
     asking = undefined;
     forget();
+    if (now.isIn) return now.done(now.isIn);
     now.fail(new NotSignedIn("The dialog was closed"));
     if (who) greet();
   }
@@ -474,8 +474,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     }
   }
 
-  /** Has the dialog show the money come, unless they have it, and then goes on with what they wanted. */
-  async function settle(now: NonNullable<typeof asking>, as: SignedIn) {
+  /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
+  async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
     const isOpen = () => asking === now;
     const arrival = await options.arrival?.();
     if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
@@ -497,16 +497,16 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It has not arrived yet." : "You are offline.");
+          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();
     }
     if (!isOpen()) return;
-    asking = undefined;
-    forget();
-    now.dialog?.end();
-    now.done(as);
+    now.isIn = as;
+    if (!now.dialog) return closed();
+    if (offer) now.dialog.put(offer);
+    else now.dialog.end();
   }
 
   let greeting: AbortController | undefined;

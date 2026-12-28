@@ -2,7 +2,7 @@
 <meta name="description" content="Receive and release locked records in a Thruput contract." />
 <article>
 <h1>Session contract</h1>
-<p class="lede">This contract changes your state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
+<p class="lede">This contract holds the fast rules. Two functions let it take records from Stellar and give them back.</p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
 pub trait FlybyApp {
     /// A record arrived. Check the caller is the port and that `app` is your
@@ -21,7 +21,7 @@ pub trait FlybyApp {
     /// the caller is the port's operator.
     fn flyby_release(&amp;mut self, delegation: u64);
 }</code></pre>
-<p>In code a lock is a <code>delegation</code>, and <code>flyby_receive</code> takes the locked record in. Anyone can lock a record for your contract. Check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
+<p>In code a lock is a <code>delegation</code>. Anyone can lock a record for your contract, so check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
 <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
     &amp;mut self,
     delegation: u64,
@@ -64,13 +64,13 @@ fn flyby_release(&amp;mut self, delegation: u64) {
 }</code></pre>
 <section id="one-block">
 <h2>Calls in one block</h2>
-<p>Calls in a block all see the state from before it. The wrong kind of write loses changes without an error.</p>
+<p>Calls in a block all see the state from before it, so the wrong kind of write loses changes without an error.</p>
 <ul>
-<li>To count, use a <code>Balance</code> and <code>increase</code>. Any number of those fit in one block.</li>
+<li>To count, use a <code>Balance</code> and <code>increase</code>. Any number fit in one block.</li>
 <li>To change a value you've read, use <code>set_exclusive</code>. Of two such calls, one waits for a later block and sees what the other did.</li>
 <li>Use <code>set</code> only if the old value doesn't matter. If two calls read 4 and both <code>set</code> 5, both succeed and one is lost.</li>
 </ul>
-<p>The dice game writes each game like this:</p>
+<p>From the dice game:</p>
 <pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.
 fn put(&amp;mut self, delegation: u64, game: &amp;Game) {
     self.games.at_mut(&amp;delegation).set_exclusive(game);
@@ -78,7 +78,7 @@ fn put(&amp;mut self, delegation: u64, game: &amp;Game) {
 </section>
 <section id="from-soroban">
 <h2>Soroban equivalents</h2>
-<p>This contract runs on <a href="https://github.com/thruputchain">Thruput</a> and uses <code>flyby-engine</code>. Ordinary Thruput contracts run on a session unchanged.</p>
+<p>Session contracts run on <a href="https://github.com/thruputchain">Thruput</a> and use <code>flyby-engine</code>. Ordinary Thruput contracts work unchanged.</p>
 <div class="wide" tabindex="0" role="region" aria-label="Soroban and Thruput"><table class="plain">
 <thead><tr><th>In Soroban</th><th>On the session</th></tr></thead>
 <tbody>

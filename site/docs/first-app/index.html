@@ -2,7 +2,7 @@
 <meta name="description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
 <article>
 <h1>Your first app</h1>
-<p class="lede">You'll take a working counter, make it double, stop it at a thousand and show the best score from Stellar.</p>
+<p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
 <p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> tool</a>, version 30 or newer (<code>brew install stellar-cli</code>).</p>
 
 <section id="make">
@@ -25,7 +25,7 @@ npm run dev -w @flyby/garden</code></pre>
 
 <section id="rule">
 <h2>Add a rule</h2>
-<p>Doubling should stop at a thousand. Name the error first, under <code>BadState = 5,</code>.</p>
+<p>Doubling should stop at a thousand. First name the error, under <code>BadState = 5,</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="BadState = 5,"><code>    TooBig = 6,</code></pre>
 <p>Then add the call, under <code>increment</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
@@ -39,8 +39,8 @@ npm run dev -w @flyby/garden</code></pre>
     }</code></pre>
 <ul>
 <li><code>only_player</code> lets in only the key that the counter's owner named when locking it. In code the lock is a <code>delegation</code>.</li>
-<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. <code>increment</code> only adds, so any number of those fit.</li>
-<li>If that matters, use a <code>Value</code> and <code>set_exclusive</code>. The second call then waits for a later block. <a href="/docs/session/#one-block">More about this</a></li>
+<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. Any number of <code>increment</code> calls fit, as they only add.</li>
+<li>If that matters, use a <code>Value</code> and <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. The second call then waits for a later block.</li>
 </ul>
 </section>
 
@@ -65,14 +65,14 @@ fn doubling_stops_at_a_thousand() {
 <h2>Add a button</h2>
 <p>Build the contracts again. That also writes <code>src/garden.ts</code>, the typed client.</p>
 <pre data-name="In the repository"><code>npm run contracts -- garden</code></pre>
-<p>Under <code>add</code>, call the new method. The last argument of <code>run</code> gives errors their names.</p>
+<p>Call the new method under <code>add</code>. The last argument of <code>run</code> gives errors their names.</p>
 <pre data-src="apps/garden/src/trip.ts" data-after="  add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));"><code>  double = () => {
     const { double } = Counter.v0_1;
     return run(this.#player, double.invocation(this.#app, gas(), this.#which), double);
   };</code></pre>
 <p>Put a button under “Add one”.</p>
 <pre data-src="apps/garden/index.html" data-after="        &lt;button id=&quot;add&quot; disabled>Add one&lt;/button>"><code>        &lt;button id="double" disabled>Double it&lt;/button></code></pre>
-<p>Replace the line that starts with <code>const away</code>, the buttons that work while the counter is locked.</p>
+<p>Replace the line that starts with <code>const away</code>. It lists the buttons that work while the counter is locked.</p>
 <pre data-src="apps/garden/src/main.ts" data-instead="const away = [&quot;add&quot;, &quot;commit&quot;, &quot;home&quot;];"><code>const away = ["add", "double", "commit", "home"];
 on("double", "", async () => {
   await trip.double();
@@ -91,7 +91,7 @@ on("double", "", async () => {
 <pre data-src="apps/garden/index.html" data-after="        &lt;div>&lt;dt>On Stellar&lt;/dt>&lt;dd id=&quot;there&quot;>0&lt;/dd>&lt;/div>"><code>        &lt;div>&lt;dt>Best of all&lt;/dt>&lt;dd id="best">–&lt;/dd>&lt;/div></code></pre>
 <p>Read it after each commit, under the line that calls <code>trip.commit()</code>.</p>
 <pre data-src="apps/garden/src/main.ts" data-after="  $(&quot;there&quot;).textContent = String(await trip.commit());"><code>  $("best").textContent = String(await trip.best());</code></pre>
-<p>Double a few times and commit to set a new best score.</p>
+<p>Double a few times and commit.</p>
 </section>
 
 <section id="yours">

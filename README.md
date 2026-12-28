@@ -1,13 +1,14 @@
 # Flyby
 
-![Flyby: Stellar contracts at the speed of a tap](site/public/og.png)
+![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. Your contract locks
-a piece of its state for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
+Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. With Flyby, your
+contract locks a piece of its state for a *session*, a fast chain that aims for a block every 10 ms. It gets the state
+back when it's released.
 
-It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#what-youre-trusting).
-We run a public one at <https://flyby.network>, and you can [run your own](https://flyby.network/docs/operator/) without
-asking us. For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
+- It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust).
+- We run a public session at <https://flyby.network>. You can [run your own](https://flyby.network/docs/operator/) without asking us.
+- For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
 ## Run it
 
@@ -17,18 +18,18 @@ You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`
 npm start        # then open http://localhost:5172 and send the counter up
 ```
 
-This starts a session on Stellar testnet with the site and ten apps. A faucet pays for everything, and the apps ask you to sign in with a Stellar wallet or a passkey. The
-first run takes a few minutes longer, to install the engine.
+This starts a session on Stellar testnet, the site and ten apps. A faucet pays for everything, and most apps ask you
+to sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
 
-- Have 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
-- `npm start -- --apps site,tapline` starts only those two, for a smaller machine.
+- It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
+- On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
 - Ports 5171 to 5179, 5181, 5182, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
-- What `npm audit` reports all comes with the wallet kit some apps use.
+- Everything `npm audit` reports comes from the wallet kit that some apps use.
 
-With it running, `npm run example` takes a record and a token all the way through and prints each transaction.
+While it runs, `npm run example` takes a record and a token there and back, and prints each transaction.
 
-### Make your own app
+### Your own app
 
 ```sh
 npm run new -- garden              # makes apps/garden: both contracts, their deployment and a page
@@ -36,15 +37,17 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
-It starts as a working counter. [Your first app](https://flyby.network/docs/first-app/) goes through it, and there are
+It starts as a working counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. There are
 [five other templates](https://flyby.network/docs/templates/).
 
-Building contracts also needs `rustup target add wasm32v1-none` and the
-[`stellar` tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer. Use `brew install stellar-cli`, or
-`cargo install stellar-cli --locked --root .tools`, which on Linux first needs
-`sudo apt install pkg-config libdbus-1-dev libudev-dev`.
+To build contracts you also need:
 
-## Proof
+- `rustup target add wasm32v1-none`
+- the [`stellar` tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer: `brew install stellar-cli`, or
+  `cargo install stellar-cli --locked --root .tools`. On Linux, cargo first needs
+  `sudo apt install pkg-config libdbus-1-dev libudev-dev`.
+
+## On testnet
 
 These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise. The hub is
 [`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
@@ -71,13 +74,15 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
 |  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same player cashes it out, 15 seconds later |
 
-### How fast it is
+### Speed
 
-- With all our apps running, a call was signed, run and confirmed in 15 ms at the median, from the same server.
-- From a home 47 ms away, there and back, a tap on Tapline took 76 ms at the median and 158 ms at worst. The page
+With our engine and all our apps running:
+
+- A call from the same server was signed, run and confirmed in 15 ms at the median.
+- A tap on Tapline, from a home 47 ms away there and back, took 76 ms at the median and 158 ms at worst. The page
   showed a time for 33 of 40 taps.
 
-A fresh session is a little faster. Medians, with the 95th percentile in brackets, for players on the same server:
+On a fresh session, for players on the same server (medians, with the 95th percentile in brackets):
 
 | Players | [Our engine](#our-engine) | Thruput's release |
 | --- | --- | --- |
@@ -85,7 +90,7 @@ A fresh session is a little faster. Medians, with the 95th percentile in bracket
 | 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
 | 200 | 134 ms (185), 1,300 calls a second | 157 ms (225), 930 calls a second |
 
-The 15 ms and 76 ms are with our engine too. The release left six calls unanswered with 200 players.
+The timings with our engine are from before its patch 21 in `fast-engine/hogd`. With 200 players, the release left six calls unanswered.
 [The raw output, and how to run it again](evidence/).
 
 ## How it works
@@ -99,69 +104,68 @@ The 15 ms and 76 ms are with our engine too. The release left six calls unanswer
                   commits
 ```
 
-- **You write two Rust contracts.** A normal Soroban contract owns the record. The other, written with
-  [Thruput](https://github.com/thruputchain)'s SDK, holds the fast rules.
+- **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
+  [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
 - **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the record's operator,
   in order, once each.
-- **The port** is its other half on the session. Your contract there gets records from it and commits through it.
-- **The gateway** runs the engine, carries both directions and serves apps. It can restart without losing or repeating a
+- **The port** is the hub's other half, on the session. Your contract there gets records and commits them through it.
+- **The gateway** runs the engine, connects the two chains and serves apps. It can restart without losing or repeating a
   record, a deposit or an action.
 
-A commit can call another Stellar contract in the same transaction. Tokens, timers, random values and price feeds
-are [in the docs](https://flyby.network/docs/).
+A commit can call another Stellar contract in the same transaction. The [docs](https://flyby.network/docs/) cover tokens,
+timers, random values and prices.
 
 ### Our engine
 
-A session is one node, run by one operator. It isn't a network of validators. The node is `thruput node`, which its own
+A session is one node, run by one operator. It isn't a network of validators. It runs `thruput node`, which its own
 help calls "a local development node". `npm start` installs Thruput's release, and everything works on that.
 
-The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each says at its top what it does, and
-what it means for a power cut where that matters. The build takes about 6 GB of memory a job, 30 GB of disk, and hours on a
-small machine:
+The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
+what it means for a power cut where that matters. To build it you need about 6 GB of memory a job, 30 GB of disk, and hours
+on a small machine:
 
 ```sh
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine
 ```
 
-## What you're trusting
+## Trust
 
-These are the main limits. [What could go wrong](https://flyby.network/security/) has all that we know of.
+These are the main limits. The [security page](https://flyby.network/security/) has all that we know of.
 
 - **The operator** orders the calls, signs the commits, sets the clock and posts [the prices](https://flyby.network/docs/prices/).
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay deposits out
   wrongly. It can't touch another operator's records or tokens, or pay out more of a token than was deposited with it.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
-  (`npm start -- --council 2`). If members fall behind, the session waits. It only helps if different people run them. We run
-  all of ours, and there are no stakes.
-- **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take everything that was deposited.
+  (`npm start -- --council 2`). It only helps if different people run it, and we run all of ours. Members have no stakes. If
+  they fall behind, the session waits.
+- **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
   can't leave, and nor can the auction's records.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
-  bets close and could refuse a bet that would win. Our code for this has had no outside audit.
-- **Passkey accounts** live on Stellar, and any device that has the passkey finds them again. What was still on the session
+  bets close and could refuse a bet that would win.
+- **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
-### What's unfinished
+### Unfinished
 
 - Private sessions, one session across several regions, and disputes aren't built.
 - An operator sends one transaction of commits a ledger, for one app at a time, and one cash-out. Past
   [the limits](https://flyby.network/docs/reference/limits/), new actions, timers and random requests are dropped.
 - [An action](https://flyby.network/docs/commits/) runs once or not at all. One that fails is dropped and undoes nothing.
 - Anyone can use an operator, and it pays their Stellar fees, up to 1 XLM a transaction.
-- History is never trimmed: some 2 GB a day idle, 4 GB an hour in use, more with many calls. At full speed, [start a new
-  session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, only cash-outs and the ways out
-  its operator lists still pass.
-- Tapline and Exchange are for test money. Tapline's bets stay on the session, and only their totals reach Stellar. Its odds
-  [can be beaten](https://tapline.trade/odds/): the pool lost 7.1 of every 100 staked in the week of a crash. Someone who sees
-  Binance's prices before the board got back about 121 on Bitcoin's nearest squares, though they close five seconds ahead. A program that
-  learnt from months of prices got about 105, on squares half as tall as today's.
+- History is never trimmed: some 2 GB a day idle, 4 GB an hour in use, more with many calls. At full speed,
+  [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
+  only cash-outs and the ways out its operator lists.
+- Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds
+  [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
+  every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than
   two players behind one internet address, they're held back now and then.
 
-## What's in the repository
+## Repository
 
 - `stellar/`: the hub, the SDK and the counter on Stellar. Start with `stellar/hub/src/lib.rs`.
 - `engine/`: the session's side, with tokens, timers and random values.
@@ -172,8 +176,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.
 
-Some of Holdfast's models, moves and sounds are bought and may not be passed on as files, so they aren't here. Without them, plain
-shapes stand in for its soldiers and guns.
+Some of Holdfast's models, moves and sounds are bought and may not be passed on, so they aren't here. Plain shapes stand in
+for its soldiers and guns.
 
 ### Tests
 
@@ -189,14 +193,15 @@ operator lies. CI doesn't prove that a built contract came from its source, but 
 
 ## Versions
 
-There are no numbered releases yet, and any part can still change. The [changelog](https://flyby.network/docs/changelog/)
-lists changes by day, with those that affect your code first. A hub on Stellar can't be upgraded, so a new version is a
-new hub. [What's missing for real money](https://flyby.network/docs/project/#real-money) has no date.
+There are no numbered releases yet, and anything can still change. The [changelog](https://flyby.network/docs/changelog/)
+lists what affects your code first. A hub on Stellar can't be upgraded, so a new version is a new hub.
+[What's missing for real money](https://flyby.network/docs/project/#real-money) has no date.
 
 ## Contributing
 
-Open an issue for a bug, with the commit you're on and what the gateway printed. Send changes as pull requests, after
-running the tests above. If you change a contract, run `npm run contracts` and commit what it builds.
+- For a bug, open an issue with the commit you're on and what the gateway printed.
+- Send changes as pull requests, after running the tests above.
+- If you change a contract, run `npm run contracts` and commit what it builds.
 
 ## Docs
 

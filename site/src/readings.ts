@@ -26,11 +26,11 @@ export function showReadings(everyMs?: number) {
     set(
       "pace",
       paceText(s),
-      onDemand ? "Measured here. More while many calls come" : isResting(s) ? isLow(s.status) ? "Slowed down to save room" : "Resting. Any call wakes it" : `Measured here. The target is ${Math.round(1000 / blockMs)}`,
+      onDemand ? "Measured here. It rises with many calls" : isResting(s) ? isLow(s.status) ? "Slowed down to save room" : "Resting. Any call wakes it" : `Measured here. The target is ${Math.round(1000 / blockMs)}`,
     );
   }, everyMs);
   onLedger((l) => {
-    if (!l) return set("ledger", "–", "Stellar is not answering");
+    if (!l) return set("ledger", "–", "Stellar isn't answering");
     set("ledger", l.sequence.toLocaleString("en"), "Latest ledger closed");
     if (l.everyMs) set("gap", `${(l.everyMs / 1000).toFixed(1)} s`, "Measured over the last few");
   });

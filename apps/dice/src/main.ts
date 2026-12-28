@@ -2,6 +2,8 @@ import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
+import { Told } from "../../money.ts";
+import { nameTag, playAs } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { Game } from "./game.ts";
 import { startSounds } from "./sounds.ts";
@@ -81,7 +83,10 @@ const signIn = startSignIn({
 });
 
 const { flyby, contracts } = await joined;
-const game = new Game(flyby, contracts, keys("dice-test-keys"));
+const own = keys("dice-test-keys");
+const game = new Game(flyby, contracts, own);
+// The table lists players by the account that holds their score.
+playAs(flyby, flyby.wallet(own.stellar));
 
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
@@ -232,7 +237,7 @@ async function stellar() {
       const row = document.createElement("li");
       const pot = document.createElement("b");
       pot.textContent = String(best);
-      row.append(user === game.user ? "You" : `${user.slice(0, 4)}…${user.slice(-4)}`, " ", pot);
+      row.append(nameTag(user), ...(user === game.user ? [" ", Object.assign(document.createElement("small"), { textContent: "you" })] : []), " ", pot);
       return row;
     }),
   );
@@ -361,7 +366,8 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     if (isRight) tell(`This ${side} checks out. Your seed and the operator's key could give no other number. Your browser worked it out just now.`, "right");
     else tell("This roll does not check out. Your seed and the operator's key do not give this number.", "wrong");
   } catch (why) {
-    tell(`It could not be checked: ${(why as Error).message}`, "");
+    console.warn(why);
+    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
   }
 });
 

@@ -48,7 +48,7 @@ h1 a { text-decoration: none; }
 #changes .up b { color: var(--win); }
 #changes .down b { color: var(--loss); }
 #balance { position: relative; margin-left: auto; display: flex; align-items: baseline; gap: 0.6rem; }
-#balance span { font-size: 0.8125rem; color: var(--faint); }
+#balance > span:first-child { font-size: 0.8125rem; color: var(--faint); }
 #balance b { font-size: 1.125rem; font-weight: 450; letter-spacing: -0.03em; }
 #coming { position: absolute; right: 0; top: 100%; line-height: 1; font-size: 0.75rem; font-style: normal; color: var(--win); opacity: 0; transition: opacity 0.25s; }
 #coming.on { opacity: 1; }
@@ -65,6 +65,14 @@ h1 a { text-decoration: none; }
 main { grid-area: board; position: relative; min-height: 0; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Where the line has been, with its colour before each name. */
+#players { position: absolute; top: 0.5rem; left: var(--left); display: grid; justify-items: start; font-size: 0.8125rem; color: var(--text); pointer-events: none; }
+#players li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; height: 1.75rem; padding-right: 0.5rem; background: color-mix(in srgb, var(--paper) 80%, transparent); }
+#players li::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; background: var(--theirs); }
+#players .more { padding-left: 1rem; }
+#players .more::before { display: none; }
+#players .player { pointer-events: auto; line-height: 1.75rem; }
+#players .player:hover { color: var(--ink); }
 #state {
   position: absolute; inset: 0 0 auto; display: flex; justify-content: center; flex-wrap: wrap; gap: 0 0.5rem; padding: 0.7rem var(--right) 0.7rem var(--left);
   background: var(--panel); border-bottom: 1px solid var(--edge); transition: opacity 0.18s; text-wrap: balance;
@@ -130,11 +138,15 @@ body > footer a { color: var(--text); }
 #log { display: flex; gap: 1.2rem; overflow: hidden; }
 
 @media (max-width: 1279px) { #on { display: none; } #speed { margin-left: auto; } #trip:nth-last-child(1):is(#speed:empty + *) { margin-left: auto; } }
-@media (max-width: 1099px) { #latest span:nth-child(n + 3), #balance span { display: none; } }
+@media (max-width: 1099px) { #latest span:nth-child(n + 3), #balance > span:first-child { display: none; } }
 @media (max-width: 899px) { #changes span:nth-child(2), #speed { display: none; } #per { display: none; } #trip { margin-left: auto; } }
 
 /* A phone held upright: the stakes go right across, where a thumb is. */
 @media (max-width: 639px) {
+  #players { top: 0; right: 0; left: 0; display: flex; gap: 0.75rem; padding-left: var(--left); font-size: 0.75rem; }
+  #players:not(:empty) { background: color-mix(in srgb, var(--paper) 88%, transparent); }
+  #players li, #players .more { height: 2rem; padding: 0; background: none; }
+  #players .player { line-height: 2rem; }
   body { --side: 1rem; grid-template-rows: auto 6rem minmax(0, 1fr) 7.25rem calc(2.75rem + env(safe-area-inset-bottom)); }
   body > header { flex-wrap: wrap; align-content: start; gap: 0 0.5rem; }
   /* Parts the two lines. */

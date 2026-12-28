@@ -12,7 +12,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, type Pair, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
@@ -79,7 +79,19 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const busy = new Set<string>();
   let settling = 0;
   let resting = 0;
-  const { report, pair: { row: height } } = options;
+  const { report } = options;
+  /** What the market was made with, which is not always what new ones get. */
+  let rules: { row: bigint; lead: bigint } | undefined;
+  void (async () => {
+    while (!rules && !isClosed) {
+      try {
+        rules = (await Tapline.v0_1.config.view({ ...view, args: undefined })).value;
+      } catch (e) {
+        report({ kind: "retrying", job: "read the market", why: String(e) });
+        await sleep(1000);
+      }
+    }
+  })();
 
   /** Does a job unless it is under way; a failed one is due again next round.
    * True if it failed, so what it was about needs another look. */
@@ -197,6 +209,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const from = second - last.second <= 1 ? last.price : price;
         const [low, high] = from < price ? [from, price] : [price, from];
         last = { price, second };
+        // Taps are settled as their column ends all the same.
+        if (!rules) continue;
+        const { row: height } = rules;
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
@@ -207,10 +222,10 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     },
   });
 
-  // Opening is refused as sales are over; this leaves time to spare.
-  const first = 1 + Math.ceil(Number(options.pair.lead) / COLUMN);
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
+    // Opening is refused as sales are over; this leaves time to spare.
+    const first = rules ? 1 + Math.ceil(Number(rules.lead) / COLUMN) : Infinity;
     for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
       if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
@@ -335,7 +350,7 @@ async function setUp(
         feed,
         row: pair.row,
         more: pair.more,
-        lead: pair.lead,
+        lead: BigInt(LEAD),
         leastStake,
       }),
     );

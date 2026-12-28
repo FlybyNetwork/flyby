@@ -135,6 +135,7 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   .price ~ .price, #sides button, label { padding-inline: 0.9rem; }
   .price, #sides button, label { font-size: 0.8125rem; line-height: 1.4; }
   .price b { display: block; font-size: 1.5rem; }
+  #tip { min-height: 4.2em; }
   main::before, .chart, #sides { margin: 1rem 0 0; }
   #sides button { grid-template: minmax(0, 1fr) auto auto auto / 1fr; padding-block: 0.75rem; }
   #sides #stakedown { grid-template-rows: auto auto auto minmax(0, 1fr); }

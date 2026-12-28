@@ -5,6 +5,7 @@ import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import type { Guesses } from "../../buttons.ts";
+import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
 import { Dice, dice } from "./dice.ts";
@@ -125,7 +126,7 @@ export class Game {
 
   /** The number behind the last roll, and whether it is the only one there could be, and says this face. */
   async proof(face: number) {
-    if (!this.asked) throw new Error("this page did not roll it");
+    if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
     const { seed, key } = this.asked;
     const { client, status } = this.#flyby;
@@ -139,7 +140,7 @@ export class Game {
     ]);
     const asked = asks.events.find(({ fields }) => hex(fields.seed) === seed);
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
-    if (!asked || !answered) throw new Error("too many others rolled since");
+    if (!asked || !answered) throw new Told("Too many others have rolled since, so it can't be checked any more.");
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);

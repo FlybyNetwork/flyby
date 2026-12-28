@@ -135,14 +135,14 @@ test("the bids of others come without an amount until they are opened, and one t
     [auction.v0_1.RefuseEvent, [event(8, {}), event(2, {})]],
   ]);
   Object.assign(flyby.client, { getContractEvents: async ({ event }: { event: unknown }) => ({ events: [...events.get(event)!] }) });
-  const name = (bidder: number) => toBase58(address(bidder)).slice(0, 4);
+  const who = (bidder: number) => toBase58(address(bidder));
   const found = await new Bidder(flyby, { home, app }).bids(4n);
   assert.deepEqual(found.toSorted((a, b) => Number(a.seal) - Number(b.seal)), [
-    { name: name(5), isMine: false, seal: 5, amount: 31n },
-    { name: name(6), isMine: false, seal: 6, amount: undefined },
-    { name: "You", isMine: true, seal: 22, amount: undefined },
+    { address: who(5), name: "", isMine: false, seal: 5, amount: 31n },
+    { address: who(6), name: "", isMine: false, seal: 6, amount: undefined },
+    { address: who(2), name: "You", isMine: true, seal: 22, amount: undefined },
   ]);
-  const named = await new Bidder(flyby, { home, app }).bids(4n, [toBase58(address(6))]);
+  const named = await new Bidder(flyby, { home, app }).bids(4n, [who(6)]);
   assert.equal(named.find(({ seal }) => Number(seal) === 6)!.name.replace("\u00ad", ""), "Computer");
 });
 
