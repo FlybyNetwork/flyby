@@ -7,6 +7,7 @@ import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
+import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -58,6 +59,7 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
+const rest = watchRest(values.gateway, () => [...keepers, ...ending].some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
@@ -67,6 +69,7 @@ async function open(name: string, pair: Pair) {
     pool: BigInt(values.pool) * DOLLAR,
     leastStake: inUnits(Math.min(...STAKES)),
     pair,
+    isAlone: rest.rests,
     report: (event) => {
       isOld ||= event.kind === "old contract";
       log({ ...event, market: name });

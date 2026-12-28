@@ -6,6 +6,14 @@ export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
 export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : crowdedOut(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
 
+/** Whether nobody was there, so that the session's programs sleep. It throws what `silent` can tell. */
+export async function restsNow(url: string) {
+  const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(3000) });
+  if (answer.status === 429) throw new NotTaken("Too many calls from your network. Trying again");
+  if (!answer.ok) throw new Error(`The session's status: ${answer.status}`);
+  return ((await answer.json()) as { resting?: boolean }).resting === true;
+}
+
 const CLOSING = "This session is about to end and takes no more deposits. Finish up and cash out: what's left in it can't be paid out later.";
 const AWAY = "The session isn't answering. This page keeps trying, and what it shows may be old.";
 const FULL = "This session is nearly full. For now it only lets money out: cash-outs, and in some apps a call like a refund.";

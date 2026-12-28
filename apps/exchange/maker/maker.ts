@@ -35,7 +35,7 @@ const WARM = 30n;
 const UNKNOWN = 0.005;
 /** More than it will ever trade, so that it need not be asked again. */
 const ENOUGH = 1n << 100n;
-const { config, place, orders } = Exchange.v0_1;
+const { config, depth, place, orders } = Exchange.v0_1;
 const { TradeEvent } = exchange.v0_1;
 
 interface Saved {
@@ -59,10 +59,12 @@ export interface MakerOptions {
   settings: Settings;
   /** What it brings from the test network's faucets, in units of each token. */
   stock: { base: bigint; quote: bigint };
+  /** Whether nobody is there to trade. It then offers nothing, but still answers an order that its price has come to. */
+  isAlone?: () => boolean;
   report: (event: Record<string, unknown>) => void;
 }
 
-export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, report }: MakerOptions) {
+export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report }: MakerOptions) {
   const { client, status } = flyby;
   const saved: Saved = load(file, () => {
     const seed = () => randomBytes(32).toString("hex");
@@ -215,6 +217,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     state = next;
   };
 
+  /** Takes its offers away, and says what others have in the book. */
+  async function alone() {
+    if ((await mine()).length) await put([]);
+    return (await depth.view({ client, address: app, args: undefined })).value;
+  }
+
   async function round() {
     const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
@@ -229,6 +237,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;
     steady = { price, from: jumped ? Date.now() + HOLDS_MS : steady.from };
     if (Date.now() < steady.from) return wait("the price jumped");
+    // A deposit on its way is seen through first.
+    const others = isAlone?.() && !saved.deposit ? await alone() : undefined;
     const held = await holdings();
     if (!held) {
       // Whoever trades with it all the time must not hold its offers at an old price.
@@ -285,6 +295,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const wanted = quotes(price, move, funds, settings);
     // Counting a day of trades can take longer than the price is good for.
     if (old()) return wait();
+    const meets = (o: Offer) => (o.buy ? others!.asks.some((a) => Number(a.price) <= o.price) : others!.bids.some((b) => Number(b.price) >= o.price));
+    if (others && !wanted.some(meets)) return now("asleep");
     const second = Number(latest.at / 1_000_000_000n);
     const last = open.every((o) => o.until - second > LASTS / 2);
     const same = last && close(open, wanted, price, edgeAt(price, move, settings));

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { moves } from "./moves.ts";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
 const apps = ["ENGULF", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "COINFLIP", "HOLDFAST"].map((name) => {
@@ -84,23 +85,11 @@ for (const { name, gateway, site } of JSON.parse(process.env.VITE_HOLDFAST_REGIO
 }
 assert(codes.size < 2, `The regions run different contracts: ${[...codes.values()].join(", ")}. Update the ones that stayed behind`);
 
-/** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. Tapline opens
- * nothing for a while around an hour and a half hour. */
-async function moves(what: string, page: string, file = "market.json") {
-  const { app } = (await (await get(`${page}/${file}`)).json()) as { app: string };
-  const events = await fetch(`${VITE_GATEWAY}/events?background&contract=${app}`, { signal: AbortSignal.timeout(180_000) });
-  try {
-    for await (const chunk of events.body!) if (/^data:/m.test(Buffer.from(chunk).toString())) return console.log("ok", what);
-  } catch {
-    // Said below.
-  }
-  throw new Error(`${what} has done nothing for three minutes`);
-}
-await moves("Tapline's keeper", VITE_TAPLINE!);
+await moves(VITE_GATEWAY!, "Tapline's keeper", VITE_TAPLINE!);
 // A session that is older than this board goes on without it.
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
-else await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
-await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);
+else await moves(VITE_GATEWAY!, "Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
+await moves(VITE_GATEWAY!, "the exchange's market maker", process.env.VITE_EXCHANGE!);
 // Those of this code may not play at a table that was kept from before it.
 if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");
-else await moves("Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");
+else await moves(VITE_GATEWAY!, "Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");

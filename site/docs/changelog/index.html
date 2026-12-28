@@ -18,6 +18,7 @@
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>xlm</code> and gives that much test XLM on the session at once, up to 1,000. The answer's <code>xlm</code> says whether it came, and <code>flyby.faucet</code> returns that.</li>
 <li>Operators set how much the hub may hold for a session with <a href="/docs/operator/#cap"><code>--cap</code></a>. After a call with the owner's key from elsewhere, <a href="/docs/operator/#take-over"><code>--take-over</code></a> lets a session go on.</li>
+<li>With nobody there, a session posts prices once a second. Contract timers and programs that open it with <a href="/docs/reference/typescript/#openFlyby"><code>background: true</code></a> don't wake it, so the price they see can be 1.1 seconds old. <a href="/docs/prices/">Check its <code>at</code></a>.</li>
 <li><a data-app="coinflip">Coin flip</a>: double or nothing in test XLM, against a person or our computer.</li>
 <li>In <a data-app="roulette">Roulette</a> you can take a chip back with Undo while bets are open. The contract's call is <code>take_back</code>, and it sends a <code>BackEvent</code>.</li>
 <li>Roulette's number no longer depends on the bets, so <code>bet</code> takes no <code>salt</code> any more. Its record on Stellar has 100 bytes instead of 68, as it ends with the SHA-256 of the last ball's request and random value.</li>
