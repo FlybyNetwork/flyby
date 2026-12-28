@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => ({
     {
       name: "styles",
       // Linked in the head, so that no page shows for a moment without them.
-      transformIndexHtml: { order: "pre", handler: (html) => html.replace("</head>", `  <meta name="color-scheme" content="dark" />\n    <link rel="describedby" type="text/plain" href="/llms.txt" />\n    <link rel="stylesheet" href="/src/style.css" />\n  </head>`) },
+      transformIndexHtml: { order: "pre", handler: (html) => html.replace("</head>", `  <meta name="color-scheme" content="dark" />\n    <link rel="describedby" type="text/plain" href="/llms.txt" />\n    <link rel="stylesheet" href="/src/style.css" />\n    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />\n  </head>`) },
     },
     {
       name: "frame",

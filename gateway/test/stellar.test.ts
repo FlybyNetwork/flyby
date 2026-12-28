@@ -8,7 +8,7 @@ import { before, test } from "node:test";
 import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -140,6 +140,32 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("an operator announces new signers, and its owner's account sends nothing for it", async () => {
+  const { operator, hub: { options: { contractId } } } = calls;
+  const next = Keypair.random();
+  const { sequence } = await openRpc(net).getLatestLedger();
+
+  const sender = Keypair.random();
+  await friendbot(net, sender.publicKey());
+  const hub = openHub(net, contractId, sender);
+  const last = (await hub.signer_change({ operator })).result;
+  const change = { number: (last?.number ?? 0n) + 1n, signers: [next.rawPublicKey()], threshold: 1 };
+  const signatures = [{ signer: 0, signature: signer!.sign(signersMessage(hub, "change", operator, change)) }];
+  const call = await hub.change_signers({ operator, ...change, signatures });
+  const { signAuthEntry } = contract.basicNodeSigner(owner!, net.passphrase);
+  await call.signAuthEntries({ address: owner!.publicKey(), signAuthEntry });
+  const from = (await call.signAndSend()).result.unwrap();
+
+  assert(from > sequence + 17_280);
+  assert.deepEqual((await hub.signer_change({ operator })).result, { ...change, from });
+  const { signers } = (await hub.operator({ operator })).result.unwrap();
+  assert.deepEqual(signers, [signer!.rawPublicKey()]);
+
+  const accepted = [{ signer: 0, signature: next.sign(signersMessage(hub, "accept", operator, change)) }];
+  const { simulation } = await hub.accept_signers({ operator, signatures: accepted });
+  assert.match(simulation && "error" in simulation ? simulation.error : "", /Error\(Contract, #14\)/); // TooEarly
 });
 
 test("a hub that keeps no count of actions is not joined", async () => {

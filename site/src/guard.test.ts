@@ -33,12 +33,12 @@ test("four that agree", () => {
   assert.deepEqual(rows.map((r) => [r.name, r.price, r.note]), [["Ours", 100, "Agrees"], ["Reflector", 100.5, "Agrees"], ["RedStone", 101, "Agrees"], ["Chainlink", 100, "Agrees"]]);
 });
 
-test("too few have a fresh price: says which is too old since when, and which is ahead", () => {
+test("too few have a price that isn't too old: says which is too old since when, and which is ahead", () => {
   const since = new Date(2026, 11, 28, 9, 15).getTime() / 1000;
   const { price, note, rows } = read(look(undefined, [100, ahead], [100, stale(since)], [0, missing], [101, counted]));
   assert.equal(price, undefined);
-  assert.equal(note, "No price now. Only 1 of 4 oracles have a fresh one, and it takes 3. A contract that asks is told so, and gets no price.");
-  assert.deepEqual(rows.map((r) => r.note), ["Left out. Its clock is ahead", `Left out. Too old since ${at(9, 15)}`, "Left out. It gave no price", "Fresh"]);
+  assert.equal(note, "No price now. Only 1 of 4 oracles have one that isn't too old, and it takes 3. A contract that asks is told so, and gets no price.");
+  assert.deepEqual(rows.map((r) => r.note), ["Left out. Its clock is ahead", `Left out. Too old since ${at(9, 15)}`, "Left out. It gave no price", "Not too old"]);
   assert.deepEqual([rows[2]!.price, rows[2]!.seconds, rows[0]!.seconds], [undefined, undefined, undefined]);
 });
 
@@ -63,7 +63,7 @@ test("no three agree", () => {
   const { price, note, rows } = read(look(undefined, [120, apart], [120, apart], [100, counted], [100, counted]));
   assert.equal(price, undefined);
   assert.match(note, /^No price now\. Fewer than 3 of 4 oracles agree within 2%\./);
-  assert.deepEqual(rows.map((r) => r.note), ["Left out. Too far from the median", "Left out. Too far from the median", "Fresh", "Fresh"]);
+  assert.deepEqual(rows.map((r) => r.note), ["Left out. Too far from the median", "Left out. Too far from the median", "Not too old", "Not too old"]);
 });
 
 test("an asset the guard does not have", () => {

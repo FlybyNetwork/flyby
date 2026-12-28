@@ -5,6 +5,7 @@ import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type 
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
@@ -407,6 +408,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     }
     draw();
   };
+  pressBeside();
   // A keyboard on the screen may take some of the height, for the name.
   let width = innerWidth;
   addEventListener("resize", () => {

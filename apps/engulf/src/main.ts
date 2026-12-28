@@ -139,8 +139,8 @@ async function begin(of: number) {
   painter.cut();
   // It would lie on the arena. What came of a cash-out is said again after it.
   if (isOnCash()) notice("", 0);
-  // The name of somebody in the list, whose card would lie on the arena.
-  document.querySelector<HTMLElement>(".sign-card")?.hidePopover?.();
+  // What would lie on the arena: the card of somebody in the list, or the list of apps.
+  for (const open of document.querySelectorAll<HTMLElement>(".sign-card, #apps-list")) open.hidePopover?.();
   play("in");
   canvas.focus({ preventScroll: true });
   want({}, true);
@@ -364,6 +364,8 @@ function show() {
   if (isSeated && !isAlone) void take();
   if (isIn && !isPlaying() && isAlone && !isBeginning) void begin(of);
   $("panel").hidden = isPlaying();
+  // The list of apps would lie on the arena, and take its keys.
+  document.querySelector("h1")!.inert = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
   $("how").hidden = !!result;
