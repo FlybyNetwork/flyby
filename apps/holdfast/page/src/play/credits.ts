@@ -6,7 +6,7 @@ import NOTICES from "virtual:notices";
 /** One credited work, as src/play/credits.json writes it. */
 export interface Work {
   title: string;
-  author: string;
+  author?: string;
   link?: string;
   licence: string;
   licenceLink?: string;
@@ -44,7 +44,8 @@ export function creditsList(h: Make, works: Work[] = WORKS, notices: typeof NOTI
     const s = h("section"),
       licence = h("p", "", "Licence: ");
     licence.append(w.licenceLink ? link(h, w.licenceLink, w.licence) : w.licence);
-    s.append(h("h3", "", w.title), h("p", "", `by ${w.author}`));
+    s.append(h("h3", "", w.title));
+    if (w.author) s.append(h("p", "", `by ${w.author}`));
     if (w.link) {
       const p = h("p");
       p.append(link(h, w.link, w.link));
