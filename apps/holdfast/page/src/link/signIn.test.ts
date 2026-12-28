@@ -1,0 +1,57 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createPubkeyAccount, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { nameMessage, playerOf } from "@flyby/sdk";
+import { isSigned } from "../../../../../gateway/src/signature.ts";
+
+let who: object | undefined;
+let tell: (who: object | undefined) => void;
+vi.mock("../../../../signin.ts", () => ({
+  startSignIn: () => ({ get who() { return who; }, onChange: (told: typeof tell) => (tell = told) }),
+}));
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("the menu sets the name before there is a match, once somebody is signed in, and a match in another region has it", async () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const made: { type?: string; value?: string }[] = [];
+  vi.stubGlobal("localStorage", storage);
+  vi.stubGlobal("sessionStorage", storage);
+  vi.stubGlobal("location", { hostname: "localhost", search: "" });
+  vi.stubGlobal("document", { hidden: false, createElement: () => (made.push({ append() {}, focus() {} } as object), made.at(-1)), querySelectorAll: () => [] });
+  const sessions: Record<string, Record<string, string>> = {};
+  const sent: { key: string; name: string; at: number; signature: string }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: { body: string }) => {
+    const { host, pathname } = new URL(url);
+    expect(pathname).toBe("/names");
+    const names = (sessions[host] ??= {});
+    if (!init?.body) return Response.json({ names, at: Date.now() });
+    const one = JSON.parse(init.body);
+    sent.push(one);
+    names[playerOf(fromBase58(one.key, 32))] = one.name;
+    return Response.json({ name: one.name });
+  });
+  const { signing } = await import("./signIn.ts");
+  const { nameField, nameOf, playAs } = await import("../../../../names.ts");
+  signing();
+  expect(kept.size, "no key is in use yet").toBe(0);
+  who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet", id: "xbull" };
+  kept.set("flyby-signed-in", JSON.stringify(who));
+  tell(who);
+  const { form, show } = nameField();
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  show();
+  expect(form.hidden).toBe(false);
+  made.find(({ type }) => type === "text")!.value = "Ash";
+  await form.onsubmit!({ preventDefault() {} } as SubmitEvent);
+  expect(sent).toHaveLength(2);
+  const { key, name, at, signature } = sent[1]!;
+  expect(name).toBe("Ash");
+  expect(await isSigned(nameMessage(name, at), fromBase58(signature, 64), fromBase58(key, 32))).toBe(true);
+  // As the match does, with the key that is kept.
+  const seed = Uint8Array.from(JSON.parse(kept.get("holdfast-test-key")!));
+  const account = createPubkeyAccount({ signer: Ed25519Signer.fromSeed(seed), nonce: 0n });
+  playAs({ url: "http://elsewhere" }, { account });
+  expect(nameOf(toBase58(account.address))).toBe("Ash");
+  await vi.waitFor(() => expect(sessions.elsewhere).toEqual({ [toBase58(account.address)]: "Ash" }));
+});
