@@ -5,10 +5,9 @@ import { matchSummary, type Summary } from "./matchSummary.ts";
 // The last online match this tab saw end, kept so a reload or a lost link in the break shows its result over the
 // loading screen: a load outlasts the break, so the result would otherwise be gone by the time play is drawn.
 
-/** `where` the server and match it was on, `next` when the one after starts (Date.now), `match` its number in
+/** `next` when the one after starts (Date.now), `match` its number in
  *  the server run `run`. */
 export interface Finished {
-  where: string;
   release: string;
   next: number;
   match: number | null;
@@ -22,25 +21,17 @@ const KEY = "holdfast.finished";
 const FRESH_MS = 60_000;
 const fresh = (f: Finished, now: number) => Math.abs(now - f.next) <= FRESH_MS;
 
-/** The server and match an address plays on. */
-export const playedAt = (search: string) => {
-  const q = new URLSearchParams(search);
-  return `${q.get("online") ?? ""} ${q.get("match") ?? ""}`;
-};
-
 /** Keeps `f`, or forgets the one kept for null. */
 export const keepFinished = (f: Finished | null, store: Parameters<typeof keep>[2] = browserStore("sessionStorage")) =>
   void keep(KEY, f && JSON.stringify(f), store);
 
-/** The kept result for a page opened at `search`, or null: none, another match's, an old one, or another build's. */
+/** The kept result, or null: none, an old one, or another build's. */
 export function finishedFor(
-  search: string,
   release = built(),
   now = Date.now(),
   store: Parameters<typeof kept>[1] = browserStore("sessionStorage"),
 ): Finished | null {
-  const q = new URLSearchParams(search),
-    raw = q.has("play") && q.has("online") ? kept(KEY, store) : null;
+  const raw = kept(KEY, store);
   if (!raw) return null;
   let f: Finished;
   try {
@@ -48,13 +39,13 @@ export function finishedFor(
   } catch {
     return null;
   }
-  return f.where === playedAt(search) && f.release === release && fresh(f, now) ? f : null;
+  return f.release === release && fresh(f, now) ? f : null;
 }
 
 let atLoad: Finished | null | undefined;
 /** The kept result this page came back to, decided once: a slow load outlasts FRESH_MS. */
 export const cameBackTo = (): Finished | null =>
-  atLoad === undefined ? (atLoad = finishedFor(location.search)) : atLoad;
+  atLoad === undefined ? (atLoad = finishedFor()) : atLoad;
 
 /** Called each frame with whether the match is over and a mark of what its result is made from: keeps the result when
  *  either changes, and forgets it once a match is played. */
@@ -84,7 +75,7 @@ let screen: ReturnType<typeof matchSummary> | null = null,
   showing = false;
 /** Puts the kept result `f`, if any, over the loading screen until that goes: under its message and button along the top
  *  once a link is refused or lost. A failed load stands alone. */
-export function showFinished(f = finishedFor(location.search)): void {
+export function showFinished(f = finishedFor()): void {
   const boot = document.getElementById("boot");
   if (showing || !boot || !f) return;
   showing = true;

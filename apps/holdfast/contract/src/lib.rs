@@ -87,7 +87,7 @@ pub enum HoldfastError {
     AlreadySeated = 7,
     /// Dead, or not in this round yet: `spawn` first.
     Down = 8,
-    /// Alive already, or dead for too short a time.
+    /// Alive already, dead for too short a time, or hit a moment ago.
     TooSoon = 9,
     /// Too far, or into something solid.
     BadStep = 10,
@@ -102,6 +102,8 @@ pub struct Config {
     pub port: Address<FlybyPortClient>,
     /// The game's contract on Stellar.
     pub home: StellarAddress,
+    /// The operator's computer players, whose wins are not kept.
+    pub bots: Vec<ContractAddress>,
 }
 
 /// Of `Pose::stance`. The rest of it is only for others to see.
@@ -620,6 +622,10 @@ impl Holdfast {
     }
 
     fn won(&mut self, room: u64, player: ContractAddress) {
+        let config = self.config.get();
+        if config.bots.contains(&player) {
+            return;
+        }
         let mut standings = decode(&self.standings.get());
         // Standings brought from Stellar may know of wins this session has not seen.
         let known = standings.iter().find(|w| w.player == player);
@@ -642,7 +648,7 @@ impl Holdfast {
         standings.sort_by_key(|w| core::cmp::Reverse(w.wins));
         let state = encode(&standings);
         self.standings.set(&state);
-        self.config.get().port.client().commit(room, state);
+        config.port.client().commit(room, state);
     }
 }
 
@@ -756,10 +762,18 @@ impl Holdfast {
         });
     }
 
+    /// Gives up the seat. Not in a fight: whoever was hit stays until their health would come back, or they
+    /// could deny the kill. The operator's bots go at once, as they make room for players.
     pub fn leave(&mut self, seat: u32) {
+        let now = millis();
         let track = self.track(seat).or_throw(HoldfastError::NotAllowed);
-        ensure(track.player == get_caller(), HoldfastError::NotAllowed);
-        self.finish_late(millis());
+        let player = get_caller();
+        ensure(track.player == player, HoldfastError::NotAllowed);
+        self.finish_late(now);
+        let harm = self.harm(seat);
+        let hit = harm.life == track.life && now < harm.at + HEAL_MS;
+        let fights = hit && Self::alive(&track, &harm, &self.round.get(), now);
+        ensure(!fights || self.config.get().bots.contains(&player), HoldfastError::TooSoon);
         self.remember(seat);
         self.tracks.at_mut(&seat).delete_exclusive();
         log_event(&SeatEvent { seat, player: None });

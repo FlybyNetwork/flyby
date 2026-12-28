@@ -2,9 +2,9 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
-import { WINNERS } from "../../../src/game.ts";
+import { HEAL_MS, WINNERS } from "../../../src/game.ts";
 import { wonRound } from "./firstWin.ts";
-import { called } from "./names.ts";
+import { called, machines } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
 import { PORT_KEYS } from "../core/loadouts.ts";
@@ -66,6 +66,7 @@ export interface Fighter {
 interface ShotSeen {
   seat: number;
   time: number;
+  block: number;
   from: Point;
   to: Point;
   hit?: { seat: number; zone: number; damage: number; health: number; armor: number };
@@ -78,14 +79,21 @@ export interface Told {
   /** All of it was read afresh: what happened since the last news is told by nothing else. */
   connected(): void;
 }
+export interface Win {
+  name: string;
+  /** How many they have with it. */
+  wins: number;
+}
 /** The contract, as the page's own client of it has it. */
 export interface Field {
   /** The arena's, if the page knows more than one. */
   readonly region?: string;
   /** The page at an explorer of the contract on Stellar that keeps the wins. */
   readonly winners?: string;
-  /** Whether that contract keeps the wins of this player. */
-  isKept(name: string): Promise<boolean>;
+  /** How many wins of this player that contract keeps. */
+  winsOf(name: string): Promise<number>;
+  /** The page of the transaction that brought a win there, once it did. */
+  landed?(win: Win, isOver: () => boolean): Promise<string | undefined>;
   now(): number;
   /** For how long the session has not shown that it goes on, in milliseconds. It does so twice a second or more. */
   quiet?(): number;
@@ -137,6 +145,8 @@ const STEP_MS = 40,
   SPAWN_MS = 400;
 /** How long the news of a win waits to hear whether Stellar keeps it. */
 const KEPT_MS = 1000;
+/** How long a page that is left waits for one answer that its player may go. */
+const SOON_MS = 1000;
 /** A shot is given up on after 3 s (the client's `fire`), and its ruling may still be on the way then. */
 const GONE_MS = 4000;
 /** A session that shows no sign of itself for this long is one the page is told no more of. It says that the link is lost 3 s after that (SILENT_MS). */
@@ -507,12 +517,23 @@ export class ContractLink implements Link {
   }
 
   async #sayWon(winner: string) {
-    const { winners } = this.field;
-    // Without an answer nothing is said of Stellar.
-    const isKept = await Promise.race([this.field.isKept(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
-    if (this.#closed) return;
-    const text = isKept ? " The win goes to Stellar." : isKept === false ? ` Stellar keeps the ${WINNERS} players with the most wins.` : "";
-    say(`${called(winner)} wins the round.${text}`, isKept && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    const who = `${called(winner)} wins the round.`;
+    if (machines.has(winner)) return say(`${who} The table on Stellar is for players only.`);
+    const { winners } = this.field,
+      { number } = this.field.round;
+    // The link that heard of the round may have been replaced since, by one that hears of the next.
+    const isOver = () => [this, ...ContractLink.#links].some((l) => l.field.round.number !== number);
+    const answer = this.field.winsOf(winner).catch(() => undefined);
+    const textOf = (wins?: number) =>
+      `${who}${wins ? " The win goes to Stellar." : wins === 0 ? ` Stellar keeps the ${WINNERS} players with the most wins.` : ""}`;
+    // Without an answer nothing is said of Stellar yet.
+    const soon = await Promise.race([answer, new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]);
+    if (isOver()) return;
+    say(textOf(soon), soon && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    const wins = soon ?? (await answer);
+    if (!wins) return;
+    const href = await this.field.landed?.({ name: winner, wins }, isOver).catch((e) => void console.warn("Could not find the win's transaction:", e));
+    if (href && !isOver()) say(textOf(wins), { href, text: "See the transaction" });
   }
 
   /** Where the player is and looks, for the camera. */
@@ -615,8 +636,30 @@ export class ContractLink implements Link {
     this.field.left?.();
     // The page may have got in again, or twice: another of its links has the same seat then, by news of its own.
     if (![...ContractLink.#links].some((l) => l.seat === this.seat && l.field.region === this.field.region))
-      void this.me.leave?.(this.seat).catch(() => {});
+      this.#leave();
     this.onclose?.(code);
+  }
+
+  #leave() {
+    const ask = () => this.me.leave?.(this.seat).then(() => "", String);
+    let answer = ask();
+    // Whoever was just hit has to stay for a while.
+    const again = async (goesOn: () => boolean, soon?: () => void) => {
+      for (const until = performance.now() + HEAL_MS + SOON_MS; performance.now() < until; answer = ask()) {
+        const why = await Promise.race([answer, new Promise((done) => setTimeout(done, SOON_MS))]);
+        if (typeof why !== "string" || !why.includes("TooSoon")) return;
+        soon?.();
+        await new Promise((done) => setTimeout(done, SOON_MS / 4));
+        if (!goesOn()) return;
+      }
+    };
+    let stays = true;
+    void again(() => stays);
+    net.keep = () => (stays = false);
+    net.leave = (soon) => {
+      stays = false;
+      return again(() => true, soon);
+    };
   }
 
   #run() {
@@ -1101,7 +1144,8 @@ export class ContractLink implements Link {
       this.#say({ kind: "shield", until: this.#tick + Math.round((left * TICK_RATE) / 1000) });
   }
 
-  #shot({ seat, time, from, to, hit }: ShotSeen) {
+  #shot({ seat, time, block, from, to, hit }: ShotSeen) {
+    if (seat === this.seat) net.block = block;
     const way = [to.x - from.x, to.z - from.z, to.y - from.y] as const,
       long = Math.hypot(...way) || 1;
     const yaw = Math.atan2(-way[0], -way[2]),

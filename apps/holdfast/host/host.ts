@@ -13,13 +13,14 @@ const CODE = new URL("../../../contracts/engine/holdfast.rv32a", import.meta.url
 
 export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
   const seed = () => randomBytes(32).toString("hex");
-  const saved = load<Room>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: SEATS - 1 }, seed) }));
+  const saved = load<Room & { since?: string }>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: SEATS - 1 }, seed) }));
+  const bots = saved.bots.map((key) => flyby.wallet(Buffer.from(key, "hex")).account.address);
+  // Kept with the app's address, and unknown of one that was there before.
+  if (!saved.app) saved.since = new Date().toISOString();
   const { home, app, code } = await openRoom(flyby, saved, () => save(file, saved), report, {
     code: CODE,
     start: (home) => (at) =>
-      Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home } }),
+      Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home, bots } }),
   });
-
-  const bots = saved.bots.map((key) => toBase58(flyby.wallet(Buffer.from(key, "hex")).account.address));
-  return { app, home, code, bots, stop: () => {} };
+  return { app, home, code, since: saved.since, bots: bots.map(toBase58), stop: () => {} };
 }

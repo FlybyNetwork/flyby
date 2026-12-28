@@ -70,6 +70,7 @@ export class NotSignedIn extends Error {}
 
 /** Its page at an explorer. */
 export const pageOf = (address: string) => `https://testnet.steexp.com/${address.startsWith("C") ? "contract" : "account"}/${address}`;
+export const txPage = (tx: string) => `https://testnet.steexp.com/tx/${tx}`;
 
 /** An account whose payments have to say who they are for, as at an exchange. */
 class NeedsMemo extends Error {}
