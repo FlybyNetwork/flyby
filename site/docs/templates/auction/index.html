@@ -85,6 +85,7 @@ sale.closes = TimePoint::new(*sale.closes + gap);</code></pre>
       <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
       <li>While the program is down, someone can still seal many bids and choose. It costs them nothing.</li>
       <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
+      <li>A lot takes one bid a block. When 150 people bid at once in our test, all got in, the last after 7 seconds. In a rush like that a bid in the last seconds can come too late.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
       <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first.</li>
       <li>A lot is only a name. The contract doesn't hold or deliver what's sold, it records the buyer's address on Stellar. You deliver it.</li>

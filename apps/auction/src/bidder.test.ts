@@ -88,7 +88,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   t.mock.method(reader, "view", async () => ({ value: there }));
   t.mock.method(bidder, "call" as never, async (args: typeof sent[0], _method: unknown, ms?: number) => {
     // One without an answer must not hold up the player's other lots.
-    assert.equal(ms, 3000);
+    assert.equal(ms, args[0] === "bid" ? 8000 : 3000);
     sent.push(args);
   });
   await bidder.bid({ id: 0n, auction: 4n }, 5n);

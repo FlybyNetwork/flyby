@@ -4,6 +4,7 @@
 import { bytes32, engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import nacl from "tweetnacl";
+import { few } from "../../bring.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
 import { BIDDERS } from "../src/bidder.ts";
@@ -77,29 +78,18 @@ interface Lot {
 
 /** Asks no more than this at once, of all lots together: the gateway has a limit for each place, which all our programs share. */
 const ASKED = 30;
-/** Asks once it is its turn, and gives the answer, or an error if that takes too long. */
-function turns() {
-  let asked = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(ask: () => Promise<T>) => {
-    if (asked >= ASKED) await new Promise<void>((go) => waiting.push(go));
-    else asked++;
-    let late: ReturnType<typeof setTimeout>;
-    const tooLate = new Promise<never>((_, failed) => { late = setTimeout(() => failed(new Error("No answer in time")), READ_MS); });
-    return Promise.race([ask(), tooLate]).finally(() => {
-      clearTimeout(late);
-      const next = waiting.shift();
-      if (next) next();
-      else asked--;
-    });
-  };
-}
+/** The answer, or an error if it takes too long. */
+const inTime = <T>(answer: Promise<T>) => new Promise<T>((done, failed) => {
+  const late = setTimeout(() => failed(new Error("No answer in time")), READ_MS);
+  answer.then(done, failed).finally(() => clearTimeout(late));
+});
 
 /** `wallet` is who deployed the contract, which lets nobody else open all at once. While `isAlone` nobody has to be
  * told that it is there. */
 export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false) {
   const { client } = flyby;
-  const soon = turns();
+  const inTurn = few(ASKED);
+  const soon = <T>(ask: () => Promise<T>) => inTurn(() => inTime(ask()));
   const at = { client, address: engineAddress(app) };
   const saved = load<Saved>(file, () => ({ key: Buffer.from(nacl.randomBytes(32)).toString("hex"), since: "0" }));
   if (saved.app !== app) save(file, Object.assign(saved, { app, since: "0" }));

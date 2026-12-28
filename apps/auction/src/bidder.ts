@@ -24,6 +24,9 @@ const OURS_MS = 5000;
 const AWAY_MS = 25_000;
 /** One call without an answer must not use up the time that there is for the others. */
 const CALL_MS = 3000;
+/** A lot takes one bid a block, so the last of 150 that come at once can take over 6 seconds. After that there is still time to
+ * open a bid on another lot, which waits for this call. */
+const BID_MS = 8000;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
 /** Where what was sealed is kept, by contract, session, lot and player. */
@@ -179,7 +182,7 @@ export class Bidder extends Account {
     // Kept before it is sent, so that this page can open it too.
     this.#keep(auction, [...this.#secrets(auction), { ...secret, key: new Uint8Array(opener?.key ?? []) }]);
     const [seal, copy] = [await sealOf(auction, this.address, secret), opener ? copyFor(opener.key, secret) : new Uint8Array()];
-    await this.call(bid.invocation(this.app, gas(), { auction, seal, copy, buyer: toEngine(this.account) }), bid, CALL_MS);
+    await this.call(bid.invocation(this.app, gas(), { auction, seal, copy, buyer: toEngine(this.account) }), bid, BID_MS);
   }
 
   /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
