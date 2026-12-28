@@ -43,8 +43,13 @@ const fill = () => {
   match.fighters.clear();
   for (let seat = 0; seat < 7; seat++) someone(seat, `player ${seat}`);
 };
+/** The key that the last player to come in has. */
+let plays: string;
 class Player {
   name = "me";
+  constructor(_flyby: unknown, _app: string, key: Uint8Array) {
+    plays = [...key].join();
+  }
   async fund() {
     fund();
   }
@@ -81,9 +86,11 @@ Object.defineProperty(navigator, "locks", {
     },
   },
 });
-Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
+const { localStorage } = await import("../../pretend.ts");
+Object.assign(globalThis, { fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
 const plain = fetch;
 
+const { claim } = await import("../../account.ts");
 const { enter, ready } = await import("./session.ts");
 let stop: (() => void) | undefined;
 const play = async () => ({ stop } = await enter("gateway", {}));
@@ -594,4 +601,21 @@ test("a page with one address asks its own site, and leaves its address as it is
   globalThis.fetch = (async (url: string) => (asked.push(url), { json: async () => ({ app: "app", bots: [] }) })) as unknown as typeof fetch;
   await play();
   assert.deepEqual([asked, kept.size, location.search], [["/game.json"], 0, "?region=us"]);
+});
+
+test("whoever played before they could sign in keeps their player, and nobody else gets it", async () => {
+  const old = Array.from({ length: 32 }, (_, n) => n), account = "GOLD";
+  localStorage.setItem("holdfast-test-key", JSON.stringify(old));
+  await play();
+  assert.equal(plays, old.join());
+  // Signs in while the page has it in use: it may go on.
+  assert.equal(claim("holdfast", account), true);
+  stop!();
+  await play();
+  assert.equal(plays, old.join());
+  assert.equal(localStorage.getItem(`holdfast-keys-${account}`), JSON.stringify(old));
+  // Somebody else on this computer: the page has to start over, with a key that is not the first one's.
+  assert.equal(claim("holdfast", "GNEW"), false);
+  assert.equal(localStorage.getItem("holdfast-test-key"), null);
+  assert.equal(localStorage.getItem("holdfast-keys-GNEW"), null);
 });

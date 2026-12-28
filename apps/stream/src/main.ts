@@ -6,13 +6,13 @@ import { $, buttons } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
-import { typed, xlm } from "../../money.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
 import { patient } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { earned, Payer } from "./payer.ts";
+import { earned, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -80,6 +80,15 @@ let isAsking = false;
 const isTooLate = ({ how }: SignedIn) => (isAsking = how === "passkey" && performance.now() - pressedAt > 2000);
 const READY = "Ready. Press Approve, and your device asks for your passkey.";
 
+/** What the contract refuses, in words. */
+const REFUSED = {
+  TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
+  TooLate: "The stream's time is up. Everyone gets paid out now.",
+  NotHere: "This stream is over. Start a new one.",
+  NotOver: "The stream still runs. Try again in a few seconds.",
+  BadAmount: "The stream can't take that amount.",
+};
+
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!now || now.over ? ["open"] : []),
@@ -91,7 +100,7 @@ const { on, say, draw } = buttons(() => [
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n;
   $("balance").hidden = !signIn.who;
   countUp($("has"), balance, TOKEN, xlm);
-  $("state").textContent = !now ? "" : isDry ? "Signed. It pays once the money is in" : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : "";
+  $("state").textContent = !now ? "" : isDry ? "Signed. The pay starts once you add the money" : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : "";
   $("payer").textContent = now?.over ? "Returned" : "You pay";
   $("holds").textContent = now?.over ? "on Stellar" : isOpen ? "still yours" : "to pay";
   $("paid").textContent = xlm(now?.paid ?? 0n);
@@ -107,7 +116,7 @@ const { on, say, draw } = buttons(() => [
   $("end").hidden = left() <= 0;
   $("collect").hidden = left() <= 0 || isDry;
   $("close").hidden = !late();
-});
+}, REFUSED);
 
 /** Between two calls nothing reaches the page, and nothing has to: the rate is known. */
 function count() {
@@ -196,11 +205,11 @@ on("out", "Cashing out", async () => {
   return cashOut(me, flyby, again);
 });
 const isAddress = (text: string) => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
-const NO_ADDRESS = "That is not a Stellar address. One has 56 letters and digits, and starts with G or C";
+const NO_ADDRESS = "That isn't a Stellar address. One has 56 letters and digits, and starts with G or C.";
 /** Says so as soon as it cannot become one, or once they are done with it. */
 function check(isDone: boolean) {
   const text = value("to").trim();
-  $("wrong").textContent = !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : `${NO_ADDRESS}.`;
+  $("wrong").textContent = !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
 }
 $("to").addEventListener("input", () => check(false));
 $("to").addEventListener("change", () => check(true));
@@ -213,11 +222,11 @@ function reached(step: number) {
 on("open", "", () => start().finally(() => { $("steps").hidden = !isAsking; }));
 async function start() {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
-  if (!(time > 0)) throw new Error("Enter how long it runs");
+  if (!(time > 0)) throw new Told("Enter for how many seconds it runs.");
   // The contract takes three days, by a clock that can be some seconds behind.
-  if (time > 259_000) throw new Error("It runs for 259,000 seconds at most, just under three days");
+  if (time > 259_000) throw new Told("It can run for 259,000 seconds at most, just under three days.");
   const named = value("to").trim();
-  if (named && !isAddress(named)) return `${NO_ADDRESS}.`;
+  if (named && !isAddress(named)) return NO_ADDRESS;
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {
@@ -237,8 +246,8 @@ async function start() {
     await signIn.money(say);
     await again();
   }
-  if (rate * BigInt(time) > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next stream starts with 100 again`);
-  if (named && (await needsMemo(network, named))) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");
+  if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
+  if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and this pay can't carry one. Enter another.");
   // Side by side, as the device asks for a passkey only soon after the press.
   await Promise.all([payable(network, who, xlmOnStellar, say), patient(() => me.prepare(), say)]);
   reached(1);
@@ -270,9 +279,9 @@ on("end", "Asking Stellar to end it", async () => {
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
   await me.end(who);
-  say("Stellar has your request. Waiting for the session to act on it.");
+  say("Stellar has your request. Waiting for the session to act on it");
   const over = await ended(() => me.look(session));
-  if (!over) return "Stellar has your request, but the session has not acted on it. Until it does, the worker goes on earning.";
+  if (!over) return "Stellar has your request, but the session hasn't acted on it. Until it does, the worker goes on earning.";
   await again();
   say("");
   return "";

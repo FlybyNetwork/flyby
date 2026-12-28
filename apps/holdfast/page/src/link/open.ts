@@ -3,14 +3,19 @@ import { enter, ready } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
-import { ContractLink, machines, type Told } from "./link.ts";
+import { ContractLink, type Told } from "./link.ts";
+import { machines } from "./names.ts";
+import { signing } from "./signIn.ts";
 import { dock } from "./solid.ts";
 
 const { blocks } = dock();
 
 const session = () => (ARENAS.length > 1 ? ARENAS : (import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"));
 /** Opens the session while the page gets ready, so that `contractLink` only has to take a seat. */
-export const early = () => ready(session());
+export const early = () => {
+  signing();
+  ready(session());
+};
 
 const ELSEWHERE = "You are playing in another window.";
 /** The session's reasons for keeping a player out, as this page says them. */
@@ -24,6 +29,7 @@ const KEPT_OUT: Record<string, string> = {
 
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
+  signing();
   const { match, player, seat, bots, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),

@@ -1,4 +1,6 @@
-import { NoAnswer } from "@flyby/sdk";
+import { whyNot } from "./why.ts";
+
+export { whyNot };
 
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -38,17 +40,9 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
   return mark;
 }
 
-/** What to say of a call that failed. Whoever presses again after one that did land pays twice. */
-export const whyNot = (e: unknown) =>
-  e instanceof NoAnswer && /session tokens/.test(e.message)
-    ? `${e.message}. Look before you try again.`
-    : e instanceof NoAnswer
-    ? "No answer to that. It may still have gone through, so wait a few seconds and look before you try again."
-    : `That did not work: ${(e as Error).message}`;
-
 /** What a template's page does with its buttons: one at a time, and each only while
- * `works` says it makes sense. `drawn` is called after each change of that. */
-export function buttons(works: () => string[], drawn: () => void) {
+ * `works` says it makes sense. `drawn` is called after each change of that. For `refused` see `whyNot`. */
+export function buttons(works: () => string[], drawn: () => void, refused?: Record<string, string>) {
   let busy = false;
   const say = (text: string) => { $("notice").textContent = text; };
 
@@ -72,7 +66,7 @@ export function buttons(works: () => string[], drawn: () => void) {
         const done = await work();
         if (done || $("notice").textContent === doing) say(done);
       } catch (e) {
-        say(whyNot(e));
+        say(whyNot(e, refused));
       } finally {
         busy = false;
         draw();

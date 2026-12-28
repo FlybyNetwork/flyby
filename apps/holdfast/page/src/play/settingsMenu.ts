@@ -59,75 +59,80 @@ import type { SightLook } from "../net/sight.ts";
 // saved at once. Nothing is paused: the match goes on behind it. With no canvas (the
 // front door) it is the settings page alone, and closing it calls onClose.
 const CSS = `
-.hf-set{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,7,9,.8);z-index:110;font:500 max(13.5px,calc(6px + 1vmin))/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#e9edf2}
-.hf-set .panel{display:flex;flex-direction:column;background:#111419;border:1px solid rgba(255,255,255,.1);border-radius:.7em;box-shadow:0 1em 3em rgba(0,0,0,.6)}
-.hf-set .pause{width:17em;padding:1.1em 1.2em;gap:.6em}
-.hf-set .pause p{margin:0;color:#aab3bd;font-size:.9em}
-.hf-set .pause .meta{color:#8a939d;font-variant-numeric:tabular-nums;border-top:1px solid rgba(255,255,255,.08);padding-top:.6em}
+.hf-set{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgb(8 9 10/.72);z-index:110;font:500 max(13.5px,calc(6px + 1vmin))/1.35 var(--sans);color:#f7f8f8}
+.hf-set .panel{display:flex;flex-direction:column;background:#0f1011;border:1px solid #34363c;border-radius:3px}
+.hf-set .pause{width:19em;padding:1.1em 1.2em;gap:.6em}
+.hf-set .row[hidden]{display:none}
+.hf-set .pause h2{margin:.2em 0 .5em}
+.hf-set .pause:not(.cred)>button,.hf-set .pause .hf-regions~button{min-height:44px;padding:0 1.1em;font-size:1em;font-weight:500;text-align:left}
+.hf-set .pause:not(.cred)>h2+button{background:#f7f8f8;border-color:#f7f8f8;color:#08090a}
+.hf-set .pause:not(.cred)>h2+button:hover{background:#dfe1e4}
+.hf-set .pause p{margin:0;color:#8a8f98;font-size:.9em}
+.hf-set .pause .meta{color:#8a8f98;font-variant-numeric:tabular-nums;border-top:1px solid #212327;padding-top:.6em}
 .hf-set .pause p:empty{display:none}
 .hf-set .pause.cred{width:min(92vw,40em)}
 .hf-set .credits{max-height:min(70vh,36em);overflow-y:auto;padding-right:.6em}
-.hf-set .credits section{padding:.7em 0;border-top:1px solid rgba(255,255,255,.1)}
+.hf-set .credits section{padding:.7em 0;border-top:1px solid #212327}
 .hf-set .credits h3{margin:0 0 .15em;font-size:1.05em}
-.hf-set .credits pre{margin:.4em 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:.8em/1.4 ui-monospace,Menlo,monospace;color:#aab3bd}
-.hf-set .credits button.jump{display:inline;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;font:inherit;color:#f4c95d;text-decoration:underline;cursor:pointer}
-.hf-set .credits a{color:#f4c95d;overflow-wrap:anywhere}
-.hf-set button.danger{color:#ffb4a8;border-color:rgba(255,120,100,.5)}
-.hf-set.peek{background:none}.hf-set.peek .panel{visibility:hidden}.hf-set.peek .row.held{visibility:visible;background:#111419}
+.hf-set .credits pre{margin:.4em 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:.8em/1.4 var(--mono);color:#8a8f98}
+.hf-set .credits button.jump{display:inline;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;font:inherit;color:var(--live);text-decoration:underline;cursor:pointer}
+.hf-set .credits a{color:var(--live);overflow-wrap:anywhere}
+.hf-set button.danger{color:#ffb4a8;border-color:rgb(255 125 102/.5)}
+.hf-set.peek{background:none}.hf-set.peek .panel{visibility:hidden}.hf-set.peek .row.held{visibility:visible;background:#0f1011}
 .hf-set.paged{align-items:flex-start;padding-top:max(1em,calc(50vh - 24em))}
 .hf-set .page{width:min(96vw,62em);max-height:min(calc(100vh - 2em),48em);min-height:min(calc(100vh - 2em),24em)}
-.hf-set header{padding:.9em 1.2em 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.hf-set header{padding:.9em 1.2em 0;border-bottom:1px solid #212327}
 .hf-set .top{display:flex;justify-content:space-between;align-items:baseline;gap:1em}
-.hf-set h2{font-weight:700;font-size:1.4em;line-height:1;margin:0;letter-spacing:.02em}
-.hf-set .keys{color:#aab3bd}
+.hf-set h2{font-weight:600;font-size:1.4em;line-height:1;margin:0;}
+.hf-set .keys{color:#8a8f98}
 .hf-set nav{display:flex;gap:.2em;margin-top:.7em;overflow-x:auto}
-.hf-set nav button{border-radius:.35em .35em 0 0;border-bottom:0;padding:.55em 1em;background:transparent;border-color:transparent;color:#aab3bd}
-.hf-set nav button.on{background:#1a1e24;border-color:rgba(255,255,255,.1);color:#ffd27a}
+.hf-set nav button{border-radius:0;border:0;padding:.55em 1em;background:transparent;border-color:transparent;color:#8a8f98}
+.hf-set nav button.on{color:#f7f8f8;box-shadow:inset 0 -2px 0 var(--live)}
 .hf-set .body{flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:.3em 1.2em .8em}
-@supports not selector(::-webkit-scrollbar){.hf-set .body{scrollbar-color:#5b6570 #1a1e24}}
+@supports not selector(::-webkit-scrollbar){.hf-set .body{scrollbar-color:#34363c #0f1011}}
 .hf-set .body::-webkit-scrollbar{width:.7em}
-.hf-set .body::-webkit-scrollbar-thumb:hover{background:#7a8590}
-.hf-set .body::-webkit-scrollbar-track{background:#1a1e24}
-.hf-set .body::-webkit-scrollbar-thumb{background:#5b6570;border-radius:.35em}
-.hf-set h3{font-weight:700;font-size:.85em;letter-spacing:.08em;text-transform:uppercase;color:#aab3bd;margin:1em 0 .45em}
-.hf-set .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);align-items:center;gap:1em;min-height:2.5em;padding:.2em .8em;margin-bottom:.25em;background:rgba(255,255,255,.035);border-radius:.3em}
-.hf-set .row:hover,.hf-set .row.hf-hover,.hf-set .row.pick{background:rgba(255,255,255,.08)}
+.hf-set .body::-webkit-scrollbar-thumb:hover{background:#8a8f98}
+.hf-set .body::-webkit-scrollbar-track{background:#0f1011}
+.hf-set .body::-webkit-scrollbar-thumb{background:#34363c;border-radius:3px}
+.hf-set h3{font-weight:600;font-size:.85em;color:#8a8f98;margin:1em 0 .45em}
+.hf-set .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);align-items:center;gap:1em;min-height:2.5em;padding:.2em .8em;border-top:1px solid #212327}
+.hf-set .row:hover,.hf-set .row.hf-hover,.hf-set .row.pick{background:#1a1b1e}
 .hf-set .row label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hf-set .val{display:flex;align-items:center;gap:.6em;min-width:0;justify-content:flex-end}
 .hf-set .val>.val{flex:1}
-.hf-set input[type=range]{flex:1;min-width:6em;margin:0;height:1.6em;accent-color:#ffd27a}
+.hf-set input[type=range]{flex:1;min-width:6em;margin:0;height:1.6em;accent-color:#b4b8c0}
 .hf-set .seg{display:flex;flex-wrap:wrap;gap:.25em;justify-content:flex-end}
-.hf-set button{font:600 .92em/1 system-ui,sans-serif;color:#e9edf2;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);border-radius:.35em;padding:.5em .8em;cursor:pointer;white-space:nowrap}
-.hf-set button:hover,.hf-set button.hf-hover{background:rgba(255,255,255,.18)}
-.hf-set .seg button.on{color:#111419;background:#ffd27a;border-color:#ffd27a}
+.hf-set button{font:600 .92em/1 var(--sans);color:#f7f8f8;background:none;border:1px solid #34363c;border-radius:3px;padding:.5em .8em;cursor:pointer;white-space:nowrap}
+.hf-set button:hover,.hf-set button.hf-hover{background:#1a1b1e;border-color:#8a8f98}
+.hf-set .seg button.on{color:#08090a;background:#f7f8f8;border-color:#f7f8f8}
 .hf-set .key{min-width:8em}
-.hf-set .cap{min-width:8em;box-sizing:border-box;text-align:center;padding:.5em .8em;border:1px dashed rgba(255,255,255,.2);border-radius:.35em;color:#cdd4db;font-weight:600;font-size:.92em}
+.hf-set .cap{min-width:8em;box-sizing:border-box;text-align:center;padding:.5em .8em;border:1px dashed #34363c;border-radius:3px;color:#b4b8c0;font-weight:600;font-size:.92em}
 .hf-set .key.shared{border-color:#ffb38a}
-.hf-set .key.wait{color:#111419;background:#ffd27a}
-.hf-set .info{color:#aab3bd;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hf-set input[type=text]{font:inherit;color:#e9edf2;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.22);border-radius:.3em;padding:.3em .5em;width:12em}
-.hf-set input.acc{width:2.6em;height:1.9em;padding:2px;border:1px solid rgba(255,255,255,.22);border-radius:.3em;background:rgba(255,255,255,.07);cursor:pointer}
+.hf-set .key.wait{color:#08090a;background:var(--live)}
+.hf-set .info{color:#8a8f98;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hf-set input[type=text]{font:inherit;color:#f7f8f8;background:#212327;border:1px solid #34363c;border-radius:3px;padding:.3em .5em;width:12em}
+.hf-set input.acc{width:2.6em;height:1.9em;padding:2px;border:1px solid #34363c;border-radius:3px;background:#212327;cursor:pointer}
 .hf-set input.acc::-webkit-color-swatch-wrapper{padding:0}
 .hf-set input.acc::-webkit-color-swatch{border:0;border-radius:.2em}
 .hf-set .info.warn{color:#ffb38a}
-.hf-set input::placeholder{color:#8a939d}
-.hf-set input[readonly]{color:#aab3bd;border-style:dashed;background:transparent}
-.hf-set input.num{width:3.8em;flex:none;text-align:right;font-variant-numeric:tabular-nums}
-.hf-set button.back{flex:none;padding:.4em .55em;color:#aab3bd}
+.hf-set input::placeholder{color:#8a8f98}
+.hf-set input[readonly]{color:#8a8f98;border-style:dashed;background:transparent}
+.hf-set input.num{font-family:var(--mono);width:4.4em;flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.hf-set button.back{flex:none;padding:.4em .55em;color:#8a8f98}
 .hf-set .sw{width:1.75em;height:1.75em;padding:0;border:2px solid rgba(0,0,0,.45)}
-.hf-set .seg button.sw.on{border-color:#fff;box-shadow:0 0 0 2px #ffd27a}
+.hf-set .seg button.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--live)}
 .hf-set input.hex{width:5.4em;text-align:left}
-.hf-set .preview{width:9em;height:5em;border-radius:.3em;background:linear-gradient(#7d9bb8 50%,#c9b48f 50%);position:relative;flex:none;overflow:hidden}
+.hf-set .preview{width:9em;height:5em;border-radius:3px;background:linear-gradient(#7d9bb8 50%,#c9b48f 50%);position:relative;flex:none;overflow:hidden}
 .hf-set .preview .xh{position:absolute;left:50%;top:50%}
-.hf-set footer{margin-top:auto;display:flex;align-items:center;gap:1em;padding:.7em 1.2em;border-top:1px solid rgba(255,255,255,.08)}
+.hf-set footer{margin-top:auto;display:flex;align-items:center;gap:1em;padding:.7em 1.2em;border-top:1px solid #212327}
 .hf-set .helpbox{flex:1;min-width:0;position:relative;display:grid}
 .hf-set .helpbox .room{grid-area:1/1;visibility:hidden;min-height:2.7em}
-.hf-set .help{position:absolute;inset:0;overflow-y:auto;color:#cdd4db;display:flex;align-items:safe center}
+.hf-set .help{position:absolute;inset:0;overflow-y:auto;color:#b4b8c0;display:flex;align-items:safe center}
 .hf-set .help.bad{color:#ff9b8a}
 body.hf-menu-up #hf-help,body.hf-menu-up #hf-fps{visibility:hidden}
-.hf-set button:focus,.hf-set input:focus{outline:2px solid #ffd27a;outline-offset:1px}
-.hf-set nav button:focus{outline-offset:-3px}
-.hf-set .row:focus-within{background:rgba(255,255,255,.08)}`;
+.hf-set button:focus-visible,.hf-set input:focus-visible{outline:2px solid var(--live);outline-offset:1px}
+.hf-set nav button:focus-visible{outline-offset:-3px}
+.hf-set .row:focus-within{background:#1a1b1e}`;
 
 const KEY_NAMES: Record<string, string> = {
   PageUp: "Page Up",
@@ -708,6 +713,9 @@ export function settingsMenu(
           : f.length
             ? f.map((w) => SETUP_SHORT[w.id]).join(" · ")
             : "Nothing found to fix";
+      // With nothing to tell it is one row less to read.
+      const row = setupText.closest<HTMLElement>(".row");
+      if (row) row.hidden = !f?.length;
     },
   );
   onSetup(() => {
@@ -1266,8 +1274,8 @@ export function settingsMenu(
           () => D.hud.feedLines,
         ),
         onOff(
-          "Network line",
-          "One line at the top left online: the round trip to the server and what the connection is doing. Offline it shows nothing.",
+          "Numbers of the connection",
+          `Under the map: the region, its delay, and how long your last shot took to be answered. ${actionKey(v().controls.binds, "numbers")} shows and hides them in play.`,
           () => v().hud.netLine,
           (b) => set({ hud: { netLine: b } }),
         ),

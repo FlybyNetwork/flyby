@@ -40,6 +40,7 @@ const __gh_entrypoints = {
       pots: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ce40c934d97b856d")),
       spin: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4095427194528483")),
       table: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("de1833d0c9b85bb3")),
+      takeBack: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("476755a7a8418ad2")),
       void: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e50599c7943ebb3d")),
     },
   },
@@ -68,6 +69,16 @@ export namespace roulette {
     export type RouletteError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
     export type Stage = 0n | 1n | 2n | 3n;
+
+    export interface BackEvent extends __gh_client_contract.DecodedContractEvent<
+      "BackEvent",
+      { "round": bigint },
+      { "player": __gh_protocol.ContractAddress; "spot": bigint; "amount": bigint }
+    > {}
+
+    export interface BackEventFilter {
+      "round"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
 
     export interface BallEvent extends __gh_client_contract.DecodedContractEvent<
       "BallEvent",
@@ -195,6 +206,13 @@ export namespace Roulette {
 
     export type TableArgs = void;
     export type TableResult = globalThis.Uint8Array | null;
+
+    export interface TakeBackArgs {
+      round: bigint;
+      spot: bigint;
+      amount: bigint;
+    }
+    export type TakeBackResult = void;
 
     export interface VoidArgs {
       round: bigint;
@@ -364,6 +382,16 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("take_back"),
+          args: [
+            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("spot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
           name: __gh_s("void"),
           args: [
             { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -464,6 +492,18 @@ export const spec: __gh_client_contract.ContractSpec = {
     },
   ],
   events: [
+    {
+      name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("BackEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("8dd762d552d54dc5c2c629ffddefb00b641b6576893a2895d72055919a744ee8")),
+      topics: [
+        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("spot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+      ],
+    },
     {
       name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("BallEvent") },
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("bc99afb59c668b0af1fbbacefce2847803a301e265038a1eec484bb69e01e7d6")),
@@ -916,6 +956,44 @@ export const Roulette = {
       ],
       codecs: __gh_codecs,
     }),
+    takeBack: __gh_client_contract.defineContractMethod<
+      Roulette.v0_1.TakeBackArgs,
+      Roulette.v0_1.TakeBackResult,
+      Roulette.v0_1.DeclaredException
+    >({
+      interfaceName: "Roulette",
+      interfaceVersion: "0.1.0",
+      abiName: "take_back",
+      publicName: "takeBack",
+      entrypoint: __gh_entrypoints.Roulette.v0_1.takeBack,
+      effect: spec.interfaces[3]!.methods[10]!.effect,
+      args: [
+        {
+          abiName: "round",
+          publicName: "round",
+          type: spec.interfaces[3]!.methods[10]!.args[0]!.ty,
+        },
+        {
+          abiName: "spot",
+          publicName: "spot",
+          type: spec.interfaces[3]!.methods[10]!.args[1]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[3]!.methods[10]!.args[2]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[3]!.methods[10]!.return_type,
+      throws: [
+        {
+          selector: 0xe171e9dc90329a97n,
+          name: "RouletteError",
+          type: spec.interfaces[3]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     void: __gh_client_contract.defineContractMethod<
       Roulette.v0_1.VoidArgs,
       Roulette.v0_1.VoidResult,
@@ -926,15 +1004,15 @@ export const Roulette = {
       abiName: "void",
       publicName: "void",
       entrypoint: __gh_entrypoints.Roulette.v0_1.void,
-      effect: spec.interfaces[3]!.methods[10]!.effect,
+      effect: spec.interfaces[3]!.methods[11]!.effect,
       args: [
         {
           abiName: "round",
           publicName: "round",
-          type: spec.interfaces[3]!.methods[10]!.args[0]!.ty,
+          type: spec.interfaces[3]!.methods[11]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[3]!.methods[10]!.return_type,
+      returnType: spec.interfaces[3]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0xe171e9dc90329a97n,
@@ -949,13 +1027,13 @@ export const Roulette = {
 
 export const roulette = {
   v0_1: {
-    BallEvent: __gh_client_contract.defineContractEvent<
-      "BallEvent",
-      roulette.v0_1.BallEvent["topics"],
-      roulette.v0_1.BallEvent["fields"],
-      roulette.v0_1.BallEventFilter
+    BackEvent: __gh_client_contract.defineContractEvent<
+      "BackEvent",
+      roulette.v0_1.BackEvent["topics"],
+      roulette.v0_1.BackEvent["fields"],
+      roulette.v0_1.BackEventFilter
     >({
-      name: "BallEvent",
+      name: "BackEvent",
       signature: spec.events[0]!.signature,
       topics: [
         {
@@ -965,9 +1043,31 @@ export const roulette = {
         },
       ],
       fields: [
-        { name: "ball", type: spec.events[0]!.fields[0]!.ty },
-        { name: "staked", type: spec.events[0]!.fields[1]!.ty },
-        { name: "paid", type: spec.events[0]!.fields[2]!.ty },
+        { name: "player", type: spec.events[0]!.fields[0]!.ty },
+        { name: "spot", type: spec.events[0]!.fields[1]!.ty },
+        { name: "amount", type: spec.events[0]!.fields[2]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    BallEvent: __gh_client_contract.defineContractEvent<
+      "BallEvent",
+      roulette.v0_1.BallEvent["topics"],
+      roulette.v0_1.BallEvent["fields"],
+      roulette.v0_1.BallEventFilter
+    >({
+      name: "BallEvent",
+      signature: spec.events[1]!.signature,
+      topics: [
+        {
+          name: "round",
+          type: spec.events[1]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "ball", type: spec.events[1]!.fields[0]!.ty },
+        { name: "staked", type: spec.events[1]!.fields[1]!.ty },
+        { name: "paid", type: spec.events[1]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -978,18 +1078,18 @@ export const roulette = {
       roulette.v0_1.BetEventFilter
     >({
       name: "BetEvent",
-      signature: spec.events[1]!.signature,
+      signature: spec.events[2]!.signature,
       topics: [
         {
           name: "round",
-          type: spec.events[1]!.topics[0]!.ty,
+          type: spec.events[2]!.topics[0]!.ty,
           representation: "u64",
         },
       ],
       fields: [
-        { name: "player", type: spec.events[1]!.fields[0]!.ty },
-        { name: "spot", type: spec.events[1]!.fields[1]!.ty },
-        { name: "amount", type: spec.events[1]!.fields[2]!.ty },
+        { name: "player", type: spec.events[2]!.fields[0]!.ty },
+        { name: "spot", type: spec.events[2]!.fields[1]!.ty },
+        { name: "amount", type: spec.events[2]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -1016,10 +1116,10 @@ export const roulette = {
   },
 } as const;
 
-export type FlybyAppEvent = roulette.v0_1.BallEvent | roulette.v0_1.BetEvent;
+export type FlybyAppEvent = roulette.v0_1.BackEvent | roulette.v0_1.BallEvent | roulette.v0_1.BetEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return roulette.v0_1.BallEvent.decode(__gh_event) ?? roulette.v0_1.BetEvent.decode(__gh_event);
+  return roulette.v0_1.BackEvent.decode(__gh_event) ?? roulette.v0_1.BallEvent.decode(__gh_event) ?? roulette.v0_1.BetEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Budget: money a program can't overspend</title>
-    <meta name="description" content="Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only." />
+    <meta name="description" content="Let a program spend test money for you, up to an amount, a speed and an end that you set." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Budget" />
     <meta property="og:title" content="Budget: money a program can't overspend" />
-    <meta property="og:description" content="Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only." />
+    <meta property="og:description" content="Let a program spend test money for you, up to an amount, a speed and an end that you set." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -28,7 +28,7 @@
     <main>
       <div class="top">
         <h2>Give a program a spending limit</h2>
-        <p class="plan">It buys by itself and can't pass the limits you set here.</p>
+        <p class="plan">It buys by itself, within the limits you set here.</p>
       </div>
       <section class="terms">
         <dl class="live" hidden>
@@ -38,7 +38,7 @@
         </dl>
         <div class="fields">
           <label>Amount, in XLM <input id="amount" type="number" inputmode="decimal" min="0" step="any" value="5" /></label>
-          <label class="plan" title="Refills over a minute">Most at once <input id="limit" type="number" inputmode="decimal" min="0" step="any" value="1" /></label>
+          <label class="plan">Most at once <input id="limit" type="number" inputmode="decimal" min="0" step="any" value="1" /></label>
           <label class="plan">Time
             <select id="time">
               <option value="30">30 seconds</option>
@@ -51,7 +51,7 @@
           <button id="open" class="solid" disabled>Open the budget</button>
           <button id="add" disabled hidden>Add the amount</button>
           <button id="end" disabled hidden>End it now</button>
-          <button id="close" disabled hidden>Take back what is left</button>
+          <button id="close" disabled hidden>Take back what's left</button>
         </div>
         <p id="state" class="small"></p>
         <p class="small plan">"Most at once" refills over a minute.</p>
@@ -69,7 +69,8 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">It buys bitcoin's price from a shop, 0.05 XLM a look. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p class="small">The program buys bitcoin's price from a shop, for 0.05 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
 
@@ -82,25 +83,25 @@
     <article>
       <section>
         <h2>The limits</h2>
-        <p>They're checked at every payment. "Most at once" refills over a minute, so one minute can cost up to twice that, at the start or after a pause.</p>
-        <p>When the time is up, a timer sends what is left to you on Stellar. If over a thousand budgets run at once, yours may get none: then a button here does it. A budget can run for 3 days at most.</p>
+        <p>They're checked at every payment. Right at the start or after a pause, one minute can cost up to twice "Most at once".</p>
+        <p>When the time is up, a timer sends what's left to your Stellar account. If over a thousand budgets run at once, yours may get no timer: then a button here does it. A budget can run for 3 days at most.</p>
       </section>
       <section>
         <h2>A stolen key</h2>
-        <p>The program has a key of its own, new for each budget. Whoever steals it can spend what these limits allow, and nothing after the end.</p>
+        <p>The program gets a new key for each budget. Whoever steals it can spend what the limits allow, and nothing after the end.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
         <ul>
           <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
-          <li>The program can pay anyone, not only this shop. The limits cap how much, not whom.</li>
-          <li>The shop is paid first and answers after. Nothing makes it answer.</li>
-          <li>This is an unaudited prototype. Use it with test money only.</li>
+          <li>The program could pay anyone. The limits only cap how much.</li>
+          <li>The shop is paid before it answers, and nothing makes it answer.</li>
+          <li>This is an unaudited prototype on a test network. Use test money only.</li>
         </ul>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>The program and the shop both run in this page, each with its own key. The program pays with an order number, and the shop answers once it sees that number paid. It needs no account or API key.</p>
+        <p>The program and the shop both run in this page, each with its own key. The program pays with an order number, and the shop answers once that number is paid. No account or API key is involved.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/budget/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- myapp --from budget</code></pre>
       </section>

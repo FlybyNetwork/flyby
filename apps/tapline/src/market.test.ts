@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLUMN, DOLLAR, exactly, inUnits, marketIn, PAIRS, STAKES } from "./market.ts";
+import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
+import { DOLLAR, exactly, inUnits, LEAD, marketIn, PAIRS, STAKES } from "./market.ts";
 
-test("the next column is closed on every board", () => {
-  for (const { name, lead } of Object.values(PAIRS)) assert.equal(Number(lead), COLUMN, name);
+test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
+  for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
+  // A price is posted this long after it was heard at most, and is worth nothing if it lands later than this after that.
+  assert.ok(SILENT_MS + EACH_SECOND_MS < LEAD * 1000);
 });
 
 test("every stake is a whole number of units", () => {

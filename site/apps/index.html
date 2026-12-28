@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Ten apps that run on Flyby: a shooter and other games, a roulette table, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: a shooter and other games, a roulette table, a coin flip, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Ten apps that run on Flyby: a shooter and other games, a roulette table, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: a shooter and other games, a roulette table, a coin flip, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -21,7 +21,7 @@
 
       <section id="tapline" class="project">
         <a class="app" data-app="tapline">
-          <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
+          <div class="clip"><img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Tapline: Bitcoin's price line runs into a square that was tapped, and it pays." /></div>
         </a>
         <div>
           <h2><a data-app="tapline">Tapline</a></h2>
@@ -33,23 +33,9 @@
         </div>
       </section>
 
-      <section id="overgrow" class="project">
-        <a class="app" data-app="overgrow">
-          <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
-        </a>
-        <div>
-          <h2><a data-app="overgrow">Overgrow</a></h2>
-          <p class="line">Eight players plant one garden. Whoever holds the most of it after a minute wins.</p>
-          <p>A timer grows the garden four times a second. It's played without money.</p>
-          <p class="see">On Stellar: the best twenty players, bots included</p>
-          <p class="see"><a class="button" data-app="overgrow">Open Overgrow</a></p>
-          <p class="see">Source: <code>apps/overgrow</code></p>
-        </div>
-      </section>
-
       <section id="holdfast" class="project">
         <a class="app" data-app="holdfast">
-          <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
+          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1280" height="720" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." /></div>
         </a>
         <div>
           <h2><a data-app="holdfast">Holdfast</a></h2>
@@ -63,7 +49,7 @@
 
       <section id="exchange" class="project">
         <a class="app" data-app="exchange">
-          <img src="/src/shots/exchange.jpg" width="1800" height="1140" loading="lazy" alt="Exchange: the XLM price as a line, with the offers to buy and sell as bars beside it on the same scale." />
+          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
         </a>
         <div>
           <h2><a data-app="exchange">Exchange</a></h2>
@@ -77,7 +63,7 @@
 
       <section id="roulette" class="project">
         <a class="app" data-app="roulette">
-          <img src="/src/shots/roulette.jpg" width="1800" height="1140" loading="lazy" alt="Roulette: the wheel, and the table with everyone's chips on it." />
+          <div class="clip"><img src="/src/clips/roulette.jpg" width="960" height="540" loading="lazy" alt="Roulette: the ball on the wheel, and a chip on red." /></div>
         </a>
         <div>
           <h2><a data-app="roulette">Roulette</a></h2>
@@ -85,7 +71,7 @@
           <p>Once bets close, the contract asks for a random value. Anyone can check its proof, but the operator sees it first:</p>
           <ul>
             <li>It could hold the number back. After two minutes you can take your bet back.</li>
-            <li>It could steer the number with a last bet of its own.</li>
+            <li>It knows the number before bets close, and could refuse a bet that would win. No bet can change the number.</li>
           </ul>
           <p>Before a round's first bet the contract sets aside the most the bank could lose. Three computers of ours play too, and they're labelled.</p>
           <p class="see">On Stellar: the last twenty numbers, and the last spin's stakes and payouts</p>
@@ -94,9 +80,23 @@
         </div>
       </section>
 
+      <section id="overgrow" class="project">
+        <a class="app" data-app="overgrow">
+          <div class="clip"><img src="/src/clips/overgrow.jpg" width="960" height="540" loading="lazy" alt="Overgrow: areas of a board, and yours pushing between the others." /></div>
+        </a>
+        <div>
+          <h2><a data-app="overgrow">Overgrow</a></h2>
+          <p class="line">Eight players share one board. Whoever holds the most of it after a minute wins.</p>
+          <p>A timer moves the board on four times a second. It's played without money.</p>
+          <p class="see">On Stellar: the best twenty players, bots included</p>
+          <p class="see"><a class="button" data-app="overgrow">Open Overgrow</a></p>
+          <p class="see">Source: <code>apps/overgrow</code></p>
+        </div>
+      </section>
+
       <section id="dice" class="project">
         <a class="app" data-app="dice">
-          <img src="/src/shots/dice.jpg" width="1800" height="1140" loading="lazy" alt="Dice: a die, the pot at stake, and the best pots kept on Stellar." />
+          <div class="clip"><img src="/src/clips/dice.jpg" width="960" height="540" loading="lazy" alt="Dice: a die turning, and a pot of 2." /></div>
         </a>
         <div>
           <h2><a data-app="dice">Dice</a></h2>
@@ -108,23 +108,28 @@
         </div>
       </section>
 
-      <section id="auction" class="project">
-        <a class="app" data-app="auction">
-          <img src="/src/shots/auction.jpg" width="1800" height="1140" loading="lazy" alt="Auction: lots for sale, with sealed bids waiting to be opened." />
+      <section id="coinflip" class="project">
+        <a class="app" data-app="coinflip">
+          <div class="clip"><img src="/src/clips/coinflip.jpg" width="960" height="540" loading="lazy" alt="Coin flip: a coin drawn in fine lines has landed on heads, and won." /></div>
         </a>
         <div>
-          <h2><a data-app="auction">Auction</a></h2>
-          <p class="line">Nobody sees your bid until bidding is over.</p>
-          <p>You send a hash of your bid. When the clock runs out all bids open by themselves, within about a second, and the highest buys. Everyone else has their money back at once.</p>
-          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there</p>
-          <p class="see"><a class="button" data-app="auction">Open Auction</a></p>
-          <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
+          <h2><a data-app="coinflip">Coin flip</a></h2>
+          <p class="line">Pick a side and up to 25 XLM. Win, and you can leave it on for the next flip.</p>
+          <p>You flip against whoever waits with the same stake on the other side. If nobody does, our computer takes it at once, with up to a tenth of what it has. The house keeps nothing.</p>
+          <p>A seed from each player goes into the coin, and your browser can check the proof. The operator still sees it first:</p>
+          <ul>
+            <li>It could refuse to flip. After a minute everyone has their stake back.</li>
+            <li>It could tell whoever joins a waiting player how the coin will land, so that they always win.</li>
+          </ul>
+          <p class="see">On Stellar: how many coins landed and how many were heads, about once a minute</p>
+          <p class="see"><a class="button" data-app="coinflip">Open Coin flip</a></p>
+          <p class="see">Source: <code>apps/coinflip</code></p>
         </div>
       </section>
 
       <section id="predict" class="project">
         <a class="app" data-app="predict">
-          <img src="/src/shots/predict.jpg" width="1800" height="1140" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." />
+          <div class="clip"><img src="/src/clips/predict.jpg" width="960" height="540" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." /></div>
         </a>
         <div>
           <h2><a data-app="predict">Up or down</a></h2>
@@ -136,23 +141,23 @@
         </div>
       </section>
 
-      <section id="budget" class="project">
-        <a class="app" data-app="budget">
-          <img src="/src/shots/budget.jpg" width="1800" height="1140" loading="lazy" alt="Budget: what is left of an allowance, and the receipts of what a program bought with it." />
+      <section id="auction" class="project">
+        <a class="app" data-app="auction">
+          <div class="clip"><img src="/src/clips/auction.jpg" width="960" height="540" loading="lazy" alt="Sealed bids: bids opening from the lowest up, and yours still sealed." /></div>
         </a>
         <div>
-          <h2><a data-app="budget">Budget</a></h2>
-          <p class="line">Give a program money to spend, with limits you sign.</p>
-          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
-          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account</p>
-          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
-          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
+          <h2><a data-app="auction">Sealed bids</a></h2>
+          <p class="line">Nobody sees your bid until bidding is over.</p>
+          <p>You send a hash of your bid. When the clock runs out all bids open by themselves, within about a second, and the highest buys. Everyone else has their money back at once.</p>
+          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there</p>
+          <p class="see"><a class="button" data-app="auction">Open Sealed bids</a></p>
+          <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
       <section id="stream" class="project">
         <a class="app" data-app="stream">
-          <img src="/src/shots/stream.jpg" width="1800" height="1140" loading="lazy" alt="Stream: a large sum counting up, with what was already sent to Stellar marked on a tape below it." />
+          <div class="clip"><img src="/src/clips/stream.jpg" width="960" height="540" loading="lazy" alt="Stream: what the payer still has, and what the other side has earned." /></div>
         </a>
         <div>
           <h2><a data-app="stream">Stream</a></h2>
@@ -164,9 +169,23 @@
         </div>
       </section>
 
+      <section id="budget" class="project">
+        <a class="app" data-app="budget">
+          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
+        </a>
+        <div>
+          <h2><a data-app="budget">Budget</a></h2>
+          <p class="line">Give a program money to spend, with limits you sign.</p>
+          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
+          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account</p>
+          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
+          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
       <section id="oracle" class="project">
         <a class="app" href="/prices/">
-          <img src="/src/shots/oracle.jpg" width="1800" height="1140" loading="lazy" alt="Live prices: a line that moves with every block of the session, and the steps of its copy on Stellar." />
+          <div class="clip" data-film="oracle"><img src="/src/clips/oracle.jpg" width="960" height="540" loading="lazy" alt="Live prices: a line that moves with every block of the session, and the steps of its copy on Stellar." /></div>
         </a>
         <div>
           <h2><a href="/prices/">Oracle</a></h2>
@@ -185,5 +204,6 @@
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
+    <script type="module" src="/src/clips.ts"></script>
   </body>
 </html>

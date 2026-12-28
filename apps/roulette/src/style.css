@@ -155,7 +155,10 @@ dd.up { color: var(--hot); }
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
 .chip.mine.asked { opacity: 0.6; }
-#bet p { white-space: nowrap; }
+#bet p, #result { white-space: nowrap; }
+#people:empty + br { display: none; }
+#undo { min-width: 4rem; min-height: 2.75rem; padding: 0 0.8rem; font-size: 0.8125rem; }
+#undo[aria-disabled="true"] { opacity: 0.6; }
 #whose i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.15rem; vertical-align: -0.05rem; border-radius: 50%; }
 #whose .computers { margin-left: 0.5rem; }
 
@@ -232,9 +235,12 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #latest li { position: relative; margin-block: 0.575rem; }
   #latest button { position: absolute; inset: -0.575rem -2px; width: auto; height: auto; }
   #latest ol { justify-content: space-between; }
-  #bet { grid-area: bet; justify-content: space-between; }
+  #bet { grid-area: bet; justify-content: space-between; gap: 0.6rem; }
   #chips button { width: 2.9rem; height: 2.9rem; font-size: 0.75rem; }
   #bet p { font-size: 0.75rem; }
+  /* There is no room for both beside the chips. */
+  #undo:not([hidden]) + p { white-space: normal; }
+  #undo:not([hidden]) + p :is(br, #whose) { display: none; }
   /* All rows are on a screen of 844, and as high as a finger wants where there is room. */
   #grid { grid-area: grid; grid-template: repeat(14, clamp(2.15rem, calc((100dvh - 22.8rem) / 14 - 1px), 44px)) / 1fr 0.8fr repeat(3, 1.15fr); }
   #grid button { grid-area: var(--tall); }
@@ -263,7 +269,9 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #state { grid-area: state; position: relative; margin: 0; padding: 0.35rem 0 0; background: none; }
   #state.stuck { box-shadow: none; }
   #left { position: static; }
-  #bet { flex-direction: column; align-items: flex-end; justify-content: start; gap: 0.35rem; }
+  #bet { display: grid; grid-template-columns: 1fr auto; place-items: center end; align-content: start; gap: 0.35rem 0.6rem; }
+  #chips, #undo[hidden] + p { grid-column: 1 / -1; }
+  #undo { grid-area: 2 / 2; min-height: 2.4rem; }
   #grid { grid-template: repeat(5, 2.75rem) / 1fr repeat(12, 1fr) 1fr; }
   #grid button { grid-area: var(--wide); }
   dl { grid-template-columns: repeat(3, 1fr); column-gap: 2rem; }

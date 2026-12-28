@@ -2,7 +2,7 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
-import { nameOf } from "../../../../names.ts";
+import { called } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
 import { PORT_KEYS } from "../core/loadouts.ts";
@@ -188,9 +188,6 @@ export const CROUCHED = 1,
   SPRINTS = 4,
   RELOADS = 8;
 const WARDEN = WEAPONS.findIndex((w) => w.id === "warden");
-/** The computer players' addresses. */
-export const machines = new Set<string>();
-const called = (name: string) => `${nameOf(name)}${machines.has(name) ? " (bot)" : ""}`;
 /** From the address alone: a page that got in again knows its player by it, and by the arena's name whether it is the same one. */
 const number = (name: string) => {
   let h = 0x811c9dc5;
@@ -491,7 +488,7 @@ export class ContractLink implements Link {
       spawned: (n) => this.#spawned(n),
       round: (winner) => {
         this.#won = this.#score(winner);
-        say(winner ? `${called(winner)} wins the round. The win goes to Stellar.` : "Nobody wins this round.");
+        if (winner) say(`${called(winner)} wins the round. The win goes to Stellar.`);
         this.#state();
       },
       seats: () => this.#seats(),

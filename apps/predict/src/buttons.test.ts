@@ -4,6 +4,7 @@ import { gas, NoAnswer, run, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { address } from "../../pretend.ts";
 import { buttons, guesses } from "../../buttons.ts";
+import { Told } from "../../money.ts";
 
 /** Presses a button, and gives what the page says then. */
 async function press(work: (notice: { textContent: string }) => Promise<string>) {
@@ -27,13 +28,13 @@ test("a call that nobody answered is not said to have failed, as it may have lan
   for (const why of [new TypeError("Failed to fetch"), new Error("Timed out waiting for the receipt")]) {
     assert.match(await press(() => call(() => Promise.reject(why)).then(() => "Done")), /^No answer/);
   }
-  assert.match(await press(() => Promise.reject(new NoAnswer("This account has no session tokens"))), /^This account has no session tokens\. Look/);
+  assert.match(await press(() => Promise.reject(new NoAnswer("This account has no session tokens"))), /session tokens.* Look before/);
   assert.match(await press(() => Promise.reject(new NoAnswer("Stellar may have taken the call"))), /^No answer/);
   assert.equal(await press(() => call(async () => ({})).then(() => "5 XLM is on up.")), "5 XLM is on up.");
   // What an event said meanwhile stays.
   assert.equal(await press(async (notice) => (notice.textContent = "A one. The pot is gone.", "")), "A one. The pot is gone.");
-  const own = await press(async () => { throw new Error("You do not have that much"); });
-  assert.equal(own, "That did not work: You do not have that much");
+  const own = await press(async () => { throw new Told("You have 3 XLM."); });
+  assert.equal(own, "You have 3 XLM.");
 });
 
 test("the button that was pressed keeps the keyboard's place, and does nothing until the work is done", async () => {

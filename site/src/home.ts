@@ -1,4 +1,5 @@
 import "./shell.ts";
+import "./clips.ts";
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { lately } from "../../engine/apps/lately.ts";
@@ -21,16 +22,6 @@ requestAnimationFrame(function loop(now) {
   if (seen) view.draw(still.matches ? 128 : now / 1000 + 100);
   requestAnimationFrame(loop);
 });
-
-// The apps' recordings load and run only while they are on the screen.
-const clips = new IntersectionObserver((all) => {
-  for (const { target, isIntersecting } of all) {
-    const clip = target as HTMLVideoElement;
-    if (isIntersecting && !still.matches) clip.play().catch(() => {});
-    else clip.pause();
-  }
-}, { rootMargin: "15% 0px" });
-for (const clip of document.querySelectorAll("#apps video")) clips.observe(clip);
 
 const price = document.getElementById("price")!;
 

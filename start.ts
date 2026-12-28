@@ -35,8 +35,8 @@ const { values } = parseArgs({
   },
 });
 const { network, host, hub, live } = values;
-/** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in two of them. */
-const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182" };
+/** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in some of them. */
+const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182", coinflip: "5183" };
 /** Where each page is while it is not `live`. */
 const ports = { site: "5172", tapline: "5173", overgrow: "5174", exchange: "5175", ...templates, holdfast: "5181" };
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
@@ -279,7 +279,7 @@ const parts = {
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, async () => {
     await setUp(name);
     letOut(`apps/${name}/public/app.json`);
-    if (["auction", "predict", "roulette"].includes(name)) await start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live);
+    if (["auction", "predict", "roulette", "coinflip"].includes(name)) await start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live);
     await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
   }])) as Record<keyof typeof templates, () => Promise<void>>),
 };

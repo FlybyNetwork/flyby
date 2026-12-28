@@ -50,8 +50,9 @@ export const FOOTER = `<footer class="ground">
       <a data-app="exchange">Exchange</a>
       <a data-app="holdfast">Holdfast</a>
       <a data-app="roulette">Roulette</a>
+      <a data-app="coinflip">Coin flip</a>
       <a data-app="dice">Dice</a>
-      <a data-app="auction">Auction</a>
+      <a data-app="auction">Sealed bids</a>
       <a data-app="predict">Up or down</a>
       <a data-app="budget">Budget</a>
       <a data-app="stream">Stream</a>
