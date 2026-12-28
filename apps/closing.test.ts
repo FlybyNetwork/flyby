@@ -47,7 +47,7 @@ test("a session that stops answering is said on top of the page until it is back
   };
   const heard: boolean[] = [];
   let crowded = (_: boolean) => {};
-  whenClosing({ url: "", onCrowded: (told) => { crowded = told; } }, (isOpen) => heard.push(isOpen));
+  whenClosing({ url: "", onCrowded: (told) => (crowded = told, () => {}) }, (isOpen) => heard.push(isOpen));
   assert.equal(await after(0), undefined);
   status = undefined;
   assert.equal(await after(60_000), undefined);

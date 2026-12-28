@@ -404,7 +404,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     onCrowded(told: (isCrowded: boolean) => void) {
       tellCrowded.add(told);
       if (crowded.size) told(true);
-      return () => void tellCrowded.delete(told);
+      return () => { tellCrowded.delete(told); };
     },
 
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
