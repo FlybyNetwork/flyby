@@ -22,6 +22,8 @@ export const LEAST = TOKEN;
 const OURS_MS = 5000;
 /** Our program says every 10 seconds that it is there, and also when it stops. */
 const AWAY_MS = 25_000;
+/** One call without an answer must not use up the time that there is for the others. */
+const CALL_MS = 3000;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
 /** Where what was sealed is kept, by contract, session, lot and player. */
@@ -168,10 +170,10 @@ export class Bidder extends Account {
     if (now < sale.ends) return sale.ends;
     const due = sale.ends + after(opensAlone(reader, kept, now) ? OURS_MS : 0);
     if (now < due) return due;
-    if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle);
+    if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {
       const secret = { amount: kept.amount, salt: bytes32(kept.salt) };
-      await this.call(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open);
+      await this.call(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open, CALL_MS);
     }
     return now + after(OURS_MS);
   }

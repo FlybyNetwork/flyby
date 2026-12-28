@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -123,7 +123,7 @@ function session(t: TestContext) {
     events.push({ blockHeight: height(), event: { address: APP, topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
     now.take!();
   }
-  return { start, bid, calls, signs, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { start, bid, calls, signs, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, sales, file, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 /** Finds the lots first, and then looks at them. */
 const twice = async (act: () => Promise<void>) => { await act(); await act(); };
@@ -258,6 +258,38 @@ test("after a restart it has the same key, and still opens what was sealed befor
   await twice(act);
   assert.equal(saved().key, key);
   assert.deepEqual(calls, ["openAll 4 21:5 22:9"]);
+});
+
+test("a contract that took the place of another is read from the first block, as bids came before the restart", async (t) => {
+  const { start, bid, calls, to, file, saved, height } = session(t);
+  (await start())();
+  await bid(21, 5);
+  to(5_000);
+  writeFileSync(file, JSON.stringify({ ...saved(), app: "another", since: String(height()) }));
+  const { act } = await start();
+  await twice(act);
+  to(10_100);
+  await act();
+  assert.deepEqual(calls, ["openAll 4 21:5"]);
+  assert.equal(saved().app, toBase58(APP));
+});
+
+test("hundreds of old lots are looked at a few at a time, the newest first", async (t) => {
+  const { start, bid, sales, events, looked, now, to, height } = session(t);
+  for (let id = 100n; id < 300n; id++) {
+    sales.set(id, { ...sales.get(5n)!, over: true });
+    events.push({ blockHeight: height(), event: { address: APP, topics: { auction: id }, fields: {} } });
+  }
+  const { act } = await start();
+  await bid(21, 5);
+  await twice(act);
+  assert.equal(looked[0], 299n);
+  for (let i = 0; i < 20; i++) {
+    to(100 * i + 100);
+    await act();
+  }
+  assert.equal(new Set(looked).size, 201);
+  assert.ok(now.most <= 30, `${now.most} questions at once`);
 });
 
 test("a sale that lost its timer is ended, once it can be", async (t) => {

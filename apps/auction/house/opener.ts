@@ -28,6 +28,8 @@ const READ_MS = 1500;
 const HURRY_MS = 7500;
 /** Between two signs that it is there, while somebody is. A page takes it for gone after `AWAY_MS` in src/bidder.ts. */
 const SIGN_MS = 10_000;
+/** So many lots are looked at together. After a start from the first block there can be hundreds, most of them over. */
+const LOTS = 15;
 /** The last sign, that it stops, must not hold up the stop. */
 const LEAVE_MS = 3000;
 /** The gateway and the SDK send a call again at once after a clash with another, but not one of more bytes than so many bids have. */
@@ -37,6 +39,8 @@ interface Saved {
   key: string;
   /** The block of the first bid on a lot that may still be open. */
   since: string;
+  /** The contract that this block is for. */
+  app?: string;
 }
 interface Opened {
   bidder: ContractAddress;
@@ -76,6 +80,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   const { client } = flyby;
   const at = { client, address: engineAddress(app) };
   const saved = load<Saved>(file, () => ({ key: Buffer.from(nacl.randomBytes(32)).toString("hex"), since: "0" }));
+  if (saved.app !== app) save(file, Object.assign(saved, { app, since: "0" }));
   const key = nacl.box.keyPair.fromSecretKey(Buffer.from(saved.key, "hex"));
 
   const failed = (job: string, e: unknown) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
@@ -190,7 +195,9 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   /** None of its jobs waits for another, as each can take seconds without an answer. */
   async function act() {
     const now = Date.now();
-    const jobs = [...lots].filter(([, lot]) => !lot.isBusy && now >= lot.at).map((lot) => look(...lot));
+    const busy = [...lots.values()].filter(({ isBusy }) => isBusy).length;
+    // The newest first, as they are the ones that can still be open.
+    const jobs = [...lots].filter(([, lot]) => !lot.isBusy && now >= lot.at).reverse().slice(0, Math.max(0, LOTS - busy)).map((lot) => look(...lot));
     if (now >= signAt && !(hasSigned && isAlone())) {
       signAt = now + SIGN_MS;
       signing = sign(true).then(() => { hasSigned = true; }, (e) => { failed("sign", e); signAt = Date.now() + LOOK_MS; });

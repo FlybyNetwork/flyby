@@ -69,6 +69,8 @@ const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?
 /** This player's bid in each while it is sealed, and all of them. */
 const mine: Record<string, object> = {};
 const others: Record<string, { address?: string; name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
+/** What this browser keeps of the bid. */
+let secret: { amount: bigint } | undefined;
 /** Our program that opens the bids, if it is there. */
 let reader: object | undefined = {};
 /** Holds up the reads of the session. */
@@ -81,6 +83,7 @@ const bids: unknown[][] = [];
 const tended: bigint[] = [];
 /** When there is something to do for a lot again. */
 let dueAt = at(-1000);
+let stuck: bigint | undefined;
 let refusal: string | undefined;
 /** The lots whose end the player has seen. */
 const seen = new Set<bigint>();
@@ -95,7 +98,7 @@ mock.module("./bidder.ts", { namedExports: {
       return found;
     };
     bids = async (auction: bigint) => others[String(auction)] ?? [];
-    secret = async () => undefined;
+    secret = async () => secret;
     balance = async () => (funded ? 100n * TOKEN : 0n);
     approved = async () => funded;
     isSeller = () => false;
@@ -104,6 +107,7 @@ mock.module("./bidder.ts", { namedExports: {
     see = (id: bigint) => void seen.add(id);
     tend = async (auction: bigint) => {
       tended.push(auction);
+      if (auction === stuck) return new Promise<bigint>(() => {});
       return dueAt;
     };
     sell = async () => { throw new Error("sent"); };
@@ -346,7 +350,11 @@ test("a player is told to stay unless our program is there, and what became of a
   assert.match(part("#mine").textContent, /It opens by itself, also if you leave/);
   reader = undefined;
   await again();
-  assert.match(part("#mine").textContent, /Keep this page open/);
+  assert.match(part("#mine").textContent, /^You sealed a bid in another browser, and only that one can open it now/);
+  secret = { amount: 7n * TOKEN };
+  await again();
+  assert.equal(part("#mine").textContent, "You sealed 7 XLM. Keep this page open and in front, as it opens your bid.");
+  secret = undefined;
   delete mine["11"];
   sales["11"] = { ...open(true), ends: at(-1000) };
   others["11"] = [{ name: "You", isMine: true, isBack: true }];
@@ -414,6 +422,20 @@ test("a page in the back opens its bids on news from the session, and at a time 
   news([]);
   await settled();
   assert.deepEqual(tended, [], "nothing is due before");
+});
+
+test("a lot whose call has no answer keeps no other of the player waiting", async () => {
+  Object.assign(lots[0]!, { id: 21n, auction: 31n });
+  Object.assign(lots[1]!, { id: 22n, auction: 32n });
+  [stuck, dueAt, tended.length] = [31n, at(-1000), 0];
+  for (let i = 0; i < 3; i++) {
+    news([]);
+    await settled();
+  }
+  assert.deepEqual(tended, [31n, 32n, 32n, 32n]);
+  stuck = undefined;
+  Object.assign(lots[0]!, { id: 1n, auction: 11n });
+  Object.assign(lots[1]!, { id: 2n, auction: 12n });
 });
 
 test("a sale that was called off is not told as one whose bids stayed shut", async () => {

@@ -370,9 +370,9 @@ export class Account {
   }
 
   /** Sends one call to the app; a refusal has the name the contract gives it. */
-  protected call(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2]) {
+  protected call(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2], timeoutMs?: number) {
     return this.inTurn(async () => {
-      const { receipt } = await run(this.wallet, invocation, method);
+      const { receipt } = await run(this.wallet, invocation, method, timeoutMs);
       this.changed(receipt.blockHeight);
     });
   }

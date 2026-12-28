@@ -219,7 +219,9 @@ function mine() {
     return `${own?.isBack ? "Your bid was not opened. " : ""}The ${top} XLM set aside are back.`;
   }
   if (phase() !== "bidding") return "";
-  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${opensAlone(reader, secret, time()) ? "It opens by itself, also if you leave." : "Keep this page open and in front, as it opens your bid."}`;
+  if (opensAlone(reader, secret, time())) return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. It opens by itself, also if you leave.`;
+  return secret ? `You sealed ${xlm(secret.amount)} XLM. Keep this page open and in front, as it opens your bid.`
+    : "You sealed a bid in another browser, and only that one can open it now. Open this page there and keep it in front.";
 }
 
 function told() {
@@ -497,31 +499,26 @@ const { again } = flyby.watch({
       else ours = true;
     }
     // Also while the page is hidden, where a browser holds up its timers.
-    void tend();
+    tend();
     return ours;
   },
 });
 
-/** When this player's lots need another look, by the session's clock. */
+/** When this player's lots need another look, by the session's clock, or nothing if they need none now. */
 const looks = new Map<bigint, bigint | undefined>();
 const TICK_MS = 250;
-let isTending = false;
-let alarm: ReturnType<typeof setTimeout> | undefined;
-/** Opens this player's bids and ends their sales, if nobody else does. */
-async function tend() {
-  if (!signIn.who || isTending) return;
-  isTending = true;
-  const due: bigint[] = [];
-  for (const { id, auction } of lots.filter((l) => me.has(l.id) && l.operator === flyby.status.operator)) {
-    if (!looks.has(id) || (looks.get(id) ?? time() + 1n) <= time()) {
-      looks.set(id, await me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)));
-    }
-    const next = looks.get(id);
-    if (next !== undefined) due.push(next);
+/** Opens this player's bids and ends their sales, if nobody else does. No lot waits for another. */
+function tend() {
+  if (!signIn.who) return;
+  for (const { id, auction } of lots.filter((l) => me.has(l.id) && isOpen(l))) {
+    if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
+    // Nothing until it is done.
+    looks.set(id, undefined);
+    void me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)).then((next) => {
+      looks.set(id, next);
+      if (next !== undefined) setTimeout(tend, Math.max(TICK_MS, Number(next - time()) / 1e6));
+    });
   }
-  isTending = false;
-  clearTimeout(alarm);
-  if (due.length) alarm = setTimeout(tend, Math.max(TICK_MS, Math.min(...due.map((at) => Number(at - time()) / 1e6))));
 }
 document.addEventListener("visibilitychange", tend);
 
