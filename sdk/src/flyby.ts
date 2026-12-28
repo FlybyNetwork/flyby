@@ -245,7 +245,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         body: JSON.stringify({ engine: toBase58(engine), stellar, tokens, xlm }),
         signal: AbortSignal.timeout(60_000),
       });
-      if (answer.status === 507 || answer.status === 429) throw new NotTaken(await answer.text());
+      if ([424, 429, 507].includes(answer.status)) throw new NotTaken(await answer.text());
       if (answer.status === 502) throw new NoAnswer(`No answer from the faucet: ${await answer.text()}`);
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
       return ((await answer.json()) as { xlm?: boolean }).xlm === true;

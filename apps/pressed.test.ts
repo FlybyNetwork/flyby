@@ -14,9 +14,9 @@ const nameOf = (node: Node) => (node.type === "MemberExpression" ? (node.propert
 const TAKES = ["on", "layTable", "choices", "signInFirst"];
 const PRESSES = /^(on)?(click|keydown|pointerdown|submit)$/;
 
-/** Whether this page can get to `signIn.moneyAgain` without a press: from its top level it follows every function that is named or handed
+/** Whether this page can get to a call of this name on `signIn` without a press: from its top level it follows every function that is named or handed
  * on, but for those that wait for a press. */
-function asksUnpressed(code: string) {
+function asksUnpressed(code: string, name = "moneyAgain") {
   const { program, errors } = parseSync("page.ts", code);
   assert.deepEqual(errors, []);
   const named = new Map<string, Node[]>();
@@ -33,7 +33,7 @@ function asksUnpressed(code: string) {
     seen.add(node);
     if (node.type === "FunctionDeclaration" || (node.type === "VariableDeclarator" && isNode(node.init) && isFunction(node.init))) return;
     if (node.type === "Identifier") return named.get(node.name as string)?.forEach((one) => inside(one).forEach(run));
-    if (node.type === "MemberExpression" && nameOf(node) === "moneyAgain") isFound = true;
+    if (node.type === "MemberExpression" && nameOf(node) === name && nameOf(node.object as Node) === "signIn") isFound = true;
     if (node.type === "AssignmentExpression" && isNode(node.left) && node.left.type === "MemberExpression" && PRESSES.test(nameOf(node.left))) return;
     if (node.type === "CallExpression") {
       const [callee, all] = [node.callee as Node, node.arguments as Node[]];
@@ -59,7 +59,12 @@ test("a gift that is late is asked for again on a person's press only, and on ev
     `${has}watch({ show: has });`,
   ]) assert(asksUnpressed(code), code);
 
-  const pages: string[] = [];
+  // The first gift may come by itself, and `returning.test.ts` opens each of these as somebody who had it.
+  const first = "const prepare = () => again().then(() => signIn.money(say));\n";
+  assert(asksUnpressed(`${first}signIn.onChange(prepare);`, "money"));
+  assert(!asksUnpressed(`${first}on("bid", "", () => prepare());`, "money"));
+  const returning = readFileSync(join(import.meta.dirname, "returning.test.ts"), "utf8");
+  const pages: string[] = [], unasked: string[] = [];
   for (const main of globSync("*/src/main.ts", { cwd: import.meta.dirname })) {
     const src = join(import.meta.dirname, main, "..");
     const files = globSync("*.ts", { cwd: src }).filter((file) => !file.endsWith(".test.ts")).map((file) => [file, readFileSync(join(src, file), "utf8")] as const);
@@ -72,9 +77,13 @@ test("a gift that is late is asked for again on a person's press only, and on ev
     // The two that give dollars ask in their own way.
     const isXlm = files.some(([, text]) => /extends Account\b/.test(text)) && !/tapline|roulette/.test(main);
     if (isXlm) {
-      pages.push(main.split("/")[0]!);
+      const app = main.split("/")[0]!;
+      pages.push(app);
+      if (asksUnpressed(code, "money")) unasked.push(app);
+      assert.ok(returning.includes(`"${app}"`), `${main}: no test opens it as somebody who had their money`);
       assert.match(code, /signIn\.moneyAgain/, `${main}: once a gift is lost, no press gets another`);
     }
   }
+  assert.deepEqual(unasked.sort(), ["auction", "coinflip", "exchange"]);
   assert.deepEqual(pages.sort(), ["auction", "budget", "coinflip", "exchange", "predict", "stream"]);
 });
