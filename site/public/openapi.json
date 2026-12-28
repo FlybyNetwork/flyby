@@ -830,6 +830,14 @@
                 "type": "integer",
                 "description": "Cash-outs that Stellar refused, which are tried again"
               },
+              "noTrustline": {
+                "type": "integer",
+                "description": "Those of the refused whose account can't receive the token yet. Left out if there are none"
+              },
+              "tooLittle": {
+                "type": "integer",
+                "description": "Those of the refused whose account doesn't exist yet, and which are too small to open it. Left out if there are none"
+              },
               "held": {
                 "type": "boolean",
                 "description": "True while nobody is paid, because Stellar holds less than the session owes. Otherwise left out"

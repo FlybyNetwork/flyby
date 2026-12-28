@@ -201,14 +201,14 @@ test("an order and a commit wait for each other, also after one that failed, and
   };
   const all = await Promise.allSettled([run(work()), run(work(true)), run(work()), run(work())]);
   assert.deepEqual([most, all.filter((r) => r.status === "fulfilled").length], [1, 3]);
-  const order = run(() => sleep(200));
+  let isOver = false;
+  const order = run(() => sleep(200).then(() => { isOver = true; }));
   const stop = new AbortController();
   let sent = false;
   const commit = run(async () => (sent = true), stop.signal);
-  const start = Date.now();
   stop.abort();
   await assert.rejects(commit, { name: "AbortError" });
-  assert(Date.now() - start < 100 && !sent);
+  assert(!isOver && !sent, "it waits for nobody's turn");
   await order;
   assert.equal(await run(work()), 1, "nobody holds the turn");
 });
