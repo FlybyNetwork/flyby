@@ -32,7 +32,8 @@ export interface Client {
         owner: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
-     * Ends a budget whose session did not answer `end`. This brings back no money.
+     * Ends a budget whose session did not answer `end`. This moves no money: whom the program paid keeps that,
+     * and only the session can send the owner the rest, and only once.
      */
     rollback(args: {
         owner: string | Address;

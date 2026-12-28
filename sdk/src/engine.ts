@@ -290,7 +290,9 @@ export async function run(
   timeoutMs?: number,
 ) {
   try {
-    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n }, patience(timeoutMs));
+    // In blocks of 10 ms, and no call is given up before its caller does who said for how long.
+    const expiryBlocks = BigInt(Math.max(300, Math.ceil((timeoutMs ?? 0) / 10)));
+    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks }, patience(timeoutMs));
   } catch (e) {
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });
