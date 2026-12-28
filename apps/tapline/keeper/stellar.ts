@@ -1,4 +1,4 @@
-// What the keeper does on Stellar itself: a contract that keeps a market's totals, and the record it hands over.
+// What the keeper does on Stellar itself: a contract that keeps a market's totals, the record it hands over, and what became of the totals.
 
 import { readFileSync } from "node:fs";
 import { clientOptions, type Flyby, uploadCode } from "@flyby/sdk";
@@ -6,6 +6,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { dollarOf } from "../src/market.ts";
+import { type Verdict, verdictOf } from "../src/verdict.ts";
 
 const CODE = new URL("../../../contracts/stellar/flyby_tapline.wasm", import.meta.url);
 
@@ -21,6 +22,7 @@ export const onStellar = {
     const home = new Home({ ...clientOptions(network, owner), contractId });
     return (await (await home.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result;
   },
+  verdict: ({ status }: Flyby, home: string, last?: Verdict) => verdictOf(status, home, last),
   /** This call keeps the contract for 30 more days once it is sent, and not only tried. */
   async renew({ status: { network } }: Flyby, owner: Keypair, contractId: string) {
     const home = new Home({ ...clientOptions(network, owner), contractId });

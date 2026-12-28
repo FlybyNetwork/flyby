@@ -1,0 +1,21 @@
+28 December 2026, 11:44 to 12:34 UTC, commit 66f7d856. Our engine, built by its Dockerfile from an empty cache on a PC:
+4 threads of an AMD Ryzen 7 9850X3D, with other jobs running, Ubuntu under WSL2, Docker with a limit of 8 GB of memory for the build.
+
+$ docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine
+
+It took 2,997 s. The most it used was 3,707 MB of memory and 7,112 MB of disk.
+
+$ cd .engine && sha256sum contracts/genesis_root.rv32a hog-devnode thruput
+caa7cefe8abdbc1a96d864eee56704d3e6c920699fe0ff527bef68db4448a69a  contracts/genesis_root.rv32a
+8b563bb50315111608d052846ea5aceecafc32394db305ff0e02e8db899d1140  hog-devnode
+fbb9b86ba96a7c3b6b101c737878a0189a26be1161d36fcbfa01d5a62146b5ec  thruput
+
+A build earlier that day, by the same steps but with a compiler cache for the C++ part, gave the same three files.
+The Dockerfile names each commit and each version of Rust. Ubuntu's packages come as they are on the day, so a newer compiler
+can give other bytes. These were in use:
+
+gcc-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+GNU ld (GNU Binutils for Ubuntu) 2.46
+rustc 1.93.0 (254b59607 2026-01-19)
+rustc 1.96.0 (ac68faa20 2026-05-25)
+rustc 1.97.0-nightly (f53b654a8 2026-04-30)

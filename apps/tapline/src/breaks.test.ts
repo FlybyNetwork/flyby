@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
-import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
+import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { tapline } from "./tapline.ts";
+import type { Verdict } from "./verdict.ts";
 
 /** What is shown every 100 ms, for each letter: `x` in a short break, `c` closed for longer, `.` on sale. */
 function shown(course: string) {
@@ -50,4 +51,52 @@ test("no new squares for want of money is told apart from any other reason", asy
   assert.match((await says(LosingFast))!, /^The pool lost a lot in the last hour or two/);
   assert.match((await says(PoolTooSmall))!, /too empty/);
   assert.deepEqual([await says(ColumnAlreadyOpen), await says()], [undefined, undefined]);
+});
+
+test("a refusal is told before a late or racing price and before a countdown, but not before a silence", () => {
+  const now = 1_798_000_000_000;
+  const quote = { price: 1n, at: BigInt(now) * 1_000_000n, since: BigInt(now / 1000 - 600), fast: 1n, slow: 1n };
+  const says = (facts: Partial<Parameters<typeof whyPaused>[0]>) => whyPaused({ silent: 0, isRefused: false, quote: quote as never, now, fastest: 10n, ...facts });
+  assert.equal(says({}), undefined);
+  const others: [Partial<Parameters<typeof whyPaused>[0]>, string][] = [
+    [{ now: now + 501 }, LATE],
+    [{ quote: { ...quote, slow: 11n } as never }, RACING],
+    [{ quote: { ...quote, since: BigInt(now / 1000 - 15) } as never }, "Squares open in 45 s"],
+    [{ quote: null as never }, "Squares open in 60 s"],
+  ];
+  for (const [facts, why] of others) assert.deepEqual([says(facts), says({ ...facts, isRefused: true })], [why, REFUSED]);
+  assert.equal(says({ isRefused: true, silent: 3001 }), NO_PRICE);
+});
+
+test("a page asks Stellar every ten seconds at most, and no late answer undoes a newer one or marks an open board", async () => {
+  let now = 0;
+  const answers: ((verdict: Verdict) => void)[] = [];
+  /** The place in Stellar's log that each look went on from. */
+  const from: (string | undefined)[] = [];
+  const refusal = new Refusal(({ cursor }) => (from.push(cursor), new Promise((done) => answers.push(done))), () => now);
+  const heard = async (i: number, is: boolean) => {
+    answers[i]!({ ok: !is, cursor: String(i) });
+    await new Promise((done) => setTimeout(done));
+    return refusal.is;
+  };
+  for (const at of [0, 200, 9_999, 10_000, 20_000]) {
+    now = at;
+    refusal.look();
+  }
+  assert.equal(answers.length, 3);
+  assert.equal(await heard(0, true), true, "a slow one counts too");
+  assert.equal(await heard(2, false), false);
+  assert.equal(await heard(1, true), false, "older than the last");
+  now = 30_000;
+  refusal.look();
+  refusal.over();
+  assert.equal(await heard(3, true), false, "squares are open by now");
+  now = 40_000;
+  refusal.look();
+  assert.equal(await heard(4, true), true);
+  refusal.over();
+  assert.equal(refusal.is, false);
+  now = 50_000;
+  refusal.look();
+  assert.deepEqual(from, [undefined, undefined, undefined, "2", "2", "4"], "each goes on from the newest answer that counted");
 });
