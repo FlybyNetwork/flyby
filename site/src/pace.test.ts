@@ -17,3 +17,13 @@ test("the pace is that of the last seconds, and begins anew after a rest of the 
   read(612_000, 3);
   assert.equal(paces.at(-1), undefined);
 });
+
+test("a session at rest without prices has a pace, and one that stopped has none within three seconds", () => {
+  for (const begins of [0, 200, 700, 1400]) {
+    let readings: Reading[] = [];
+    const read = (at: number, until = at) => perSecond((readings = heard(readings, { at, block: Math.floor((Math.min(at, until) + begins) / 1500) })));
+    for (let at = 0; at <= 20_000; at += 500) assert.notEqual(read(at), 0, `after ${at} ms`);
+    for (let at = 20_500; at <= 23_500; at += 500) read(at, 20_000);
+    assert.equal(perSecond(readings), 0);
+  }
+});

@@ -313,6 +313,52 @@ test("it fetches the tokens it has run low on while nobody is there, so that the
   assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 
+for (const [losses, lots] of [["one loss over the limit", 800_000n], ["two that are over it together", 200_000n]] as const)
+  test(`days that begin while nobody is there are told apart after a restart too: ${losses}`, async (t) => {
+    afresh();
+    const today = saved as { day?: { date: string } };
+    let rests = false;
+    const first = await start(t, {}, undefined, () => rests);
+    await until("offers", () => open.length > 0);
+    trade(true, 1n, lots);
+    rests = true;
+    await until("rest", () => ["asleep", "stopped for today"].includes(first.said.at(-1)!) && !open.length);
+    height++;
+    await sleep(600);
+    today.day!.date = "2026-01-01";
+    await until("the new day", () => today.day!.date !== "2026-01-01");
+    await first.stop();
+    rests = false;
+    const { said } = await start(t, {}, undefined, () => rests);
+    await until("offers after the restart", () => open.length > 0);
+    trade(true, 1n, 200_000n);
+    await sleep(1000);
+    assert(!said.includes("stopped for today"), `${said}`);
+  });
+
+test("a loss is not held against a later day because it was restarted while nobody was there", async (t) => {
+  afresh();
+  const today = saved as { day?: { date: string; block?: string } };
+  const { stop } = await start(t);
+  await until("offers", () => open.length > 0);
+  // Two losses of 3% each, days apart, with the limit at 5%.
+  trade(true, 1n, 200_000n);
+  await sleep(600);
+  await stop();
+  height++;
+  let rests = true;
+  const { said } = await start(t, {}, undefined, () => rests);
+  await until("sleep", () => said.at(-1) === "asleep");
+  await sleep(600);
+  today.day!.date = "2026-01-01";
+  await until("the new day", () => today.day!.date !== "2026-01-01");
+  rests = false;
+  await until("offers again", () => open.length > 0);
+  trade(true, 1n, 200_000n);
+  await sleep(1000);
+  assert(!said.includes("stopped for today"), `${said}`);
+});
+
 test("an order left in the book does not keep it up, and still fills once its price comes, never at an old one", async (t) => {
   afresh();
   t.after(() => ([theirs, priced, pricedAt] = [[], 40_000_000n, () => Date.now()]));

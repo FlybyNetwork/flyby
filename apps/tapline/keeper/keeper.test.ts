@@ -590,9 +590,16 @@ test("with nobody there no column is opened, but a bet is still settled, and the
   t.after(() => rmSync(dir, { recursive: true }));
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
   let connected = () => {};
+  const opens: { at: number; column: number }[] = [];
+  const hex = (column: number) => Buffer.from(Tapline.v0_1.open.invocation(address(1), gas(), { column: BigInt(column) }).calldata).toString("hex");
+  const executeAndWait = async ({ invocation }: { invocation: { entrypoint: Uint8Array; calldata: Uint8Array } }) => {
+    if (toBase58(invocation.entrypoint) === toBase58(Tapline.v0_1.open.entrypoint))
+      for (let column = Math.floor(Date.now() / 5000), i = 0; i < 12; i++) if (hex(column + i) === Buffer.from(invocation.calldata).toString("hex")) opens.push({ at: performance.now(), column: column + i });
+    throw new Error("no");
+  };
   const flyby = {
     status: { feeds: [{ name: PAIRS.btc.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
-    wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => Promise.reject(new Error("no")) }),
+    wallet: () => ({ account: { address: address(7) }, executeAndWait }),
     client: { getEvents: async () => ({ events: [event("TapEvent", 3, BigInt(Math.floor(Date.now() / 5000) - 10))], nextCursor: null }) },
     follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
   } as unknown as Flyby;
@@ -606,7 +613,16 @@ test("with nobody there no column is opened, but a bet is still settled, and the
   // This is what keeps the session awake.
   assert.equal(keeper.openTaps(), 1);
   assert.ok(!tried.some((job) => job.startsWith("open")));
-  alone = false;
-  await new Promise((done) => setTimeout(done, 1000));
-  assert.ok(tried.some((job) => job.startsWith("open")));
+  // Whoever comes waits for the nearest one, so nothing goes before or beside it.
+  for (let i = 0; i < 6; i++) {
+    [alone, opens.length] = [false, 0];
+    const from = performance.now();
+    await new Promise((done) => setTimeout(done, 400));
+    const [nearest, next] = opens;
+    assert(nearest && nearest.at - from < 150, `the first after ${nearest && nearest.at - from} ms`);
+    assert(next && next.at - nearest.at > 20 && opens.length > 6, "then the others");
+    assert(opens.every(({ column }) => column >= nearest.column));
+    alone = true;
+    await new Promise((done) => setTimeout(done, 300 + 40 * i));
+  }
 });

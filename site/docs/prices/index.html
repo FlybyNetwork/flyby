@@ -27,7 +27,7 @@ pub struct Range {
 /// Lowest and highest price over `seconds` seconds from the Unix second
 /// `from`, or none if no price was posted in them. Goes back a week.
 fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
-<p>The addresses are in <code>status.feeds</code>. A block sees the price of the block before it. A feed that stops keeps its last price, so check <code>at</code> before you use one.</p>
+<p>The addresses are in <code>status.feeds</code>. A block sees the price of the block before it. A feed that stops keeps its last price, so check <code>at</code> before you use one. With nobody there, prices come once a second, and a contract's timer doesn't change that.</p>
 <section id="sources">
 <h2>Sources</h2>
 <dl class="terms">

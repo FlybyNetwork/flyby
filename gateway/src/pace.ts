@@ -110,7 +110,7 @@ export function startPace(
 
   /** Whoever comes while it wakes waits for the same prices. */
   function wake() {
-    if (!resting) return waking;
+    if (waking || performance.now() < until) return waking;
     resting = false;
     // Also with little room left, or the price of now would wait for the next slow block.
     void hurry();
@@ -163,12 +163,12 @@ export function startPace(
 
   return {
     /** One that was just woken takes calls at once, before the engine confirms its new speed. */
-    blockMs: () => (!resting && blockMs === restMs ? quickMs : blockMs),
+    blockMs: () => (speedUp ? quickMs : blockMs),
     /** Whether nobody is there, so that no program has to wait for anyone. That is so on any engine. */
     alone: () => performance.now() >= until,
     /** Whether besides that nobody has anything open or waits for a payout, so that a price a second will do. */
     resting: () => resting,
-    /** Has `waker` post the price of now before the first call after a rest goes on. */
+    /** Has `waker` post the price of now before the first call goes on once nobody was there. */
     onWake: (waker: () => Promise<unknown>) => {
       wakers.add(waker);
       return () => {
@@ -182,8 +182,8 @@ export function startPace(
     /** Someone made a call or began to follow events. */
     async called() {
       const first = arrives();
-      until = Math.max(until, performance.now() + lingerMs);
       const woken = wake();
+      until = Math.max(until, performance.now() + lingerMs);
       const isFast = sparing || (blockMs === quickMs && !unsure && !first);
       const faster = isFast ? undefined : hurry();
       if (!onDemand) await faster;
@@ -192,8 +192,8 @@ export function startPace(
     /** A page shows the height to someone. */
     shown() {
       const first = arrives();
-      until = Math.max(until, here);
       void wake();
+      until = Math.max(until, here);
       if (!sparing && (blockMs !== quickMs || first)) void hurry();
     },
     /** Whether to run slowly even with someone there. */

@@ -130,10 +130,10 @@ export function postPrices(
     const next = !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;
-    // A price that a busy engine held up is worth nothing. But resting blocks are far apart,
-    // and a slow source stands by its last price: that one is good until it is posted again.
+    // A price that a busy engine held up is worth nothing. But slow blocks are far apart, except at rest, where the
+    // price makes its own, and a slow source stands by its last price: that one is good until it is posted again.
     const again = repeatMs > REPEAT_MS ? repeatMs : 0;
-    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, 2 * pace.blockMs()));
+    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, rests ? 0 : 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE));
     if (!wakes && price === posted && Date.now() - at < repeatMs) return;
     posted = price;

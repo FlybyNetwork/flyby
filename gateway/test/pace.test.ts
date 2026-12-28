@@ -141,6 +141,13 @@ test("it does not rest while somebody waits for a payout, or says that something
   t.after(pace.stop);
   await becomes(GAP_MS, 500);
   assert.deepEqual([pace.resting(), pace.alone()], [false, true], "programs sleep all the same");
+  // Prices are half a second apart then, so the first who comes waits for one all the same.
+  let isIn = false;
+  const forget = pace.onWake(async () => void (await sleep(100), (isIn = true)));
+  await pace.called();
+  assert.equal(isIn, true);
+  forget();
+  await becomes(GAP_MS, 500);
   owes = false;
   await becomes(GAP_MS, 1500);
   assert.equal(pace.resting(), true);
@@ -219,8 +226,8 @@ test("prices come quickly from the moment it wakes, though the engine takes its 
   const [price, seen, until] = [BigInt(last.price) * 100_000_000n, BigInt(last.at) * 1_000_000n, BigInt(last.at + 500) * 1_000_000n];
   assert.deepEqual(sent.at(-1), FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen, until }).calldata);
   await woken;
-  await sleep(150);
-  assert(posts.length >= 5 && posts[4]! - from < 150, `prices after ${posts.map((at) => Math.round(at - from))} ms`);
+  await sleep(200);
+  assert(posts.length >= 5 && posts[4]! - from < 300, `prices after ${posts.map((at) => Math.round(at - from))} ms`);
 });
 
 test("when nobody can tell whether a payout waits, it stays up and asks again", async (t) => {

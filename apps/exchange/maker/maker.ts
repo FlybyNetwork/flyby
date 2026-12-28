@@ -276,7 +276,6 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       restocked = Date.now();
       return;
     }
-    if (others && !others.bids.length && !others.asks.length) return now("asleep");
     if (!day.began) {
       day.began = funds;
       store();

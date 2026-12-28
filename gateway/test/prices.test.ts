@@ -117,7 +117,8 @@ test("at rest each second has a price, soon after it began, and all feeds share 
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_400 });
   const calls: [second: number, ms: number][] = [];
   const pace = { blockMs: () => 1000, resting: () => true };
-  const join = async () => void calls.push([Math.floor(Date.now() / 1000), Date.now() % 1000]);
+  const sent: Uint8Array[] = [];
+  const join = async ({ calldata }: { calldata: Uint8Array }) => (calls.push([Math.floor(Date.now() / 1000), Date.now() % 1000]), void sent.push(calldata));
   const wallet = { execute: () => assert.fail("not one by one"), join };
   const source = { latest: () => ({ price: 100, at: Date.now() }), stop: () => {} };
   const stops = [100, EACH_SECOND_MS].map((repeat) => postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError, repeat));
@@ -128,6 +129,9 @@ test("at rest each second has a price, soon after it began, and all feeds share 
   assert.deepEqual([...new Set(calls.map(([second]) => second))], Array.from({ length: 60 }, (_, i) => 1001 + i));
   assert.equal(calls.length, 120);
   assert.deepEqual(new Set(calls.map(([, ms]) => ms)), new Set([100]));
+  // One that comes in later than half a second is refused, or it would look new.
+  const [seen, until] = [1_060_100_000_000n, 1_060_600_000_000n];
+  assert.deepEqual(sent.at(-1), FlybyFeed.v0_1.push.invocation(new Uint8Array(32) as ContractAddress, gas(), { price: 10_000_000_000n, seen, until }).calldata);
 });
 
 test("whoever wakes the session has the price of now posted at once, though it did not change", async (t) => {

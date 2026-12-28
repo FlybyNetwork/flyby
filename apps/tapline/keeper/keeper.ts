@@ -27,6 +27,8 @@ const REPORT_MS = 60_000;
 const RENEW_MS = 7 * 86_400_000;
 /** A stop waits this long for what is under way with Stellar. */
 const STOP_MS = 10_000;
+/** How often to look what is due. The first who comes to a session at rest waits for it. */
+const ROUND_MS = 50;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -228,6 +230,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     const now = columnAt(Date.now());
     // Opening is refused as sales are over; this leaves time to spare.
     const first = rules ? 1 + Math.ceil(Number(rules.lead) / COLUMN) : Infinity;
+    // The first who comes waits for one, and the engine runs calls on one pool one by one: the nearest gets a head start.
+    const isFirst = ![...columns.keys()].some((c) => c >= now + first) && ![...busy].some((job) => job.startsWith("open"));
     for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
       if (columns.has(column) || !isSold(column) || Date.now() < resting || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
@@ -236,6 +240,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       }).then((failed) => {
         if (failed) void reconcile(column);
       });
+      if (isFirst) break;
     }
     for (const column of [...columns.keys()].filter((c) => c <= now)) {
       const close = Tapline.v0_1.close.invocation(app, gas(), { column: BigInt(column) });
@@ -252,7 +257,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       const open = [...[...taps.values()].map((t) => t.block), ...columns.values()];
       next ??= { block: Math.min(heard, ...open), seen: newest };
     }
-  }, 250);
+  }, ROUND_MS);
   const saver = setInterval(store, 5000);
   let kept = false;
   let telling = false;

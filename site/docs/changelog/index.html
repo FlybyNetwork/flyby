@@ -7,7 +7,7 @@
 <h2>28 December 2026</h2>
 <ul>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
-<li>With nobody there, a session posts prices once a second. A program that opens it with <a href="/docs/reference/typescript/#openFlyby"><code>background: true</code></a> then gets prices up to 1.1 seconds old. Everyone else gets fresh ones from the first call on.</li>
+<li>With nobody there, a session posts prices once a second. Contract timers and programs that open it with <a href="/docs/reference/typescript/#openFlyby"><code>background: true</code></a> don't wake it, so the price they see can be 1.1 seconds old. <a href="/docs/prices/">Check its <code>at</code></a>.</li>
 <li><a data-app="coinflip">Coin flip</a>: double or nothing in test XLM, against a person or our computer.</li>
 </ul>
 </section>
