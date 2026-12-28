@@ -62,6 +62,20 @@ function notice(text: string, ms = 2500) {
   quietAt = ms ? performance.now() + ms : 0;
 }
 
+/** What came of a cash-out, until it was there to read for long enough, and what the notice says of one. */
+let outcome: (string | Node)[] | undefined, told = "", cashOuts = 0;
+const isOnCash = () => ["", told].includes($("notice").textContent);
+/** While its player plays on, or the page says something else, it waits. */
+function tell(...what: (string | Node)[]) {
+  outcome = what;
+  if (isPlaying() || !isOnCash()) return;
+  notice("", 15_000);
+  $("notice").replaceChildren(...what);
+  told = $("notice").textContent;
+}
+
+const named = (name: string) => `${nameOf(name)}${bots.includes(name) ? " (bot)" : ""}`;
+
 const game = new Game({
   step: (frame) => {
     sight.step(frame, game.now() - performance.now());
@@ -80,7 +94,7 @@ const game = new Game({
     overAt = performance.now();
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
-    else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
+    else if (winner) notice(`${named(winner.name)} won the round with ${money(winner.worth)}`, 5500);
   },
 });
 const seat = () => game.seatOf(me?.name);
@@ -120,10 +134,11 @@ async function begin(of: number) {
   isBeginning = false;
   // It may have ended while it was read.
   if (life.isGone(game.sitters)) return void missed();
-  most = 0;
   result = undefined;
   sight.begin(of, life.call, life.wish);
   painter.cut();
+  // It would lie on the arena. What came of a cash-out is said again after it.
+  if (isOnCash()) notice("", 0);
   // The name of somebody in the list, whose card would lie on the arena.
   document.querySelector<HTMLElement>(".sign-card")?.hidePopover?.();
   play("in");
@@ -210,6 +225,8 @@ let newer: Names | undefined, outAt = Number.NEGATIVE_INFINITY, isMoving = false
 /** Goes over to it once nothing of this player is left in the old one. In another session nothing can be. */
 async function moveOn() {
   if (!newer || isMoving || isEntering || $<HTMLButtonElement>("home").disabled) return;
+  // It is to be read first.
+  if (outcome && !isPlaying()) return;
   isMoving = true;
   try {
     const { status } = (await joined).flyby;
@@ -298,6 +315,8 @@ function stop() {
   isAlone = isElsewhere = false;
   taking = undefined;
   outAt = performance.now();
+  // The next life may be over before this page has drawn it.
+  most = 0;
   if (isStuck) isStuck = false, notice("", 0);
   life.end();
   sight.end();
@@ -309,10 +328,11 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
     if (why === "eaten" && isPlaying() && eater === me?.name) {
       play("ate", { size: worth / STAKE });
       if (followed) painter.wave(followed, radius(STAKE), 3 * radius(STAKE), { text: `+${money(worth)}`, isHot: true });
-      notice(`You ate ${nameOf(name)}`, 1800);
+      notice(`You ate ${named(name)}`, 1800);
     }
     return;
   }
+  const biggest = most;
   stop();
   // The payment comes a step or a few later.
   for (const ms of [200, 600, 1500, 4000]) setTimeout(() => void purse(), ms);
@@ -321,11 +341,11 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
     return show();
   }
   // It is taken off the ground, or taken over.
-  if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
+  if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(biggest), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
   const more = gain(worth), change = `${more < 0 ? "−" : "+"}${money(Math.abs(more))}`;
-  result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"} ate you`, line: "You had your stake in it." }
+  result = why === "eaten" ? { title: `${eater ? named(eater) : "Someone"} ate you`, line: `You lost your ${STAKE / Number(TOKEN)} XLM.` }
     : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: more > 0 };
-  if (why === "eaten") result.line = `Your cell was worth ${money(most)} XLM at its biggest.`;
+  if (why === "eaten" && biggest) result.line += ` Your cell was worth ${money(biggest)} at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
   play(why === "eaten" ? "eaten" : why === "left" ? "out" : "over");
   if (why === "left") void standings();
@@ -443,13 +463,17 @@ $("home").onclick = async () => {
   const button = $<HTMLButtonElement>("home"), { flyby } = await joined;
   button.disabled = true;
   try {
-    const who = await signIn.need();
-    await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, (text) => notice(text, 0));
+    const who = await signIn.need(), mine = ++cashOuts;
+    const say = (text: string) => {
+      outcome = undefined;
+      if (!isPlaying()) notice(told = text, 0);
+    };
+    await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
     if (owed) await me!.collect();
-    notice(`Cashing out to ${brief(who.address)}`, 0);
-    notice(await cashOut(me!, flyby, purse), 15_000);
+    say(`Cashing out to ${brief(who.address)}`);
+    tell(await cashOut(me!, flyby, purse, (...what) => mine === cashOuts && tell(...what)));
   } catch (e) {
-    if (!(e instanceof NotSignedIn)) notice(whyNot(e), 6000);
+    if (!(e instanceof NotSignedIn)) tell(whyNot(e));
   } finally {
     button.disabled = false;
   }
@@ -480,7 +504,6 @@ async function standings() {
   const { flyby, contracts } = await joined;
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
-  $("best").hidden = !all.length;
   const people = all.filter(({ name }) => !contracts.bots.includes(name));
   $("none").hidden = !!people.length;
   $("standings").replaceChildren(...people.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
@@ -517,7 +540,11 @@ function frame() {
   const now = performance.now(), passed = Math.min(100, now - drawnAt);
   drawnAt = now;
   pulse(now);
-  if (quietAt && now > quietAt) notice("", 0);
+  if (quietAt && now > quietAt) {
+    if (isOnCash()) outcome = undefined;
+    notice("", 0);
+  }
+  if (outcome && !isPlaying() && !$("notice").textContent) tell(...outcome);
   const wasExample = isExample;
   isExample = !isPlaying() && !game.sitters.some(Boolean) && !(game.round.isOver && now - overAt < RESULT_MS);
   // Everybody is out at once also when the session closes, and nothing in the arena says that.

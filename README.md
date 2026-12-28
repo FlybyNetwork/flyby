@@ -13,7 +13,7 @@ back when it's released.
 - It's a testnet prototype that nobody has audited, and [you trust that operator](#trust). You can
   [be one yourself](https://flyby.network/docs/operator/).
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
-- Others do similar things: [Related work](#related-work).
+- Similar projects: [Related work](#related-work).
 
 ## Project Thruput
 
@@ -42,7 +42,7 @@ This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` sto
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts it makes.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
 - **Time:** 3 minutes and 38 seconds from a fresh clone until every page was up, on a clean Linux PC ([each step](evidence/first-start.txt)).
-- Ports 5172, 8787 and 8788 [have to be free](https://flyby.network/docs/local/). The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
+- Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 - `npm start -- --apps site,tapline` starts only those two. Holdfast needs WebGPU.
 
 The terminal prints the address of every page. [More on running it](https://flyby.network/docs/local/)
@@ -55,7 +55,7 @@ npm run example -- https://session.flyby.network
 ```
 
 This takes a counter and test XLM through our public session and back, and links each transaction on Stellar
-([what it printed](evidence/example.txt), after 65 seconds).
+([what it printed](evidence/example.txt)).
 
 ### Your own app
 
@@ -108,8 +108,8 @@ is a signed transaction with a fee:
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
-- **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the record's operator,
-  in order, once each.
+- **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits
+  signed by the record's operator, in order, once each.
 - **The port** on the session gives your contract there its records, and takes its commits.
 - **The gateway** runs the engine on one node, connects the two chains and serves apps. It can restart without losing or repeating a
   record, a deposit or an action.
@@ -195,11 +195,11 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   records can't. So don't use it for real money.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
-- **[A council](https://flyby.network/docs/council/)** would run every block again and have to sign too. The public session has none yet. It only
-  helps if different people run it.
+- **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
+  testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
-- **Which engine and code** it runs [can't be proven](https://flyby.network/docs/operator/#our-engine).
+- **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).
 - **Passkey accounts:** the library behind them hasn't been audited.
 
 ### Unfinished
@@ -244,9 +244,9 @@ npm run check:templates        # an app from every template. Needs what building
 
 ## Contributing
 
-Send changes as pull requests, after the tests above. If you change a contract, commit what `npm run contracts` builds.
+Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds.
 For a bug, open an issue with your commit and what the gateway printed. A hole that could cost somebody something goes to
-[SECURITY.md](SECURITY.md). [Anything can still change](https://flyby.network/docs/project/). The rest is in the
+[SECURITY.md](SECURITY.md). [Anything can still change](https://flyby.network/docs/project/). More is in the
 [docs](https://flyby.network/docs/), and in [skill.md](https://flyby.network/skill.md) for a coding agent.
 
 ## Licence

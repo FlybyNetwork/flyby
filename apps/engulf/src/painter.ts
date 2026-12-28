@@ -1,4 +1,4 @@
-import { ARENA, HITS, LEAVE_MS, radius, SEATS, type Spot, VIRUS } from "./rules.ts";
+import { ARENA, beats, HITS, LEAVE_MS, radius, SEATS, type Spot, VIRUS } from "./rules.ts";
 import type { Scene, Shown } from "./sight.ts";
 
 /** The one colour, for what is this player's, or for who leads when nobody here plays. */
@@ -180,14 +180,16 @@ export class Painter {
     }
     // Under a virus one can hide, so those smaller than it come first.
     const isBig = (p: Shown) => p.radius > VIRUS, isHot = (p: Shown) => p.seat === look.hot;
-    for (const p of pieces) if (!isBig(p) && !isHot(p) && sees(p.at, p.radius)) this.cell(p, look, px);
+    const own = Math.max(0, ...pieces.filter((p) => isHot(p) && !p.safe).map((p) => p.worth));
+    const cell = (p: Shown) => this.cell(p, look, px, own > 0 && !isHot(p) && !p.safe && beats(p.worth, own));
+    for (const p of pieces) if (!isBig(p) && !isHot(p) && sees(p.at, p.radius)) cell(p);
     for (const virus of viruses) if (sees(virus.at, 2 * VIRUS)) this.virus(virus, px);
     for (const p of pieces) {
       if (isBig(p) ? !sees(p.at, p.radius) : !isHot(p)) continue;
       // Whoever hides there still sees themselves, and that they are hidden.
       const isHidden = !isBig(p) && viruses.some((v) => Math.hypot(v.at.x - p.at.x, v.at.y - p.at.y) < VIRUS);
       g.globalAlpha = isHidden ? 0.6 : 1;
-      this.cell(p, look, px);
+      cell(p);
       g.globalAlpha = 1;
     }
     this.ripple(px);
@@ -245,7 +247,8 @@ export class Painter {
     g.stroke();
   }
 
-  private cell(p: Shown, { hot, worth }: Look, px: number) {
+  /** `eats`: whether it can eat even this player's biggest cell, now. */
+  private cell(p: Shown, { hot, worth }: Look, px: number, eats: boolean) {
     const { g } = this, isHot = p.seat === hot, { x, y } = p.at, s = this.scale * this.dots;
     g.save();
     g.translate(x, y);
@@ -256,8 +259,8 @@ export class Painter {
     fill.setTransform({ a: 1 / s, d: 1 / s });
     g.fillStyle = fill;
     g.fill();
-    g.strokeStyle = isHot ? HOT : LINE;
-    g.lineWidth = (isHot ? 2 : 1.25) * px;
+    g.strokeStyle = isHot ? HOT : eats ? INK : LINE;
+    g.lineWidth = (isHot ? 2 : eats ? 2.75 : 1.25) * px;
     if (p.safe) g.setLineDash([6 * px, 5 * px]);
     g.stroke();
     g.setLineDash([]);
@@ -286,7 +289,7 @@ export class Painter {
     }
     const size = Math.max(11 * px, p.radius * 0.42);
     if (p.radius > (isHot ? 18 : 13) * px) {
-      const text = isHot ? worth(p) : letter(p.seat), more = !isHot && p.radius > 34 * px ? worth(p) : "";
+      const text = isHot ? worth(p) : letter(p.seat), more = !isHot && p.radius > 22 * px ? worth(p) : "";
       g.textAlign = "center";
       g.textBaseline = "middle";
       const write = (what: string, high: number, y: number, color: string) => {
@@ -299,7 +302,7 @@ export class Painter {
         g.fillText(what, 0, y);
       };
       write(text, size, more ? -size * 0.28 : 0, isHot ? HOT : INK);
-      if (more) write(more, size * 0.6, size * 0.6, SOFT);
+      if (more) write(more, Math.max(9 * px, size * 0.6), size * 0.6, eats ? INK : SOFT);
     }
     g.restore();
   }
