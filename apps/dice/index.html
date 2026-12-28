@@ -45,10 +45,9 @@
 
       <div class="do">
         <div id="buttons">
-          <button id="start" class="main" disabled>Play</button>
-          <button id="roll" class="main" disabled hidden>Roll</button>
-          <button id="bank" disabled hidden>Bank</button>
-          <button id="home" class="quiet" disabled hidden>End game</button>
+          <button id="roll" class="main" disabled>Roll</button>
+          <button id="bank" disabled>Bank</button>
+          <button id="home" disabled>End game</button>
           <button id="back" disabled hidden>Take it back without the session</button>
         </div>
         <p id="notice" role="status">Looking for the session</p>
@@ -90,7 +89,7 @@
     <aside id="about" popover aria-labelledby="about-name">
       <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
       <h2 id="about-name">How it works</h2>
-      <p>"Play" lends your score to a fast session, which aims for a block every 10 milliseconds while people use it. Banking adds the pot to it and sends it to Stellar. "End game" ends the loan, and a pot you haven't banked by then is lost.</p>
+      <p>Your first roll lends your score to a fast session, which aims for a block every 10 milliseconds while people use it. Banking adds the pot to it and sends it to Stellar. "End game" ends the loan, and a pot you haven't banked by then is lost.</p>
       <h3>What is kept where</h3>
       <dl>
         <div><dt>On the session</dt><dd>The pot, each roll, and your score while you play.</dd></div>

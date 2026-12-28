@@ -105,7 +105,7 @@ export class Player extends Account {
     // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.
     const before = await come(() => age() >= ASKED_MS);
     if (before) return { held: before, isNew: false };
-    // The faucet may answer without dollars when it has too few itself.
+    // The faucet may answer without dollars when it has too few itself. Known limit: dollars that show late come up to three times.
     for (let tries = 0; tries < 3; tries++) {
       localStorage.setItem(this.askedFor, String(Date.now()));
       try {

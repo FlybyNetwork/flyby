@@ -17,8 +17,8 @@ export interface Arrival {
   beside: HTMLElement;
   /** Whether this account has had it. */
   isHere(): Promise<boolean>;
-  /** Brings it, or goes on with what was begun before. */
-  bring(at: Reach): Promise<unknown>;
+  /** Brings it, or goes on with what was begun before. `isPressed` if a person has just asked for it. */
+  bring(at: Reach, say?: (text: string) => void, isPressed?: boolean): Promise<unknown>;
 }
 
 /** Whoever looks on while it comes. */
@@ -54,7 +54,7 @@ export function countUp(box: HTMLElement, to: bigint, step: bigint, text: (amoun
 }
 
 /** Beside the balance: a mark for each place, or the seconds until an empty faucet is asked again. */
-export function small({ beside, text, amount }: Arrival): Onlooker & { remove(): void } {
+export function small({ beside, text, amount }: Arrival): Onlooker & { late(why: string): void; remove(): void } {
   const marks = make("span", "");
   const sign = make("span", "sign-coming", marks);
   sign.title = `${text(amount)} on the way`;
@@ -69,6 +69,11 @@ export function small({ beside, text, amount }: Arrival): Onlooker & { remove():
     say(said) {
       sign.title = said;
       wait.textContent = /\d+ s$/.exec(said)?.[0] ?? "";
+    },
+    late(why) {
+      sign.title = why;
+      marks.replaceChildren();
+      wait.textContent = "Not here yet";
     },
     remove: () => sign.remove(),
   };

@@ -1,0 +1,92 @@
+// How start.ts brings the apps up. One whose contracts are older than this code must not hold up the others.
+
+import type { ChildProcess } from "node:child_process";
+import { copyFileSync, existsSync, renameSync } from "node:fs";
+import { basename, join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/** An app with older contracts is waited for so long. */
+const PATIENCE_MS = 60_000;
+
+export interface Part {
+  spawn: () => ChildProcess;
+  /** What is in the line that it prints once it is ready. */
+  ready: string;
+  /** Whether it is started again if it stops. */
+  again: boolean;
+  /** Whether its contracts are older than this code. Some only say so themselves. */
+  old?: boolean;
+  patience?: number;
+  isStopping: () => boolean;
+  /** Stops everything. */
+  stop: () => void;
+}
+
+/**
+ * Runs a part and waits until it is ready. If it stops, everything does, unless it is `again`. One whose contracts are older than
+ * this code may not work with them: if it stops, or never gets ready, everything else goes on.
+ * Gives whether they are older.
+ */
+export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, isStopping, stop }: Part) {
+  return new Promise<boolean>((done) => {
+    const isOld = () => {
+      old = true;
+      setTimeout(() => done(true), patience).unref();
+    };
+    if (old) isOld();
+    const run = () => {
+      const child = spawn();
+      // Its last lines come before this, and after its exit.
+      child.once("close", async (code) => {
+        if (isStopping()) return;
+        console.error(`${name} stopped (${code})`);
+        if (old) done(true);
+        if (!again) return old ? undefined : stop();
+        await sleep(5000);
+        if (!isStopping()) run();
+      });
+      createInterface(child.stdout!).on("line", (line) => {
+        console.log(`${name}: ${line}`);
+        if (!old && line.includes('"kind":"old contract"')) isOld();
+        if (line.includes(ready)) done(old);
+      });
+    };
+    run();
+  });
+}
+
+/** What the operator's list of ways out has for an app: the calls of its contract that bring players' money out. A contract that is
+ * older than this code keeps those it had, as they are the ones it knows. */
+export const waysOf = (listed: Record<string, string[]>, { app, waysOut }: { app: string; waysOut?: string[] }, old: boolean) =>
+  (old && listed[app]) || waysOut || [];
+
+/** Gives a page that is not made again what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. */
+export function tell(served: string, file: string) {
+  const to = join(served, basename(file));
+  if (!existsSync(to)) return;
+  copyFileSync(file, `${to}.new`);
+  renameSync(`${to}.new`, to);
+}
+
+export interface Template {
+  setUp: () => Promise<unknown>;
+  /** Whether the setup left contracts in use that are older than this code. */
+  isOld: () => boolean;
+  /** Runs what plays or works beside the contracts, until it is ready. */
+  program?: (old: boolean) => Promise<unknown>;
+  page: (old: boolean) => Promise<unknown>;
+  say: (text: string) => void;
+  network: string;
+}
+
+/** Brings up an app that a deploy.ts sets up. Its program runs beside older contracts too, as they may need it: the auction's opens bids. */
+export async function bringUp(name: string, { setUp, isOld, program, page, say, network }: Template) {
+  await setUp();
+  const old = isOld();
+  if (program && old) {
+    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. What users left in the old ones stays there.`);
+  }
+  await program?.(old);
+  await page(old);
+}

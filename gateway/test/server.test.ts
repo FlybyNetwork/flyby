@@ -43,6 +43,7 @@ import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { type ServerOptions, startServer } from "../src/server.ts";
 import { XLM_LOW } from "../src/session.ts";
+import { Unsure } from "../src/stock.ts";
 
 const url = "http://127.0.0.1:9621";
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -897,11 +898,14 @@ test("a name is set by its player, read with others in one request, and refused 
 test("one address cannot empty the faucet of XLM, and 100 players behind one get theirs", async (t) => {
   const gave = new Map<string, number>();
   let from = "";
+  let gift = async () => true;
+  const failed: unknown[] = [];
   t.after(await startServer({
     ...options,
     port: 9759,
+    onError: (e) => failed.push(e),
     limits: { callsPerSecond: 2000, faucetPerHour: 30 },
-    faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), !!xlm),
+    faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), !!xlm && gift()),
   }));
   const engine = toBase58(operator.account.address);
   const ask = async (who: string, times: number, xlm: number) => {
@@ -909,8 +913,7 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
     const came = [];
     for (let i = 0; i < times; i++) {
       const answer = await fetch("http://127.0.0.1:9759/faucet", { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens: 6, xlm }) });
-      assert.equal(answer.status, 200);
-      came.push((await answer.json()).xlm);
+      came.push(answer.ok ? (await answer.json()).xlm : answer.status);
     }
     return came;
   };
@@ -918,6 +921,20 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
   assert.deepEqual(await ask("4.1.1.1", 12, 1000), [...Array(10).fill(true), false, false]);
   assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_LOW, "less than the faucet holds");
   assert.deepEqual(await ask("4.1.1.2", 100, 100), Array(100).fill(true));
+  // Anyone can rent a range that shares three parts.
+  assert.deepEqual(await ask("2001:db8:7:1::1", 6, 1000), Array(6).fill(true));
+  assert.deepEqual(await ask("2001:db8:7:2::1", 6, 1000), [...Array(4).fill(true), false, false]);
+  assert.deepEqual(await ask("2001:db8:8:1::1", 1, 1000), [true]);
+  // What did not come is not counted, and what may have come is.
+  gift = async () => false;
+  assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));
+  gift = async () => { throw new Error("Friendbot refused"); };
+  assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(502));
+  gift = async () => { throw new Unsure("Nobody knows"); };
+  assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
+  gift = async () => true;
+  assert.deepEqual(await ask("4.1.1.3", 6, 1000), [...Array(5).fill(true), false]);
+  assert.equal(failed.length, 17);
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {

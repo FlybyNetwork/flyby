@@ -157,7 +157,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   async function gather() {
     for (const one of [...saved.bets]) {
-      if (Date.now() - closes(one.round) < LATE_MS) continue;
+      // The page tells the computers' chips from other people's by their bets, for as long as it shows the round.
+      if (Date.now() < (one.round + 1) * ROUND_MS + LATE_MS) continue;
       try {
         if (!(await isOver(one.app, one.round))) continue;
         const address = engineAddress(one.app);

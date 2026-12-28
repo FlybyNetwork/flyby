@@ -14,6 +14,7 @@ const ID: u64 = 2;
 const RATE: i128 = 2_000_000;
 const FUNDS: i128 = 10 * RATE;
 const ENDS: u64 = 60_000;
+const WAIT_MS: u64 = WAIT / 1_000_000;
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -113,6 +114,7 @@ impl World {
     ) -> TransactResult {
         let payer = PAYER.to_stellar();
         let data = [
+            who("payer").as_slice(),
             &rate.to_be_bytes(),
             &(time_ms / 1000).to_be_bytes()[..],
             &[payer.len() as u8],
@@ -318,6 +320,57 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
 }
 
 #[test]
+fn only_the_one_who_opened_it_starts_its_time() {
+    let w = World::new();
+    w.run("operator", || {
+        port().credit(ID + 1, &XLM, &who("anyone"), 2)
+    })
+    .assert_success();
+    w.at(10);
+    let next = ID + 2;
+    w.receive(next, HOME, RATE, 40_000).assert_success();
+    w.at(1000);
+    w.run("anyone", || token().adjust_allowance(&who("streams"), 2))
+        .assert_success();
+    w.at(2000);
+    let add = |name, amount| w.run(name, move || streams().fund(next, amount));
+    fails(add("anyone", 1), StreamError::NotAllowed);
+    w.at(20_000);
+    add("payer", 40 * RATE).assert_success();
+    // By then more brings no more time, so it may come from anyone.
+    w.at(21_000);
+    add("anyone", 1).assert_success();
+    let stream = w.run("operator", move || streams().stream(next));
+    let stream = stream.assert_return_as::<Option<Stream>>().unwrap();
+    assert_eq!(*stream.ends, (w.start + 60_000) * 1_000_000);
+}
+
+#[test]
+fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
+    let w = World::new();
+    let next = ID + 1;
+    let tick = move || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), next);
+    // It came half a second before.
+    w.receive(next, HOME, RATE, 1000).assert_success();
+    w.at(WAIT_MS - 1000);
+    let add = move || streams().fund(next, RATE);
+    w.run("payer", add).assert_success();
+    w.at(WAIT_MS + 1);
+    assert_eq!(paid(&w.run("operator", tick)), [(TO, RATE)]);
+
+    let next = ID + 2;
+    let tick = move || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), next);
+    let longest = 3 * 86_400_000 - WAIT_MS;
+    let longer = w.receive(next, HOME, RATE, longest + 1000);
+    fails(longer, StreamError::BadTerms);
+    w.receive(next, HOME, RATE, longest).assert_success();
+    w.at(2 * WAIT_MS + 2);
+    let add = move || streams().fund(next, RATE);
+    fails(w.run("payer", add), StreamError::TooLate);
+    assert_eq!(paid(&w.run("operator", tick)), []);
+}
+
+#[test]
 fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
     let w = World::new();
     w.at(ENDS - 1);
@@ -363,7 +416,12 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.receive(next, HOME, 0, time), StreamError::BadTerms);
     fails(w.receive(next, HOME, MOST + 1, time), StreamError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), StreamError::BadTerms);
-    let mut data = [&RATE.to_be_bytes()[..], &(time / 1000).to_be_bytes()].concat();
+    let mut data = [
+        who("payer").as_slice(),
+        &RATE.to_be_bytes(),
+        &(time / 1000).to_be_bytes(),
+    ]
+    .concat();
     fails(
         w.receive_raw(next, HOME, data.clone()),
         StreamError::BadTerms,

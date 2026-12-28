@@ -199,11 +199,15 @@ test("it collects all its bets, also at a table that was replaced", async (t) =>
   it.bets.set(`${ROUND}/3`, on(0, 37));
   it.bets.set(`${ROUND - 9}/4`, on(4));
   await it.house.act();
-  assert.deepEqual(it.calls, [`collect ${ROUND - 9} of 5 by 4: 4`], "a round that has only just closed waits");
-  it.to(late);
+  assert.deepEqual(it.calls, [`collect ${ROUND - 9} of 5 by 4: 4`]);
+  const collected = () => it.calls.filter((call) => call.startsWith(`collect ${ROUND} `));
+  it.to((ROUND + 1) * ROUND_MS - 1);
   await it.house.act();
-  assert.equal(it.calls[1], `collect ${ROUND} of 7 by 3: 0,37`);
-  assert.deepEqual(it.saved().bets, []);
+  assert.deepEqual(collected(), [], "the page still has to tell whose chips these are");
+  it.to((ROUND + 1) * ROUND_MS + 1600);
+  await it.house.act();
+  assert.deepEqual(collected(), [`collect ${ROUND} of 7 by 3: 0,37`]);
+  assert.deepEqual(it.saved().bets.filter(({ round }: { round: number }) => round <= ROUND), []);
 });
 
 test("it throws a ball that nobody threw, and gives a round back whose ball never lands", async (t) => {

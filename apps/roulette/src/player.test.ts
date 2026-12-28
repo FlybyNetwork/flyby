@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { NotTaken } from "@flyby/sdk";
+import { NoAnswer, NotTaken } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { sessionClock } from "../../clock.ts";
 import { address, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
 import { Roulette, roulette } from "./roulette.ts";
-import { broughtBy, closes, DOLLAR, SPOTS } from "./table.ts";
+import { broughtBy, closes, DOLLAR, roundAt, SPOTS } from "./table.ts";
 
 const app = toBase58(address(1));
 const place = (table: string) => `roulette-rounds-${table}-${toBase58(address(2))}`;
@@ -228,47 +229,143 @@ test("a round comes to the same whether the page saw the ball rest or was opened
   assert.deepEqual(third.last, { round: 7, net });
 });
 
-test("a chip is taken back after the call that put it down, and counts as held again", async () => {
-  const { player, called, waiting } = playing([], {});
+const chips = (player: Player, round: number) => player.chips.last(round) && [player.chips.last(round)!.spot, player.chips.last(round)!.amount / DOLLAR];
+const lie = (...on: [number, bigint][]) => {
+  const bets = Array<bigint>(SPOTS).fill(0n);
+  for (const [spot, dollars] of on) bets[spot]! += dollars * DOLLAR;
+  return bets;
+};
+
+test("Undo takes the chips back from the last to the first, and they count as held again", async () => {
+  const { player, called } = playing([], {});
   await player.funds();
   const { held } = player["known"]!;
-  let answer = () => {};
-  waiting(new Promise((then) => (answer = then)));
-  const calls = [player.bet(3, 17, DOLLAR), player.takeBack(3, 17, DOLLAR)];
-  answer();
-  await Promise.all(calls);
-  assert.deepEqual(called, ["bet 3 1 on 17", "takeBack 3 1 from 17"]);
+  await player.bet(3, 17, DOLLAR);
+  await player.bet(3, RED, 2n * DOLLAR);
+  await player.undo(3);
+  await player.undo(3);
+  await player.undo(3);
+  assert.deepEqual(called.slice(2), [`takeBack 3 2 from ${RED}`, "takeBack 3 1 from 17"]);
   assert.equal(player["known"]!.held, held);
 });
 
-test("people are counted by the bets that still lie, without the computers, and only if someone else is there", async () => {
-  const { player } = playing([5], { 5: { stage: 0n, number: 0n } });
-  const [me, house, ann, bob] = [address(2), address(3), address(4), address(5)];
-  const { BetEvent, BackEvent } = roulette.v0_1;
-  const told = (...bets: [ContractAddress, bigint][]) => bets.map(([player, amount]) => ({ fields: { player, amount } }));
-  let asked = 0;
-  // In pages, as the session gives them.
-  const pages = [told([me, 1n], [house, 9n], [ann, 5n]), told([bob, 4n], [ann, 1n], [me, 1n])];
-  let back = told([bob, 3n], [bob, 1n]);
-  Object.assign(player["flyby"].client, {
-    getContractEvents: async ({ event, cursor, topics }: { event: unknown; cursor?: string; topics: { round: bigint } }) => {
-      asked++;
-      assert.equal(topics.round, 5n);
-      if (event === BackEvent) return { events: back, nextCursor: null };
-      assert.equal(event, BetEvent);
-      return cursor ? { events: pages[1], nextCursor: null } : { events: pages[0], nextCursor: "more" };
-    },
-  });
-  let all = 100n * DOLLAR;
-  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: Array.from({ length: SPOTS }, (_, spot) => (spot === 1 ? all : 0n)) }));
-  // Bob took all of his back.
-  assert.equal((await player.bets(5, [house])).people, 2);
-  back = told([bob, 3n]);
-  assert.equal((await player.bets(5, [house])).people, 3);
-  // Who the computers are is not known, or all that lies there is this player's and theirs.
-  assert.equal((await player.bets(5, [])).people, undefined);
-  asked = 0;
-  all = 6n * DOLLAR;
-  assert.equal((await player.bets(5, [house])).people, undefined);
-  assert.equal(asked, 0);
+test("an Undo that never got to the table can be pressed again for the same chip", async () => {
+  const { player, called, failing } = playing([], {});
+  await player.bet(3, 17, DOLLAR);
+  await player.bet(3, RED, 2n * DOLLAR);
+  for (const why of [new NotTaken("Too many calls from your network"), new NoAnswer("This account has no session tokens"), new Error("Closed")]) {
+    failing(why);
+    await assert.rejects(player.undo(3), why);
+    assert.deepEqual(chips(player, 3), [RED, 2n], why.message);
+  }
+  failing();
+  await player.undo(3);
+  assert.deepEqual(called.at(-1), `takeBack 3 2 from ${RED}`);
+  assert.deepEqual(chips(player, 3), [17, 1n]);
+});
+
+test("after a call without an answer there is no Undo until the table was read, and then the right one", async () => {
+  const { player, failing } = playing([], {});
+  await player.bet(3, 17, DOLLAR);
+  failing(new NoAnswer("No answer to the call"));
+  await assert.rejects(player.bet(3, RED, 2n * DOLLAR));
+  assert.equal(chips(player, 3), undefined);
+  // It was there all the same.
+  player.chips.read(3, lie([17, 1n], [RED, 2n]));
+  assert.deepEqual(chips(player, 3), [RED, 2n]);
+  // The same of an Undo that did work.
+  await assert.rejects(player.undo(3));
+  assert.equal(chips(player, 3), undefined);
+  player.chips.read(3, lie([17, 1n]));
+  assert.deepEqual(chips(player, 3), [17, 1n]);
+  // Of two on one spot, the one that never came is not taken for the one that did.
+  await assert.rejects(player.bet(3, 17, 5n * DOLLAR));
+  failing();
+  await player.bet(3, 17, 3n * DOLLAR);
+  player.chips.read(3, lie([17, 4n]));
+  assert.deepEqual(chips(player, 3), [17, 3n]);
+  // A chip that was refused is not there.
+  failing(new NotTaken("Too many calls"));
+  await assert.rejects(player.bet(3, 5, DOLLAR));
+  assert.deepEqual(chips(player, 3), [17, 3n]);
+});
+
+test("Undo goes on after a reload, also for a chip that this browser did not see go down", async () => {
+  const { player } = playing([], {});
+  await player.bet(3, 17, DOLLAR);
+  await player.bet(3, RED, 2n * DOLLAR);
+  const again = new Player(player["flyby"], { app });
+  assert.deepEqual(chips(again, 3), [RED, 2n]);
+  again.chips.read(3, lie([17, 1n], [RED, 2n], [5, 4n]));
+  assert.deepEqual(chips(again, 3), [RED, 2n]);
+  again.chips.read(3, lie([5, 4n]));
+  assert.deepEqual(chips(again, 3), [5, 4n]);
+  // Another round has chips of its own.
+  assert.equal(chips(again, 4), undefined);
+  again.chips.read(4, lie());
+  assert.equal(chips(again, 3), undefined);
+});
+
+const [house, ann] = [address(3), address(4)];
+/** A table with these pots and so many players, where this player and the house have these bets. */
+function table(pots: bigint[], players: bigint, mine: bigint[], theirs: bigint[]) {
+  const { player } = playing([], {});
+  mock.method(Roulette.v0_1.laid, "view", async ({ args }: { args: { round: bigint } }) => ({ value: { round: args.round, pots, players } }));
+  mock.method(Roulette.v0_1.betsOf, "view", async ({ args }: { args: { player: ContractAddress } }) => ({
+    value: toBase58(args.player) === toBase58(house) ? theirs : toBase58(args.player) === toBase58(player.address) ? mine : lie(),
+  }));
+  return player;
+}
+
+test("the contract says what lies there and how many players have a bet, and the computers are not counted", async () => {
+  const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n], [4, 2n]), lie([17, 1n]), lie([RED, 5n])];
+  // One computer has no bet in this round.
+  assert.deepEqual(await table(pots, 4n, mine, theirs).bets(5, [house, ann]), { all: pots, mine, computers: theirs, people: 3 });
+  // Somebody else took all of theirs back, up to the last moment.
+  const less = lie([17, 1n], [RED, 5n]);
+  assert.deepEqual(await table(less, 2n, mine, theirs).bets(5, [house, ann]), { all: less, mine, computers: theirs, people: undefined });
+  // One who only watches sees the others.
+  assert.equal((await table(lie([4, 2n]), 1n, lie(), lie()).bets(5, [house])).people, 1);
+  assert.equal((await table(theirs, 1n, lie(), theirs).bets(5, [house])).people, undefined);
+});
+
+test("while nobody knows who the computers are, all players are counted", async () => {
+  const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n]), lie([17, 1n]), lie([RED, 5n])];
+  assert.deepEqual(await table(pots, 2n, mine, theirs).bets(5, []), { all: pots, mine, computers: lie(), people: 2 });
+  assert.equal((await table(mine, 1n, mine, lie()).bets(5, [])).people, undefined);
+});
+
+test("Undo is there though the device's clock was two minutes ahead until the first price", (t) => {
+  const { player } = playing([], {});
+  const now = 1_800_000_003_000;
+  t.mock.method(Date, "now", () => now + 120_000);
+  const clock = sessionClock();
+  const early = roundAt(clock.now()).round;
+  assert.equal(clock.isTold, false);
+  clock.heard(BigInt(now) * 1_000_000n);
+  const { round } = roundAt(clock.now());
+  assert.deepEqual([clock.isTold, early > round], [true, true]);
+  player.chips.read(early, lie());
+  player.chips.is(player.chips.put(round, 17, DOLLAR), "down");
+  assert.deepEqual(chips(player, round), [17, 1n]);
+  player.chips.read(round, lie([17, 1n]));
+  assert.deepEqual(chips(player, round), [17, 1n]);
+  assert.deepEqual(chips(new Player(player["flyby"], { app }), round), [17, 1n]);
+});
+
+test("a chip that came down while the page was loaded again is the newest one", () => {
+  const { player } = playing([], {});
+  player.chips.read(3, lie([17, 1n]));
+  player.chips.read(3, lie([17, 1n], [5, 2n]));
+  assert.deepEqual(chips(player, 3), [5, 2n]);
+});
+
+test("what the contract says of a round replaces what the page made of it, and never the other way round", () => {
+  const { player } = playing([], {});
+  player.ended(7, 5n);
+  player.ended(7, -3n, true);
+  assert.deepEqual(player.last, { round: 7, net: -3n });
+  player.ended(7, 5n);
+  player.ended(6, 9n, true);
+  assert.deepEqual(player.last, { round: 7, net: -3n });
 });

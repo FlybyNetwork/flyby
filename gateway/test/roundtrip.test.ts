@@ -30,6 +30,7 @@ import {
   gas,
   NETWORKS,
   openFlyby,
+  openHub,
   openRpc,
   openWallet,
   randomSeed,
@@ -40,19 +41,20 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { TORN } from "../src/server.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
-import { stocked } from "./stocked.ts";
+import { load, save } from "../src/text.ts";
+import { keysIn, stocked } from "./stocked.ts";
+import { whole } from "./whole.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
 const errors: unknown[] = [];
-const open = (at = dir, closing = false) =>
-  startSession({ dir: at, closing, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)) });
+const open = (at = dir, more: Partial<Parameters<typeof startSession>[0]> = {}) =>
+  startSession({ dir: at, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)), ...more });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -131,16 +133,6 @@ async function arrived(arrival: bigint) {
   );
   assert(event.kind === "arrived");
   return event;
-}
-
-/** Reads again when a block landed while the engine was reading. */
-async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
-  try {
-    return await read();
-  } catch (e) {
-    if (tries === 0 || !TORN.test(String(e))) throw e;
-    return whole(read, tries - 1);
-  }
 }
 
 /** Only what the SDK asks of a gateway here: its status, and the engine behind it. */
@@ -468,7 +460,7 @@ test("a session brought back from an old copy does not start, as it would pay tw
     await until("the cash-out", async () => (await session.hub.paid(paid)).result === before + 1n);
     await session.stop();
     // In the copy the token is still there, to be cashed out again to someone else.
-    await assert.rejects(open(copy), /older copy/);
+    await assert.rejects(open(copy), /another copy/);
     session = await open();
   } finally {
     rmSync(copy, { recursive: true, force: true });
@@ -497,23 +489,81 @@ const giveAway = async (times: number) => {
 test("a session from before may hold more XLM from its next start, and one with a limit of its own keeps it, with room for its users", async () => {
   const next = join(dir, "next");
   const token = session.tokens[0]!.stellar;
-  const limit = async (cap: bigint) => {
+  const limit = async (cap: bigint, isOld = false) => {
     (await (await session.hub.set_cap({ operator: session.operator, token, cap })).signAndSend()).result.unwrap();
     await session.stop();
+    const file = join(next, "session.json");
+    if (isOld) save(file, { ...load(file), raised: undefined });
     session = await open(next);
     return (await xlmPool()).cap;
   };
   await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW);
-  assert.equal(await limit(1_000_000n * TOKEN), 100_000_000_000n * TOKEN);
-  const own = 30_000n * TOKEN;
-  assert.equal(await limit(own), own);
+  assert.equal(await limit(1_000_000n * TOKEN, true), 100_000_000_000n * TOKEN);
+  // From then on it is one that the operator chose.
+  assert.equal(await limit(1_000_000n * TOKEN), 1_000_000n * TOKEN);
+  const own = 40_000n * TOKEN;
+  await assert.rejects(open(next, { caps: new Map([["EUR", own]]) }), /no EUR/);
+  await session.stop();
+  session = await open(next, { caps: new Map([["XLM", own]]) });
+  assert.equal((await xlmPool()).cap, own);
+  await session.stop();
+  session = await open(next);
+  assert.equal((await xlmPool()).cap, own);
   const { held } = await xlmPool();
   await giveAway(8);
   // Long enough for an order, which would leave less than this deposit.
   await sleep(20_000);
   assert.equal((await xlmPool()).held, held);
+  assert.equal(errors.filter((e) => String(e).includes("The faucet brings no more XLM")).length, 1);
   const args = { from: user, operator: session.operator, token, player: wallet.account.address, amount: 5000n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+});
+
+/** A friendbot that never answers. */
+async function silent(t: TestContext) {
+  const server = createServer(() => {}).listen(0, "127.0.0.1");
+  t.after(() => void (server.closeAllConnections(), server.close()));
+  await once(server, "listening");
+  return { ...net, friendbot: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+test("a session that people use already does not wait for the faucet's stock", async (t) => {
+  await session.stop();
+  const start = Date.now();
+  session = await open(join(dir, "next"), { stellar: await silent(t), caps: new Map([["XLM", 1_000_000n * TOKEN]]) });
+  assert(Date.now() - start < 45_000, `${Date.now() - start} ms`);
+});
+
+test("a friendbot that made the account but did not say so has made it", async (t) => {
+  const quiet = await silent(t);
+  const real = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", () => real.call(AbortSignal, 50));
+  await friendbot(quiet, user);
+  await assert.rejects(friendbot(quiet, Keypair.random().publicKey()), /did not answer/);
+});
+
+test("after a transaction with the owner's key from outside, the session goes on once its operator says so", async () => {
+  const next = join(dir, "next");
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(keysIn(next).owner, "hex"));
+  const { operator } = session;
+  const outside = openHub(net, session.hub.options.contractId, owner);
+  const url = async (hub: typeof outside, url: string) => (await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap();
+  const told = async (work: Promise<unknown>) => {
+    const why = String(await work.then(() => "", (e) => e));
+    return BigInt(/--take-over (\d+)/.exec(why)?.[1] ?? assert.fail(why));
+  };
+  // Nothing of the session's own may take the number meanwhile.
+  await session.stop();
+  await url(outside, "http://one");
+  const takeOver = await told(open(next));
+  session = await open(next, { takeOver });
+  await url(session.hub, "http://two");
+  await session.stop();
+  await url(outside, "http://three");
+  assert((await told(open(next, { takeOver }))) > takeOver, "it does not cover the next time");
+  session = await open(next, { takeOver: await told(open(next)) });
+  await url(session.hub, "http://four");
+  assert.equal((await session.hub.url({ operator })).result, "http://four");
 });
 
 test("a session that closes takes no deposits, and still pays out", async () => {
@@ -525,9 +575,11 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   const balance = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token!.engine, args: { addr: wallet.account.address } }))).value;
   await until("the deposit before", async () => (await balance()) === 5000n * TOKEN);
   (await (await deposit()).signAndSend()).result.unwrap();
+  // So that the faucet would order more.
+  await giveAway(8);
   await session.stop();
   errors.length = 0;
-  session = await open(join(dir, "next"), true);
+  session = await open(join(dir, "next"), { closing: true });
   const late = await deposit();
   assert.throws(() => checkHub(late), /OverCap/);
   wallet = openWallet(session.client, player);
@@ -538,4 +590,20 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
+});
+
+test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
+  await session.stop();
+  const at = join(dir, "least");
+  const limits = (xlm: bigint, dollars: bigint) => ({ caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", dollars * TOKEN]]) });
+  const inFaucet = (i: number) => whole(() =>
+    ERC20.v0_1.getBalanceOf.view({ client: session.client, address: session.tokens[i]!.engine, args: { addr: session.wallet.account.address } })).then(({ value }) => value);
+  const none = () => errors.map((e) => /The faucet brings no (\w+):.* (\d+) or more/.exec(String(e))?.slice(1).join(" ")).filter(Boolean);
+  errors.length = 0;
+  session = await open(at, limits(36_000n, 2_000_000n));
+  await until("both stocks", async () => (await inFaucet(0)) >= XLM_LOW && (await inFaucet(1)) === 1_000_000n * TOKEN);
+  assert.deepEqual(none(), []);
+  await session.stop();
+  session = await open(at, limits(35_999n, 1_999_999n));
+  assert.deepEqual(none().sort(), ["TESTUSD 2000000", "XLM 36000"]);
 });

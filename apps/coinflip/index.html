@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coin flip: double or nothing</title>
+    <meta name="description" content="Pick a side and an amount. The coin lands in well under a second, and anybody can check the random value it landed by." />
+    <meta name="theme-color" content="#08090a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Coin flip" />
+    <meta property="og:title" content="Coin flip: double or nothing" />
+    <meta property="og:description" content="Pick a side and an amount. The coin lands in well under a second, and anybody can check the random value it landed by." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A coin in fine lines, heads up" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 13v6c0 5 6 9 14 9s14-4 14-9v-6' fill='%2308090a' stroke='%238a8f98' stroke-width='2'/><ellipse cx='16' cy='13' rx='14' ry='9' fill='%2308090a' stroke='%236fd3ff' stroke-width='2'/><ellipse cx='16' cy='13' rx='6' ry='3.8' fill='none' stroke='%236fd3ff' stroke-width='1.5'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Coin flip</h1>
+      <p class="money" hidden><b id="balance"></b> test XLM</p>
+      <button id="out" class="quiet" disabled hidden>Cash out</button>
+      <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="account" type="button">Sign up / Log in</button>
+    </header>
+
+    <main id="game">
+      <section class="on">
+        <h2 id="what">On this flip</h2>
+        <p id="sum">5</p>
+        <ol id="last" aria-label="Your last flips, newest first"></ol>
+        <p id="check"><button type="button" popovertarget="proof">Proof of this flip</button></p>
+      </section>
+
+      <div class="table"><canvas id="coin" aria-hidden="true"></canvas></div>
+
+      <section class="odds">
+        <h2>Every flip</h2>
+        <p><b>1 in 2</b> to win</p>
+        <p><b>× 2</b> if you do</p>
+        <p><b>0 %</b> for the house</p>
+      </section>
+
+      <div class="do">
+        <div id="sides" class="row" role="radiogroup" aria-label="Your side"></div>
+        <div id="stakes" class="row" role="radiogroup" aria-label="Your stake in XLM"></div>
+        <div id="buttons">
+          <button id="flip" class="main" disabled>Flip</button>
+          <button id="ride" disabled>Leave it on</button>
+          <button id="leave" disabled hidden>Stop waiting</button>
+        </div>
+        <p id="against"><span></span> <button id="take" type="button" disabled hidden></button><button id="wait" type="button" disabled hidden>Wait for a person</button></p>
+        <p id="notice" role="status">Looking for the session</p>
+        <p id="said" role="status"></p>
+      </div>
+    </main>
+
+    <nav>
+      <button type="button" popovertarget="about">How it works</button>
+      <span id="count"></span>
+      <a href="http://localhost:5172">Built on Flyby</a>
+    </nav>
+
+    <aside id="proof" popover aria-labelledby="proof-name">
+      <button type="button" class="close" popovertarget="proof" aria-label="Close"></button>
+      <h2 id="proof-name">Proof</h2>
+      <p id="verdict" role="status"></p>
+      <div id="shown">
+        <p id="value"></p>
+        <p id="rule"></p>
+        <dl>
+          <div><dt id="whose">Your browser's seed</dt><dd id="seed"></dd></div>
+          <div><dt>Operator's key</dt><dd id="key"></dd></div>
+          <div><dt>On the session</dt><dd id="blocks"></dd></div>
+        </dl>
+      </div>
+      <p>The operator does learn the number first, and a dishonest one could refuse to flip.</p>
+    </aside>
+
+    <aside id="about" popover aria-labelledby="about-name">
+      <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
+      <h2 id="about-name">How it works</h2>
+      <p>Your stake goes on the side you pick, and somebody else's on the other. Whoever is right gets both.</p>
+      <p>If a person waits with the same stake on the other side, you flip against them. If not, our own computer takes the other side at once, with up to a tenth of what it has.</p>
+      <h3>What is kept where</h3>
+      <dl>
+        <div><dt>On the session</dt><dd>Your XLM, every flip and whoever waits. It aims for a block every 10 milliseconds while people use it.</dd></div>
+        <div><dt>On Stellar</dt><dd>How many coins landed and how many were heads, about once a minute. What you cash out goes there too.</dd></div>
+        <div><dt>In your browser</dt><dd>The key to your XLM on the session. Clear its data and that money is lost.</dd></div>
+      </dl>
+      <h3>What you have to trust</h3>
+      <p>One operator runs the session, holds the XLM there and signs your cash-out. Stellar does not check its work.</p>
+      <p>Its key and a seed from your browser leave one possible number for each flip, and the contract wants a proof of it. So nobody can pick how the coin lands.</p>
+      <p>Against a person that is not enough: the operator could tell whoever comes second how the coin will land before they join, so that they always win.</p>
+      <p>A coin that hasn't landed after a minute gives everyone their stake back. If the operator goes silent for good, no money leaves the session.</p>
+      <p>This is a prototype on a test network and has not been audited.</p>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

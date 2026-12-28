@@ -436,6 +436,34 @@ fn an_auction_stands_still_while_the_session_is_away() {
     assert_eq!(h.balances(), [600, 1000, 1000]);
 }
 
+#[test]
+fn only_over_three_seconds_count_as_away_and_only_three_times() {
+    let h = House::new();
+    h.at(1_000);
+    h.tick().assert_success();
+    let ends = *h.sale().ends;
+    let mut now = 1_000;
+    for (away, added) in [(3_000, 0), (3_001, 1), (3_001, 2), (3_001, 3), (3_001, 3)] {
+        now += away;
+        h.leap(now);
+        h.tick().assert_success();
+        h.leap(now + 1);
+        assert_eq!(*h.sale().ends, ends + added * 3_001_000_000);
+    }
+}
+
+#[test]
+fn bidding_is_over_at_its_very_end() {
+    let h = House::new();
+    h.at(6_000);
+    h.tick().assert_success();
+    // Away long enough for more time, had there been any left.
+    h.leap(TIME);
+    h.tick().assert_success();
+    h.leap(TIME + 1);
+    fails(h.bid("bob", 300), AuctionError::WrongTime);
+}
+
 /// A refused `open` is public too, and so is the bid in it.
 #[test]
 fn bidding_never_opens_again() {

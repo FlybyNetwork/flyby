@@ -28,5 +28,5 @@ test("a contract is stale once its source is another than the one that was built
 });
 
 test("none of the apps here is", () => {
-  for (const name of ["dice", "auction", "predict", "budget", "stream", "roulette"]) assert.equal(isStale(new URL("..", import.meta.url), name), false, name);
+  for (const name of ["dice", "auction", "predict", "budget", "stream", "roulette", "coinflip"]) assert.equal(isStale(new URL("..", import.meta.url), name), false, name);
 });

@@ -80,6 +80,7 @@ function template(from: string) {
       `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|app: "|\\btype |, |\\{ )${from}(?=["/]|\\.ts"|;| \\} from)`,
       `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
       `(?<=\\{ type |import type \\{ )${from}(?=,| as )`,
+      `(?<=import \\{ [^}]*, )${from}(?= as )`,
       // Where its page keeps the players' keys, which have to be each account's own.
       `(?<=")${from}(?=-test-keys?")`,
     ].join("|"),

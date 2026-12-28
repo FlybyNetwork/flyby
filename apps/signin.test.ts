@@ -92,6 +92,22 @@ test("a name is offered once they are signed in, and what they wanted goes on ho
   }
 });
 
+test("once somebody is in, the dialog does not go back to the ways to sign in, and nobody signs in twice", async () => {
+  let isKnown = (_: boolean) => {};
+  const arrival = { amount: 100, text: String, beside: new Element() as never, bring: async () => {}, isHere: () => new Promise<boolean>((done) => { isKnown = done; }) };
+  const { signIn } = await open(undefined, undefined, { arrival: async () => arrival });
+  const told: string[] = [];
+  signIn.onChange((who) => told.push(who!.address));
+  const need = signIn.need();
+  await press("Connect Wallet");
+  await press("xBull");
+  await press("Back");
+  await press("Create New Passkey Wallet");
+  assert.deepEqual([prompts, told, signIn.who!.address], [0, [address], address]);
+  isKnown(true);
+  assert.equal((await need).address, address);
+});
+
 test("closing the dialog rejects, and changes nothing, also if an answer comes later", async () => {
   const { signIn, button, NotSignedIn } = await open();
   const before = stored();
@@ -476,6 +492,25 @@ test("who is offline is told, and a press goes on from there", async () => {
   it.come();
   await pass(3);
   await need;
+});
+
+test("closing it at Try again ends the scene too, and asks no more", async (t) => {
+  slowly();
+  let drawn = 1;
+  t.mock.method(globalThis, "requestAnimationFrame", () => drawn);
+  t.mock.method(globalThis, "cancelAnimationFrame", () => { drawn = 0; });
+  const { it, open } = money();
+  const { signIn } = await open();
+  const need = assert.rejects(signIn.need(), /The dialog was closed/);
+  await press("Create New Passkey Wallet");
+  it.fail(new Error("The deposit has not arrived"));
+  await turns();
+  assert.deepEqual([drawn, says(/hasn't arrived yet/)], [1, true]);
+  await press("Close");
+  await need;
+  await turns();
+  assert.deepEqual([drawn, it.asked], [0, 1]);
+  leave();
 });
 
 test("a page that starts over meanwhile shows the money once more, and once", async () => {

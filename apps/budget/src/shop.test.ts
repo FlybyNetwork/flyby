@@ -4,7 +4,7 @@ import type { Flyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { address } from "../../pretend.ts";
 import { budget } from "./budget.ts";
-import { PRICE, Shop } from "./shop.ts";
+import { newest, PRICE, Shop } from "./shop.ts";
 
 const { PayEvent } = budget.v0_1;
 type Paid = [block: bigint, budget: bigint, order: bigint, amount?: bigint];
@@ -47,4 +47,19 @@ test("the history is read once, also by a shop that was never paid", async () =>
   await at.look(8);
   assert.equal(session.blocks, 1010n);
   assert.deepEqual(take(), ["1/1", "1/2"]);
+});
+
+test("what is shown keeps the price it was bought at, however often the page is opened again", () => {
+  const orders = Array.from({ length: 40 }, (_, i) => `${i < 20 ? 2 : 1}/${1000 + i}`);
+  let kept: Record<string, string> = {};
+  // A page opened again is given old orders too, and answers those it has forgotten at the price of now.
+  for (const price of ["bought", "second", "third"]) {
+    const answers = { ...kept };
+    for (const order of orders) {
+      answers[order] ??= price;
+      kept = newest(answers, 16);
+    }
+  }
+  assert.deepEqual(Object.keys(kept), orders.slice(-16));
+  assert.deepEqual([...new Set(Object.values(kept))], ["bought"]);
 });

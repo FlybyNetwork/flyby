@@ -18,6 +18,11 @@ const MS: u64 = 1_000_000;
 const SECOND: u64 = 1000 * MS;
 /// The soonest a timer can call.
 const SOON_MS: u64 = 50;
+/// How long one waits for its first money. Its time starts with that, so waiting takes
+/// nothing off it.
+pub const WAIT: u64 = 600 * SECOND;
+/// The longest that one is here in all, as an operator replaces sessions now and then.
+const LONGEST: u64 = 3 * 86_400 * SECOND;
 /// Small enough that no sum here can overflow.
 pub const MOST: i128 = 1 << 50;
 /// The smallest payout before the end, 0.1 XLM: each one costs a transaction on Stellar.
@@ -58,8 +63,12 @@ pub struct Stream {
     /// Earns, and is paid on Stellar.
     pub to: StellarAddress,
     pub per_second: i128,
-    /// Counted from the first money, as that is when it starts to pay.
+    /// Before the first money, until when it waits for that.
     pub ends: TimePoint,
+    /// How long it runs from the first money on, in nanoseconds.
+    pub time: u64,
+    /// Who puts the first money in, or anyone could start its time.
+    pub from: ContractAddress,
     /// Not earned yet, as of `since`.
     pub left: i128,
     /// Earned and not paid out yet, as of `since`.
@@ -177,15 +186,15 @@ impl Streams {
         self.streams.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds money to a stream. Anyone may, but what is not earned goes to its payer.
+    /// Adds money to a stream. Anyone may once `from` did, but what is not earned goes to its payer.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut stream = self.running(id);
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
         if stream.left + stream.owed + stream.paid == 0 {
-            // Nothing was earned yet, so `since` is when it came here.
-            stream.ends = self.timer(id, *stream.ends - *stream.since);
+            ensure(get_caller() == stream.from, StreamError::NotAllowed);
+            stream.ends = self.timer(id, stream.time);
             stream.since = now;
         }
         stream.earn(now);
@@ -238,9 +247,11 @@ impl FlybyApp for Streams {
         let config = self.config.get();
         ensure(config.port == get_caller(), StreamError::NotAllowed);
         ensure(*app == config.home, StreamError::Stranger);
-        // The rate, the seconds it runs, the length of the payer's address, and both addresses.
-        let terms = data.as_slice().split_first_chunk();
-        let (per_second, rest) = terms.or_throw(StreamError::BadTerms);
+        // Who puts the first money in, the rate, the seconds it runs, the length of the payer's
+        // address, and both addresses.
+        let terms = data.as_slice().split_first_chunk::<32>();
+        let (from, rest) = terms.or_throw(StreamError::BadTerms);
+        let (per_second, rest) = rest.split_first_chunk().or_throw(StreamError::BadTerms);
         let (time, rest) = rest.split_first_chunk().or_throw(StreamError::BadTerms);
         let (length, rest) = rest.split_first().or_throw(StreamError::BadTerms);
         let both = rest.split_at_checked(*length as usize);
@@ -249,12 +260,16 @@ impl FlybyApp for Streams {
         let per_second = i128::from_be_bytes(*per_second);
         ensure(per_second > 0 && per_second <= MOST, StreamError::BadTerms);
         let time = u64::from_be_bytes(*time).checked_mul(SECOND);
-        let ends = self.timer(delegation, time.or_throw(StreamError::BadTerms));
+        let time = time.or_throw(StreamError::BadTerms);
+        ensure(time <= LONGEST - WAIT, StreamError::BadTerms);
+        let ends = self.timer(delegation, WAIT);
         self.streams.at_mut(&delegation).set_exclusive(&Stream {
             payer: address(payer),
             to: address(to),
             per_second,
             ends,
+            time,
+            from: ContractAddress::from(*from),
             left: 0,
             owed: 0,
             paid: 0,

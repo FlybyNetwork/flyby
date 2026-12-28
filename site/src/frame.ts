@@ -37,7 +37,7 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Explore">
       <h2>Explore</h2>
       <a href="/docs/concepts/">How a session works</a>
-      <a href="/fly/">Counter demo</a>
+      <a href="/fly/">Try it live</a>
       <a href="/use/">Use cases</a>
       <a href="/explorer/">Explorer</a>
       <a href="/prices/">Live prices</a>
@@ -50,6 +50,7 @@ export const FOOTER = `<footer class="ground">
       <a data-app="exchange">Exchange</a>
       <a data-app="holdfast">Holdfast</a>
       <a data-app="roulette">Roulette</a>
+      <a data-app="coinflip">Coin flip</a>
       <a data-app="dice">Dice</a>
       <a data-app="auction">Sealed bids</a>
       <a data-app="predict">Up or down</a>

@@ -775,6 +775,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-coinflip"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-counter"
 version = "0.1.0"
 dependencies = [
@@ -869,6 +878,13 @@ version = "0.1.0"
 dependencies = [
  "flyby-hub",
  "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "flyby-worth"
+version = "0.1.0"
+dependencies = [
  "soroban-sdk",
 ]
 

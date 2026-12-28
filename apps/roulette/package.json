@@ -7,7 +7,7 @@
     "house": "node house/main.ts",
     "dev": "vite --host 127.0.0.1 --port 5180",
     "build": "vite build",
-    "test": "node --test \"src/*.test.ts\" \"house/*.test.ts\""
+    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\" \"house/*.test.ts\""
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "2.8.0",

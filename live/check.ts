@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
-const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "HOLDFAST"].map((name) => {
+const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "COINFLIP", "HOLDFAST"].map((name) => {
   const at = process.env[`VITE_${name}`];
   assert(at, `VITE_${name} is not set`);
   return `${at}/`;
@@ -101,4 +101,6 @@ await moves("Tapline's keeper", VITE_TAPLINE!);
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
 else await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
 await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);
-await moves("Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");
+// Those of this code may not play at a table that was kept from before it.
+if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");
+else await moves("Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");

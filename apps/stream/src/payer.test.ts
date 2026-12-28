@@ -9,7 +9,7 @@ import { earned, needed, Payer } from "./payer.ts";
 import type { stream as types } from "./stream.ts";
 
 const at = (seconds: number) => BigInt(seconds) * 1_000_000_000n;
-const stream = { per_second: 5n, since: at(100), ends: at(160), left: 200n, owed: 3n, paid: 10n } as types.v0_1.Stream;
+const stream = { per_second: 5n, since: at(100), ends: at(160), time: at(60), left: 200n, owed: 3n, paid: 10n } as types.v0_1.Stream;
 
 test("a page counts on from the contract's last sum", () => {
   assert.equal(earned(stream, 99_000), 13n);
@@ -27,7 +27,8 @@ test("money added later still covers the signed rate until the end", () => {
 });
 
 test("the first money is all that was promised, however long the signing took", () => {
-  for (const now of [100_000, 115_000, 170_000]) assert.equal(needed({ ...stream, left: 0n, owed: 0n, paid: 0n }, now), 300n);
+  const waits = { ...stream, ends: at(700), left: 0n, owed: 0n, paid: 0n };
+  for (const now of [100_000, 115_000, 170_000]) assert.equal(needed(waits, now), 300n);
 });
 
 const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrKey.encodeContract(new Uint8Array(32).fill(4))];
@@ -53,7 +54,9 @@ test("the terms name whoever signed in as the payer, who gets back what nobody e
   const sender = Keypair.random();
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: sender }) } as unknown as SignedIn;
   await assert.rejects(me.open(who, passkey, 5n, 40), /far enough/);
-  assert.deepEqual(asked, [{ source: sender.publicKey(), args: [passkey, passkey, 5n, 40n] }]);
+  const [{ source, args }] = asked as [(typeof asked)[0]];
+  assert.deepEqual([source, ...args.slice(0, 4)], [sender.publicKey(), passkey, passkey, 5n, 40n]);
+  assert.deepEqual(Uint8Array.from(args[4] as Uint8Array), Uint8Array.from(me.address), "only this player's money starts it");
 });
 
 test("each player has a stream of their own, and one from before there was a sign-in is ended with the key that opened it", async () => {
@@ -82,4 +85,17 @@ test("of a stream kept here and one that an old tab still kept as before, the la
   localStorage.setItem(place, JSON.stringify({ id: "2", session: "1" }));
   assert.equal(me.place!.id, 10n);
   assert.equal(localStorage.getItem(place), null);
+});
+
+test("what went into the last one is kept apart for each session, which all count from one", () => {
+  const { flyby } = session();
+  const next = { ...flyby, status: { ...flyby.status, operator: 2 } } as typeof flyby;
+  const contracts = { home, app: toBase58(address(1)) };
+  const saved = JSON.stringify({ id: "11", session: "6" });
+  localStorage.setItem(`${place}-${toBase58(address(2))}`, saved);
+  localStorage.setItem(`stream-last-${home}-2-${toBase58(address(2))}`, saved);
+  const [me, there] = [new Payer(flyby, contracts), new Payer(next, contracts)];
+  assert.equal(me.place!.session, there.place!.session);
+  me.put = 5n;
+  assert.deepEqual([me.put, there.put], [5n, 0n]);
 });

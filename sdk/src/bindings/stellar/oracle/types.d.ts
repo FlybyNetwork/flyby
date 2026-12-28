@@ -1,6 +1,23 @@
 /**
-* Union: Asset
+* What the session saved last.
 */
+export interface Save {
+    high: bigint;
+    /**
+     * The lowest and highest price posted from the second `since` up to this one: 100 seconds, or
+     * fewer after a silence. They leave out what came after an earlier save and before `since`.
+     */
+    low: bigint;
+    price: bigint;
+    /**
+     * The exact Unix second of the price. It can be a few seconds ahead of the ledger's time.
+     */
+    second: bigint;
+    since: bigint;
+}
+/**
+ * Union: Asset
+ */
 export type Asset = {
     tag: "Stellar";
     values: readonly [string];

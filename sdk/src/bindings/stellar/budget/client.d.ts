@@ -17,6 +17,7 @@ export interface Client {
         agent: Uint8Array;
         per_minute: bigint;
         time: bigint;
+        from: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     budget(args: {
         id: bigint;

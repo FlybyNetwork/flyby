@@ -2,6 +2,9 @@
 # docker compose -f live/compose.yaml up -d --build
 # and after a change to a Caddyfile: docker compose -f live/compose.yaml up -d --force-recreate web
 # With CLOSING=--closing in front, the session takes no more deposits, for good.
+# With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
+# tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
+# With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
 # With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
 name: flyby-live
@@ -18,6 +21,7 @@ x-names: &names
   VITE_BUDGET: https://budget.flyby.network
   VITE_STREAM: https://stream.flyby.network
   VITE_ROULETTE: https://roulette.flyby.network
+  VITE_COINFLIP: https://coinflip.flyby.network
   VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
   # Every region Holdfast runs in, for a player to get the nearest. The same on each server, and where its page is built.
@@ -26,7 +30,7 @@ services:
   flyby:
     build: ..
     # A list would pass an empty CLOSING on as an argument.
-    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-}
+    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
     init: true
     logging: { driver: local }
     restart: unless-stopped
@@ -50,6 +54,7 @@ services:
       - budget:/flyby/apps/budget/data
       - stream:/flyby/apps/stream/data
       - roulette:/flyby/apps/roulette/data
+      - coinflip:/flyby/apps/coinflip/data
       - holdfast:/flyby/apps/holdfast/data
       - site:/flyby/site/data
       - dist:/flyby/dist
@@ -81,6 +86,7 @@ volumes:
   budget:
   stream:
   roulette:
+  coinflip:
   holdfast:
   site:
   dist:

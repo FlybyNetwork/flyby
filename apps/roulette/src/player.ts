@@ -1,18 +1,16 @@
 // Bets on the session, in its test dollars, from a key that this browser keeps.
 
-import { engineAddress, type Flyby, gas, lasting, NotTaken } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, refusal } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
-import { isDry, NoGift } from "./gift.ts";
-import { Roulette, roulette } from "./roulette.ts";
-import { broughtBy, closes, DOLLAR, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
+import { Chips } from "./chips.ts";
+import { isDry, isShort, NoGift } from "./gift.ts";
+import { Roulette } from "./roulette.ts";
+import { broughtBy, closes, DOLLAR, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
-const { table, ball, pots, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
-const { BetEvent, BackEvent } = roulette.v0_1;
-/** The most events that the session gives in one answer. */
-const PAGE = 200;
+const { table, ball, laid, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
 /** What the table may take before it has to be allowed again, and when that is. */
 const LEAVE = 100_000n * DOLLAR;
 /** All that one player can bet in a round. */
@@ -29,6 +27,9 @@ const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 const ROUNDS = "roulette-rounds-";
 /** Where the newest round that brought a player something, or took it, is kept. */
 const LAST = "roulette-last";
+const CHIPS = "roulette-chips-";
+/** Whether a call that failed surely changed nothing. */
+const isNothing = (e: unknown) => e instanceof NotTaken || isShort(e) || !!refusal(e);
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
@@ -59,6 +60,7 @@ export class Player extends Account {
   private isDry = false;
   /** The dollar's contract on Stellar. */
   readonly token: string;
+  readonly chips: Chips;
 
   constructor(flyby: Flyby, contracts: { app: string }) {
     super(flyby, engineAddress(contracts.app), { name: "roulette", start: 0n, spends: [] });
@@ -66,6 +68,7 @@ export class Player extends Account {
     this.token = stellar;
     this.dollar = engineAddress(engine);
     this.askedFor = this.mine(`roulette-asked-${engine}`);
+    this.chips = new Chips(this.mine(CHIPS + contracts.app));
     for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key, both);
   }
 
@@ -75,8 +78,10 @@ export class Player extends Account {
     return round && { round, net: BigInt(net) };
   }
 
-  ended(round: number, net: bigint) {
-    if (round > (this.last?.round ?? 0)) localStorage.setItem(this.mine(LAST), JSON.stringify([round, String(net)]));
+  /** What the contract says of a round, `isRead`, counts more than what the page made of it. */
+  ended(round: number, net: bigint, isRead = false) {
+    const last = this.last?.round ?? 0;
+    if (round > last || (isRead && round === last)) localStorage.setItem(this.mine(LAST), JSON.stringify([round, String(net)]));
   }
 
   private get at() {
@@ -95,36 +100,16 @@ export class Player extends Account {
     return value ? { stage: value.stage, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
   }
 
-  /** What is on each spot of a round: from everyone, from this player, and from the computers among the others. And how
-   * many people that is, if someone else is there and the computers are known. */
-  async bets(round: number, computers: ContractAddress[]) {
-    const [all, mine, ...theirs] = await Promise.all([
-      pots.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
+  /** What is on each spot of a round, also once its ball has landed: from everyone, from this player, and from the computers
+   * among the others. While nobody knows who those are, they count as people. */
+  async bets(round: number, computers: ContractAddress[]): Promise<Laid> {
+    const [{ pots, players }, mine, ...theirs] = await Promise.all([
+      laid.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
       this.betsOf(round), ...computers.map((one) => this.betsOf(round, one)),
     ]);
-    const isAlone = total(all) <= total([...mine, ...theirs.flat()]);
-    const people = isAlone || !computers.length ? undefined : await this.people(round, computers).catch((e) => void console.warn("Could not count the players:", e));
-    return { all, mine, computers: all.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people };
-  }
-
-  /** How many have a bet on a round, by what the table told of each bet and of what was taken back. */
-  private async people(round: number, computers: ContractAddress[]) {
-    const has = new Map<string, bigint>();
-    const add = async (event: typeof BetEvent | typeof BackEvent, sign: bigint) => {
-      const about = { event: event as typeof BetEvent, addresses: [this.app], topics: { round: BigInt(round) }, limit: PAGE };
-      let page = await this.flyby.client.getContractEvents({ ...about, start: { order: "descending", anchor: { kind: "atEnd" } } });
-      for (;;) {
-        for (const { fields: { player, amount } } of page.events) {
-          const who = toBase58(player);
-          has.set(who, (has.get(who) ?? 0n) + sign * amount);
-        }
-        if (!page.nextCursor) return;
-        page = await this.flyby.client.getContractEvents({ ...about, cursor: page.nextCursor });
-      }
-    };
-    await Promise.all([add(BetEvent, 1n), add(BackEvent, -1n)]);
-    for (const one of computers) has.delete(toBase58(one));
-    return [...has.values()].filter((amount) => amount > 0n).length;
+    const people = Number(players) - theirs.filter(total).length;
+    const isAlone = people <= (total(mine) ? 1 : 0);
+    return { all: pots, mine, computers: pots.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people: isAlone ? undefined : people };
   }
 
   private async betsOf(round: number, player = this.address, address = this.app) {
@@ -172,7 +157,7 @@ export class Player extends Account {
     };
     // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.
     if (await come(() => age() >= ASKED_MS)) return false;
-    // The faucet may answer without dollars when it has too few itself.
+    // The faucet may answer without dollars when it has too few itself. Known limit: dollars that show late come up to three times.
     for (let tries = 0; tries < 3; tries++) {
       await this.ask();
       const end = Date.now() + 1000;
@@ -223,21 +208,37 @@ export class Player extends Account {
     this.keep(this.app, [...new Set([...this.rounds(this.app), round])]);
     // So that a tap right after the last dollar gets new ones.
     this.going += amount;
+    const chip = this.chips.put(round, spot, amount);
     try {
       await new Promise<void>((done, failed) => {
         this.waiting.push({ round, spot, amount, done, failed });
         void this.send();
       });
       if (this.known) this.known.held -= amount;
+      this.chips.is(chip, "down");
+    } catch (e) {
+      if (isNothing(e)) this.chips.is(chip, "gone");
+      throw e;
     } finally {
       this.going -= amount;
     }
   }
 
-  /** Done once the table gave a chip back. */
-  async takeBack(round: number, spot: number, amount: bigint) {
-    await this.topUp();
-    await this.noting(this.call(takeBack.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount }), takeBack));
+  /** Has the table give the last chip back. If it surely did not, the chip is still the last. */
+  async undo(round: number) {
+    const chip = this.chips.last(round);
+    if (!chip) return;
+    const { spot, amount } = chip;
+    try {
+      await this.topUp();
+      await this.noting(this.call(takeBack.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount }), takeBack));
+    } catch (e) {
+      // One that the table refuses while bets are open is not as this page knows it, and the next read tells.
+      const isStill = e instanceof NotTaken || isShort(e) || (e as Error).message.includes("Closed");
+      if (!isStill) this.chips.is(chip, "unsure");
+      throw e;
+    }
+    this.chips.is(chip, "gone");
     if (this.known) this.known.held += amount;
   }
 
