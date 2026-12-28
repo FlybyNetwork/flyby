@@ -40,7 +40,7 @@
       <li>Every block is kept: about 2&nbsp;GB a day idle, 4&nbsp;GB an hour in use. An open page that shows the block height, like any on this site, counts as use.</li>
       <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
       <li>With under 10&nbsp;GB free the session slows down. With under 2 it takes only cash-outs, as a full disk would stop it for good.</li>
-      <li>A block is also two small files, and ext4 can run out of room for files first. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
+      <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
     </ul>
   </section>
   <section id="memory">

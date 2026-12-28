@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, endsEarly, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -60,6 +60,13 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
   assert.deepEqual(at(500, 0.4), [true, false]);
   assert.deepEqual(at(500, 0.6), [true, true]);
   assert.match(shortOf({ freeGb: 5, memory: 0.6 }).low!, /5 GB .* and 60%/);
+});
+
+test("a session on ext4 is told at its start, and again in good time, that its folder fills up", () => {
+  const [ext4, xfs] = [0xef53, 0x58465342];
+  assert.match(endsEarly(ext4, 2)!, /Use XFS/);
+  assert.match(endsEarly(ext4, 5_880_000)!, /Start a new session on XFS soon/);
+  assert.equal(endsEarly(xfs, 20_000_000), undefined);
 });
 
 test("memory is given as the engine takes it", () => {

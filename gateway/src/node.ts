@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, opendirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -121,10 +121,20 @@ const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
 
-function lastRecord(dir: string) {
+export function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
   if (!existsSync(outbox)) return;
-  return readdirSync(outbox).filter((f) => /^committed-\d+\.outbox$/.test(f)).sort().at(-1);
+  // One at a time: a long session has millions, and all at once they fill gigabytes.
+  const names = opendirSync(outbox);
+  let last: string | undefined;
+  try {
+    for (let entry; (entry = names.readSync()); ) {
+      if (/^committed-\d+\.outbox$/.test(entry.name) && !(last && entry.name < last)) last = entry.name;
+    }
+  } finally {
+    names.closeSync();
+  }
+  return last;
 }
 
 /** The engine saves a block's events and its state side by side. A stop between the two
