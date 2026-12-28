@@ -12,7 +12,7 @@ import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { Owner, START } from "./owner.ts";
-import { type Payment, PRICE, Shop } from "./shop.ts";
+import { newest, type Payment, PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -219,7 +219,7 @@ const answers: Record<string, string> = JSON.parse(localStorage.getItem(ANSWERS)
 function receipt({ budget, amount, order }: Payment, now: bigint) {
   const key = `${budget}/${order}`;
   const price = BigInt((answers[key] ??= String(now)));
-  localStorage.setItem(ANSWERS, JSON.stringify(Object.fromEntries(Object.entries(answers).slice(-2 * SHOWN))));
+  localStorage.setItem(ANSWERS, JSON.stringify(newest(answers, 2 * SHOWN)));
   const row = document.createElement("li");
   const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
   row.append(...[`No. ${String(order % 100_000n).padStart(5, "0")}`, dollars, `${xlm(amount)} XLM`].map((text) => Object.assign(document.createElement("span"), { textContent: text })));
