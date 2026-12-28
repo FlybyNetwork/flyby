@@ -17,7 +17,7 @@ import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
-import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
+import { type Bundle, type CashOut, type HubCalls, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 
@@ -755,7 +755,7 @@ class Bridge {
         await this.pay(out);
       } catch (e) {
         if (this.stop.signal.aborted) return;
-        payments.failed(out, e instanceof Refused);
+        payments.failed(out, e instanceof Refused, refusedWith(e));
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
         continue;
       }

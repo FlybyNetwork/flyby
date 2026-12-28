@@ -339,16 +339,28 @@ test("the faucet's test dollars go back out to Stellar", async () => {
   const server = new rpc.Server(net.rpcUrl, { allowHttp: true });
   const trust = new TransactionBuilder(await server.getAccount(user), { fee: "10000", networkPassphrase: net.passphrase })
     .addOperation(Operation.changeTrust({ asset }))
-    .setTimeout(60)
+    .setTimeout(600)
     .build();
   trust.sign(alice);
+  // Without a trustline, or with too little for a new account, it says why it waits, and pays once it can.
+  const exit = (engine: ContractAddress, to: string, amount: bigint) => run(wallet, FlybyToken.v0_1.exit.invocation(engine, gas(), { to: toEngine(to), amount }));
+  const [xlm, fresh] = [session.tokens[0]!, Keypair.random().publicKey()];
+  await exit(dollar.engine, user, 1n);
+  await exit(xlm.engine, fresh, TOKEN / 2n);
+  await until("the reasons", async () => {
+    const { noTrustline, tooLittle } = session.cashOuts();
+    return noTrustline === 1 && tooLittle === 1;
+  });
+  await exit(xlm.engine, fresh, TOKEN / 2n);
   const { hash } = await server.sendTransaction(trust);
   assert.equal((await server.pollTransaction(hash)).status, "SUCCESS");
 
   const amount = 400n * TOKEN;
-  await run(wallet, FlybyToken.v0_1.exit.invocation(dollar.engine, gas(), { to: toEngine(user), amount }));
+  await exit(dollar.engine, user, amount - 1n);
   const paid = { operator: session.operator, token: dollar.stellar, player: wallet.account.address, to: user };
   await until("the dollars", async () => (await session.hub.paid(paid)).result === amount);
+  await until("the new account", async () => (await session.hub.paid({ ...paid, token: xlm.stellar, to: fresh })).result === TOKEN);
+  await until("nobody to be left", async () => session.cashOuts().failed === 0);
 });
 
 test("those dollars come back to Roulette, all but what the account offers for sale on Stellar", async (t) => {
