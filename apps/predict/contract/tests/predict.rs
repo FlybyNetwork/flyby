@@ -57,6 +57,8 @@ impl Game {
         ] {
             env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
         }
+        // Not by the real clock, as a busy machine is slow.
+        env.set_block_time_step(Some(TimeSpan::new(1_000_000)));
         env.setup_grant_storage_tokens(&who("predict"), tokens);
         let mut g = Game { env, start: 0 };
         g.run("operator", || {
@@ -503,7 +505,7 @@ fn a_round_ended_late_does_not_replace_a_newer_one_on_stellar() {
         g.env.advance_block();
         g.stake("bob", round, false, 100).assert_success();
     }
-    g.price(ROUND + 20_000, 500);
+    g.price(ROUND + ROUND * 2 / 3, 500);
     assert_eq!(commits(&g.play(2, 500, 501)), [g.number(2)]);
     let told = told(&g.claim("alice", 1)).remove(0);
     assert_eq!(told.counts, [2, 1, 0]);
@@ -783,6 +785,94 @@ fn stakes_are_for_the_round_that_the_clock_has_open() {
     g.stake("bob", 2, true, 100).assert_success();
 }
 
+#[test]
+fn a_bot_that_answers_too_late_leaves_the_stake_uncovered_and_it_comes_back() {
+    let g = Game::new();
+    let last = ROUND - CLOSED_MS;
+    g.at(last - 1);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.at(last);
+    fails(g.stake("bob", 1, false, 100), PredictError::Closed);
+    g.play(1, 500, 400).assert_success();
+    assert_eq!(g.outcome(1), Some(Outcome::Void));
+    g.claim("alice", 1).assert_success();
+    assert_eq!(g.balances(), [FUND; 3]);
+}
+
+/// Each takes stakes while the one before runs and the one before that ends.
+#[test]
+fn three_rounds_in_a_row_each_pay_by_their_own_prices() {
+    let g = Game::new();
+    let prices = [500, 510, 490, 495];
+    for round in 1..=4 {
+        let from = (round - 1) * ROUND;
+        if round > 1 {
+            g.price(from + 10, prices[round as usize - 2]);
+        }
+        g.at(from + 1000);
+        if round > 2 {
+            let ended = g.tick(round - 2);
+            ended.assert_success();
+            assert_eq!(commits(&ended), [g.number(round - 2)]);
+        }
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        assert_eq!(g.market().unwrap().open, g.number(round));
+    }
+    g.price(4 * ROUND + 10, prices[3]);
+    // Its first stake came within a millisecond, and the timer counts whole ones.
+    g.at(4 * ROUND + 1001);
+    assert_eq!(commits(&g.tick(3)), [g.number(3)]);
+    assert_eq!(
+        [1, 2, 3, 4].map(|round| g.outcome(round)),
+        [Some(Outcome::Up), Some(Outcome::Down), Some(Outcome::Up), None]
+    );
+    for round in 1..=3 {
+        g.claim("alice", round).assert_success();
+        g.claim("bob", round).assert_success();
+    }
+    // Both still have 10 in the fourth.
+    assert_eq!(g.balances(), [FUND, FUND - 20, FUND]);
+    assert_eq!(g.balance("predict"), 20);
+}
+
+/// The feed is silent from before the second round starts until after it ends, but not for `WAIT`.
+#[test]
+fn a_silence_longer_than_a_round_gives_that_round_back_and_no_other() {
+    let g = Game::new();
+    for round in 1..=3 {
+        g.at((round - 1) * ROUND + 1000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        if round == 1 {
+            g.price(ROUND + 10, 500);
+        }
+    }
+    g.at(3 * ROUND + 1000);
+    assert_eq!([1, 2, 3].map(|round| g.outcome(round)), [None; 3]);
+    // The first price after it ends the first round, and both starts and ends the second.
+    g.price(3 * ROUND + 2000, 600);
+    g.price(4 * ROUND + 10, 700);
+    g.at(4 * ROUND + 1000);
+    for round in 1..=3 {
+        g.tick(round).assert_success();
+    }
+    assert_eq!(
+        [1, 2, 3].map(|round| g.outcome(round).unwrap()),
+        [Outcome::Up, Outcome::Void, Outcome::Up]
+    );
+    let start = g.result(3).unwrap().start;
+    assert_eq!(start, 600);
+    for round in 1..=3 {
+        g.claim("alice", round).assert_success();
+        g.claim("bob", round).assert_success();
+    }
+    assert_eq!(g.balances(), [FUND + 20, FUND - 20, FUND]);
+    assert_eq!(g.balance("predict"), 0);
+}
+
 /// Even if a silent source's price were posted for two seconds more.
 #[test]
 fn no_round_starts_at_a_price_from_before_stakes_closed() {
@@ -942,6 +1032,29 @@ fn a_release_costs_the_same_however_many_rounds_there_were() {
         .assert_return_as::<u64>()
     };
     assert_eq!(gas(12), gas(KEPT as u64 + 20));
+}
+
+/// Its result stays for good, and a new market has 210 tokens of 10,000,000 units: enough for 105,000 rounds at this most.
+#[test]
+fn a_round_that_everyone_claimed_leaves_little_in_storage() {
+    let rounds = |tokens: i64| {
+        let g = Game::funded(TestEnvironment::default(), tokens);
+        for n in 0.. {
+            let round = 1 + 2 * n;
+            g.at((round - 1) * ROUND + 2000);
+            let first = g.stake("alice", round, true, 1).is_success();
+            g.env.advance_block();
+            if !first || !g.stake("bob", round, false, 1).is_success() {
+                return n as i64;
+            }
+            g.play(round, 500, 501).assert_success();
+            g.claim("alice", round).assert_success();
+            g.claim("bob", round).assert_success();
+        }
+        unreachable!()
+    };
+    let each = 400_000 / (rounds(800_000) - rounds(400_000));
+    assert!(each < 20_000, "{each} units a round");
 }
 
 /// Strangers can use up what the contract has for storage, but not what a round needs to end.

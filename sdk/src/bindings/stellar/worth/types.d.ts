@@ -1,30 +1,35 @@
 /**
-* Union: Asset
+* The first four are the guard's.
 */
-export type Asset = {
-    tag: "Stellar";
-    values: readonly [string];
-} | {
-    tag: "Other";
-    values: readonly [string];
-};
-/**
- * Error Enum: Error
- */
 export declare const Error: {
     /**
-     * One of the oracles does not have the asset, or no price above zero for it.
+     * Fewer than three oracles have a price that is not stale.
      */
     1: {
         message: string;
     };
+    /**
+     * Three have one, but not three that agree.
+     */
     2: {
         message: string;
     };
     /**
-     * The two are over 10% apart.
+     * The guard does not have the asset.
      */
     3: {
+        message: string;
+    };
+    /**
+     * The guard could not ask one of its oracles.
+     */
+    4: {
+        message: string;
+    };
+    /**
+     * The amount times the price does not fit.
+     */
+    5: {
         message: string;
     };
 };
@@ -34,7 +39,7 @@ export declare const Error: {
 export interface WorthEvent {
     name: "Worth";
     data: {
-        asset: Asset;
+        asset: string;
         amount?: bigint;
         dollars?: bigint;
     };

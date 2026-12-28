@@ -35,7 +35,7 @@ pub enum Outcome {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Round {
-    /// It ran from 30 seconds times one more than this after 1970, for 30 seconds.
+    /// It ran from 12 seconds times one more than this after 1970, for 12 seconds.
     pub number: u64,
     /// Bitcoin's price in dollars, with eight decimal places. Zero for one that was missing.
     pub start: u64,

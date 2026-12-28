@@ -13,7 +13,7 @@ export interface Round {
     down: bigint;
     end: bigint;
     /**
-     * It ran from 30 seconds times one more than this after 1970, for 30 seconds.
+     * It ran from 12 seconds times one more than this after 1970, for 12 seconds.
      */
     number: bigint;
     outcome: Outcome;

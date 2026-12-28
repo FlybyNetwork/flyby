@@ -15,6 +15,7 @@ test("a new app imports its own bindings, in whatever order the template lists t
       assert.equal(payday(`${start} ${list} from "./stream.ts";`), `${start} ${list.replace("stream", "payday")} from "./payday.ts";`);
     }
   }
+  assert.equal(payday('const { Streams, stream } = await import("./stream.ts");'), 'const { Streams, payday } = await import("./payday.ts");');
   assert.equal(payday("const { CollectEvent } = stream.v0_1;"), "const { CollectEvent } = payday.v0_1;");
   // Words of its own code.
   for (const other of ['import { stream } from "node:stream";', "const { stream: read, fund } = Streams.v0_1;", "topics: { stream: id }"]) assert.equal(payday(other), other);
@@ -24,7 +25,7 @@ test("no template keeps a name that its copy's bindings do not have", () => {
   for (const from of ["dice", "auction", "predict", "budget", "stream"]) {
     const src = new URL(`./${from}/src/`, import.meta.url);
     const files = readdirSync(src).filter((file) => file.endsWith(".ts") && file !== `${from}.ts`);
-    const lists = files.flatMap((file) => [...renamed(readFileSync(new URL(file, src), "utf8"), from, "payday").matchAll(/import (?:type )?\{([^}]*)\} from "\.\/payday\.ts"/g)]);
+    const lists = files.flatMap((file) => [...renamed(readFileSync(new URL(file, src), "utf8"), from, "payday").matchAll(/(?:import (?:type )?|const )\{([^}]*)\} (?:from |= await import\()"\.\/payday\.ts"/g)]);
     assert(lists.length, from);
     for (const [line, names] of lists) assert.doesNotMatch(names!, new RegExp(`\\b${from}\\b`), line);
   }
