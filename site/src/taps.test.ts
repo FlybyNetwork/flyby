@@ -78,6 +78,26 @@ test("a save and a tap that fail with the same words are two failures", async (t
   assert.equal(line.textContent, "Saving the count on Stellar", "whoever goes on has read it");
 });
 
+test("the taps of a flight that is over say nothing any more", async (t) => {
+  const { line, notice, tap, wait } = page(t);
+  const [slow, late] = [tap(), tap()];
+  wait(1500);
+  const young = tap();
+  wait(500);
+  await late.fails("Refused");
+  notice.begin("Sending the total back");
+  notice.forget();
+  assert.equal(line.textContent, "Sending the total back");
+  notice.say("");
+  wait(2000);
+  assert.equal(line.textContent, "", "one that is slow only now");
+  await slow.fails("No answer");
+  await young.fails("No answer");
+  assert.equal(line.textContent, "");
+  await tap().fails("Refused");
+  assert.equal(line.textContent, "Refused", "the next flight's are heard");
+});
+
 test("what the page itself is at comes back, or what it is at since", async (t) => {
   const { line, notice, tap, wait } = page(t);
   notice.begin("Saving the count on Stellar");

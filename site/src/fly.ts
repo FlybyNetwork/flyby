@@ -203,6 +203,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (!trip) {
         $("log").replaceChildren();
         [onStellar, onSessionNow, adds, calls] = [again ? -1n : 0n, 0n, [], 0];
+        notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
         spare = undefined;
         show();
@@ -255,6 +256,7 @@ function bringHome(flying: Trip) {
     "Sending the total back to Stellar. This takes 5 to 10 seconds",
     async () => {
       $("aboard").inert = true;
+      notice.forget();
       hero.settle();
       landed(await flying.bringHome(), start);
     },
@@ -270,6 +272,7 @@ function bringHome(flying: Trip) {
 function landed(count: bigint, start?: number) {
   onStellar = count;
   forget(trip!);
+  notice.forget();
   hero.land(String(count));
   log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
