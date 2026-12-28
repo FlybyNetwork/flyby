@@ -91,7 +91,9 @@ playAs(flyby, flyby.wallet(own.stellar));
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
 /** Set while a game is being opened, and while one is on its way home. */
-let opening: Promise<void> | undefined, ending: Promise<void> | undefined;
+let opening: Promise<void> | undefined;
+/** Tells why the score is not home, if the session did not let go of it. */
+let ending: Promise<string> | undefined;
 /** The game that is on its way home. */
 let leaving: typeof now;
 const guess = guesses();
@@ -184,7 +186,8 @@ function funded() {
 /** Opens a game, or finds the one that is open. */
 function open() {
   return opening ??= (async () => {
-    await ending;
+    const stuck = await ending;
+    if (stuck) throw new Told(stuck);
     await funded();
     if (!now) await game.start();
     await again();
@@ -297,11 +300,11 @@ on("home", "", async () => {
   [leaving, now, rolls, banking] = [now, undefined, [], undefined];
   guess.begin();
   ending = (async () => {
-    let said = "";
+    let [said, stuck] = ["", ""];
     try {
       if (await game.bringHome()) said = "Your score is home on Stellar.";
       else {
-        said = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
+        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
       }
     } catch (e) {
       said = whyNot(e);
@@ -314,6 +317,7 @@ on("home", "", async () => {
     await stellar().catch(console.warn);
     leaving = undefined;
     draw();
+    return stuck;
   })();
   return "Your score is on its way to Stellar.";
 });

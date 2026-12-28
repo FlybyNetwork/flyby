@@ -10,7 +10,7 @@ import { nameTag } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { startCoin } from "./coin.ts";
-import { began, type Flip, Flipper, hex, isSure, LandEvent, type Landed, LOST_MS, STAKES, TossEvent } from "./flipper.ts";
+import { type Flip, Flipper, idOf, isSure, LandEvent, type Landed, LOST_MS, type Sent, STAKES, TossEvent, type Waiting } from "./flipper.ts";
 import { startSounds } from "./sounds.ts";
 
 const part = (name: string) => document.querySelector<HTMLElement>(name)!;
@@ -27,17 +27,20 @@ let ready = false;
 let now: Awaited<ReturnType<Flipper["look"]>> | undefined;
 let count: Awaited<ReturnType<Flipper["count"]>>;
 /** This player's stake while they wait for a person, as the session has it: they may have left it from another device. */
-let seat: { heads: boolean; stake: bigint } | undefined;
+let seat: Waiting | undefined;
 /** A stake is on its way to the session. */
 let sending = false;
-/** The stake that this browser sent and the session knows nothing of, and since when it was looked for. */
-let gone: { seed: string; at: number } | undefined;
+/** The last stake that this page sent. Another tab may have seen its end, and forgotten what the browser kept. */
+let own: Sent | undefined;
+/** A flip or a stake that the session no longer has and whose end is not found, and since when. */
+let gone: { id: string; at: number } | undefined;
 /** A coin that has just landed may not be among the past events yet. */
 const GONE_MS = 4000;
-/** The coin in the air, from the press on. The session says who has the other side. */
-let air: { heads: boolean; stake: bigint; since: number; flip?: Flip } | undefined;
-/** The last one that landed, with its seed if this browser sent it, and how many were won before it by leaving the stake on. */
-let last: (Landed & { won: boolean; stake: bigint; ms: number; seed: string }) | undefined;
+/** The coin in the air. The session says who has the other side. `isTimed` if this page was there when it went up. */
+let air: { heads: boolean; stake: bigint; since: number; isTimed: boolean; flip?: Flip } | undefined;
+/** The last one that landed, with what this browser sent for it, if it did, and how many were won before it by leaving the
+ * stake on. */
+let last: (Landed & { won: boolean; stake: bigint; ms?: number; sent?: Sent }) | undefined;
 let row = 0;
 /** The newest first. */
 let past: { heads: boolean; won: boolean }[] = [];
@@ -115,7 +118,6 @@ const { on, say, draw } = buttons(
     NotHere: "The coin is on its way to Stellar. Try again in a few seconds.",
     InTheAir: "Your last coin hasn't landed yet.",
     SeatTaken: "Somebody else waits on that side now. Take the other one, and you flip against them.",
-    AlreadyAsked: "You have your last stake back, but its coin still waits for the operator's number. Try again in a minute.",
     BankTooSmall: "That's more than our computer takes right now. Try a smaller amount, or wait for a person.",
   },
 );
@@ -123,6 +125,7 @@ const { on, say, draw } = buttons(
 /** What the link says, and before it, who has the other side: words, their address, and words. */
 function against(): [link: string, ...line: string[]] {
   if (!now) return [""];
+  if (seat?.app) return ["", `Your ${xlm(seat.stake)} XLM still wait in an older version of this game. Stop waiting to get them back.`];
   if (!now.is_open) return ["", seat ? `The coin is on its way to Stellar, so nobody can come. Stop waiting to get your ${xlm(seat.stake)} XLM back.` : "The coin is on its way to Stellar."];
   if (seat && !air) return ["", `Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`];
   if (air) {
@@ -170,7 +173,7 @@ async function has(on: bigint) {
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
 async function send(heads: boolean, stake: bigint, waits = false) {
   const [seed, before] = [randomSeed(), me.sent];
-  me.sent = { heads, stake, seed: hex(seed), since: Date.now() };
+  own = me.sent = await me.note(heads, stake, seed);
   sending = true;
   try {
     await me.flip(heads, stake, seed, waits);
@@ -187,7 +190,7 @@ async function toss(on: bigint, isRide = false) {
   await has(on);
   if (!isRide) row = 0;
   const was = { balance, last };
-  const mine = air = { heads, stake: on, since: performance.now() } as NonNullable<typeof air>;
+  const mine = air = { heads, stake: on, since: performance.now(), isTimed: true } as NonNullable<typeof air>;
   turn++;
   [balance, last] = [balance - on, undefined];
   coin.toss();
@@ -213,14 +216,14 @@ async function toss(on: bigint, isRide = false) {
 /** Shows how this player's coin landed, once. */
 let landing: string | undefined;
 async function land({ flip, heads: up }: Landed) {
-  const id = toBase58(flip.player.seed);
+  const id = idOf(flip);
   if (landing === id) return;
   landing = id;
   const mine = me.side(flip);
-  const ms = air ? performance.now() - air.since : 0;
-  const sent = me.sent?.seed;
-  const seed = sent === me.seedIn(flip) ? sent : "";
-  if (seed) me.sent = undefined;
+  const ms = air?.isTimed ? performance.now() - air.since : undefined;
+  const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
+  const sent = [me.sent, own].find(isIts);
+  if (isIts(me.sent)) me.sent = undefined;
   if (up === null) {
     air = seat = undefined;
     turn++;
@@ -230,14 +233,14 @@ async function land({ flip, heads: up }: Landed) {
   } else {
     const won = up === mine;
     if (!air) coin.toss();
-    air ??= { heads: mine, stake: flip.stake, since: performance.now() };
+    air ??= { heads: mine, stake: flip.stake, since: performance.now(), isTimed: false };
     air.flip = flip;
     seat = undefined;
     draw();
     await coin.land(up, won ? "won" : "lost");
     air = undefined;
     turn++;
-    last = { flip, heads: up, won, stake: flip.stake, ms, seed };
+    last = { flip, heads: up, won, stake: flip.stake, ms, sent };
     row = won ? row + 1 : 0;
     past.unshift({ heads: up, won });
     past = past.slice(0, 5);
@@ -277,16 +280,19 @@ on("wait", "", async () => {
   return "";
 });
 on("leave", "", async () => {
-  const { heads, stake } = seat!;
+  const { heads, stake, app } = seat!;
+  const isIts = (one?: Sent) => !app && one?.heads === heads && one.stake === stake;
   try {
-    await me.leave(heads, stake);
+    await me.leave(seat!);
   } catch (e) {
+    // It may still come back, and its flip would be looked for in vain.
+    if (!isSure(e) && isIts(me.sent)) me.sent = { ...me.sent!, left: true };
     // Somebody came first, and the coin is in the air.
-    if ((e as Error).message !== "NobodyWaits") throw e;
     void again();
+    if ((e as Error).message !== "NobodyWaits") throw e;
     return "";
   }
-  if (me.sent?.heads === heads && me.sent.stake === stake) me.sent = undefined;
+  if (isIts(me.sent)) me.sent = undefined;
   await again();
   return `Your ${xlm(stake)} XLM are back.`;
 });
@@ -300,19 +306,18 @@ const { again } = flyby.watch({
   read: async () => {
     const [sent, before, isSending] = [me.sent, turn, sending];
     const stakes = [...new Set([...STAKES, ...(sent ? [sent.stake] : [])])];
-    const [found, all, held, approved] = await Promise.all([
-      me.look(stakes), me.count(), ...(signIn.who ? [me.balance(), me.approved()] as const : [0n, false] as const),
+    const [found, old, all, held, approved] = await Promise.all([
+      me.look(stakes), me.older(), me.count(), ...(signIn.who ? [me.balance(), me.approved()] as const : [0n, false] as const),
     ]);
     const seats = found.seats.filter((one) => toBase58(one.player) === toBase58(me.address));
     const { flip } = found;
     // Neither of these, it may be over, and this page have missed it.
     const isThere = !!sent && (seats.some((one) => one.heads === sent.heads && one.stake === sent.stake) || (!!flip && me.seedIn(flip) === sent.seed));
-    const ask = sent && !isThere && !isSending ? sent
-      : air?.flip && !flip ? { seed: me.seedIn(air.flip), since: began(air.flip) } : undefined;
-    const done = ask && await me.landed(ask.seed, ask.since);
+    const ask = sent && !isThere && !isSending ? sent : flip ? undefined : air?.flip;
+    const done = ask && await me.landed(ask);
     // What it won may be newer than what was read before.
     const money = done ? await me.balance() : held;
-    return { found, all, held: money, approved, before, done, seat: seats[0], lost: done ? undefined : ask };
+    return { found, all, held: money, approved, before, done, seat: seats[0] ?? old, lost: done ? undefined : ask };
   },
   show: ({ found, all, held, approved, before, done, seat: mine, lost }) => {
     [now, count, ready] = [found, all, approved && held >= TOKEN];
@@ -323,18 +328,14 @@ const { again } = flyby.watch({
     }
     if (found.flip) up(found.flip);
     if (done) void land(done);
-    if (!lost || lost.seed !== me.sent?.seed) gone = undefined;
-    else if (gone?.seed !== lost.seed) gone = { seed: lost.seed, at: Date.now() };
-    else if (Date.now() - gone.at > GONE_MS && Date.now() - lost.since > 2 * LOST_MS) {
-      me.sent = gone = undefined;
-      say("We can't find how your last flip ended, if it went up at all. Your balance is right either way.");
-    }
+    if (lost) miss(lost);
+    else gone = undefined;
     draw();
   },
   take: (events) => {
     for (const e of events) {
       const { flip } = TossEvent.decode(e)?.fields ?? {};
-      if (flip && me.isMine(flip)) up(flip);
+      if (flip && me.isMine(flip)) up(flip, true);
       const landed = LandEvent.decode(e)?.fields;
       if (landed && me.isMine(landed.flip)) void land(landed);
     }
@@ -342,12 +343,32 @@ const { again } = flyby.watch({
   },
 });
 
+/** Gives a flip up whose end is not found, or the page would wait for it for ever. */
+function miss(lost: Sent | Flip) {
+  const sent = "seed" in lost ? lost : undefined;
+  const id = sent?.seed ?? idOf(lost as Flip);
+  if (sending) return;
+  if (gone?.id !== id) gone = { id, at: Date.now() };
+  // One that got no answer may still go up.
+  const isOver = !!air || !sent || sent.left || Date.now() - sent.since > 2 * LOST_MS;
+  if (!isOver || Date.now() - gone.at < GONE_MS) return;
+  if (sent && sent.seed === me.sent?.seed) me.sent = undefined;
+  gone = undefined;
+  if (air) {
+    coin.drop(air.heads);
+    air = undefined;
+    turn++;
+  }
+  say(sent?.left ? `Your ${xlm(sent.stake)} XLM are back.` : "We can't find how your last flip ended, if it went up at all. Your balance is right either way.");
+  void again();
+}
+
 /** The session has this player's coin in the air. */
-function up(flip: Flip) {
-  if (toBase58(flip.player.seed) === landing) return;
+function up(flip: Flip, isNew = false) {
+  if (idOf(flip) === landing) return;
   if (!air) {
     // Somebody came for one who waited, or the page was opened just now.
-    air = { heads: me.side(flip), stake: flip.stake, since: performance.now() };
+    air = { heads: me.side(flip), stake: flip.stake, since: performance.now(), isTimed: isNew };
     [seat, last] = [undefined, undefined];
     turn++;
     side(heads = air.heads);
@@ -373,15 +394,15 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   tell("Checking", "");
   const one = last;
   try {
-    if (!one.seed) throw new Told("Another browser sent this flip, so this one can't check it.");
-    const { value, seed, key, asked, answered, isRight } = await me.proof(one, one.seed);
+    if (!one.sent) throw new Told("This page didn't send this flip, so it can't check it.");
+    const { value, seed, key, asked, answered, isRight } = await me.proof(one, one.sent);
     if (one !== last) return tell("You have flipped again. Open the proof of the new flip.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("rule").innerHTML = `It begins with <b>${value[0]}</b>. From 0 to 7 is heads, and from 8 to f is tails.`;
     $("whose").textContent = one.flip.rival ? "Both browsers' seeds, as one" : "Your browser's seed";
     $("seed").textContent = seed;
     $("key").textContent = key;
-    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}. The answer was here ${(one.ms / 1000).toFixed(2)} s after the coin went up`;
+    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after the coin went up`}`;
     if (isRight) tell("This flip checks out. The seed and the operator's key could give no other number. Your browser worked it out just now.", "right");
     else tell("This flip does not check out. The seed and the operator's key do not give this number.", "wrong");
   } catch (why) {

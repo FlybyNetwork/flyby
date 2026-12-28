@@ -37,8 +37,10 @@ struct World {
     env: TestEnvironmentHandle,
     start: u64,
     now: Cell<u64>,
-    /// How many values each player's coin was given.
-    asked: RefCell<BTreeMap<&'static str, u64>>,
+    /// The tag of each player's last coin.
+    tags: RefCell<BTreeMap<&'static str, u64>>,
+    /// How many values each tag was given.
+    asked: RefCell<BTreeMap<u64, u64>>,
 }
 
 impl World {
@@ -64,6 +66,7 @@ impl World {
             env,
             start: 0,
             now: Cell::new(0),
+            tags: RefCell::default(),
             asked: RefCell::default(),
         };
         w.run("operator", || {
@@ -166,6 +169,10 @@ impl World {
             game().flip(heads, stake * ONE, seed(name), waits)
         });
         self.wait(1);
+        let flip = self.look(name).flip;
+        if let Some(flip) = flip.filter(|flip| flip.player.address == who(name)) {
+            self.tags.borrow_mut().insert(name, flip.tag);
+        }
         result
     }
 
@@ -198,18 +205,27 @@ impl World {
 
     /// The operator's answer to what was asked for this player's coin, and whether it shows heads.
     fn answer(&self, name: &'static str, rival: Option<&'static str>) -> (TransactResult, bool) {
+        let last = self.tags.borrow().get(name).copied();
+        self.answer_to(name, rival, last.unwrap_or_else(|| tag(&who(name))))
+    }
+
+    fn answer_to(
+        &self,
+        name: &'static str,
+        rival: Option<&'static str>,
+        tag: u64,
+    ) -> (TransactResult, bool) {
         let count = {
             let mut asked = self.asked.borrow_mut();
-            *asked.entry(name).and_modify(|n| *n += 1).or_insert(1)
+            *asked.entry(tag).and_modify(|n| *n += 1).or_insert(1)
         };
         let (proof, heads) = self
             .run("operator", move || {
-                let proof = proof(name, rival, count);
+                let proof = proof(name, rival, tag, count);
                 (proof, is_heads(&value(&proof)))
             })
             .assert_return_as::<(Proof, bool)>();
         let landed = self.run("operator", move || {
-            let tag = tag(&who(name));
             FlybyRandomClient::new(&who("random")).fulfil(&who("coinflip"), tag, &proof)
         });
         self.wait(1);
@@ -228,10 +244,10 @@ fn seed(name: &str) -> [u8; 32] {
 }
 
 /// What the operator with this key answers to the player's request, inside a transaction.
-fn proof(name: &str, rival: Option<&str>, count: u64) -> Proof {
+fn proof(name: &str, rival: Option<&str>, tag: u64, count: u64) -> Proof {
     let mine = seed(name);
     let seed = rival.map_or(mine, |rival| both(&seed(rival), &mine));
-    prove(SECRET, &who("coinflip"), tag(&who(name)), count, &seed)
+    prove(SECRET, &who("coinflip"), tag, count, &seed)
 }
 
 fn fails(result: TransactResult, with: CoinflipError) {
@@ -437,20 +453,31 @@ fn whoever_has_a_coin_in_the_air_does_not_toss_another() {
     fails(w.meet(1), CoinflipError::NobodyWaits);
 }
 
-/// `flip` in src/flipper.ts reads this refusal, which is not the coin's own.
 #[test]
-fn the_next_coin_waits_until_the_lost_one_is_answered() {
+fn a_number_that_never_comes_keeps_nobody_from_the_next_coin() {
     let w = World::new();
     w.flip("alice", true, 10, false).assert_success();
+    let first = w.look("alice").flip.unwrap().tag;
     w.wait(LOST_MS);
     w.give_back("alice").assert_success();
-    let refused = w.flip("alice", true, 10, false);
-    assert_eq!(
-        refused.assert_abort_as::<RandomError>(),
-        RandomError::AlreadyAsked
-    );
-    w.answer("alice", None).0.assert_success();
     w.flip("alice", true, 10, false).assert_success();
+    let second = w.look("alice").flip.unwrap();
+    assert_ne!(first, second.tag);
+    // The first number comes after all, and moves nothing.
+    w.answer_to("alice", None, first).0.assert_success();
+    assert_eq!(w.look("alice").flip, Some(second));
+    assert_eq!(w.balance("alice"), PURSE - 10);
+    let won = if w.land("alice") { 10 } else { -10 };
+    assert_eq!(w.balance("alice"), PURSE + won);
+    // One that lands keeps its tag for the next.
+    w.flip("alice", true, 10, false).assert_success();
+    assert_eq!(w.look("alice").flip.unwrap().tag, second.tag);
+    // Nor does it keep two who wait from being matched.
+    w.wait(LOST_MS);
+    w.give_back("alice").assert_success();
+    w.both_wait(5);
+    w.meet(5).assert_success();
+    assert_eq!(w.look("bob").flip.unwrap().player.address, who("alice"));
 }
 
 #[test]
@@ -689,7 +716,9 @@ fn costs() {
     };
     let land = |count, rival| {
         let proof = w
-            .run("operator", move || proof("alice", rival, count))
+            .run("operator", move || {
+                proof("alice", rival, tag(&who("alice")), count)
+            })
             .assert_return_as::<Proof>();
         Box::new(move || {
             let alice = tag(&who("alice"));

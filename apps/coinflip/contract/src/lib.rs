@@ -84,6 +84,8 @@ pub struct Flip {
     /// The player's side.
     pub heads: bool,
     pub at: TimePoint,
+    /// What the random contract knows it by.
+    pub tag: u64,
 }
 
 /// Everything a page shows.
@@ -136,8 +138,10 @@ pub struct Coinflip {
     bank: Balance,
     /// By stake and side.
     seats: Map<(i128, bool), Value<Player>>,
-    /// By `tag` of the player who tossed it.
+    /// By `tag`.
     flips: Map<u64, Value<Flip>>,
+    /// How many of a player's coins were given back with their number still to come.
+    lost: Map<ContractAddress, Value<u64>>,
     /// Who tossed the coin in the air that somebody who waited is on, by the one who waited.
     met: Map<ContractAddress, Value<ContractAddress>>,
     count: Value<Count>,
@@ -189,7 +193,7 @@ pub fn is_heads(value: &[u8; 32]) -> bool {
     value[0] < 128
 }
 
-/// What the random contract knows a player's coin by. Two whose addresses begin alike would wait for each other.
+/// What the random contract knows a player's first coin by. Two whose addresses begin alike would wait for each other.
 pub fn tag(player: &ContractAddress) -> u64 {
     u64::from_be_bytes(core::array::from_fn(|i| player.as_slice()[i]))
 }
@@ -212,8 +216,22 @@ impl Coinflip {
         self.seats.at(&(stake, heads)).try_get().none_if_missing()
     }
 
+    fn lost(&self, player: &ContractAddress) -> u64 {
+        self.lost
+            .at(player)
+            .try_get()
+            .none_if_missing()
+            .unwrap_or(0)
+    }
+
+    /// What this player's next coin is known by. One whose number never came leaves its tag for good. The operator can't
+    /// choose between two tags so: this changes only while the coin before is still in the air.
+    fn tag(&self, player: &ContractAddress) -> u64 {
+        tag(player).wrapping_add(self.lost(player))
+    }
+
     fn in_the_air(&self, player: &ContractAddress) -> Option<Flip> {
-        self.flips.at(&tag(player)).try_get().none_if_missing()
+        self.flips.at(&self.tag(player)).try_get().none_if_missing()
     }
 
     /// The coin that this player waited for, once somebody came.
@@ -229,7 +247,7 @@ impl Coinflip {
     fn toss(&mut self, flip: Flip) {
         let Player { address, seed } = flip.player;
         let seed = flip.rival.map_or(seed, |rival| both(&rival.seed, &seed));
-        self.flips.at_mut(&tag(&address)).set_exclusive(&flip);
+        self.flips.at_mut(&flip.tag).set_exclusive(&flip);
         if let Some(rival) = flip.rival {
             self.met.at_mut(&rival.address).set_exclusive(&address);
         }
@@ -237,11 +255,7 @@ impl Coinflip {
             player: address,
             flip,
         });
-        self.config
-            .get()
-            .random
-            .client()
-            .request(tag(&address), seed);
+        self.config.get().random.client().request(flip.tag, seed);
     }
 
     /// Ends a flip: whoever is right gets both stakes, and if it never landed each gets their own.
@@ -250,9 +264,10 @@ impl Coinflip {
             player,
             rival,
             stake,
+            tag,
             ..
         } = flip;
-        self.flips.at_mut(&tag(&player.address)).delete_exclusive();
+        self.flips.at_mut(&tag).delete_exclusive();
         if let Some(Player { address, .. }) = rival {
             // Somebody else may have come for another stake of theirs since.
             let last = self.met.at(&address).try_get().none_if_missing();
@@ -391,6 +406,7 @@ impl Coinflip {
                 stake,
                 heads,
                 at: get_block_timepoint(),
+                tag: self.tag(&address),
             });
         }
         let token = self.config.get().token;
@@ -446,6 +462,7 @@ impl Coinflip {
             stake,
             heads: is_free,
             at: get_block_timepoint(),
+            tag: self.tag(&player.address),
         });
     }
 
@@ -461,7 +478,10 @@ impl Coinflip {
     /// Gives the stakes back of a coin that never landed. Anyone may ask for it.
     pub fn give_back(&mut self, player: &ContractAddress) {
         let flip = self.in_the_air(player).filter(Self::is_lost);
-        self.land(flip.or_throw(CoinflipError::NotLost), None);
+        let flip = flip.or_throw(CoinflipError::NotLost);
+        self.land(flip, None);
+        let lost = self.lost(player) + 1;
+        self.lost.at_mut(player).set_exclusive(&lost);
     }
 }
 

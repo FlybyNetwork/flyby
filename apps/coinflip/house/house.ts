@@ -29,6 +29,8 @@ interface Saved {
   deposit?: string;
   /** The coin that may take its tokens. */
   app?: string;
+  /** Every coin that went up at `app` before this has come down, in the session's time. */
+  down?: { app: string; at: number };
 }
 
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
@@ -95,13 +97,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (failed) throw failed;
   }
 
-  /** Every coin that went up before this has come down, in the session's time. */
-  let down = 0;
+  /** Written down once a minute only. */
+  let down = saved.down?.app === app ? saved.down.at : 0;
   /** Gives the stakes back of coins that never landed, as the players may be gone. */
   async function giveUp() {
     const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
     const late = Date.now() - LOST_MS - SPARE_MS;
-    const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down);
+    const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
+      // A house that was away for long still misses none. A new one leaves the oldest to their players.
+      down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }));
     const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
     let next = late, failed: unknown;
     for (const player of players.values()) {
@@ -113,6 +117,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       });
     }
     down = next;
+    if (saved.down?.app !== app || down - saved.down.at > 60_000) {
+      saved.down = { app, at: down };
+      store();
+    }
     if (failed) throw failed;
   }
 

@@ -184,9 +184,24 @@ test("a press for a new game risks no pot that was left in an old one", async ()
   assert.deepEqual([text("pot"), text("notice")], ["14", "Your game is still open."]);
 });
 
+test("a session that does not let go of the score says so, also to whoever waits for the next game", async () => {
+  [home, opens, next] = [later<boolean>(), later(), 3];
+  opens.resolve();
+  await press("roll");
+  await press("home");
+  calls.length = 0;
+  await press("roll");
+  home.resolve(false);
+  await settled();
+  assert.match(text("notice"), /Keep this page open: about an hour/);
+  assert.deepEqual(calls, []);
+});
+
 test("whoever only looks sends nothing, also when they are signed in and a game is open", async () => {
   [home, opens] = [later<boolean>(), later()];
   home.resolve(true);
+  opens.resolve();
+  await press("roll");
   await press("home");
   assert.equal(text("notice"), "Your score is home on Stellar.");
   next = 3;

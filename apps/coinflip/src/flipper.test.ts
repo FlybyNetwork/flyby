@@ -4,15 +4,11 @@ import { type Flyby, NoAnswer, NotTaken, randomProver, TOKEN } from "@flyby/sdk"
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { landing } from "./coin.ts";
-import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, seedOf, tagOf } from "./flipper.ts";
+import { Coinflip } from "./coinflip.ts";
+import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, seedOf } from "./flipper.ts";
 import { notes } from "./sounds.ts";
 
-const kept = new Map<string, string>();
-Object.assign(globalThis, { localStorage: {
-  getItem: (key: string) => kept.get(key) ?? null,
-  setItem: (key: string, value: string) => kept.set(key, value),
-  removeItem: (key: string) => kept.delete(key),
-} });
+import { localStorage } from "../../pretend.ts";
 const bytes = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const [APP, RANDOM] = [bytes(7), bytes(8)];
 
@@ -57,9 +53,9 @@ async function flipped(t: TestContext, { isMet = false, others = {} as object, s
   t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: await key }));
   const me = new Flipper(flyby, { app: toBase58(APP) });
   const flip: Flip = {
-    player: { address: me.address, seed: bytes(1) }, rival: isMet ? { address: bytes(10), seed: bytes(2) } : null, heads: true, stake: TOKEN, at: 0n,
+    player: { address: me.address, seed: bytes(1) }, rival: isMet ? { address: bytes(10), seed: bytes(2) } : null, heads: true, stake: TOKEN, at: 0n, tag: 77n,
   };
-  const request = { app: APP, tag: tagOf(me.address), count: 3n, seed: seedOf(flip), ...others };
+  const request = { app: APP, tag: flip.tag, count: 3n, seed: seedOf(flip), ...others };
   const proof = await prove(request);
   const name = new TextEncoder().encode("flyby_random/val");
   const value = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...name, ...proof.point])));
@@ -68,7 +64,7 @@ async function flipped(t: TestContext, { isMet = false, others = {} as object, s
     { kind: "answer", event: { topics: { app }, fields: { tag: rest.tag, count: 3n, proof, value } } }, ...between,
     { kind: "ask", event: { topics: { app }, fields: { ...rest, key: await key } } },
   );
-  return { me, flip, value, asked, heads: isHeads(value), sent: hex(bytes(1)) };
+  return { me, flip, value, asked, heads: isHeads(value), sent: { seed: hex(bytes(1)), key: hex(await key) } };
 }
 
 test("a flip holds only with its own side and the seed that was sent", async (t) => {
@@ -77,7 +73,8 @@ test("a flip holds only with its own side and the seed that was sent", async (t)
     const proof = await me.proof({ flip, heads }, sent);
     assert.deepEqual([proof.isRight, proof.value, proof.asked], [true, hex(value), 1n]);
     assert.equal((await me.proof({ flip, heads: !heads }, sent)).isRight, false);
-    assert.equal((await me.proof({ flip, heads }, hex(bytes(3)))).isRight, false);
+    assert.equal((await me.proof({ flip, heads }, { ...sent, key: hex(bytes(9)) })).isRight, false, "a key that was another before");
+    assert.equal((await me.proof({ flip, heads }, { ...sent, seed: hex(bytes(3)) })).isRight, false);
   }
 });
 
@@ -101,21 +98,31 @@ test("a flip is checked behind hundreds of others and a thousand foreign numbers
   assert.equal(far.asked.times, 20);
 });
 
-/** The landing of somebody's coin that went up at this second. */
-const landingOf = (seed: number, at: number): Told => ({ kind: "land", event: { fields: {
-  heads: true, flip: { player: { address: bytes(11), seed: bytes(seed) }, rival: null, heads: true, stake: TOKEN, at: BigInt(at) * 1_000_000_000n },
-} } });
+/** The landing of a coin that went up at this second, by default a stranger's. */
+const landingOf = (seed: number, at: number, player = 11, rival?: number): Told => ({ kind: "land", event: { fields: { heads: true, flip: {
+  player: { address: bytes(player), seed: bytes(seed) }, rival: rival ? { address: bytes(rival), seed: bytes(1) } : null, heads: true, stake: TOKEN, at: BigInt(at) * 1_000_000_000n, tag: 0n,
+} } } });
+const sentAt = (block: number, seed = 1) => ({ heads: true, stake: TOKEN, seed: hex(bytes(seed)), key: "", block, since: 0 });
 
 test("whoever returns is told how their flip ended, however many landed since", async (t) => {
   const many = Array.from({ length: 450 }, () => landingOf(3, 5000));
-  const { me, asked } = await flipped(t, { since: [...many, ...foreign(1000), landingOf(1, 1000), ...many, ...foreign(5000)] });
-  assert.deepEqual((await me.landed(hex(bytes(1)), 999_000))?.flip.player.seed, bytes(1));
+  // The player is 9. A stranger has used the same seed since, which anyone can read.
+  const log = [landingOf(1, 6000), ...many, ...foreign(1000), landingOf(1, 1000, 9), ...many, ...foreign(5000)];
+  const { me, asked } = await flipped(t, { since: log });
+  assert.deepEqual((await me.landed(sentAt(5400)))?.flip.player.address, bytes(9));
   assert.ok(asked.times >= 4);
-  assert.equal(await me.landed(hex(bytes(2)), 0), undefined);
-  // No further than to what came down before it went up.
+  assert.equal(await me.landed(sentAt(0, 2)), undefined);
+  // No further than to the block that it was sent in.
   asked.times = 0;
-  assert.equal(await me.landed(hex(bytes(2)), 9_000_000), undefined);
+  assert.equal(await me.landed(sentAt(log.length - 100)), undefined);
   assert.equal(asked.times, 1);
+});
+
+test("a flip that is known is found by itself, not by its seed", async (t) => {
+  const { me } = await flipped(t, { since: [landingOf(1, 3000, 11, 9), landingOf(1, 2000, 11, 9), landingOf(1, 1000, 11, 9)] });
+  const flip = { player: { address: bytes(11), seed: bytes(1) }, rival: null, heads: true, stake: TOKEN, at: 2_000_000_000_000n, tag: 0n };
+  assert.equal((await me.landed(flip))?.flip.at, flip.at);
+  assert.equal(await me.landed({ ...flip, at: 2_500_000_000_000n }), undefined);
 });
 
 test("only a refusal says for sure that nothing happened", () => {
@@ -123,15 +130,41 @@ test("only a refusal says for sure that nothing happened", () => {
   assert.deepEqual([new NotTaken("full"), new Error("SeatTaken", { cause: refused }), new NoAnswer("?"), new Error("?")].map(isSure), [true, true, false, false]);
 });
 
-test("what the random contract refuses has its name", async (t) => {
+test("whoever has run out of session tokens gets more, and the call goes again only if it was not taken", async (t) => {
   const { me } = await flipped(t);
-  // The number of its kind of refusal, low byte first, and which one.
-  const abortData = Uint8Array.from([0xff, 0x66, 0x0f, 0xc4, 0xaf, 0xdc, 0x00, 0x9d, 0x1a, 2]);
-  const refused = Object.assign(new Error("no"), {
-    name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed", receipt: { execution: { result: "abort", abortData } } },
-  });
-  Object.assign(me, { wallet: { executeAndWait: async () => { throw refused; } } });
-  await assert.rejects(me.flip(true, TOKEN, bytes(1) as never), /^Error: AlreadyAsked$/);
+  for (const [why, sent] of [[new NotTaken("too few session tokens"), 2], [new NoAnswer("no session tokens"), 1]] as const) {
+    const done: string[] = [];
+    Object.assign(me, {
+      wallet: { executeAndWait: async () => { done.push("call"); if (done.length === 1) throw why; return { receipt: { blockHeight: 1n } }; } },
+      flyby: { client: { getBalance: async () => ({ rawBalance: 0n }) }, faucet: async () => done.push("faucet") },
+      changed() {},
+    });
+    const flip = me.flip(true, TOKEN, bytes(1) as never);
+    await (sent === 2 ? flip : assert.rejects(flip, NoAnswer));
+    assert.deepEqual(done, ["call", "faucet", "call"].slice(0, sent + 1));
+  }
+});
+
+test("a stake at a coin that was replaced is found there, and forgotten once it is gone", async (t) => {
+  const { me } = await flipped(t);
+  const place = (app: number, player = 9) => `coinflip-sent-${toBase58(bytes(app))}-${toBase58(bytes(player))}`;
+  const text = JSON.stringify({ ...sentAt(1), stake: String(5n * TOKEN) });
+  // This coin's own, somebody else's, one of a session that is gone, and the older one's.
+  for (const one of [place(7), place(20, 10), place(21), place(22)]) localStorage.setItem(one, text);
+  let seats = [{ player: bytes(9), heads: false, stake: 5n * TOKEN }];
+  t.mock.method(Coinflip.v0_1.look, "view", (async ({ address }: { address: Uint8Array }) => {
+    if (address[0] !== 22) throw new Error("no such contract");
+    return { value: { seats }, stateBlockHeight: 1n };
+  }) as never);
+  const found = await me.older();
+  assert.deepEqual(found, { heads: false, stake: 5n * TOKEN, app: bytes(22) });
+  const left: unknown[] = [];
+  t.mock.method(Coinflip.v0_1.leave, "invocation", ((app: Uint8Array) => left.push(app[0])) as never);
+  Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });
+  await me.leave(found!);
+  seats = [];
+  assert.deepEqual([await me.older(), left], [undefined, [22]]);
+  assert.deepEqual([place(7), place(20, 10), place(21), place(22)].map((one) => !!localStorage.getItem(one)), [true, true, true, false]);
 });
 
 test("the first digit says the side", () => {
@@ -140,7 +173,7 @@ test("the first digit says the side", () => {
 
 test("a stake that waits is known to the next visit", async (t) => {
   const { me } = await flipped(t);
-  const one = { heads: false, stake: 25n * TOKEN, seed: "ab", since: 5 };
+  const one = { heads: false, stake: 25n * TOKEN, seed: "ab", key: "cd", block: 7, since: 5 };
   me.sent = one;
   assert.deepEqual(me.sent, one);
   me.sent = undefined;

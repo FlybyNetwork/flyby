@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const text = (path: string): string =>
+  // Each region serves Holdfast, and the rest is in one place.
+  path === "live/" ? text("live/Caddyfile") + text("live/region.Caddyfile") : readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const found = (path: string, what: RegExp) => [...text(path).matchAll(what)].map(([, one]) => one!);
+const sorted = (all: Iterable<string>) => [...new Set(all)].sort();
+
+/** As start.ts has them: every page that `npm start` serves, and its port. */
+const ports = new Map([...text("start.ts").matchAll(/\b(\w+): "(51\d\d)"/g)].map(([, name, port]) => [name!, port!]));
+const apps = sorted(ports.keys()).filter((name) => name !== "site");
+
+test("every list of the apps has all of them", () => {
+  assert.ok(apps.includes("coinflip") && apps.includes("tapline"));
+  const lists: [path: string, what: RegExp][] = [
+    ["compose.yaml", /- (?!site)\w+:\/flyby\/apps\/(\w+)\/data/g],
+    ["live/compose.yaml", /- \w+:\/flyby\/apps\/(\w+)\/data/g],
+    ["Dockerfile", /apps\/(\w+)\/data/g],
+    ["live/", /root \{\$DIST:\/dist\}\/(?!site)(\w+)/g],
+    ["site/src/shell.ts", /^ {2}(\w+): import\.meta\.env\.VITE_\w+ \?\? "http:\/\/localhost:51/gm],
+    ["site/src/frame.ts", /data-app="(\w+)"/g],
+    ["site/apps/index.html", /<section id="(?!oracle|yours)(\w+)" class="project"/g],
+    ["site/index.html", /class="app(?: flagship)?" data-app="(\w+)"/g],
+    ["site/status/index.html", new RegExp(`data-check="(${apps.join("|")})"`, "g")],
+    [".github/workflows/check.yml", /-w apps\/(\w+)/g],
+  ];
+  for (const [path, what] of lists) assert.deepEqual(sorted(found(path, what)), apps, path);
+  const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
+  assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
+  const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
+  assert.deepEqual(apps.filter((name) => !copied.includes(name)), [], "Dockerfile");
+  const checked = text("live/check.ts");
+  assert.deepEqual(apps.filter((name) => !checked.includes(name.toUpperCase())), [], "live/check.ts");
+  const local = text("site/docs/local/index.html");
+  assert.deepEqual([...ports.keys()].filter((name) => !local.includes(`<code>${name}</code>`)), [], "docs/local");
+});
+
+test("every list of the ports has all of them", () => {
+  const all = sorted(ports.values());
+  assert.deepEqual(sorted(found("compose.yaml", /"127\.0\.0\.1:(51\d\d):\1"/g)), all, "compose.yaml");
+  assert.deepEqual(sorted(found("site/src/shell.ts", /localhost:(51\d\d)/g)), sorted([...ports].filter(([name]) => name !== "site").map(([, port]) => port)), "shell.ts");
+  for (const [name, port] of ports) if (name !== "site") assert.match(text("site/src/shell.ts"), new RegExp(`${name}: .*localhost:${port}`));
+  /** Those named in a sentence, also as `5171 to 5179`. */
+  const named = (words: string) => sorted([...words.matchAll(/\b(51\d\d)(?: to (51\d\d))?/g)].flatMap(([, from, to]) =>
+    Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, i) => String(Number(from) + i))));
+  assert.deepEqual(named(/- Ports .*/.exec(text("README.md"))![0]), all, "README.md");
+  // 5180 is for an app of one's own.
+  assert.deepEqual(named(text("site/docs/local/index.html").match(/<tr><td>5.*/g)!.join()).filter((port) => port !== "5180"), all, "docs/local");
+});
+
+test("they are counted right", () => {
+  const word = ["ten", "eleven", "twelve", "thirteen", "fourteen"][apps.length - 10]!;
+  for (const path of ["README.md", "compose.yaml", "site/public/llms.txt", "site/public/skill.md", "site/apps/index.html"]) {
+    const counts = found(path, /\b(\w+) apps\b/gi).filter((one) => /^(nine|ten|eleven|twelve|thirteen|fourteen)$/i.test(one));
+    assert.ok(counts.length, path);
+    for (const one of counts) assert.equal(one.toLowerCase(), word, path);
+  }
+});

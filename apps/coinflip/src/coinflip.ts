@@ -48,7 +48,7 @@ export namespace coinflip {
 
     export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "saved": bigint; "sent": bigint; }
 
-    export interface Flip { "player": __gh_codegen.coinflip$v0_1$Player; "rival": __gh_codegen.coinflip$v0_1$Player | null; "stake": bigint; "heads": boolean; "at": bigint; }
+    export interface Flip { "player": __gh_codegen.coinflip$v0_1$Player; "rival": __gh_codegen.coinflip$v0_1$Player | null; "stake": bigint; "heads": boolean; "at": bigint; "tag": bigint; }
 
     export interface Look { "is_open": boolean; "most": bigint; "seats": __gh_codegen.coinflip$v0_1$Seat[]; "flip": __gh_codegen.coinflip$v0_1$Flip | null; }
 
@@ -396,6 +396,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("heads"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },

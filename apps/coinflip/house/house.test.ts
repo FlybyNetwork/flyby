@@ -21,6 +21,8 @@ interface World {
   tossed?: { player: { address: Uint8Array }; at: bigint }[];
   up?: number[];
   isOpen?: boolean;
+  /** Empty pages before the coins. */
+  pages?: number;
   count?: { flips: bigint; sent: bigint; saved: bigint };
 }
 
@@ -50,7 +52,11 @@ async function house(t: TestContext, left: object, world: World) {
       getChainTip: async () => ({ blockHeight: ++tip }),
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
       // The newest page has nothing of this coin's, and is not the last.
-      getEvents: async ({ cursor }: { cursor?: string }) => (cursor ? { events: (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null } : { events: [], nextCursor: "1" }),
+      getEvents: async ({ cursor }: { cursor?: string }) => {
+        const page = Number(cursor ?? 0), last = world.pages ?? 1;
+        const events = page < last ? [] : (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n }));
+        return { events, nextCursor: page < last ? String(page + 1) : null };
+      },
     },
     status: { tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
@@ -96,6 +102,18 @@ test("a coin that never landed gives its stakes back, also if the players are go
   // One is new, one has landed, and one is stuck.
   const tossed = [toss(1, 1000), toss(2, LOST_MS + 5000), toss(3, LOST_MS + 9000)];
   assert.deepEqual((await house(t, {}, { ...calm, tossed, up: [1, 3] })).calls, ["give back 3"]);
+});
+
+test("a house that was away for long looks back to where it was, and a new one only so far", async (t) => {
+  const toss = (player: number, ms: number) => ({ player: { address: address(player) }, at: ago(ms) });
+  const world = { ...calm, tossed: [toss(3, 9_000_000), toss(4, 90_000_000)], up: [3, 4], pages: 30 };
+  assert.deepEqual((await house(t, {}, world)).calls, []);
+  const { calls, saved } = await house(t, { down: { app: APP, at: Date.now() - 10_000_000 } }, world);
+  assert.deepEqual(calls, ["give back 3"]);
+  // It could not be given back, so it is looked for again.
+  assert.ok(saved().down.at <= Date.now() - 8_000_000);
+  // Another coin's place says nothing of this one.
+  assert.deepEqual((await house(t, { down: { app: "other", at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
 });
 
 test("Stellar gets the last flips once nobody plays", async (t) => {
