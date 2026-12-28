@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { TOKEN } from "@flyby/sdk";
+import { TOKEN, toEngine } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
@@ -18,6 +19,7 @@ test("a page counts on from the contract's last sum", () => {
   // Not past what is there, nor past the end.
   assert.equal(earned(stream, 150_000), 213n);
   assert.equal(earned({ ...stream, left: 1000n }, 500_000), 313n);
+  assert.equal(earned({ ...stream, paused: at(101) }, 150_000), 13n, "nothing comes while it is paused");
 });
 
 test("money added later still covers the signed rate until the end", () => {
@@ -70,11 +72,55 @@ test("each player has a stream of their own, and one from before there was a sig
   await assert.rejects(me.end(who), /far enough/);
   localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "3", session: "4", payer: account }));
   await assert.rejects(me.end(who), /far enough/);
-  assert.deepEqual(asked.map(({ args }) => args), [[1n], [3n]]);
+  assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);
   assert.equal(localStorage.getItem(place), null);
   assert.equal(localStorage.getItem(another), "theirs");
+});
+
+test("a stream that another browser opened is found on Stellar, if it still runs on this session", async () => {
+  const { me } = payer();
+  const now = { over: false, operator: 1, session: 6n };
+  let count = 0n;
+  const home = {
+    streams: async () => ({ result: count }),
+    stream: async ({ payer, id }: { payer: string; id: bigint }) => (assert.deepEqual([payer, id], [passkey, count - 1n]), { result: { unwrap: () => now } }),
+  } as unknown as Parameters<typeof me.find>[1];
+  await me.find(passkey, home);
+  assert.equal(me.place, undefined, "they never had one");
+  count = 3n;
+  for (const other of [{ over: true }, { operator: 2 }]) {
+    Object.assign(now, { over: false, operator: 1 }, other);
+    await me.find(passkey, home);
+    assert.equal(me.place, undefined);
+  }
+  Object.assign(now, { over: false, operator: 1 });
+  await me.find(passkey, home);
+  assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey });
+  localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "2", session: "5", payer: Keypair.random().publicKey() }));
+  await me.find(passkey, home);
+  assert.equal(me.place!.session, 6n, "another payer's has the same number");
+});
+
+test("money counts as with the worker only once Stellar has paid the call that sent it", async (t) => {
+  const { me } = payer();
+  const { client } = (me as unknown as { flyby: { client: object } }).flyby;
+  const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+  const { ExitEvent } = flyby_engine.v0_1;
+  t.mock.method(ExitEvent, "allFromReceipt", ((receipt: { to: string[] }) => receipt.to.map((to) => ({ fields: { to: toEngine(to) } }))) as never);
+  let indexed = 8n;
+  const waited: unknown[][] = [];
+  Object.assign(client, {
+    getChainTip: async () => ({ blockHeight: 9n }),
+    // The newest is there only a moment after the block that the page has read.
+    getEvents: async () => ({ latestIndexedBlockHeight: indexed++, events: (indexed > 9n ? ["end", "payout", "older"] : ["older"]).map((transactionHash) => ({ transactionHash })) }),
+    getTransactionReceipt: async ({ transactionHash: of }: { transactionHash: string }) => ({ of, to: of === "end" ? [other] : [worker] }),
+  });
+  Object.assign((me as unknown as { flyby: object }).flyby, { paidOut: async (_token: unknown, { of }: { of: string }, to: string) => void waited.push([of, to]) });
+  await me.landed(2n, worker);
+  assert.deepEqual(waited, [["payout", worker]], "at the end only the payer got something");
+  await assert.rejects(me.landed(2n, Keypair.random().publicKey()), /does not show/);
 });
 
 test("of a stream kept here and one that an old tab still kept as before, the later one is shown", () => {

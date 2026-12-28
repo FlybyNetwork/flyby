@@ -371,7 +371,7 @@ function money() {
       at(1, WAY);
     },
   });
-  return { it, open: () => open(undefined, undefined, { arrival }) };
+  return { it, open: (more: Partial<SignInOptions> = {}) => open(undefined, undefined, { arrival, ...more }) };
 }
 /** Time goes on, a second at a time as whoever counts it down. */
 async function pass(seconds: number) {
@@ -429,6 +429,21 @@ test("the name is asked for after the money, and what they wanted goes on howeve
     signIn.out();
     leave();
   }
+});
+
+test("an app that shows no names asks for none, and goes on once the money is there", async () => {
+  slowly();
+  offers = () => assert.fail("no name is asked for");
+  const { it, open } = money();
+  const { signIn } = await open({ names: false });
+  let isIn = false;
+  void signIn.need().then(() => (isIn = true));
+  await press("Create New Passkey Wallet");
+  await pass(5);
+  assert.equal(isIn, false);
+  it.come();
+  await pass(3);
+  assert.deepEqual([isIn, dialog()], [true, undefined]);
 });
 
 test("an account that has money already sees the dialog close", async () => {

@@ -1,13 +1,14 @@
 <title>Pay by the second</title>
-<meta name="description" content="How the stream template works: a rate and a time signed on Stellar, pay that builds up on the session, and payouts at any moment." />
+<meta name="description" content="How the stream template works: a rate and a time signed on Stellar, pay that builds up on the session, and a pause that takes effect at once." />
 <article>
   <h1>Pay by the second</h1>
-  <p class="lede">Set what someone earns a second, and for how long. They can be paid out on Stellar at any moment, and what isn't earned comes back to you.</p>
+  <p class="lede">Set what someone earns a second, and for how long. Pause the pay whenever the work stops. They can be paid out on Stellar at any moment, and what isn't earned comes back to you.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/stream</code></pre>
-  <p>You could use it for wages, rent or a parking meter. On the page you log in and pay, and unless you name another account, you earn it too.</p>
+  <p>You could use it for parking, charging a car or an hour of help. On the page you log in and pay. Unless you name another account, you earn it too.</p>
+  <p>The payer's page has a link to hand to the worker. There they see the pay run and take it out, without a login.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the first money. The payer's address is sent with its length:</p>
+    <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the first money. Each payer counts their own streams, so two people who start one at the same moment don't collide. The payer's address is sent with its length:</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let paying = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(paying.len() as u8);</code></pre>
@@ -22,6 +23,18 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
       <li>What's rounded down counts again in the next sum. Otherwise someone could round a small wage away by calling in every block.</li>
       <li>If the money runs out, nothing is earned until more is added, and the gap isn't paid later.</li>
       <li>To show the number moving, the page does the same sum by the session's clock, which it gets from the <a href="/docs/prices/">prices</a>.</li>
+    </ul>
+  </section>
+  <section id="pause">
+    <h2>Pauses</h2>
+    <p><code>pause</code> stops the pay in the block that has the call, without a signature, and takes the same call to go on. It's the reason to run this on a session: on Stellar alone each pause would be a signed transaction that waits for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <pre data-src="apps/stream/contract/src/lib.rs"><code>stream.earn(now);
+stream.paused = Some(now);</code></pre>
+    <ul>
+      <li>Only the session account that added the first money can pause.</li>
+      <li>The end stays where it was. What isn't earned during a pause goes back to the payer.</li>
+      <li>What was earned before can be paid out during a pause.</li>
+      <li>Pausing twice changes nothing.</li>
     </ul>
   </section>
   <section id="collect">
@@ -42,7 +55,8 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
     <ul>
       <li>For real pay, make the field for the worker's account required.</li>
       <li>The worker's Stellar account has to exist, and to accept the token if it isn't XLM.</li>
-      <li>The payer can stop at any moment. To prevent that, ask for the worker's signature in <code>end</code> too.</li>
+      <li>The payer can pause or stop at any moment. To prevent that, ask for the worker's signature in <code>end</code> too, and leave out <code>pause</code>.</li>
+      <li>A payer who logs in on another device sees the stream and can end it. Only the browser that opened it can pause it.</li>
       <li>An early end takes a few seconds, and pay goes on until then. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>

@@ -1,4 +1,5 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import { Account } from "../../account.ts";
@@ -6,16 +7,17 @@ import { sendAs } from "../../agree.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund as fundCalls } from "../../storage.ts";
-import { type stream, Streams } from "./stream.ts";
+import { stream, Streams } from "./stream.ts";
 
-const { stream: read, fund, collect, close } = Streams.v0_1;
+const { stream: read, fund, collect, pause, close } = Streams.v0_1;
+const { CollectEvent, OverEvent } = stream.v0_1;
 export const START = 100;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
 /** Of two streams the one that was opened last. The other ends by itself. */
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
 
-/** A stream's number on Stellar, and on the session. */
+/** A stream's number among its payer's on Stellar, and on the session. */
 interface Place {
   id: bigint;
   session: bigint;
@@ -53,7 +55,7 @@ export class Payer extends Account {
     const terms = { payer: who.address, to, per_second: perSecond, time: BigInt(time), from: this.address };
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
-    const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();
+    const { session } = (await home.stream({ payer: who.address, id }).catch(unsure)).result.unwrap();
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer: who.address }));
     await this.flyby.arrived(session).catch(unsure);
     return session;
@@ -77,6 +79,42 @@ export class Payer extends Account {
     await this.call(collect.invocation(this.app, gas(), { id }), collect);
   }
 
+  /** Stops the pay at once, or has it go on. Only the browser that opened the stream may. */
+  async pause(id: bigint, paused: boolean) {
+    await this.call(pause.invocation(this.app, gas(), { id, paused }), pause);
+  }
+
+  /** Waits until Stellar has paid the worker all that this stream has sent them by now. */
+  async landed(id: bigint, to: string) {
+    const { client } = this.flyby;
+    const token = engineAddress(this.flyby.status.tokens[0]!.engine);
+    const only = { addresses: [this.app], topics: { stream: id } };
+    const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
+    const newest = () => client.getEvents({ filters: [CollectEvent.filter(only), OverEvent.filter(only)], limit: 5, start });
+    const { blockHeight } = await client.getChainTip();
+    let sent = await newest();
+    // Events can come after the block that the page has read.
+    for (; sent.latestIndexedBlockHeight < blockHeight; sent = await newest()) await new Promise((done) => setTimeout(done, 100));
+    for (const { transactionHash } of sent.events) {
+      const receipt = await client.getTransactionReceipt({ transactionHash });
+      const exits = receipt ? flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token }) : [];
+      // At its end only the payer may get something, if the worker had all of theirs before.
+      if (exits.some((exit) => fromEngine(exit.fields.to) === to)) return this.flyby.paidOut(token, receipt!, to);
+    }
+    throw new Error("The session does not show what it sent");
+  }
+
+  /** Looks on Stellar for the last stream of whoever signed in, and keeps it as the last one here if it still runs: another
+   * browser may have opened it. */
+  async find(payer: string, home: Pick<Home, "streams" | "stream"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
+    const id = (await home.streams({ payer })).result - 1n;
+    // Another account in this browser has a stream with the same number.
+    if (id < 0n || (this.place?.id === id && this.place.payer === payer)) return;
+    const { over, operator, session } = (await home.stream({ payer, id })).result.unwrap();
+    if (over || operator !== this.flyby.status.operator) return;
+    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer }));
+  }
+
   /** Pays everyone, in case the timer did not. */
   async close(id: bigint) {
     await this.call(close.invocation(this.app, gas(), { id }), close);
@@ -86,7 +124,7 @@ export class Payer extends Account {
   async end(who: SignedIn) {
     const { id, payer } = this.place!;
     const from = payer ? await who.signer() : this.stellar;
-    (await sendAs(await this.#home(from).end({ id }), from)).unwrap();
+    (await sendAs(await this.#home(from).end({ payer: payer ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 
   /** What went into the last one, seen while it ran: the session forgets that once it is over. */
@@ -119,7 +157,8 @@ export function needed({ per_second, ends, time, left, owed, paid }: stream.v0_1
 }
 
 /** All that was earned by `now`, in milliseconds: the contract's own sum, counted on from its last call. */
-export function earned({ left, owed, paid, per_second, since, ends }: stream.v0_1.Stream, now: number) {
+export function earned({ left, owed, paid, per_second, since, paused, ends }: stream.v0_1.Stream, now: number) {
+  if (paused) return paid + owed;
   const until = BigInt(Math.floor(now * 1e6));
   const time = (until < ends ? until : ends) - since;
   const more = time > 0n ? (per_second * time) / 1_000_000_000n : 0n;

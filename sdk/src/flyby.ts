@@ -298,10 +298,13 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     },
 
     /** Waits until Stellar has paid a cash-out, for ten minutes at most, not counting those the computer sleeps. Takes the token and the
-     * receipt that `withdraw` gave. */
-    async paidOut(token: ContractAddress, receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
+     * receipt that `withdraw` gave. If an app's call paid several accounts, `to` says which one is waited for. */
+    async paidOut(token: ContractAddress, receipt: Pick<Awaited<ReturnType<typeof run>>["receipt"], "events">, to?: string) {
       const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
-      const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
+      const { ExitEvent } = flyby_engine.v0_1;
+      const { topics, fields } = to === undefined ? ExitEvent.singleFromReceipt(receipt, { address: token })
+        // Each says what was sent there in all, so the last one has the most.
+        : ExitEvent.allFromReceipt(receipt, { address: token }).findLast((exit) => fromEngine(exit.fields.to) === to)!;
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
       for (let left = 600_000; left > 0;) {

@@ -136,6 +136,10 @@ impl World {
         self.run("payer", move || streams().fund(ID, amount))
     }
 
+    fn pause(&self, paused: bool) -> TransactResult {
+        self.run("payer", move || streams().pause(ID, paused))
+    }
+
     fn collect(&self) -> TransactResult {
         self.run("anyone", || streams().collect(ID))
     }
@@ -235,6 +239,121 @@ fn a_payer_can_end_it_early_and_owes_what_was_earned() {
 }
 
 #[test]
+fn nothing_is_earned_while_it_is_paused() {
+    let w = World::new();
+    let said = |call: &TransactResult| {
+        call.assert_success();
+        call.filter_events::<PauseEvent>(&who("streams")).len()
+    };
+    w.at(2000);
+    assert_eq!(said(&w.pause(true)), 1);
+    w.at(3000);
+    // Pausing twice changes nothing, not even since when.
+    assert_eq!(said(&w.pause(true)), 0);
+    // What was earned before can go out meanwhile, once.
+    w.at(4000);
+    assert_eq!(paid(&w.collect()), [(TO, 2 * RATE)]);
+    w.at(4500);
+    fails(w.collect(), StreamError::TooLittle);
+    w.fund(RATE).assert_success();
+    w.at(5000);
+    assert_eq!(said(&w.pause(false)), 1);
+    w.at(6000);
+    assert_eq!(said(&w.pause(false)), 0);
+    w.at(7000);
+    assert_eq!(paid(&w.collect()), [(TO, 2 * RATE)]);
+    w.at(7001);
+    let stream = w.stream();
+    assert_eq!((stream.left, stream.paid), (7 * RATE, 4 * RATE));
+    assert_eq!(*stream.ends / 1_000_000, w.start + ENDS);
+}
+
+#[test]
+fn one_that_ends_while_it_is_paused_pays_up_to_the_pause() {
+    let ends: [fn(&World) -> TransactResult; 3] = [
+        |w| {
+            w.at(ENDS + 1);
+            w.tick()
+        },
+        |w| {
+            w.at(ENDS + 5000);
+            w.run("anyone", || streams().close(ID))
+        },
+        |w| {
+            w.at(9000);
+            w.run("operator", || {
+                FlybyAppClient::new(&who("streams")).flyby_release(ID)
+            })
+        },
+    ];
+    for end in ends {
+        let w = World::new();
+        w.at(3000);
+        w.pause(true).assert_success();
+        let end = end(&w);
+        assert_eq!(paid(&end), [(TO, 3 * RATE), (PAYER, 7 * RATE)]);
+        went_home(&end, 3 * RATE);
+        w.at(ENDS + 6000);
+        assert_eq!(w.held(), 0);
+        fails(w.pause(false), StreamError::NotHere);
+    }
+}
+
+#[test]
+fn a_pause_in_the_last_moment_counts_and_one_at_the_end_does_not() {
+    let w = World::new();
+    w.at(1000);
+    w.fund(50 * RATE).assert_success();
+    w.at(ENDS - 1);
+    w.pause(true).assert_success();
+    w.at(ENDS);
+    fails(w.pause(true), StreamError::TooLate);
+    fails(w.pause(false), StreamError::TooLate);
+    w.at(ENDS + 1);
+    let end = w.tick();
+    let earned = RATE * (ENDS as i128 - 1) / 1000;
+    assert_eq!(paid(&end), [(TO, earned), (PAYER, RATE / 1000)]);
+    went_home(&end, earned);
+}
+
+#[test]
+fn only_the_one_who_opened_it_pauses_it() {
+    let w = World::new();
+    w.at(1000);
+    for paused in [true, false] {
+        let call = move || streams().pause(ID, paused);
+        fails(w.run("anyone", call), StreamError::NotAllowed);
+    }
+}
+
+#[test]
+fn pausing_often_does_not_eat_a_low_rate() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, 99, ENDS).assert_success();
+    let pause = |paused| {
+        w.run("payer", move || streams().pause(ID + 1, paused))
+            .assert_success();
+    };
+    w.at(1);
+    w.run("payer", || streams().fund(ID + 1, 1000))
+        .assert_success();
+    // It runs for 5 ms in every 10, which is half a second in all.
+    for i in 1..=100 {
+        w.at(1 + i * 10 - 5);
+        pause(true);
+        w.at(1 + i * 10);
+        pause(false);
+    }
+    w.at(1002);
+    let stream = w
+        .run("operator", || streams().stream(ID + 1))
+        .assert_return_as::<Option<Stream>>()
+        .unwrap();
+    assert!((48..=49).contains(&stream.owed), "owed {}", stream.owed);
+    assert_eq!(stream.owed + stream.left, 1000);
+}
+
+#[test]
 fn two_payouts_in_one_block_do_not_pay_twice() {
     let w = World::new();
     w.at(2000);
@@ -276,6 +395,11 @@ fn no_order_of_calls_makes_or_loses_money() {
             break;
         }
         w.at(ms);
+        if i % 5 == 0 {
+            w.pause(i % 10 == 0).assert_success();
+            ms += 1;
+            w.at(ms);
+        }
         let call = if i % 3 == 0 {
             let more = (i as i128 * 777_777) % RATE + 1;
             funded += more;

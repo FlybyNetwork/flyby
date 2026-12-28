@@ -75,6 +75,8 @@ pub struct Stream {
     pub owed: i128,
     pub paid: i128,
     pub since: TimePoint,
+    /// Since when it is paused. Nothing is earned until it goes on.
+    pub paused: Option<TimePoint>,
     pub over: bool,
 }
 
@@ -82,6 +84,9 @@ impl Stream {
     /// Moves what was earned since the last time from `left` to `owed`. Nothing is
     /// earned while nothing is left, also not once more is added.
     fn earn(&mut self, now: TimePoint) {
+        if self.paused.is_some() {
+            return;
+        }
         let until = now.min(self.ends).max(self.since);
         let time = *until - *self.since;
         let earned = self.per_second * time as i128 / SECOND as i128;
@@ -111,6 +116,14 @@ pub struct CollectEvent {
     #[topic]
     pub stream: u64,
     pub amount: i128,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct PauseEvent {
+    #[topic]
+    pub stream: u64,
+    /// Or it goes on.
+    pub paused: bool,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -171,7 +184,7 @@ impl Streams {
     }
 }
 
-#[contract(throws = StreamError, emits(FundEvent, CollectEvent, OverEvent))]
+#[contract(throws = StreamError, emits(FundEvent, CollectEvent, PauseEvent, OverEvent))]
 impl Streams {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -224,6 +237,29 @@ impl Streams {
         log_event(&CollectEvent { stream: id, amount });
     }
 
+    /// Stops the pay, or has it go on. Its end stays where it was, so what is not earned meanwhile goes back
+    /// to the payer. Once it is so already, this does nothing.
+    pub fn pause(&mut self, id: u64, paused: bool) {
+        let mut stream = self.running(id);
+        ensure(get_caller() == stream.from, StreamError::NotAllowed);
+        let now = get_block_timepoint();
+        ensure(now < stream.ends, StreamError::TooLate);
+        match stream.paused {
+            None if paused => {
+                stream.earn(now);
+                stream.paused = Some(now);
+            }
+            Some(at) if !paused => {
+                // What was rounded down before it still counts, or pausing often would eat a low rate.
+                stream.since = TimePoint::new(*stream.since + (*now - *at));
+                stream.paused = None;
+            }
+            _ => return,
+        }
+        self.streams.at_mut(&id).set_exclusive(&stream);
+        log_event(&PauseEvent { stream: id, paused });
+    }
+
     /// Pays everyone what is theirs, once the time is up. The timer does this;
     /// anyone may, so that no money hangs on it.
     pub fn close(&mut self, id: u64) {
@@ -274,6 +310,7 @@ impl FlybyApp for Streams {
             owed: 0,
             paid: 0,
             since: get_block_timepoint(),
+            paused: None,
             over: false,
         });
     }
