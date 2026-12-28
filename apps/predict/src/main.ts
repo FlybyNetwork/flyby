@@ -179,8 +179,8 @@ const { on, say, draw } = buttons(() => [
   }
   const due = toCollect();
   const isOut = !!signIn.who && isLooked && balance + due < TOKEN && !down;
-  $("tip").textContent = isOut && !(taking.mine[0] + taking.mine[1]) ? `You have no test XLM. Press Up or Down to get ${START} and bet.`
-    : market && !(taking.pots[0] + taking.pots[1]) ? "Nobody has bet on the next round yet. Our computer covers yours, up to 200 XLM."
+  $("tip").textContent = isOut && !(taking.mine[0] + taking.mine[1]) ? `You have no test XLM. Your next bet gets you ${START}.`
+    : market && !(taking.pots[0] + taking.pots[1]) ? "No bets on the next round yet. Our computer covers up to 200 XLM."
     : "Press Up or Down to bet on the next round.";
   $("claim").hidden = !due || !isStuck;
   $("claim").textContent = `Collect ${xlm(due)} XLM`;
