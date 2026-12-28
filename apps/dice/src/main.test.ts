@@ -99,7 +99,8 @@ mock.module("../../first.ts", { namedExports: {
 } });
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn } });
 mock.module("../../account.ts", { namedExports: { keys: () => ({}) } });
-mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: {}, flyby: {} }) } });
+mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
+mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: {}, flyby: { wallet() {} } }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 
 const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
