@@ -713,6 +713,14 @@ describe("the film of the game", () => {
   });
 });
 
+it("takes the open list of apps along when it closes", () => {
+  const list = { hidePopover: vi.fn() },
+    d = drawn("?door");
+  (document as unknown as { getElementById: (id: string) => unknown }).getElementById = (id) => (id === "apps-list" ? list : null);
+  d.door.close();
+  expect(list.hidePopover).toHaveBeenCalledOnce();
+});
+
 describe("the menu music", () => {
   const gestures = ["pointerdown", "pointerup", "keydown"];
   /** The page's sound, `state` as it is made; each one made is noted. */

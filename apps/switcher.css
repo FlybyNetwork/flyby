@@ -1,0 +1,51 @@
+/* The attribute three times, and the id, keep an app's own rules out. */
+[data-apps][data-apps][data-apps] {
+  all: unset; position: relative; display: inline-flex; align-items: center; gap: 0.3em; color: inherit; font: inherit; letter-spacing: inherit; white-space: nowrap;
+  cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; anchor-name: --apps;
+}
+/* A thumb gets 44 px. */
+[data-apps][data-apps][data-apps]::after { content: ""; position: absolute; inset: calc(50% - 22px) -8px; }
+[data-apps][data-apps][data-apps]:focus-visible { outline: 2px solid var(--sign-accent, #f7f8f8); outline-offset: 4px; border-radius: 2px; }
+[data-apps] svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.3; opacity: 0.6; }
+[data-apps]:hover svg, :root:has(#apps-list:popover-open) [data-apps] svg { opacity: 1; }
+/* A phone's header has no room to spare beside a balance: the arrow is below the name, which is cut short if all else is as narrow as it gets. */
+@media (max-width: 30rem) {
+  :has(> [data-apps]) { min-width: 0; }
+  :has(> [data-apps]) ~ * { flex-shrink: 1000; }
+  [data-apps][data-apps][data-apps] { max-width: 100%; vertical-align: bottom; }
+  [data-apps] span { overflow: hidden; text-overflow: ellipsis; }
+  [data-apps] svg { position: absolute; top: calc(100% - 3px); left: calc(50% - 5px); }
+}
+/* On the narrowest ones three lines stand for the name. */
+@media (max-width: 22rem) {
+  :not([inert]) > [data-apps] span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  :not([inert]) > [data-apps]::before { content: ""; flex: none; width: 17px; height: 14px; background: repeating-linear-gradient(currentColor 0 1.5px, transparent 1.5px 6.25px); }
+  :has(> [data-apps]), :not([inert]) > [data-apps][data-apps][data-apps] { min-width: 17px; vertical-align: middle; }
+  :not([inert]) > [data-apps][data-apps][data-apps]::after { inset-inline: -15px -12px; }
+  :not([inert]) > [data-apps][data-apps][data-apps] svg { display: none; }
+}
+/* While a game goes on over the list's place, it is only a name. */
+[inert] > [data-apps] svg { display: none; }
+
+#apps-list {
+  display: none; position: fixed; inset: 56px auto auto 16px; box-sizing: border-box; width: min(368px, 100vw - 32px); height: auto; max-height: calc(100dvh - 72px); margin: 0; padding: 6px;
+  overflow: auto; overscroll-behavior: contain; translate: none;
+  color: var(--sign-ink, #f7f8f8); background: var(--sign-ground, #0f1011); border: 1px solid var(--sign-line, #34363c); border-radius: min(var(--sign-radius, 10px), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
+  font-family: var(--sign-font, inherit); font-size: 13px; font-weight: 400; line-height: 20px; letter-spacing: 0; text-align: left;
+}
+#apps-list:popover-open { display: block; }
+@supports (position-area: bottom span-right) {
+  #apps-list { position-anchor: --apps; position-area: bottom span-right; inset: auto; margin: 10px 0 16px; max-height: calc(100% - 26px); }
+}
+#apps-list > * {
+  all: unset; box-sizing: border-box; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; min-height: 36px; padding: 4px 10px;
+  color: inherit; border-radius: calc(min(var(--sign-radius, 10px), 14px) * 0.6); -webkit-tap-highlight-color: transparent;
+}
+#apps-list > a { cursor: pointer; }
+#apps-list > .home { display: flex; font-weight: 500; }
+#apps-list > a:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+#apps-list > a:focus-visible { outline: 2px solid var(--sign-accent, #f7f8f8); outline-offset: -2px; }
+#apps-list > [aria-current] { background: color-mix(in srgb, currentColor 12%, transparent); }
+#apps-list b { font: inherit; font-size: 14px; font-weight: 500; color: inherit; }
+#apps-list span { color: var(--sign-quiet, #8a8f98); }
+@media (pointer: coarse) { #apps-list > * { min-height: 44px; } }
