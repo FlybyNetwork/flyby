@@ -14,7 +14,7 @@ export interface Sight {
   safe?: ReadonlySet<number>;
 }
 /** Our computer players leave whoever has just come alone for so long. */
-export const SPARED_MS = 30_000;
+export const SPARED_MS = 90_000;
 
 export interface Temper {
   /** How near, beyond its edge, someone bigger may come before they run. */

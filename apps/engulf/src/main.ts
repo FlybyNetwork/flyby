@@ -5,11 +5,11 @@ import { cashOut } from "../../cash.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, whenMoved } from "../../moved.ts";
-import { nameOf } from "../../names.ts";
+import { nameOf, nameTag } from "../../names.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
-import { Example } from "./example.ts";
+import { CAUGHT_MS, Example } from "./example.ts";
 import { best, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
@@ -162,13 +162,7 @@ function seen(what: string) {
     // Then it is shown again next time.
   }
 }
-/** With a keyboard, a key is shown until it was used once. */
-function used(key: "split" | "shoot") {
-  $(key).classList.add("used");
-  seen(key);
-}
-for (const key of ["split", "shoot"] as const) $(key).classList.toggle("used", hasSeen(key));
-const split = () => isPlaying() && (want({ splits: life.wish.splits + 1 }, true), play("split"), used("split"));
+const split = () => isPlaying() && (want({ splits: life.wish.splits + 1 }, true), play("split"));
 let shotAt = 0;
 function shoot() {
   // A held key repeats faster than the arena steps, and what is left over would go on after it.
@@ -176,7 +170,6 @@ function shoot() {
   shotAt = performance.now();
   want({ shots: life.wish.shots + 1 }, true);
   play("shoot");
-  used("shoot");
 }
 const leave = () => isPlaying() && (want({ leaves: !life.wish.leaves }, true), void unstick());
 
@@ -346,6 +339,7 @@ function show() {
   $("panel").hidden = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
+  $("how").hidden = !!result;
   put("title", result?.title ?? "Eat, grow, get out");
   put("line", result?.line ?? "You enter with 5 test XLM: 4 are your cell and 1 is scattered as dots. What you eat is yours if you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
@@ -454,10 +448,10 @@ $("home").onclick = async () => {
   }
 };
 
-function row(place: string, name: string, worth: string) {
+function row(place: string, name: string, worth: string, called: Node | string = nameOf(name)) {
   const li = document.createElement("li"), who = document.createElement("span");
   li.classList.toggle("me", name === me?.name);
-  who.textContent = nameOf(name);
+  who.append(called);
   const tag = name === me?.name ? "you" : bots.includes(name) ? "bot" : "";
   if (tag) who.append(" ", Object.assign(document.createElement("small"), { textContent: tag }));
   li.append(Object.assign(document.createElement("em"), { textContent: place }), who, Object.assign(document.createElement("b"), { textContent: worth }));
@@ -477,13 +471,16 @@ function ranking(now: number) {
 
 async function standings() {
   const { flyby, contracts } = await joined;
-  const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
+  const all = (await best(flyby, engineAddress(contracts.app)).catch(() => undefined))?.filter(({ name }) => !contracts.bots.includes(name));
   if (!all) return;
   $("best").hidden = !all.length;
-  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth))));
+  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
-let example: Example | undefined, exampleSight: Sight | undefined, exampleAt = 0, isExample = false;
+/** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const exampleSight = new Sight();
+let example: Example | undefined, exampleAt = 0, exampleNow = 0, isExample = false;
 /** Watching, the page follows whoever is biggest. */
 let followed: Spot | undefined;
 let watched: number | undefined, watchedAt = 0;
@@ -514,15 +511,18 @@ function frame() {
   isExample = !isPlaying() && !game.sitters.some(Boolean);
   let scene, reach = ARENA;
   if (isExample) {
-    example ??= new Example();
-    if (!exampleSight) (exampleSight = new Sight()).reset(example.arena.dots);
-    if (now - exampleAt > 1000) exampleAt = now - BEAT_MS;
-    while (now - exampleAt >= BEAT_MS) {
+    if (!calm.matches || !example) exampleNow = now;
+    if (!example) {
+      example = new Example();
+      exampleSight.reset(example.arena.dots);
+      exampleAt = now - (calm.matches ? CAUGHT_MS : BEAT_MS);
+    } else if (exampleNow - exampleAt > 1000) exampleAt = now - BEAT_MS;
+    while (exampleNow - exampleAt >= BEAT_MS) {
       exampleAt += BEAT_MS;
       const step = example.step();
       exampleSight.step({ ...step, time: exampleAt }, 0);
     }
-    scene = exampleSight.scene(now, 0, 0);
+    scene = exampleSight.scene(exampleNow, 0, 0);
   } else {
     reach = game.round.isOver ? ARENA : side(game.round.ends - game.now());
     scene = sight.scene(now, game.now() - now, game.late, reach);
@@ -563,6 +563,7 @@ function clock() {
   const isRunning = game.isRead && !isExample && round.ends > 0 && game.frames.length > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
+  $("nobody").hidden = !isExample || !game.isRead || !isOpen || !!newer;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
   put("phase", trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : isStuck ? "Stopped" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);

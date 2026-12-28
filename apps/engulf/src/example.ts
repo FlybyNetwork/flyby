@@ -2,7 +2,7 @@
 
 import type { Frame } from "./game.ts";
 import { TEMPERS, think } from "./minds.ts";
-import { Arena, ARENA, BEAT_MS, type Dot, SEATS, STAKE, STILL, type Wish } from "./rules.ts";
+import { Arena, ARENA, BEAT_MS, type Dot, PIECES, SEATS, STAKE, STILL, STREWN, type Wish } from "./rules.ts";
 
 /** What the session's news of a step would say. */
 export function frameOf(arena: Arena, time: number, calls: readonly number[], dots: [number, Dot][]): Frame {
@@ -17,25 +17,34 @@ export function frameOf(arena: Arena, time: number, calls: readonly number[], do
   };
 }
 
-const PLAYERS = 7;
+/** One whose first seconds show a chase, a split and a catch with this cast. */
+const SEED = 5_915_493n;
+/** When the first is caught. */
+export const CAUGHT_MS = 1500;
+const TOKEN = STAKE / 5;
+/** Who is there at first: how far from the biggest, in units, and with how many XLM. */
+const CAST = [[0, 0, 11.5], [310, -70, 3.1], [640, 330, 5.8], [-330, 430, 4.6], [560, -430, 2.2], [-90, -560, 5.2], [860, -60, 3.9], [240, 610, 2.6], [-620, -160, 3.4], [840, -640, 6.2]] as const;
 
 export class Example {
-  readonly arena = new Arena(BigInt(Math.floor(Math.random() * 2 ** 50)));
+  readonly arena = new Arena(SEED);
   #wishes: Wish[] = Array.from({ length: SEATS }, () => STILL);
   #looks = Array<number>(SEATS).fill(0);
   #changed = new Map<number, Dot>();
   #time = 0;
 
   constructor() {
-    this.arena.changed = (n, dot) => this.#changed.set(n, dot);
-    // Not one that has just begun.
-    for (let i = 0; i < 700; i++) this.step();
+    const { arena } = this;
+    arena.changed = (n, dot) => this.#changed.set(n, dot);
+    // The ground first, while nobody eats of it.
+    arena.pool = 2 * STAKE;
+    for (let i = 0; i < STREWN; i++) arena.step(this.#wishes, BEAT_MS, ARENA);
+    arena.pieces = CAST.map(([x, y, worth], seat) => ({ id: seat * PIECES, at: { x: x * 16, y: y * 16 }, worth: worth * TOKEN, lunge: { x: 0, y: 0 }, lunges: 0, apart: 0 }));
   }
 
   step(): Frame {
-    const { arena } = this, worths = arena.worths(), tempers = Object.values(TEMPERS);
+    const { arena } = this, worths = arena.worths(), tempers = [TEMPERS.bold!, TEMPERS.shy!, TEMPERS.calm!];
     this.#time += BEAT_MS;
-    for (let seat = 0; seat < PLAYERS; seat++) {
+    for (let seat = 0; seat < CAST.length; seat++) {
       if (!worths[seat]) {
         this.#wishes[seat] = STILL;
         // Money comes in with everyone, and none ever goes out.
@@ -43,7 +52,7 @@ export class Example {
         arena.enter(seat, ARENA);
       } else if (this.#time >= this.#looks[seat]!) {
         const temper = tempers[seat % tempers.length]!;
-        this.#wishes[seat] = think(seat, { ...arena, side: ARENA, safe: arena.safe() }, this.#wishes[seat]!, temper);
+        this.#wishes[seat] = think(seat, { ...arena, side: ARENA, safe: arena.safe() }, this.#wishes[seat]!, temper, () => arena.roll(1000) / 1000);
         this.#looks[seat] = this.#time + temper.looks;
       }
     }

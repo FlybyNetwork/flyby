@@ -4,6 +4,7 @@ import { setImmediate as turn } from "node:timers/promises";
 import * as real from "./game.ts";
 import type { Held, Kept } from "./life.ts";
 import { STAKE, STILL, type Wish } from "./rules.ts";
+import type { Scene } from "./sight.ts";
 
 let focused: Part | undefined;
 /** As much of an element as the page asks of one. */
@@ -22,14 +23,20 @@ class Part {
   focus() {
     focused = this;
   }
-  append() {}
-  replaceChildren() {}
+  children: unknown[] = [];
+  append(...all: unknown[]) {
+    this.children.push(...all);
+  }
+  replaceChildren(...all: unknown[]) {
+    this.children = all;
+  }
   getBoundingClientRect = () => ({ width: 300, right: 340, top: 200 });
 }
 const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const hears = new Map<string, (e: object) => void>();
 let beat = () => {}, draw = () => {};
+const calm = { matches: false };
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
 const page = { hidden: false, getElementById: part, querySelector: () => null, createElement: () => new Part() };
 Object.assign(globalThis, {
@@ -38,7 +45,8 @@ Object.assign(globalThis, {
   addEventListener: (name: string, does: (e: object) => void) => void hears.set(name, does), requestAnimationFrame: (work: () => void) => ((draw = work), 0), innerWidth: 1440, innerHeight: 900,
   // By hand, and what other parts do now and then not at all.
   setInterval: (work: () => void, ms: number) => void (ms === 2000 && (beat = work)),
-  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: [] }) }),
+  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: ["robot"] }) }),
+  matchMedia: () => calm,
 });
 
 const [ME, BOB] = ["me", "bob"];
@@ -46,8 +54,9 @@ const [ME, BOB] = ["me", "bob"];
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
 let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
+let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
-mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: class extends real.Game {
+mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
     on = watcher;
@@ -74,6 +83,7 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   };
   steer = async ({ seat, life }: Held, call: number, wish: Wish) => { calls.push(`${seat}/${life} ${call} ${wish.splits} ${wish.leaves}`); };
 } } });
+let drawn!: Scene;
 let isHeld = false, isElsewhere = false, answers: Promise<void> | undefined;
 mock.module("../../alone.ts", { namedExports: { Alone: class {
   hold = async () => (await answers, isElsewhere ? false : (isHeld = true));
@@ -81,7 +91,7 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
 } } });
 let signedIn!: { stays(): string | undefined };
 mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
-mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw() {} } } });
+mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
 let moved!: (now: object) => void, reloads = 0;
@@ -89,7 +99,7 @@ Object.assign(globalThis, { location: { reload: () => void reloads++ } });
 let heard!: (isOpen: boolean) => void;
 mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => void (heard = to) } });
 mock.module("../../moved.ts", { namedExports: { whenMoved: (_: string, to: typeof moved) => void (moved = to) } });
-mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: () => new Part() } });
+mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: (name: string) => Object.assign(new Part(), { player: name }) } });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: {} }) } });
 
@@ -337,6 +347,42 @@ test("a hidden page still says that its player is there", async () => {
   page.hidden = true;
   on.step!(frame);
   assert.equal(calls.length, 1);
+});
+
+test("the table leaves our bots out, and its names can still change when they are known", async () => {
+  standing = [{ name: "robot", worth: 5 * STAKE }, { name: BOB, worth: 2 * STAKE }, { name: ME, worth: STAKE }];
+  on.round!({ ...game.round, isOver: true });
+  await settled();
+  const rows = part("standings").children as Part[];
+  assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
+  assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
+  assert.equal(part("best").hidden, false);
+});
+
+test("while nobody is in, the page says that what it shows is an example", async () => {
+  await reconnect([]);
+  draw();
+  assert.equal(part("nobody").hidden, false);
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  draw();
+  assert.equal(part("nobody").hidden, true);
+  await reconnect([]);
+});
+
+test("for whoever wants no motion the example stands still", async () => {
+  const at = () => JSON.stringify(drawn.pieces);
+  const later = () => new Promise((done) => setTimeout(done, 120));
+  draw();
+  const before = at();
+  await later();
+  draw();
+  assert.notEqual(at(), before);
+  calm.matches = true;
+  const still = at();
+  await later();
+  draw();
+  assert.equal(at(), still);
+  calm.matches = false;
 });
 
 test("a new arena waits until its player is out, and has what the old one owes", async () => {
