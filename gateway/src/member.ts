@@ -76,6 +76,8 @@ type OurName = (typeof OUR_NAMES)[number];
 
 /** The operator, or its engine, did something it could not have done honestly. */
 class Disagreement extends Error {}
+/** It may be another version of ours, which only a person can tell. */
+class OtherCode extends Disagreement {}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
 /** Our own engine did not do its part, so it has to begin again. */
@@ -131,6 +133,8 @@ export async function startMember(options: MemberOptions) {
   let why: string | undefined;
   /** Our engine has made a block since it started. */
   let ran = false;
+  /** The last block it ran and compared, and when the session says it was made. */
+  let at: { block: number; time: number } | undefined;
   const sessionFile = join(dir, "session.json");
   let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
   let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
@@ -198,7 +202,7 @@ export async function startMember(options: MemberOptions) {
     if (!session.code) {
       // Another hub could pay out whatever its maker likes, with our signature or without.
       if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
-        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`);
+        throw new OtherCode(`${session.hub} on Stellar is not our flyby_hub`);
       }
       const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
@@ -273,6 +277,7 @@ export async function startMember(options: MemberOptions) {
           ran = true;
           height = some.at(-1)!.height;
           await take();
+          at = { block: height, time: Number(BigInt(some.at(-1)!.time) / 1_000_000n) };
         }
       } else {
         await sleep(LOOK_MS, undefined, { signal });
@@ -365,7 +370,7 @@ export async function startMember(options: MemberOptions) {
     if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again.
     seen.spoiled = true;
-    options.report({ kind: "disagrees", why });
+    options.report({ kind: "disagrees", why, isOtherCode: e instanceof OtherCode });
   });
   return {
     url: `http://${options.host}:${options.port}/`,
@@ -376,6 +381,14 @@ export async function startMember(options: MemberOptions) {
     get why() {
       return why;
     },
+    get at() {
+      return at;
+    },
+    get session() {
+      return session;
+    },
+    /** Whether its engine has said all of it yet. Throws if it said something else. */
+    supports: (claim: Claim) => seen.supports(claim),
     stop: async () => {
       stop.abort();
       await done;
@@ -433,7 +446,7 @@ async function checkCode(client: Client, contracts: (readonly [ContractAddress, 
   for (const [address, name] of contracts) {
     const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
     if (!found || text(found) !== ours[name]) {
-      throw new Disagreement(`${toBase58(address)} is not our ${name}`);
+      throw new OtherCode(`${toBase58(address)} is not our ${name}`);
     }
   }
 }
