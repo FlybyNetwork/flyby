@@ -25,8 +25,6 @@ const SAY_MS = 60_000;
 /** After a server refused, as it may be busy, and while it's a ledger behind. */
 const REST_MS = 10_000;
 const LEDGER_MS = 3000;
-/** Between two questions for new blocks, once it has all. */
-const LOOK_MS = 1000;
 
 type Stellar = Pick<rpc.Server, "getEvents" | "getHealth" | "getTransaction">;
 type Hub = Pick<ReturnType<typeof openHub>, "spec" | "options" | "parseEvent">;
@@ -338,7 +336,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   /** Why no block comes, and why Stellar's server shows nothing. */
   let [trouble, busy] = ["", ""];
   const member = await start({
-    session, dir, port, stellar, host: "127.0.0.1", lookMs: LOOK_MS,
+    session, dir, port, stellar, host: "127.0.0.1", isWitness: true,
     report: (event) => {
       const { kind, what, why, doubt } = event as { kind: string; what?: string; why?: string; doubt?: Doubt };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);

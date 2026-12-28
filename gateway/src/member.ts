@@ -33,6 +33,9 @@ import { within } from "./within.ts";
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const LOOK_MS = 50;
+/** The same for a witness, and how long that rests after a server refused as it was asked too often. */
+const WITNESS_LOOK_MS = 1000;
+const WITNESS_REST_MS = 10_000;
 /** Stellar's servers forget events after about a week, and refuse a place in them from before. */
 const KEEP_UP_MS = 60_000;
 /** Blocks run at once. */
@@ -51,8 +54,8 @@ export interface MemberOptions {
   host: string;
   port: number;
   stellar: StellarNetwork;
-  /** How long it waits before it asks for new blocks again, for one that nobody waits for. */
-  lookMs?: number;
+  /** Nobody waits for what it signs. So it asks less often, and asks for a block again before it says that it's a wrong one. */
+  isWitness?: boolean;
   report: (event: object) => void;
   /** It cannot go on, through no fault of the operator. Starting again carries on. */
   onExit: (why: string) => void;
@@ -224,7 +227,7 @@ export async function startMember(options: MemberOptions) {
     }
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
-    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report);
+    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
     following = { hub, stellar, session };
@@ -295,14 +298,14 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          await runAgain(client, node!.url, some, tip);
+          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => (await after(height - 1))[0] : undefined);
           ran = true;
           height = some.at(-1)!.height;
           await take();
           at = { block: height, time: millis(some.at(-1)!.time) };
         }
       } else {
-        await sleep(options.lookMs ?? LOOK_MS, undefined, { signal });
+        await sleep(options.isWitness ? WITNESS_LOOK_MS : LOOK_MS, undefined, { signal });
         coming = after(height);
       }
     }
@@ -444,8 +447,9 @@ export function checkOrder(blocks: Block[], height: number, time = 0) {
 /** Why an engine does not take a call that says something about the call. All else is our engine's own trouble. */
 const LASTING = new Set(["invalidParams", "transactionInvalid", "transactionRejected"]);
 
-/** Runs the calls of the blocks past `tip`, and compares what came of all of them. */
-export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0) {
+/** Runs the calls of the blocks past `tip`, and compares what came of all of them. With `again`, which asks for a block
+ * once more, one that comes differently then is not held against the operator. */
+export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0, again?: (height: number) => Promise<Block | undefined>) {
   const answers = await askAll(url, blocks.filter((block) => block.height > tip).flatMap((block) => [
     ...block.calls.map((signedTransaction) => ["sendTransaction", { signedTransaction }] as [string, object]),
     ["dev_produceBlock", { blockTimepoint: block.time }] as [string, object],
@@ -461,6 +465,10 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
       const why = failed ? ` (${failed.message})` : "";
       if (head.txsHash !== block.txsHash) throw new Disagreement(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled");
+      const same = ({ time, txsHash, eventsHash, calls }: Partial<Block> = {}) => digest([time, txsHash, eventsHash, calls]);
+      if (again && same(await again(block.height)) !== same(block)) {
+        throw new Disagreement(`Block ${block.height} comes out differently, and the session gave another one when it was asked again`, "garbled");
+      }
       throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine");
     }
   }
@@ -570,16 +578,18 @@ export class Arrivals {
   readonly #operator: number;
   readonly #stellar: rpc.Server;
   readonly #report: (event: object) => void;
+  readonly #restMs: number;
   #reading?: Promise<boolean>;
   /** What the blocks take in and Stellar does not show, as long as that holds them up. */
   missing?: bigint;
 
-  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void) {
+  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000) {
     this.#seen = seen;
     this.#hub = hub;
     this.#operator = operator;
     this.#stellar = stellar;
     this.#report = report;
+    this.#restMs = restMs;
   }
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
@@ -596,7 +606,7 @@ export class Arrivals {
       const more = await this.#read().catch((e) => void (why = e instanceof Error ? e.message : String(e.message ?? e)));
       if (!more) {
         if (tries % 60 === 10) this.#report({ kind: "retrying", what: `arrival ${arrival}`, why });
-        await sleep(/\b429\b/.test(why) ? 10_000 : 1000, undefined, { signal });
+        await sleep(/\b429\b/.test(why) ? this.#restMs : 1000, undefined, { signal });
       }
       signal.throwIfAborted();
     }

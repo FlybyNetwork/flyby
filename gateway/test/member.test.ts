@@ -111,11 +111,21 @@ test("a call our own engine had no room for is not held against the operator", a
   t.after(() => void engine.close());
   const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
-  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1);
+  let again: (() => Promise<typeof block | undefined>) | undefined;
+  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1, again);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
   for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
   block.txsHash = "other";
   await assert.rejects(run, { message: /comes out differently: its calls make something else/, doubt: "engine" });
+  // Asked for once more, it's the operator's word only if it comes the same.
+  again = async () => ({ ...block, storageHash: "d" });
+  await assert.rejects(run, { message: /its calls make something else/, doubt: "engine" });
+  for (const change of [{ eventsHash: "other" }, { time: "2" }, { calls: [] }]) {
+    again = async () => ({ ...block, ...change });
+    await assert.rejects(run, { message: /Block 2 .* gave another one when it was asked again/, doubt: "garbled" });
+  }
+  again = async () => undefined;
+  await assert.rejects(run, { doubt: "garbled" });
 });
 
 test("blocks that skip one or go back in time are named", () => {
@@ -126,7 +136,7 @@ test("blocks that skip one or go back in time are named", () => {
   assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
 });
 
-test("a Stellar server that refuses as it's asked too often isn't asked again at once", async (t) => {
+test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-often-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   let asked = 0;
@@ -135,9 +145,12 @@ test("a Stellar server that refuses as it's asked too often isn't asked again at
     throw new Error("Request failed with status code 429");
   } };
   const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
-  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
-  await assert.rejects(arrivals.find(1n, AbortSignal.timeout(2500)));
+  const seen = new Seen(join(root, "seen.db"));
+  const find = (restMs?: number) => assert.rejects(new Arrivals(seen, hub as never, 1, stellar as never, () => {}, restMs).find(1n, AbortSignal.timeout(1500)));
+  await find(10_000);
   assert.equal(asked, 1);
+  await find();
+  assert.equal(asked, 3);
 });
 
 test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {

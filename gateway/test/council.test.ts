@@ -240,6 +240,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
     t.diagnostic(`${Object.keys(lie)}: ${text.slice(0, 160)}`);
   }
   altered = {};
+  let came = 0;
   const second = (change: (b: Block) => Partial<Block>) => (blocks: Block[]) => blocks.map((b) => (b.height === 2 ? { ...b, ...change(b) } : b));
   // What can't be run as it came may be the line's fault. What can, and makes something else, is not.
   for (const [lie, code, why] of [
@@ -247,6 +248,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
     [(blocks: Block[]) => blocks.filter((b) => b.height !== 40), ENDS.unchecked, /Block 40 is missing/],
     [(blocks: Block[]) => blocks.map((b) => (b.calls.length ? { ...b, calls: [] } : b)), ENDS.unchecked, /Block \d+ comes out differently: the calls .* are not the ones in its own hash/],
     [second((b) => ({ eventsHash: b.storageHash })), ENDS.differs, /Block 2 comes out differently: its calls make something else/],
+    [second((b) => (came++ ? {} : { eventsHash: b.storageHash })), ENDS.unchecked, /Block 2 .* gave another one when it was asked again/],
   ] as const) {
     tamper = lie;
     const is = await witnessed("altered/", rightTo);
