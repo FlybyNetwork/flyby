@@ -8,8 +8,9 @@ import { closes } from "./table.ts";
 const contract = (n: number) => StrKey.encodeContract(new Uint8Array(32).fill(n) as never);
 const HOME = contract(4);
 const flyby = { status: { hub: contract(3), operator: 7, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } } } as never;
-const u32s = (last?: { numbers: number[] }) => last && { ...last, numbers: last.numbers.map((n) => nativeToScVal(n, { type: "u32" })) };
-const table = (last?: { numbers: number[] }, retval = nativeToScVal(u32s(last))) => ({ last: async () => ({ simulationData: { result: { retval } }, simulation: { latestLedger: 1000 } }) }) as never;
+type Last = { numbers: number[]; [more: string]: unknown };
+const u32s = (last?: Last) => last && { ...last, numbers: last.numbers.map((n) => nativeToScVal(n, { type: "u32" })) };
+const table = (last?: Last, retval = nativeToScVal(u32s(last))) => ({ last: async () => ({ simulationData: { result: { retval } }, simulation: { latestLedger: 1000 } }) }) as never;
 const commit = (ledger: number, txHash: string) => ({ ledger, txHash, ledgerClosedAt: "2026-12-27T20:00:00Z" });
 
 test("it tells the numbers with the ledger they were seen in, and the newest commit of this table alone", async () => {
