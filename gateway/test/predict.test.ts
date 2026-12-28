@@ -1,5 +1,5 @@
 // Up or down on real chains: a round with bets on both sides, what it pays, and the record that its contract on Stellar answers with.
-// Needs a local Stellar network; see NETWORKS.local in the SDK. It takes two minutes, as a round does.
+// Needs a local Stellar network; see NETWORKS.local in the SDK. It takes about a minute, half of it for two rounds.
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -77,7 +77,7 @@ test("a round pays the side that was right, and a contract on Stellar can read h
 
   await until("the market", async () => (await whole(() => market.view({ ...at, args: undefined }))).value);
   // Enough of a round for both.
-  await until("a new round", async () => Date.now() % ROUND_MS < ROUND_MS / 2);
+  await until("a new round", async () => Date.now() % ROUND_MS < ROUND_MS / 4);
   const round = BigInt(Math.floor(Date.now() / ROUND_MS));
   const spent: Record<string, bigint> = {};
   const has = [await held(alice.account.address), await held(bob.account.address)];
