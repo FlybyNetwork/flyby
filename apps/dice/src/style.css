@@ -42,10 +42,11 @@ button {
 }
 button:hover { border-color: var(--soft); }
 .main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
-#bank { min-width: 7rem; color: var(--mine); border-color: var(--mine); }
+#bank { width: 8rem; color: var(--mine); border-color: var(--mine); }
 /* After a while only, or a quick answer makes them flicker. */
 #buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
-#buttons .quiet, nav button { color: var(--soft); border-color: transparent; }
+#home { width: 9.5rem; padding: 0; }
+#buttons #home, nav button { color: var(--soft); border-color: transparent; }
 
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
 .score { margin-left: auto; font-size: 0.8125rem; color: var(--soft); }
@@ -148,7 +149,8 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
 @media (max-width: 48rem), (max-height: 30rem) {
   #buttons { display: grid; grid-template-columns: 1.6fr 1fr; }
   .main { min-width: 0; }
-  #start, #home, #back { grid-column: 1 / -1; }
+  #bank, #home { width: auto; }
+  #home, #back { grid-column: 1 / -1; }
   .odds { width: 11.5rem; }
 }
 @media (max-width: 48rem) {
