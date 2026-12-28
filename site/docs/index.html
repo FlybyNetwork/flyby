@@ -38,7 +38,7 @@
 <li>Every contract is built for Protocol 30, with <code>soroban-sdk</code> 30.</li>
 <li>Our apps make a contract account for a passkey, with Smart Account Kit and OpenZeppelin's account code. Stellar Wallets Kit connects other wallets.</li>
 <li>A commit can <a href="/docs/commits/">call another contract</a> in the same transaction.</li>
-<li>Our <a href="/docs/prices/">price oracle</a> answers through SEP-40. An example contract compares it with Reflector and refuses a price that's old or over 10% off.</li>
+<li>Our <a href="/docs/prices/">price oracle</a> answers through SEP-40. A <a href="/docs/prices/#guard">price guard</a> checks it against Reflector, RedStone and Chainlink.</li>
 </ul>
 </section>
 <section id="what-it-costs">
