@@ -275,13 +275,15 @@ From outside you can't see which engine a session runs. It does hand out its con
 `node evidence/code.mjs https://session.flyby.network` compares that with `contracts/engine`. That's the session's own answer.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
-what it means for a power cut where that matters. A build needs about 6 GB of memory a job and 30 GB of disk, and takes hours
-on a small machine:
+what it means for a power cut where that matters. To build it:
 
 ```sh
-docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
+docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine
 ```
+
+From an empty cache that took 50 minutes on 4 threads of a PC, 3.7 GB of memory and 7.1 GB of disk. Have 8 GB of memory and 10 GB
+of disk free. Two builds on 28 December gave the same three files, byte for byte ([their hashes](evidence/engine-build.txt)).
 
 ## Related work
 
