@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+import * as real from "./game.ts";
+import type { Held, Kept } from "./life.ts";
+import { STAKE, STILL, type Wish } from "./rules.ts";
+
+/** As much of an element as the page asks of one. */
+class Part {
+  textContent = "";
+  hidden = false;
+  disabled = false;
+  ariaBusy = "false";
+  onclick?: (e?: object) => void;
+  classes = new Set<string>();
+  classList = {
+    add: (name: string) => this.classes.add(name),
+    contains: (name: string) => this.classes.has(name),
+    toggle: (name: string, on = !this.classes.has(name)) => void (on ? this.classes.add(name) : this.classes.delete(name)),
+  };
+  focus() {}
+  append() {}
+  replaceChildren() {}
+  getBoundingClientRect = () => ({ width: 300, right: 340, top: 200 });
+}
+const parts = new Map<string, Part>();
+const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
+const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
+Object.assign(globalThis, {
+  document: { getElementById: part, querySelector: () => null, createElement: () => new Part() },
+  localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
+  addEventListener: () => {}, requestAnimationFrame: () => 0, innerWidth: 1440, innerHeight: 900,
+  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: [] }) }),
+});
+
+const [ME, BOB] = ["me", "bob"];
+/** The session. */
+let on: real.Watcher, game: real.Game;
+let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
+let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined;
+const calls: string[] = [];
+mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: class extends real.Game {
+  constructor(watcher: real.Watcher) {
+    super(watcher);
+    on = watcher;
+    game = this;
+  }
+  override follow = () => () => {};
+} } });
+mock.module("./player.ts", { namedExports: { START: 100, Player: class {
+  name = ME;
+  balance = async () => balance;
+  owed = async () => owed;
+  approved = async () => true;
+  keptOf = async () => kept;
+  end = async () => ended;
+  collect = async () => { calls.push("collect"); };
+  enter = async (seat: number) => {
+    calls.push("enter");
+    if (refuse) throw new Error(refuse);
+    sit(seat, 1);
+  };
+  steer = async ({ seat, life }: Held, call: number, wish: Wish) => { calls.push(`${seat}/${life} ${call} ${wish.splits} ${wish.leaves}`); };
+} } });
+let isHeld = false, isElsewhere = false;
+mock.module("../../alone.ts", { namedExports: { Alone: class {
+  hold = async () => (isElsewhere ? false : (isHeld = true));
+  free = () => void (isHeld = false);
+} } });
+let signedIn!: { stays(): string | undefined };
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), onChange() {}, wanted: () => undefined }) } });
+mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} } } });
+mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
+const closing = await import("../../closing.ts");
+mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing() {} } });
+mock.module("../../moved.ts", { namedExports: { whenMoved() {} } });
+mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: () => new Part() } });
+const sdk = await import("@flyby/sdk");
+mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: {} }) } });
+
+const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
+function sit(seat: number, life: number, isIn = false, name = ME) {
+  game.sitters[seat] = { name, life, isIn };
+  on.seats!();
+}
+/** What the news of a new connection says. */
+async function reconnect(sitters: [number, real.Sitter][]) {
+  game.sitters = Array.from({ length: 16 }, (_, n) => sitters.find(([seat]) => seat === n)?.[1]);
+  game.isRead = true;
+  on.seats!();
+  on.connected!();
+  await settled();
+}
+async function press() {
+  part("play").onclick!();
+  await settled();
+}
+const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
+
+await import("./main.ts");
+await settled();
+
+test("whoever was eaten or paid while the page had no connection is told, and can play again", async () => {
+  await reconnect([]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.ok(part("panel").hidden && isHeld);
+  ended = { seat: 0, life: 1, name: ME, why: "left", by: 0, worth: 1.5 * STAKE };
+  await reconnect([]);
+  assert.ok(isOver());
+  assert.deepEqual([part("title").textContent, part("line").textContent], ["+2.50 XLM", "You got out with 7.50 XLM."]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  ended = { seat: 0, life: 1, name: ME, why: "eaten", by: 3, worth: STAKE, eater: BOB };
+  // Somebody else has the seat by now.
+  await reconnect([[0, { name: "cat", life: 2, isIn: true }]]);
+  assert.ok(isOver());
+  assert.equal(part("title").textContent, "bob ate you");
+});
+
+test("a page opened anew in the middle of getting out goes on with it", async () => {
+  calls.length = 0;
+  kept = { life: 7, call: 40, wish: { ...STILL, splits: 2, leaves: true } };
+  await reconnect([[4, { name: ME, life: 7, isIn: true }]]);
+  assert.deepEqual(calls, ["4/7 41 2 true"]);
+  on.out!({ seat: 4, name: ME, why: "left", by: 0, worth: STAKE });
+});
+
+test("a stake that comes back opens the way for the next, and counts until then", async () => {
+  await reconnect([]);
+  await press();
+  assert.equal(part("play").textContent, "You are in the next round");
+  assert.equal(signedIn.stays(), "105 XLM");
+  game.sitters[0] = undefined;
+  on.out!({ seat: 0, name: ME, why: "back", by: 0, worth: STAKE });
+  assert.ok(isOver());
+  assert.equal(part("title").textContent, "Your stake is back");
+});
+
+test("a try that fails leaves the way free for another window", async () => {
+  await reconnect([]);
+  refuse = "NoAnswer";
+  await press();
+  refuse = undefined;
+  assert.ok(isOver());
+});
+
+test("what the page thought was owed is asked again before it is collected", async () => {
+  await reconnect([]);
+  owed = 5n;
+  on.out!({ seat: 0, name: ME, why: "left", by: 0, worth: STAKE });
+  await new Promise((done) => setTimeout(done, 250));
+  calls.length = 0;
+  owed = 0n;
+  await press();
+  assert.deepEqual(calls, ["enter"]);
+});

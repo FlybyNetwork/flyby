@@ -12,7 +12,8 @@ export const RADIUS = 48 * 16;
 export const SPEED = 340 * 16;
 export const NEAR = 60 * 16;
 export const FAR = 2000 * 16;
-export const SAFE_MS = 2000;
+export const SAFE_MS = 20_000;
+const PLACES = 24;
 export const LEAVE_MS = 3000;
 export const SILENT_MS = 12_000;
 export const LUNGE_MS = 450;
@@ -24,7 +25,7 @@ export const FLIGHT_MS = 400;
 export const FLIGHT = 300 * 16;
 export const SHOTS = 40;
 export const VIRUS = 80 * 16;
-export const VIRUSES = 7;
+export const VIRUSES = 10;
 export const MOST_VIRUSES = 14;
 export const HITS = 5;
 export const THROW = 500 * 16;
@@ -236,6 +237,17 @@ export class Arena {
     return best[0];
   }
 
+  #quiet(side: number): Spot {
+    let best: [Spot, number] = [NOWHERE, Number.NEGATIVE_INFINITY];
+    for (let i = 0; i < PLACES; i++) {
+      const at = this.#anywhere(side);
+      let near = 2 ** 31 - 1;
+      for (const p of this.pieces) if (p.worth >= STAKE) near = Math.min(near, root(square(p.at, at)) - 2 * radius(p.worth));
+      if (near > best[1]) best = [at, near];
+    }
+    return best[0];
+  }
+
   #addVirus() {
     this.viruses.push({ at: this.#apart(int((ARENA * 7) / 8)), worth: 0, hits: 0, lunge: NOWHERE, lunges: 0 });
   }
@@ -245,6 +257,11 @@ export class Arena {
     return [...this.pieces, ...this.viruses, ...this.shots, ...this.dots].reduce((sum, one) => sum + one.worth, this.pool);
   }
 
+  /** The seats of those who can neither eat nor be eaten yet. */
+  safe() {
+    return new Set(this.lives.flatMap(({ safe }, n) => (safe ? [n] : [])));
+  }
+
   worths() {
     const worths = Array<number>(SEATS).fill(0);
     for (const p of this.pieces) worths[seatOf(p)]! += p.worth;
@@ -252,7 +269,7 @@ export class Arena {
   }
 
   enter(seat: number, side: number, stake = STAKE) {
-    const at = this.#apart(int((side * 7) / 8));
+    const at = this.#quiet(int((side * 7) / 8));
     this.pool += stake / 5;
     this.lives[seat] = { splits: 0, shots: 0, safe: SAFE_MS };
     this.pieces.push({ id: seat * PIECES, at, worth: stake - stake / 5, lunge: NOWHERE, lunges: 0, apart: 0 });
@@ -274,10 +291,13 @@ export class Arena {
     const middle = middles(this.pieces), targets = middle.map((at, n) => plus(at, wishes[n]!.aim));
     for (let n = 0; n < SEATS; n++) {
       const wish = wishes[n]!, life = this.lives[n]!;
-      if (life.splits < wish.splits) split(this.pieces, n, targets[n]!);
-      if (life.shots < wish.shots) this.shots.push(...shoot(this.pieces, n, targets[n]!, SHOTS - this.shots.length));
+      // One of each in a step, and the next in the next.
+      const splits = Math.min(wish.splits, life.splits + 1), shots = Math.min(wish.shots, life.shots + 1);
+      if (life.splits < splits) split(this.pieces, n, targets[n]!);
+      if (life.shots < shots) this.shots.push(...shoot(this.pieces, n, targets[n]!, SHOTS - this.shots.length));
+      const acts = life.splits < splits || life.shots < shots || wish.leaves;
       const leaving = wish.leaves ? (life.leaving === undefined ? 0 : life.leaving + ms) : undefined;
-      this.lives[n] = { splits: wish.splits, shots: wish.shots, safe: Math.max(0, life.safe - ms), leaving };
+      this.lives[n] = { splits, shots, safe: acts ? 0 : Math.max(0, life.safe - ms), leaving };
     }
     this.pieces = this.pieces.map((p) => gone(p, targets[seatOf(p)]!, ms, side));
     push(this.pieces, side);
@@ -347,7 +367,7 @@ export class Arena {
       const more = PIECES - count(this.pieces, seatOf(piece));
       for (let i = 0; i < more; i++) {
         const [x, y] = ROUND[(int((i * 8) / more) + n) % 8]!, far = LUNGE + r;
-        part(this.pieces, n, int(int(piece.worth / 2) / more), { x: int((x * far) / 1024), y: int((y * far) / 1024) });
+        part(this.pieces, n, int(piece.worth / (more + 1)), { x: int((x * far) / 1024), y: int((y * far) / 1024) });
       }
       this.#drop(virus.at, virus.worth);
     }

@@ -1,9 +1,9 @@
-import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
 import { Alone } from "../../alone.ts";
-import { $ } from "../../buttons.ts";
+import { $, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { silent, whenClosing } from "../../closing.ts";
-import { xlm } from "../../money.ts";
+import { Told, xlm } from "../../money.ts";
 import { whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
 import { patient } from "../../patient.ts";
@@ -11,19 +11,19 @@ import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { Example } from "./example.ts";
-import { best, Game, type Gone } from "./game.ts";
+import { best, Game, gain, type Gone, money } from "./game.ts";
+import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
 import { Player, START } from "./player.ts";
-import { ARENA, BEAT_MS, between, FAR, length, middles, radius, SEATS, SHUT_MS, side, type Spot, STAKE, STILL, type Wish } from "./rules.ts";
+import { ARENA, BEAT_MS, between, FAR, length, middles, radius, SAFE_MS, SEATS, SHUT_MS, side, type Spot, STAKE, STILL, type Wish } from "./rules.ts";
 import { type Shown, Sight } from "./sight.ts";
 import { startSounds } from "./sounds.ts";
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 /** Between two calls that say where one steers, and at most between two that say that one is still there. */
 const PACE_MS = 50;
 const PULSE_MS = 1000;
-/** Calls are numbered by the time, so that a page opened anew goes on where the last one stopped. */
-const EPOCH = Date.UTC(2026, 0, 1);
+const SHOOT_MS = 60;
 
 type Contracts = { hub: string; operator: number; app: string; home: string; bots: string[] };
 const panel = $("panel"), canvas = $<HTMLCanvasElement>("arena"), start = $<HTMLButtonElement>("play");
@@ -35,7 +35,6 @@ const joined = new Promise<{ flyby: Flyby; contracts: Contracts }>((done) => (he
 let me: Player | undefined, balance = 0n, owed = 0n;
 let bots: string[] = [];
 
-const money = (worth: number) => (worth / Number(TOKEN)).toFixed(2);
 const signIn = startSignIn({
   app: "engulf", name: "Engulf", line: `You get ${START} test XLM to play with.`,
   arrival: async () => {
@@ -44,7 +43,10 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  stays: () => (balance + owed + BigInt(seat() < 0 ? 0 : worthOf(seat())) ? `${xlm(balance + owed + BigInt(seat() < 0 ? 0 : worthOf(seat())))} XLM` : undefined),
+  stays: () => {
+    const all = balance + owed + BigInt(game.worthOf(seat()));
+    return all ? `${xlm(all)} XLM` : undefined;
+  },
 });
 
 /** Only what has changed: most of this is asked for in every frame. */
@@ -61,23 +63,23 @@ const game = new Game({
   step: (frame) => sight.step(frame, game.now() - performance.now()),
   connected: () => {
     sight.reset(game.dots);
-    if (seat() < 0) sight.begin(undefined);
+    if (life.isGone(game.sitters)) void missed();
     show();
   },
   seats: () => show(),
   out: (out) => left(out),
   round: (round, winner) => {
-    if (!round.isOver) return isPlaying && play("in");
+    if (!round.isOver) return isPlaying() && play("in");
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
     else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
   },
 });
 const seat = () => game.seatOf(me?.name);
-const worthOf = (of: number) => [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => (Math.floor(p.id / 8) === of ? sum + p.worth : sum), 0);
 
+const life = new Life();
 /** Whether the player has a cell in the arena, as far as the page knows. */
-let isPlaying = false;
+const isPlaying = () => !!life.held;
 let isEntering = false, isAlone = false, isElsewhere = false;
 const alone = new Alone("engulf");
 let taking: Promise<boolean> | undefined;
@@ -94,49 +96,80 @@ function take() {
 }
 let result: { title: string; line: string; isWon?: boolean } | undefined;
 
-// What the player wants, and what of it was sent.
-let wish: Wish = STILL, sent: Wish = STILL, call = 0, sentAt = 0, isDue = false;
-const number = () => Math.max(call + 1, Math.floor((Date.now() - EPOCH) / 50));
+let isBeginning = false;
+/** Goes on with the player's cell where it stands: this page may have been opened, or have got its turn, in the middle of a life. */
+async function begin(of: number) {
+  isBeginning = true;
+  const held = { seat: of, life: game.sitters[of]!.life };
+  const goes = await life.take(held, me!.keptOf).catch((e) => void console.warn("The seat was not read:", e));
+  if (!goes) return void setTimeout(() => { isBeginning = false; show(); }, 300);
+  isBeginning = false;
+  // It may have ended while it was read.
+  if (life.isGone(game.sitters)) return void missed();
+  most = 0;
+  result = undefined;
+  sight.begin(of, life.call, life.wish);
+  painter.cut();
+  play("in");
+  canvas.focus({ preventScroll: true });
+  want({}, true);
+  show();
+  if (hasSeen("peace") || !game.frames.at(-1)?.players.get(of)?.safe) return;
+  notice(`For ${SAFE_MS / 1000} seconds nobody can eat you, and you can't eat them. Splitting or shooting ends that.`, 6000);
+  seen("peace");
+}
 
+/** When the wish was last sent. */
+let sentAt = 0, isDue = false;
 function want(change: Partial<Wish>, isUrgent = false) {
-  wish = { ...wish, ...change };
-  if (!isPlaying || !me) return;
+  life.wish = { ...life.wish, ...change };
+  if (!isPlaying()) return;
   const now = performance.now();
-  sight.wish(call + 1, wish, now);
+  sight.wish(life.call + 1, life.wish, now);
   if (isUrgent || now - sentAt >= PACE_MS) send(now);
   else isDue = true;
 }
 function send(now: number) {
-  const of = seat();
-  if (of < 0 || !me) return;
-  // As the page showed it since the press, under the number that it is sent with.
-  sight.renumber(call + 1, (call = number()), now);
+  if (!life.held || !me) return;
+  sight.wish(++life.call, life.wish, now);
   sentAt = now;
-  sent = wish;
   isDue = false;
-  me.steer(of, call, wish).catch((e) => refusal(e) || console.warn("A call was lost:", e));
+  me.steer(life.held, life.call, life.wish).catch((e) => refusal(e) || console.warn("A call was lost:", e));
 }
 function pulse(now: number) {
-  if (!isPlaying) return;
+  if (!isPlaying()) return;
   if ((isDue && now - sentAt >= PACE_MS) || now - sentAt > PULSE_MS) send(now);
 }
 /** Whether the pointer has moved by enough to say so. */
 const turns = (a: Spot, b: Spot) => length(between(a, b)) > 24 + 0.02 * length(a);
 
-const USED = "engulf-used-";
-/** With a keyboard, a key is shown until it was used once. */
-function used(key: "split" | "shoot") {
-  $(key).classList.add("used");
+function hasSeen(what: string) {
+  return localStorage.getItem(`engulf-used-${what}`) !== null;
+}
+function seen(what: string) {
   try {
-    localStorage.setItem(USED + key, "yes");
+    localStorage.setItem(`engulf-used-${what}`, "yes");
   } catch {
     // Then it is shown again next time.
   }
 }
-for (const key of ["split", "shoot"] as const) $(key).classList.toggle("used", localStorage.getItem(USED + key) !== null);
-const split = () => isPlaying && (want({ splits: number() }, true), play("split"), used("split"));
-const shoot = () => isPlaying && (want({ shots: number() }, true), play("shoot"), used("shoot"));
-const leave = () => isPlaying && want({ leaves: !wish.leaves }, true);
+/** With a keyboard, a key is shown until it was used once. */
+function used(key: "split" | "shoot") {
+  $(key).classList.add("used");
+  seen(key);
+}
+for (const key of ["split", "shoot"] as const) $(key).classList.toggle("used", hasSeen(key));
+const split = () => isPlaying() && (want({ splits: life.wish.splits + 1 }, true), play("split"), used("split"));
+let shotAt = 0;
+function shoot() {
+  // A held key repeats faster than the arena steps, and what is left over would go on after it.
+  if (!isPlaying() || performance.now() - shotAt < SHOOT_MS) return;
+  shotAt = performance.now();
+  want({ shots: life.wish.shots + 1 }, true);
+  play("shoot");
+  used("shoot");
+}
+const leave = () => isPlaying() && want({ leaves: !life.wish.leaves }, true);
 
 // Steering: where a mouse is, how far a finger has gone from where it came down, or the arrow keys.
 let pointer: Spot | undefined, touch: { id: number; from: Spot; to: Spot } | undefined;
@@ -152,7 +185,7 @@ function steer() {
   if (!aim) return;
   const far = length(aim), part = Math.min(1, FAR / Math.max(1, far));
   aim = { x: Math.round(aim.x * part), y: Math.round(aim.y * part) };
-  if (turns(wish.aim, aim)) want({ aim });
+  if (turns(life.wish.aim, aim)) want({ aim });
 }
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse") pointer = { x: e.clientX, y: e.clientY };
@@ -168,7 +201,7 @@ canvas.onpointerdown = (e) => {
 for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, (e) => { if (touch?.id === e.pointerId) touch = undefined; });
 canvas.oncontextmenu = (e) => e.preventDefault();
 addEventListener("keydown", (e) => {
-  if (!isPlaying || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
+  if (!isPlaying() || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
   const does = { " ": split, w: shoot, c: leave }[e.key.toLowerCase()];
   if (!does && !(e.key in ARROWS)) return;
   e.preventDefault();
@@ -188,28 +221,48 @@ for (const [id, does] of [["split", split], ["shoot", shoot], ["leave", leave]] 
   $(id).onclick = (e) => { if (!e.detail) does(); };
 }
 
-function left({ name, why, by, worth }: Gone) {
-  const eater = game.sitters[by]?.name;
+/** The life ended while the page had no connection, as in a locked phone. */
+async function missed() {
+  const held = life.held;
+  const end = await me!.end().catch((e) => void console.warn("How it ended was not read:", e));
+  // Its news may have come after all.
+  if (!held || life.held !== held) return;
+  if (end?.life === held.life && end.seat === held.seat) return left(end, end.eater);
+  stop();
+  result = { title: "Your cell is gone", line: "The page had no connection when it happened. What you got out with is in your balance." };
+  void purse();
+}
+function stop() {
+  isAlone = false;
+  life.end();
+  sight.end();
+  alone.free();
+}
+
+function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
   if (name !== me?.name) {
-    if (why === "eaten" && isPlaying && eater === me?.name) {
+    if (why === "eaten" && isPlaying() && eater === me?.name) {
       play("ate", { size: worth / STAKE });
       if (followed) painter.wave(followed, radius(STAKE), 3 * radius(STAKE), { text: `+${money(worth)}`, isHot: true });
       notice(`You ate ${nameOf(name)}`, 1800);
     }
     return;
   }
-  isPlaying = isAlone = false;
-  alone.free();
+  stop();
+  // The payment comes a step or a few later.
+  for (const ms of [200, 600, 1500, 4000]) setTimeout(() => void purse(), ms);
+  if (why === "back") {
+    result = { title: "Your stake is back", line: `You got your ${money(worth)} XLM back, as your round hadn't begun.` };
+    return show();
+  }
   // It is taken off the ground, or taken over.
   if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
-  const gain = worth - STAKE, change = `${gain < 0 ? "−" : "+"}${money(Math.abs(gain))}`;
+  const more = gain(worth), change = `${more < 0 ? "−" : "+"}${money(Math.abs(more))}`;
   result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"} ate you`, line: "You had your stake in it." }
-    : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: gain > 0 };
+    : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: more > 0 };
   if (why === "eaten") result.line = `Your cell was worth ${money(most)} XLM at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
   play(why === "eaten" ? "eaten" : why === "left" ? "out" : "over");
-  // The payment comes a step or a few later.
-  for (const ms of [200, 600, 1500, 4000]) setTimeout(() => void purse(), ms);
   show();
 }
 
@@ -222,19 +275,9 @@ async function purse() {
 function show() {
   const of = seat(), isSeated = of >= 0, isIn = isSeated && !!game.sitters[of]?.isIn;
   if (isIn && !isAlone) void take();
-  if (isIn && !isPlaying && isAlone) {
-    isPlaying = true;
-    most = 0;
-    result = undefined;
-    wish = { ...STILL, aim: wish.aim };
-    sight.begin(of);
-    painter.cut();
-    play("in");
-    canvas.focus({ preventScroll: true });
-    want({}, true);
-  }
-  $("panel").hidden = isPlaying;
-  $("hand").hidden = $("map").hidden = !isPlaying;
+  if (isIn && !isPlaying() && isAlone && !isBeginning) void begin(of);
+  $("panel").hidden = isPlaying();
+  $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
   put("title", result?.title ?? "Eat, grow, cash out");
   put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
@@ -252,6 +295,11 @@ function why(text = "", isBad = false) {
   $("why").classList.toggle("bad", isBad);
 }
 
+const REFUSED = {
+  SeatTaken: "Others took the free places first. Try again.",
+  AlreadyIn: "You are in already, maybe from another window.",
+  WrongRoom: "The arena is closed right now, so nothing was sent.",
+};
 async function enter() {
   if (isEntering || !me) return;
   try {
@@ -265,7 +313,9 @@ async function enter() {
   start.ariaBusy = "true";
   why();
   try {
-    if (!(await take())) throw new Error("You are playing in another window");
+    if (!(await take())) throw new Told("You are playing in another window.");
+    // What it knows may be old, right after a round.
+    await purse();
     if (owed) await me.collect();
     if (balance < BigInt(STAKE) || !(await me.approved())) {
       put("play", "Getting your test XLM");
@@ -274,9 +324,10 @@ async function enter() {
       await purse();
     }
     put("play", "Entering");
+    life.isNew = true;
     for (let tries = 0; seat() < 0; tries++) {
       const free = game.sitters.flatMap((s, i) => (s ? [] : [i]));
-      if (!free.length) throw new Error(`All ${SEATS} places are taken. Try again in a moment`);
+      if (!free.length) throw new Told(`All ${SEATS} places are taken. Try again in a moment.`);
       try {
         await me.enter(free[tries % free.length]!);
         break;
@@ -286,8 +337,9 @@ async function enter() {
     }
     void purse();
   } catch (e) {
-    console.warn(e);
-    why(`${(e as Error).message}.`.replace(/\.\.$/, "."), true);
+    why(whyNot(e, REFUSED), true);
+    // Another window may try.
+    if (seat() < 0) stop();
   } finally {
     isEntering = false;
     start.ariaBusy = "false";
@@ -306,8 +358,7 @@ $("home").onclick = async () => {
     notice(`Cashing out to ${brief(who.address)}`, 0);
     notice(await cashOut(me!, flyby, purse), 15_000);
   } catch (e) {
-    console.warn(e);
-    if (!(e instanceof NotSignedIn)) notice(`${(e as Error).message}.`, 6000);
+    if (!(e instanceof NotSignedIn)) notice(whyNot(e), 6000);
   } finally {
     button.disabled = false;
   }
@@ -326,7 +377,7 @@ let ranked = "", rankedAt = 0;
 function ranking(now: number) {
   if (now - rankedAt < 500) return;
   rankedAt = now;
-  const all = isExample ? [] : game.sitters.flatMap((s, n) => (s?.isIn ? [{ n, name: s.name, worth: worthOf(n) }] : [])).sort((a, b) => b.worth - a.worth);
+  const all = isExample ? [] : game.sitters.flatMap((s, n) => (s?.isIn ? [{ n, name: s.name, worth: game.worthOf(n) }] : [])).sort((a, b) => b.worth - a.worth);
   const top = all.filter(({ name }, i) => i < 5 || name === me?.name);
   const text = JSON.stringify(top);
   if (text === ranked) return;
@@ -370,7 +421,7 @@ function frame() {
   drawnAt = now;
   pulse(now);
   if (quietAt && now > quietAt) notice("", 0);
-  isExample = !isPlaying && !game.sitters.some(Boolean);
+  isExample = !isPlaying() && !game.sitters.some(Boolean);
   let scene, reach = ARENA;
   if (isExample) {
     example ??= new Example();
@@ -386,14 +437,14 @@ function frame() {
     reach = game.round.isOver ? ARENA : side(game.round.ends - game.now());
     scene = sight.scene(now, game.now() - now, game.late, reach);
   }
-  const hot = isPlaying ? seat() : watch(scene.pieces, now);
+  const hot = isPlaying() ? seat() : watch(scene.pieces, now);
   if (hot !== undefined && scene.pieces.some((p) => p.seat === hot)) {
     const own = scene.pieces.filter((p) => p.seat === hot), at = middleOf(own, hot);
     const wide = Math.max(Math.sqrt(own.reduce((sum, p) => sum + p.radius ** 2, 0)), ...own.map((p) => (length(between(at, p.at)) + p.radius) * 0.7));
-    if (isPlaying) followed = at;
+    if (isPlaying()) followed = at;
     else followed = followed ? { x: followed.x + (at.x - followed.x) * (1 - Math.exp(-passed / 500)), y: followed.y + (at.y - followed.y) * (1 - Math.exp(-passed / 500)) } : at;
-    painter.look(followed, isPlaying ? wide : wide * 2.2, now);
-    if (isPlaying) {
+    painter.look(followed, isPlaying() ? wide : wide * 2.2, now);
+    if (isPlaying()) {
       const worth = own.reduce((sum, p) => sum + p.worth, 0);
       most = Math.max(most, worth);
       shownWorth += (worth - shownWorth) * (1 - Math.exp(-passed / 90));
@@ -403,15 +454,15 @@ function frame() {
     }
   } else if (!followed) painter.look({ x: 0, y: 0 }, radius(STAKE), now);
   const leaving = game.frames.at(-1)?.players.get(hot ?? -1)?.leaving;
-  $("leave").classList.toggle("on", wish.leaves);
-  put("leaves", isPlaying && wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Cash out");
+  $("leave").classList.toggle("on", life.wish.leaves);
+  put("leaves", isPlaying() && life.wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Cash out");
   // Beside the panel, or above it.
-  const box = isPlaying ? undefined : panel.getBoundingClientRect();
+  const box = isPlaying() ? undefined : panel.getBoundingClientRect();
   painter.middle = !box ? { x: 0, y: 0 } : box.width > innerWidth * 0.7 ? { x: 0, y: (box.top - innerHeight) / 2 } : { x: box.right / 2, y: 0 };
   // Green is this player, so who is only watched is not.
-  const mine = isPlaying || isExample ? hot : undefined;
+  const mine = isPlaying() || isExample ? hot : undefined;
   painter.draw(scene, { hot: mine, side: reach, touch, worth: (p) => money(p.worth) });
-  if (isPlaying) map.draw(scene.pieces, scene.viruses, reach, mine);
+  if (isPlaying()) map.draw(scene.pieces, scene.viruses, reach, mine);
   clock();
   ranking(now);
 }
@@ -424,7 +475,7 @@ function clock() {
   put("left", !isRunning || isQuiet ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
   put("phase", trouble || (!game.isRead ? "Connecting" : isQuiet ? "No connection. Trying again" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);
-  if (!isPlaying && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
+  if (!isPlaying() && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
   else if ($("why").textContent!.startsWith("This round") && (round.isOver || left > SHUT_MS)) why();
 }
 

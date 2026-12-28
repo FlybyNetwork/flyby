@@ -3,9 +3,10 @@
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { decodeEvent, Engulf } from "./engulf.ts";
-import { type Dot, DOTS, type Piece, SEATS, type Spot, type Wish } from "./rules.ts";
+import type { Held, Kept } from "./life.ts";
+import { type Dot, DOTS, type Piece, seatOf, SEATS, type Spot, STAKE, type Wish } from "./rules.ts";
 
-const { collect, enter, ground, owedTo: owed, round, sitters, standings, steer } = Engulf.v0_1;
+const { collect, endOf: ended, enter, ground, owedTo: owed, round, seatOf: kept, sitters, standings, steer } = Engulf.v0_1;
 type Event = NonNullable<ReturnType<typeof decodeEvent>>;
 
 /** A piece as a step tells it. `worth` is exact to a hundred of the smallest unit, as a radius is. */
@@ -34,7 +35,7 @@ export function unpack(time: number, bytes: Uint8Array): Frame {
   const worth = () => view.getUint32((at += 4) - 4) * 100;
   const list = <T>(read: () => T) => Array.from({ length: byte() }, read);
   const players = new Map(list(() => {
-    const [seat, call, safe, leaving] = [byte(), byte(), byte() * 20, byte()];
+    const [seat, call, safe, leaving] = [byte(), byte(), byte() * 100, byte()];
     return [seat, { call, safe, leaving: leaving === 255 ? undefined : leaving * 20 }] as const;
   }));
   const pieces = new Map(list(() => {
@@ -52,9 +53,16 @@ export interface Sitter { name: string; life: number; isIn: boolean }
 export interface Round { number: number; ends: number; isOver: boolean }
 /** The standings count in hundredths of an XLM. */
 const CENT = 100_000;
-export interface Gone { seat: number; name: string; why: "eaten" | "left" | "over"; by: number; worth: number }
+/** An amount for people, rounded down as `xlm` does, but always as wide and quick enough for every cell in every frame. */
+export const money = (worth: number) => (Math.floor(worth / CENT) / 100).toFixed(2);
+/** What a life brought, to the hundredths that `money` shows. */
+export const gain = (worth: number) => (Math.floor(worth / CENT) - STAKE / CENT) * CENT;
 
-type Held = { event: Event; block: number }[];
+const WHYS = ["eaten", "left", "over", "back"] as const;
+/** `back` is a stake that had waited for a round and was returned. */
+export interface Gone { seat: number; name: string; why: (typeof WHYS)[number]; by: number; worth: number }
+
+type Early = { event: Event; block: number }[];
 export interface Watcher {
   step?(frame: Frame): void;
   out?(out: Gone): void;
@@ -76,7 +84,7 @@ export class Game {
   late = 0;
   #ahead = Number.NEGATIVE_INFINITY;
   #heard = performance.now();
-  #held?: Held;
+  #held?: Early;
   #parts: Uint8Array[] = [];
   readonly #on: Watcher;
 
@@ -98,13 +106,20 @@ export class Game {
     return this.sitters.findIndex((one) => one && one.name === name);
   }
 
+  /** What is in a seat: what its cell is worth, or the stake while it waits. */
+  worthOf(seat: number) {
+    const sitter = this.sitters[seat];
+    if (!sitter?.isIn) return sitter ? STAKE : 0;
+    return [...(this.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => (seatOf(p) === seat ? sum + p.worth : sum), 0);
+  }
+
   follow(flyby: Flyby, app: ContractAddress) {
     const at = { client: flyby.client, address: app };
     return flyby.follow({
       contracts: [app],
       heard: () => void (this.#heard = performance.now()),
       connected: async () => {
-        const held: Held = (this.#held = []);
+        const held: Early = (this.#held = []);
         const halves = await Promise.all([0n, 1n].map((half) => ground.view({ ...at, args: { half } })));
         const [who, now] = [await sitters.view({ ...at, args: undefined }), await round.view({ ...at, args: undefined })];
         // A newer connection reads for itself.
@@ -152,9 +167,8 @@ export class Game {
       this.#on.seats?.();
     } else if (event.name === "OutEvent") {
       const { out, player } = event.fields, seat = Number(out.seat);
-      const why = (["eaten", "left", "over"] as const)[Number(out.why)]!;
       this.sitters[seat] = undefined;
-      this.#on.out?.({ seat, name: toBase58(player), why, by: Number(out.by), worth: Number(out.worth) });
+      this.#on.out?.({ seat, name: toBase58(player), why: WHYS[Number(out.why)]!, by: Number(out.by), worth: Number(out.worth) });
       this.#on.seats?.();
     } else if (event.name === "RoundEvent") {
       const { round, ends, is_over, winner } = event.fields;
@@ -185,9 +199,9 @@ export class Game {
 /** The calls of one who plays, with whatever key signs them. */
 export const calls = {
   enter: (app: ContractAddress, seat: number) => enter.invocation(app, gas(), { seat: BigInt(seat) }),
-  steer: (app: ContractAddress, seat: number, call: number, { aim, splits, shots, leaves }: Wish) =>
+  steer: (app: ContractAddress, { seat, life }: Held, call: number, { aim, splits, shots, leaves }: Wish) =>
     steer.invocation(app, gas(), {
-      seat: BigInt(seat), call: BigInt(call), aim: { x: BigInt(Math.round(aim.x)), y: BigInt(Math.round(aim.y)) }, splits: BigInt(splits), shots: BigInt(shots), leaves,
+      seat: BigInt(seat), life: BigInt(life), call: BigInt(call), aim: { x: BigInt(Math.round(aim.x)), y: BigInt(Math.round(aim.y)) }, splits: BigInt(splits), shots: BigInt(shots), leaves,
     }),
   collect: (app: ContractAddress, player: ContractAddress) => collect.invocation(app, gas(), { player }),
 };
@@ -196,6 +210,24 @@ export const methods = { enter, steer, collect };
 /** What the contract still owes a player, as a payment was refused. */
 export async function owedTo(flyby: Flyby, app: ContractAddress, player: ContractAddress) {
   return (await owed.view({ client: flyby.client, address: app, args: { player } })).value as bigint;
+}
+
+/** What the contract has of a seat. */
+export async function keptOf(flyby: Flyby, app: ContractAddress, seat: number): Promise<Kept | undefined> {
+  const { value } = await kept.view({ client: flyby.client, address: app, args: { seat: BigInt(seat) } });
+  if (!value) return;
+  const { aim, leaves } = value;
+  return { life: Number(value.life), call: Number(value.call), wish: { aim: { x: Number(aim.x), y: Number(aim.y) }, splits: Number(value.splits), shots: Number(value.shots), leaves } };
+}
+
+/** How a player's last life ended. */
+export async function endOf(flyby: Flyby, app: ContractAddress, player: ContractAddress): Promise<(Gone & Held & { eater?: string }) | undefined> {
+  const { value } = await ended.view({ client: flyby.client, address: app, args: { player } });
+  if (!value) return;
+  const { out, life, eater } = value;
+  return {
+    seat: Number(out.seat), life: Number(life), name: toBase58(player), why: WHYS[Number(out.why)]!, by: Number(out.by), worth: Number(out.worth), eater: eater ? toBase58(eater) : undefined,
+  };
 }
 
 /** The best players, best first, as the session has them. */
@@ -219,5 +251,5 @@ export class Cell {
   }
 
   enter = (seat: number) => run(this.wallet, calls.enter(this.#app, seat), enter);
-  steer = (seat: number, call: number, wish: Wish) => run(this.wallet, calls.steer(this.#app, seat, call, wish), steer, 3000);
+  steer = (life: Held, call: number, wish: Wish) => run(this.wallet, calls.steer(this.#app, life, call, wish), steer, 3000);
 }

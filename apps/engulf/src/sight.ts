@@ -3,7 +3,7 @@
 
 import type { Frame, Seen } from "./game.ts";
 import {
-  ARENA, BEAT_MS, between, type Dot, DOTS, gone, length, middles, type Piece, push, radius, seatOf, type Shot, SHOTS, shoot, shotAt, split, type Spot, STILL, type Wish,
+  ARENA, BEAT_MS, between, type Dot, DOTS, gone, length, LUNGE_MS, lunged, middles, type Piece, plus, push, radius, seatOf, type Shot, SHOTS, shoot, shotAt, split, type Spot, STILL, type Wish,
 } from "./rules.ts";
 
 /** How long it takes until most of a wrong guess is made good. */
@@ -46,6 +46,8 @@ export class Sight {
   #ups: number[] = [];
   #sent: Sent[] = [{ call: 0, at: Number.NEGATIVE_INFINITY, wish: STILL }];
   #acked = 0;
+  /** The seat that the player just left, and up to when its cell was theirs. */
+  #over?: { seat: number; until: number };
   #own = new Map<number, Spot>();
   #sizes = new Map<number, number>();
   #frames: Frame[] = [];
@@ -74,21 +76,22 @@ export class Sight {
     else this.#sent.push({ call, at: now, wish });
   }
 
-  /** A wish goes out at last, under the number `to`. */
-  renumber(from: number, to: number, now: number) {
-    const last = this.#sent.at(-1)!;
-    if (last.call === from) Object.assign(last, { call: to, at: now });
-    else this.#sent.push({ call: to, at: now, wish: last.wish });
-  }
-
-  /** Another life begins. */
-  begin(seat: number | undefined) {
+  /** The player's life in `seat` goes on from its last call. */
+  begin(seat: number | undefined, call = 0, wish = STILL) {
     this.seat = seat;
-    this.#sent = [{ call: 0, at: Number.NEGATIVE_INFINITY, wish: STILL }];
-    this.#acked = 0;
+    this.#over = undefined;
+    this.#sent = [{ call, at: Number.NEGATIVE_INFINITY, wish }];
+    this.#acked = call;
     this.#own.clear();
     this.#bitten.clear();
     this.#fired = [];
+  }
+
+  /** The player is out. Their cell was drawn ahead of the others, who are still on their way there. */
+  end() {
+    const seat = this.seat, until = this.#frames.at(-1)?.time;
+    this.begin(undefined);
+    if (seat !== undefined && until !== undefined) this.#over = { seat, until };
   }
 
   /** Everything is read anew. */
@@ -123,14 +126,14 @@ export class Sight {
     });
     if (!pieces.length) return pieces;
     // What the session knew at that step.
-    let [done] = this.#sent;
+    const [done] = this.#sent;
+    let { splits } = done!.wish;
     const from = frame.time - ahead - this.up, steps = Math.min(40, Math.ceil((now - from) / BEAT_MS));
     for (let i = 1; i <= steps; i++) {
       const until = Math.min(now, from + i * BEAT_MS), ms = Math.round(until - (from + (i - 1) * BEAT_MS));
       const heard = this.#sent.findLast(({ at }) => at <= until) ?? done!, [middle] = [middles(pieces)[seat]!];
       const target = { x: Math.round(middle.x + heard.wish.aim.x), y: Math.round(middle.y + heard.wish.aim.y) };
-      if (heard.wish.splits > done!.wish.splits) split(pieces, seat, target);
-      done = heard;
+      if (heard.wish.splits > splits) split(pieces, seat, target), splits++;
       pieces = pieces.map((p) => gone(p, target, ms, side));
       push(pieces, side);
     }
@@ -152,7 +155,7 @@ export class Sight {
 
     const pieces: Shown[] = [];
     for (const p of next.pieces.values()) {
-      if (seatOf(p) === this.seat) continue;
+      if (seatOf(p) === this.seat || (seatOf(p) === this.#over?.seat && next.time <= this.#over.until)) continue;
       const from = one.pieces.get(p.id) ?? parent(one, p);
       // Another life in the same seat begins elsewhere.
       const jumps = !from || length(between(from.at, p.at)) > 16 * 400;
@@ -169,7 +172,8 @@ export class Sight {
         if (was && length(between(was, p.at)) < 16 * 400) {
           // On at once by the wish of now, and by and by to where the session will have it.
           const on = gone({ ...p, at: was, lunges: 0 }, target, passed, side).at;
-          at = mix(on, p.at, 1 - Math.exp(-passed / (p.lunges ? MENDS_MS / 3 : MENDS_MS)));
+          const flown = p.lunges ? lunged(p.lunge, LUNGE_MS, Math.min(LUNGE_MS, p.lunges + passed), p.lunges) : { x: 0, y: 0 };
+          at = mix(plus(on, flown), p.at, 1 - Math.exp(-passed / (p.lunges ? MENDS_MS : MENDS_MS)));
         }
         this.#own.set(p.id, at);
         pieces.push(this.#show({ ...p, joins: !p.apart }, at, latest, passed));

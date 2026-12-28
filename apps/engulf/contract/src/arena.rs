@@ -24,8 +24,10 @@ const NEAR: i32 = 60 * 16;
 /// The farthest that a player can point.
 pub const FAR: i32 = 2000 * 16;
 
-/// Nobody can eat whoever just came, nor be eaten by them.
-pub const SAFE_MS: u32 = 2000;
+/// Nobody can eat whoever just came, nor be eaten by them, until they split, shoot or want to leave.
+pub const SAFE_MS: u32 = 20_000;
+/// How many places are looked at for them.
+const PLACES: usize = 24;
 /// From the wish to leave to the money.
 pub const LEAVE_MS: u32 = 3000;
 /// Whoever is silent for this long is taken to want to leave.
@@ -46,7 +48,7 @@ pub const SHOTS: usize = 40;
 
 pub const VIRUS: i32 = 80 * 16;
 /// So many are there on their own, and so many at most.
-pub const VIRUSES: usize = 7;
+pub const VIRUSES: usize = 10;
 pub const MOST_VIRUSES: usize = 14;
 /// Shots that make a virus send out a new one.
 pub const HITS: u32 = 5;
@@ -149,6 +151,8 @@ pub enum Why {
     Left = 1,
     /// The round was over.
     Over = 2,
+    /// Their stake had waited for a round, and is back.
+    Back = 3,
 }
 
 /// Somebody who is out, and what is theirs.
@@ -303,6 +307,21 @@ impl Arena {
         best.0
     }
 
+    /// The best of a few places for somebody new: as far as can be from everyone who could eat them.
+    fn quiet(&mut self, side: i32) -> Spot {
+        let mut best = (Spot::default(), i32::MIN);
+        for _ in 0..PLACES {
+            let at = self.anywhere(side);
+            let big = self.pieces.iter().filter(|p| p.worth >= STAKE);
+            // Whoever is bigger reaches farther, and splits farther still.
+            let near = big.map(|p| root(square(p.at, at) as u64) - 2 * radius(p.worth)).min().unwrap_or(i32::MAX);
+            if near > best.1 {
+                best = (at, near);
+            }
+        }
+        best.0
+    }
+
     fn add_virus(&mut self) {
         let at = self.apart(ARENA * 7 / 8);
         self.viruses.push(Virus { at, ..Virus::default() });
@@ -326,7 +345,7 @@ impl Arena {
 
     /// Puts a stake into the arena.
     pub fn enter(&mut self, seat: usize, side: i32) {
-        let at = self.apart(side * 7 / 8);
+        let at = self.quiet(side * 7 / 8);
         self.pool += SCATTER;
         self.lives[seat] = Life { safe: SAFE_MS, ..Life::default() };
         self.pieces.push(Piece { id: (seat * PIECES) as u32, at, worth: STAKE - SCATTER, ..Piece::default() });
@@ -406,14 +425,18 @@ impl Arena {
         let targets: [Spot; SEATS] = core::array::from_fn(|n| plus(middles[n], wishes[n].aim));
         for n in 0..SEATS {
             let (wish, life) = (wishes[n], self.lives[n]);
-            if life.splits < wish.splits {
+            // One of each in a step, and the next in the next.
+            let (splits, shots) = (wish.splits.min(life.splits + 1), wish.shots.min(life.shots + 1));
+            if life.splits < splits {
                 self.split(n, targets[n]);
             }
-            if life.shots < wish.shots {
+            if life.shots < shots {
                 self.shoot(n, targets[n]);
             }
+            let acts = life.splits < splits || life.shots < shots || wish.leaves;
+            let safe = if acts { 0 } else { life.safe.saturating_sub(ms) };
             let leaving = wish.leaves.then(|| life.leaving.map_or(0, |since| since + ms));
-            self.lives[n] = Life { splits: wish.splits, shots: wish.shots, safe: life.safe.saturating_sub(ms), leaving };
+            self.lives[n] = Life { splits, shots, safe, leaving };
         }
         self.go(&targets, ms, side);
         let mut radii: Vec<i32> = self.pieces.iter().map(|p| radius(p.worth)).collect();
@@ -551,7 +574,7 @@ impl Arena {
         }
     }
 
-    /// A piece that is clearly bigger than a virus and covers it falls apart.
+    /// A piece that is clearly bigger than a virus and covers it falls apart, into pieces that many can eat.
     fn burst(&mut self, ground: &mut Ground) {
         for n in 0..self.pieces.len() {
             let piece = self.pieces[n];
@@ -565,11 +588,10 @@ impl Arena {
             let virus = self.viruses.swap_remove(v);
             let of = seat(&piece);
             let more = (PIECES - self.count(of)) as u64;
-            // Half stays, and the rest goes to all sides alike.
             for i in 0..more {
                 let (x, y) = ROUND[(i as usize * 8 / more as usize + n) % 8];
                 let far = LUNGE + radius;
-                self.part(n, piece.worth / 2 / more, Spot { x: x * far / 1024, y: y * far / 1024 });
+                self.part(n, piece.worth / (more + 1), Spot { x: x * far / 1024, y: y * far / 1024 });
             }
             self.drop(ground, virus.at, virus.worth);
         }

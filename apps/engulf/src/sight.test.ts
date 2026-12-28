@@ -85,12 +85,15 @@ const TOP = speed(radius(STAKE - SCATTER)) / 16;
 
 for (const [ping, shakes] of [[20, 10], [150, 40], [250, 80]] as const) {
   test(`with a ping of ${ping} ms the player's cell is where the session will have it`, (t) => {
-    const smooth = played(ping, shakes, false), { typical, worst, fastest, others } = smooth;
-    t.diagnostic(JSON.stringify(smooth));
-    assert.ok(typical < 6, `typically off by ${typical}`);
-    assert.ok(worst < 40, `at worst off by ${worst}`);
-    assert.ok(fastest < 1.5 * TOP, `as fast as ${fastest}`);
-    assert.ok(others < 1.5 * TOP, `others as fast as ${others}`);
+    // Half of a cell that splits is off by some 40 units if the split counts a step sooner or later than the page thought.
+    for (const [splits, most, top] of [[false, 40, 1.5], [true, 48, 2.3]] as const) {
+      const smooth = played(ping, shakes, splits), { typical, worst, fastest, others } = smooth;
+      t.diagnostic(JSON.stringify(smooth));
+      assert.ok(typical < 6, `typically off by ${typical}`);
+      assert.ok(worst < most, `at worst off by ${worst}`);
+      assert.ok(fastest < top * TOP, `as fast as ${fastest}`);
+      assert.ok(others < 1.5 * TOP, `others as fast as ${others}`);
+    }
   });
 }
 
@@ -116,4 +119,72 @@ test("a dot under the player's cell is gone at once, and comes back if the sessi
   sight.step(frameOf(arena, 1000, Array(SEATS).fill(0), []), 0);
   assert.equal(sight.scene(1216, 0, 0).dots.length, 0);
   assert.equal(sight.scene(2400, 0, 0).dots.length, 1);
+});
+
+/** A line that takes 50 ms each way, and a session that steps every 50. `at` is called once a frame, with the arena as the calls of now will find it. */
+function steady(press: (now: number) => Wish | undefined, look: (now: number, scene: ReturnType<Sight["scene"]>, arena: Arena) => void) {
+  const arena = new Arena(5n), sight = new Sight(), calls = Array<number>(SEATS).fill(0), wishes = Array.from({ length: SEATS }, () => STILL);
+  arena.enter(0, ARENA);
+  arena.viruses = [];
+  arena.pieces[0] = { ...arena.pieces[0]!, at: { x: 0, y: 0 }, worth: 4 * STAKE };
+  sight.begin(0);
+  sight.up = 50;
+  const up: { at: number; call: number; wish: Wish }[] = [], down: { at: number; frame: Frame }[] = [];
+  for (let now = 0, call = 0; now < 2000; now += 10) {
+    const wish = press(now);
+    if (wish) sight.wish(++call, wish, now), up.push({ at: now + 50, call, wish });
+    while (up[0] && up[0].at <= now) (calls[0] = up[0].call), (wishes[0] = up.shift()!.wish);
+    if (now % 50 === 0) {
+      arena.viruses = [];
+      arena.step(wishes, 50, ARENA);
+      down.push({ at: now + 50, frame: frameOf(arena, now, calls, []) });
+    }
+    while (down[0] && down[0].at <= now) sight.step(down.shift()!.frame, -50);
+    look(now, sight.scene(now, -50, 0), arena);
+  }
+}
+
+test("a split is seen at the press, and its halves go where the session has them", () => {
+  const seen: { now: number; own: Map<number, { x: number; y: number }> }[] = [], truth = new Map<number, Map<number, { x: number; y: number }>>();
+  steady((now) => (now === 1000 ? { ...STILL, aim: { x: 9000, y: 0 }, splits: 1 } : undefined), (now, { pieces }, arena) => {
+    seen.push({ now, own: new Map(pieces.map((p) => [p.id, { ...p.at }])) });
+    if (now % 50 === 0) truth.set(now, new Map(arena.pieces.map((p) => [p.id, p.at])));
+  });
+  assert.equal(seen.find(({ now }) => now === 990)!.own.size, 1);
+  assert.equal(seen.find(({ now }) => now === 1010)!.own.size, 2);
+  let worst = 0;
+  for (const { now, own } of seen) {
+    const there = truth.get(now + 50);
+    if (now < 1000 || !there) continue;
+    assert.deepEqual([...own.keys()].sort(), [...there.keys()].sort());
+    for (const [id, at] of own) worst = Math.max(worst, length(between(at, there.get(id)!)) / 16);
+  }
+  assert.ok(worst < 25, `off by ${worst}`);
+});
+
+test("two splits at once are two on the page as well", () => {
+  let most = 0;
+  steady((now) => (now === 1000 || now === 1010 ? { ...STILL, aim: { x: 9000, y: 0 }, splits: now === 1000 ? 1 : 2 } : undefined), (now, { pieces }) => {
+    if (now < 1080) most = Math.max(most, pieces.length);
+  });
+  assert.equal(most, 4);
+});
+
+test("whoever sits in the player's seat after them is not steered by them", () => {
+  const arena = new Arena(5n), sight = new Sight();
+  const frame = (time: number) => frameOf(arena, time, Array(SEATS).fill(0), []);
+  arena.enter(0, ARENA);
+  arena.pieces[0]!.at = { x: 0, y: 0 };
+  sight.begin(0);
+  sight.step(frame(1000), 0);
+  sight.step(frame(1050), 0);
+  sight.wish(1, { ...STILL, aim: { x: 9000, y: 0 } }, 1050);
+  sight.scene(1060, 0, 0);
+  sight.end();
+  // Their old cell does not come back for the moment that the others are behind.
+  assert.deepEqual(sight.scene(1070, 0, 0).pieces, []);
+  arena.pieces[0]!.at = { x: 0, y: 4000 };
+  for (let time = 1100; time < 1600; time += 50) sight.step(frame(time), 0);
+  const [other] = sight.scene(1590, 0, 0).pieces;
+  assert.deepEqual(other?.at, { x: 0, y: 4000 });
 });

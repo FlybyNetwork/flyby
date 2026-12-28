@@ -19,6 +19,8 @@ interface Played {
   /** Of all the money, what the biggest had, every second. */
   shares: number[];
   leaderEaten: number;
+  /** How often the biggest, with three stakes or more, lost half of it to others within ten seconds. */
+  falls: number;
   eaten: number;
   /** What each had half a minute after they first came, in parts of what they came with. */
   grown: number[];
@@ -35,7 +37,9 @@ function play(players: Player[], seed: number): Played {
   const got = players.map(() => 0), put = players.map(() => 0), lives = players.map(() => 0), backAt = players.map((p) => p.comes ?? 0), cameAt = players.map(() => 0);
   const leaders: Played["leaders"] = [], shares: number[] = [];
   const grown = players.map(() => 0);
-  let leaderEaten = 0, eaten = 0;
+  let leaderEaten = 0, eaten = 0, falls = 0;
+  /** Of the biggest: what others ate of it, and what it had then. */
+  let bites: { at: number; part: number; life: string }[] = [];
   for (let now = 0; now < ROUND_MS; now += BEAT_MS) {
     const left = ROUND_MS - now, reach = side(left), worths = arena.worths();
     for (const [n, p] of players.entries()) {
@@ -58,13 +62,19 @@ function play(players: Player[], seed: number): Played {
         looks[n] = now + 300 + Math.random() * 1200;
       } else {
         const spared = p.isOurs ? new Set(players.flatMap((o, i) => (!o.isOurs && now - cameAt[i]! < SPARED_MS ? [i] : []))) : undefined;
-        wishes[n] = think(n, { ...arena, side: reach, spared }, last, p.mind);
+        wishes[n] = think(n, { ...arena, side: reach, spared, safe: arena.safe() }, last, p.mind);
         looks[n] = now + p.mind.looks * (0.7 + 0.6 * Math.random());
       }
     }
     for (const [n, p] of players.entries()) if (now === (p.comes ?? 0) + 30_000) grown[n] = lives[n] === 1 ? worths[n]! / (0.8 * STAKE) : 0;
     const top = worths.indexOf(Math.max(...worths));
-    for (const out of arena.step(wishes, BEAT_MS, reach)) {
+    const outs = arena.step(wishes, BEAT_MS, reach), life = `${top} ${lives[top]}`;
+    // More than it can leak in a step, so somebody ate a piece.
+    const lost = 1 - arena.worths()[top]! / worths[top]!;
+    if (worths[top]! >= 3 * STAKE && lost > 0.08 && !outs.some((o) => o.seat === top && o.why !== "eaten")) bites.push({ at: now, part: lost, life });
+    bites = bites.filter((b) => now - b.at < 10_000);
+    if (bites.reduce((sum, b) => (b.life === life ? sum + b.part : sum), 0) > 0.4) (falls++, (bites = []));
+    for (const out of outs) {
       if (out.why === "eaten") eaten++;
       if (out.why !== "eaten") got[out.seat]! += out.worth;
       else if (out.seat === top) leaderEaten++;
@@ -76,7 +86,7 @@ function play(players: Player[], seed: number): Played {
     shares.push(most / arena.money());
   }
   for (const out of arena.finish()) got[out.seat]! += out.worth;
-  return { got, put, lives, leaders, shares, leaderEaten, eaten, grown };
+  return { got, put, lives, leaders, shares, leaderEaten, falls, eaten, grown };
 }
 
 const percent = (part: number, all: number) => `${Math.round((100 * part) / all)}%`;
@@ -105,7 +115,7 @@ const questions: Record<string, () => string> = {
     const changes = all.map(({ leaders }) => leaders.filter((l, i) => i > 10 && l !== leaders[i - 1]).length);
     const last = all.map(({ leaders }) => leaders.at(-1) !== leaders.at(-31));
     const over = all.map(({ shares }) => longest(shares, 0.6));
-    return `${n} of mixed skill: the lead changes ${median(changes)} times, at least twice in ${percent(changes.filter((c) => c >= 2).length, N)}, in the last 30 s in ${percent(last.filter(Boolean).length, N)}; more than 60% for 20 s in ${percent(over.filter((s) => s > 20).length, N)}; ${(all.reduce((sum, r) => sum + r.eaten, 0) / N).toFixed(1)} are eaten a round, the leader ${(all.reduce((sum, r) => sum + r.leaderEaten, 0) / N).toFixed(1)} times; the biggest has ${percent(all.reduce((sum, r) => sum + r.shares.reduce((a, b) => a + b, 0) / r.shares.length, 0), N)} on average`;
+    return `${n} of mixed skill: the lead changes ${median(changes)} times, at least twice in ${percent(changes.filter((c) => c >= 2).length, N)}, in the last 30 s in ${percent(last.filter(Boolean).length, N)}; more than 60% for 20 s in ${percent(over.filter((s) => s > 20).length, N)}; ${(all.reduce((sum, r) => sum + r.eaten, 0) / N).toFixed(1)} are eaten a round, the leader ${(all.reduce((sum, r) => sum + r.leaderEaten, 0) / N).toFixed(1)} times, and others eat 40% of it within ten seconds ${(all.reduce((sum, r) => sum + r.falls, 0) / N).toFixed(1)} times, at least once in ${percent(all.filter((r) => r.falls).length, N)}; the biggest has ${percent(all.reduce((sum, r) => sum + r.shares.reduce((a, b) => a + b, 0) / r.shares.length, 0), N)} on average`;
   }).join("\n"),
   late: () => [["halfway", 90_000], ["after a minute", MINUTE], ["at once", 0]].map(([name, comes]) => {
     const all = many(() => [{ mind: GOOD, comes: comes as number }, ...mixed(8).slice(1)]);

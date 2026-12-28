@@ -2,15 +2,16 @@
 // that the game needs no host; this only adds computer players while a person is there. They stake test XLM of their own.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, refill, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, refill, refusal, run, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
-import { Cell, Game } from "../src/game.ts";
+import { Cell, Game, keptOf } from "../src/game.ts";
+import { Life } from "../src/life.ts";
 import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
-import { SHUT_MS, side, STAKE, STILL, type Wish } from "../src/rules.ts";
+import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
 
 const CODE = new URL("../../../contracts/engine/engulf.rv32a", import.meta.url);
 /** With people in the arena, there are this many cells in it, of people and computers. */
@@ -27,9 +28,23 @@ const POCKET = 25n * TOKEN;
 const PURSE = 500n * TOKEN;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
 
+/** In the token's smallest unit, as text for the file. */
+type Spent = { at: number; amount: string }[];
 interface Saved extends Room {
   approved?: string;
   deposit?: string;
+  /** What went to the computers, and to the ground, in the last hour. A host that starts again goes on counting. */
+  pocketed?: Spent;
+  given?: Spent;
+}
+
+/** Counts `amount` before it is sent, and gives how to take that back, or nothing if it would be more than `most` an hour. */
+export function spend(saved: { pocketed?: Spent; given?: Spent }, on: "pocketed" | "given", amount: bigint, most: bigint, now = Date.now()) {
+  const spent = (saved[on] ?? []).filter((one) => now - one.at < 3_600_000);
+  if (spent.reduce((sum, one) => sum + BigInt(one.amount), amount) > most) return;
+  const one = { at: now, amount: String(amount) };
+  saved[on] = [...spent, one];
+  return () => void (saved[on] = saved[on]!.filter((o) => o !== one));
 }
 
 export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
@@ -38,19 +53,19 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const store = () => save(file, saved);
   const { port, tasks, tokens, network } = flyby.status;
   const [xlm] = tokens, coin = engineAddress(xlm!.engine);
+  const purse = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const { home, app, code } = await openRoom(flyby, saved, store, report, {
     code: CODE,
     both: true,
     start: (home) => (at) =>
       Engulf.v0_1.initialize.invocation(at, gas(), {
-        config: { port: engineAddress(port), home, tasks: engineAddress(tasks), token: coin },
+        config: { port: engineAddress(port), home, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
       }),
   });
 
-  const at = engineAddress(app);
-  const purse = flyby.wallet(Buffer.from(saved.engine, "hex")), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const at = engineAddress(app), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const bots = saved.bots.map((key, n) => ({
-    cell: new Cell(flyby, app, Buffer.from(key, "hex")), temper: temper(n), wish: STILL, call: 0, next: 0, isBusy: false, life: -1,
+    cell: new Cell(flyby, app, Buffer.from(key, "hex")), temper: temper(n), life: new Life(), next: 0, isBusy: false,
   }));
   const names = bots.map((bot) => bot.cell.name);
 
@@ -63,8 +78,6 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     store();
   }
 
-  /** What went from the purse to the computers in the last hour, and when. */
-  let given: { at: number; amount: bigint }[] = [];
   async function stock() {
     await approve();
     if ((await flyby.balance(coin, purse.account.address)) < PURSE / 5n) {
@@ -87,11 +100,20 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     for (const { cell } of bots) {
       const has = await flyby.balance(coin, cell.address);
       if (has >= 2n * BigInt(STAKE)) continue;
-      given = given.filter((one) => Date.now() - one.at < 3_600_000);
-      if (given.reduce((sum, one) => sum + one.amount, POCKET) > HOURLY) return report({ kind: "resting", why: "the computers have put in what they may in an hour" });
-      await run(purse, ERC20.v0_1.transfer.invocation(coin, gas(), { receiver: cell.address, amount: POCKET }), ERC20.v0_1.transfer);
-      given.push({ at: Date.now(), amount: POCKET });
+      const isSent = await send("pocketed", POCKET, HOURLY, () => run(purse, ERC20.v0_1.transfer.invocation(coin, gas(), { receiver: cell.address, amount: POCKET }), ERC20.v0_1.transfer));
+      if (!isSent) return report({ kind: "resting", why: "the computers have put in what they may in an hour" });
     }
+  }
+  /** Sends money that counts for the hour. Without an answer it may have gone, so only a refusal takes it back. */
+  async function send(on: "pocketed" | "given", amount: bigint, most: bigint, work: () => Promise<unknown>) {
+    const undo = spend(saved, on, amount, most);
+    if (!undo) return false;
+    store();
+    await work().catch((e) => {
+      if (refusal(e)) undo(), store();
+      throw e;
+    });
+    return true;
   }
   let isStocking = false;
   async function keepStocked() {
@@ -101,7 +123,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     isStocking = false;
   }
 
-  let gifts: { at: number; amount: bigint }[] = [], filled = 0;
+  let filled = 0;
   /** What is lying about is told by the contract, so a round that began rich gets less. */
   async function fill(round: number) {
     if (filled === round) return;
@@ -110,11 +132,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const { value } = await Engulf.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
       const inCells = [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => sum + p.worth, 0);
       const amount = GROUND - (value.arena + value.dots - BigInt(Math.round(inCells)));
-      gifts = gifts.filter((one) => Date.now() - one.at < 3_600_000);
-      const isSpent = gifts.reduce((sum, one) => sum + one.amount, amount) > GIVEN_HOURLY;
-      if (amount < TOKEN || isSpent) return isSpent ? report({ kind: "resting", why: "the house has given what it may in an hour" }) : undefined;
-      await run(purse, Engulf.v0_1.give.invocation(at, gas(), { amount }), Engulf.v0_1.give);
-      gifts.push({ at: Date.now(), amount });
+      if (amount < TOKEN) return;
+      const isGiven = await send("given", amount, GIVEN_HOURLY, () => run(purse, Engulf.v0_1.give.invocation(at, gas(), { amount }), Engulf.v0_1.give));
+      if (!isGiven) return report({ kind: "resting", why: "the house has given what it may in an hour" });
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {
       filled = 0;
@@ -150,6 +170,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     for (const s of game.sitters) if (s && !names.includes(s.name) && s.isIn && !came.has(`${s.name} ${s.life}`)) came.set(`${s.name} ${s.life}`, now);
     for (const [life, since] of came) if (now - since > 600_000) came.delete(life);
     const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(`${s.name} ${s.life}`) ?? 0) < SPARED_MS ? [i] : [])));
+    const safe = new Set([...(game.frames.at(-1)?.players ?? [])].flatMap(([seat, p]) => (p.safe ? [seat] : [])));
     const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
     const frame = game.frames.at(-1);
     for (const [n, bot] of bots.entries()) {
@@ -162,15 +183,19 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
         if (n < wanted && place !== undefined && (game.round.isOver || left > SHUT_MS + 5000)) void act(bot, () => bot.cell.enter(place), 1500 + Math.random() * 4000);
         continue;
       }
-      const { life, isIn } = game.sitters[seat]!;
-      if (bot.life !== life) Object.assign(bot, { life, call: 0, wish: STILL });
+      const { life, isIn } = game.sitters[seat]!, mind = bot.life;
+      if (mind.isGone(game.sitters)) mind.end();
+      if (!mind.held) {
+        void act(bot, () => mind.take({ seat, life }, (of) => keptOf(flyby, at, of)), 0);
+        continue;
+      }
       // With nobody to play with they take their money and go.
       const isOver = n >= wanted;
-      let wish: Wish = { ...bot.wish, leaves: isOver };
-      if (isIn && frame) wish = { ...think(seat, { pieces: [...frame.pieces.values()], viruses: frame.viruses, dots: game.dots, side: side(left), spared }, bot.wish, bot.temper) };
+      let wish: Wish = { ...mind.wish, leaves: isOver };
+      if (isIn && frame) wish = { ...think(seat, { pieces: [...frame.pieces.values()], viruses: frame.viruses, dots: game.dots, side: side(left), spared, safe }, mind.wish, bot.temper) };
       wish.leaves ||= isOver;
-      bot.wish = wish;
-      void act(bot, () => bot.cell.steer(seat, ++bot.call, wish), isIn ? bot.temper.looks * (0.6 + 0.6 * Math.random()) : 2000);
+      mind.wish = wish;
+      void act(bot, () => bot.cell.steer(mind.held!, ++mind.call, wish), isIn ? bot.temper.looks * (0.6 + 0.6 * Math.random()) : 2000);
     }
   };
 

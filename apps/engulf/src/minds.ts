@@ -10,9 +10,11 @@ export interface Sight {
   side: number;
   /** Those that they leave alone. */
   spared?: ReadonlySet<number>;
+  /** Those who can neither eat nor be eaten yet. */
+  safe?: ReadonlySet<number>;
 }
 /** Our computer players leave whoever has just come alone for so long. */
-export const SPARED_MS = 20_000;
+export const SPARED_MS = 30_000;
 
 export interface Temper {
   /** How near, beyond its edge, someone bigger may come before they run. */
@@ -59,7 +61,7 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   };
   for (const p of mine) {
     for (const o of others) {
-      if (!beats(o.worth, p.worth)) continue;
+      if (!beats(o.worth, p.worth) || sight.safe?.has(seatOf(o))) continue;
       // Someone who can still eat them with half of what they have comes twice as far.
       const reach = temper.fear * 16 * (beats(o.worth / 2, p.worth) ? 1.6 : 1), gap = far(o.at, p.at) - radius(o.worth);
       if (gap > reach || !temper.fear) continue;
@@ -85,8 +87,8 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   }
   let splits = last.splits, shots = last.shots;
   if (!isAfraid) {
-    const prey = others
-      .filter((o) => !sight.spared?.has(seatOf(o)) && beats(first.worth, o.worth) && far(o.at, first.at) - r < temper.greed * 16)
+    const prey = sight.safe?.has(seat) ? undefined : others
+      .filter((o) => !sight.spared?.has(seatOf(o)) && !sight.safe?.has(seatOf(o)) && beats(first.worth, o.worth) && far(o.at, first.at) - r < temper.greed * 16)
       .sort((a, b) => b.worth / (far(b.at, first.at) + 1) - a.worth / (far(a.at, first.at) + 1))[0];
     if (prey) {
       pull(first.at, prey.at, 4);
@@ -107,7 +109,7 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
     }
     const lead = others.reduce((sums, o) => ((sums[seatOf(o)]! += o.worth), sums), Array<number>(SEATS).fill(0));
     const big = others.filter((o) => lead[seatOf(o)]! > 3 * all && radius(o.worth) > VIRUS * 1.1);
-    const aimed = temper.strikes && all > STAKE && sight.viruses.find((v) => big.some((o) => {
+    const aimed = temper.strikes && !sight.safe?.has(seat) && all > STAKE && sight.viruses.find((v) => big.some((o) => {
       const [a, b] = [far(v.at, first.at), far(o.at, first.at)];
       const isInLine = Math.abs(far(o.at, v.at) + a - b) < 40 * 16;
       return isInLine && a - r < 260 * 16 && a > r && b - a < 480 * 16;

@@ -1,7 +1,8 @@
 import { engineAddress, type Flyby, run, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
-import { calls, methods, owedTo } from "./game.ts";
+import { calls, endOf, keptOf, methods, owedTo } from "./game.ts";
+import type { Held } from "./life.ts";
 import type { Wish } from "./rules.ts";
 
 /** Test XLM to begin with. */
@@ -24,9 +25,16 @@ export class Player extends Account {
   enter = (seat: number) => this.call(calls.enter(this.app, seat), methods.enter);
 
   /** Beside whatever else goes on, as many at a time as there are. A lost one matters little: the next says it all again. */
-  steer = (seat: number, call: number, wish: Wish) => run(this.wallet, calls.steer(this.app, seat, call, wish), methods.steer, 3000);
+  steer = (life: Held, call: number, wish: Wish) => run(this.wallet, calls.steer(this.app, life, call, wish), methods.steer, 3000);
+  /** What was last said for a seat, from whatever page. */
+  keptOf = (seat: number) => keptOf(this.flyby, this.app, seat);
+  /** How their last life ended. */
+  end = () => endOf(this.flyby, this.app, this.address);
 
   /** What a refused payment left with the contract. */
   owed = () => owedTo(this.flyby, this.app, this.address);
-  collect = () => this.call(calls.collect(this.app, this.address), methods.collect);
+  /** Gets it, if a step has not paid it meanwhile. */
+  collect = () => this.call(calls.collect(this.app, this.address), methods.collect).catch((e) => {
+    if ((e as Error).message !== "NothingOwed") throw e;
+  });
 }

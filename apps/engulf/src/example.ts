@@ -43,7 +43,7 @@ export class Example {
         arena.enter(seat, ARENA);
       } else if (this.#time >= this.#looks[seat]!) {
         const temper = tempers[seat % tempers.length]!;
-        this.#wishes[seat] = think(seat, { ...arena, side: ARENA }, this.#wishes[seat]!, temper);
+        this.#wishes[seat] = think(seat, { ...arena, side: ARENA, safe: arena.safe() }, this.#wishes[seat]!, temper);
         this.#looks[seat] = this.#time + temper.looks;
       }
     }

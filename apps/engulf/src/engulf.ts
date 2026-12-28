@@ -15,12 +15,14 @@ const __gh_entrypoints = {
     v0_1: {
       books: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e50093dd5a91c914")),
       collect: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2b42a16c9ec0d381")),
+      endOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("b582e870add636d7")),
       enter: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4ece2b05db69ae8f")),
       give: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("891bb49ac5a605ac")),
       ground: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("949ffdf85addc2b6")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a753d2225192df02")),
       owedTo: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("bddf1d665eb4ab9e")),
       round: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("19f3136003bf3edd")),
+      seatOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a9050152dd47a60a")),
       sitters: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("db2af0579552685d")),
       standings: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2efde1b604a3bbe4")),
       steer: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ede66250ecb6e68a")),
@@ -46,9 +48,13 @@ export namespace engulf {
 
     export interface Books { "arena": bigint; "dots": bigint; "waiting": bigint; "owed": bigint; }
 
-    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
+    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "house": __gh_protocol.ContractAddress; }
+
+    export interface End { "life": bigint; "out": __gh_codegen.engulf$v0_1$arena$Out; "eater": __gh_protocol.ContractAddress | null; }
 
     export type EngulfError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n;
+
+    export interface Seat { "player": __gh_protocol.ContractAddress; "life": bigint; "aim": __gh_codegen.engulf$v0_1$arena$Spot; "splits": bigint; "shots": bigint; "leaves": boolean; "call": bigint; "at": bigint; }
 
     export interface Sitter { "player": __gh_protocol.ContractAddress; "life": bigint; "is_in": boolean; }
 
@@ -92,7 +98,7 @@ export namespace engulf {
 
       export interface Spot { "x": bigint; "y": bigint; }
 
-      export type Why = 0n | 1n | 2n;
+      export type Why = 0n | 1n | 2n | 3n;
     }
   }
 }
@@ -118,6 +124,11 @@ export namespace Engulf {
       player: __gh_protocol.ContractAddress;
     }
     export type CollectResult = void;
+
+    export interface EndOfArgs {
+      player: __gh_protocol.ContractAddress;
+    }
+    export type EndOfResult = __gh_codegen.engulf$v0_1$End | null;
 
     export interface EnterArgs {
       seat: bigint;
@@ -147,6 +158,11 @@ export namespace Engulf {
     export type RoundArgs = void;
     export type RoundResult = readonly [bigint, bigint, boolean];
 
+    export interface SeatOfArgs {
+      seat: bigint;
+    }
+    export type SeatOfResult = __gh_codegen.engulf$v0_1$Seat | null;
+
     export type SittersArgs = void;
     export type SittersResult = (__gh_codegen.engulf$v0_1$Sitter | null)[];
 
@@ -155,6 +171,7 @@ export namespace Engulf {
 
     export interface SteerArgs {
       seat: bigint;
+      life: bigint;
       call: bigint;
       aim: __gh_codegen.engulf$v0_1$arena$Spot;
       splits: bigint;
@@ -239,6 +256,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("end_of"),
+          args: [
+            { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf"), declared: __gh_s("End") }, args: [] } } },
+          effect: null,
+        },
+        {
           name: __gh_s("enter"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
@@ -286,6 +311,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("seat_of"),
+          args: [
+            { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf"), declared: __gh_s("Seat") }, args: [] } } },
+          effect: null,
+        },
+        {
           name: __gh_s("sitters"),
           args: [
           ],
@@ -303,6 +336,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("steer"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("life"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("call"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("aim"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf::arena"), declared: __gh_s("Spot") }, args: [] } } },
             { name: __gh_s("splits"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
@@ -390,6 +424,19 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("house"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf"), declared: __gh_s("End") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("life"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("out"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf::arena"), declared: __gh_s("Out") }, args: [] } } },
+          { name: __gh_s("eater"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Address } } },
         ],
       },
     },
@@ -406,6 +453,23 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("SeatTaken"), value: 6n },
           { name: __gh_s("AlreadyIn"), value: 7n },
           { name: __gh_s("NothingOwed"), value: 8n },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf"), declared: __gh_s("Seat") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("life"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("aim"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("engulf"), major: __gh_s("0.1"), module_path: __gh_s("engulf::arena"), declared: __gh_s("Spot") }, args: [] } } },
+          { name: __gh_s("splits"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("shots"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("leaves"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("call"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -464,6 +528,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("Eaten"), value: 0n },
           { name: __gh_s("Left"), value: 1n },
           { name: __gh_s("Over"), value: 2n },
+          { name: __gh_s("Back"), value: 3n },
         ],
       },
     },
@@ -590,6 +655,34 @@ export const Engulf = {
       ],
       codecs: __gh_codecs,
     }),
+    endOf: __gh_client_contract.defineContractMethod<
+      Engulf.v0_1.EndOfArgs,
+      Engulf.v0_1.EndOfResult,
+      Engulf.v0_1.DeclaredException
+    >({
+      interfaceName: "Engulf",
+      interfaceVersion: "0.1.0",
+      abiName: "end_of",
+      publicName: "endOf",
+      entrypoint: __gh_entrypoints.Engulf.v0_1.endOf,
+      effect: spec.interfaces[0]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "player",
+          publicName: "player",
+          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      throws: [
+        {
+          selector: 0xcc10ab21b9a03317n,
+          name: "EngulfError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     enter: __gh_client_contract.defineContractMethod<
       Engulf.v0_1.EnterArgs,
       Engulf.v0_1.EnterResult,
@@ -600,15 +693,15 @@ export const Engulf = {
       abiName: "enter",
       publicName: "enter",
       entrypoint: __gh_entrypoints.Engulf.v0_1.enter,
-      effect: spec.interfaces[0]!.methods[2]!.effect,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
       args: [
         {
           abiName: "seat",
           publicName: "seat",
-          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      returnType: spec.interfaces[0]!.methods[3]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -628,15 +721,15 @@ export const Engulf = {
       abiName: "give",
       publicName: "give",
       entrypoint: __gh_entrypoints.Engulf.v0_1.give,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
       args: [
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -656,15 +749,15 @@ export const Engulf = {
       abiName: "ground",
       publicName: "ground",
       entrypoint: __gh_entrypoints.Engulf.v0_1.ground,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
       args: [
         {
           abiName: "half",
           publicName: "half",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -684,15 +777,15 @@ export const Engulf = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Engulf.v0_1.initialize,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "config",
           publicName: "config",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -712,15 +805,15 @@ export const Engulf = {
       abiName: "owed_to",
       publicName: "owedTo",
       entrypoint: __gh_entrypoints.Engulf.v0_1.owedTo,
-      effect: spec.interfaces[0]!.methods[6]!.effect,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
       args: [
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -740,10 +833,38 @@ export const Engulf = {
       abiName: "round",
       publicName: "round",
       entrypoint: __gh_entrypoints.Engulf.v0_1.round,
-      effect: spec.interfaces[0]!.methods[7]!.effect,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[7]!.return_type,
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      throws: [
+        {
+          selector: 0xcc10ab21b9a03317n,
+          name: "EngulfError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    seatOf: __gh_client_contract.defineContractMethod<
+      Engulf.v0_1.SeatOfArgs,
+      Engulf.v0_1.SeatOfResult,
+      Engulf.v0_1.DeclaredException
+    >({
+      interfaceName: "Engulf",
+      interfaceVersion: "0.1.0",
+      abiName: "seat_of",
+      publicName: "seatOf",
+      entrypoint: __gh_entrypoints.Engulf.v0_1.seatOf,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
+      args: [
+        {
+          abiName: "seat",
+          publicName: "seat",
+          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -763,10 +884,10 @@ export const Engulf = {
       abiName: "sitters",
       publicName: "sitters",
       entrypoint: __gh_entrypoints.Engulf.v0_1.sitters,
-      effect: spec.interfaces[0]!.methods[8]!.effect,
+      effect: spec.interfaces[0]!.methods[10]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      returnType: spec.interfaces[0]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -786,10 +907,10 @@ export const Engulf = {
       abiName: "standings",
       publicName: "standings",
       entrypoint: __gh_entrypoints.Engulf.v0_1.standings,
-      effect: spec.interfaces[0]!.methods[9]!.effect,
+      effect: spec.interfaces[0]!.methods[11]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[9]!.return_type,
+      returnType: spec.interfaces[0]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -809,40 +930,45 @@ export const Engulf = {
       abiName: "steer",
       publicName: "steer",
       entrypoint: __gh_entrypoints.Engulf.v0_1.steer,
-      effect: spec.interfaces[0]!.methods[10]!.effect,
+      effect: spec.interfaces[0]!.methods[12]!.effect,
       args: [
         {
           abiName: "seat",
           publicName: "seat",
-          type: spec.interfaces[0]!.methods[10]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[0]!.ty,
+        },
+        {
+          abiName: "life",
+          publicName: "life",
+          type: spec.interfaces[0]!.methods[12]!.args[1]!.ty,
         },
         {
           abiName: "call",
           publicName: "call",
-          type: spec.interfaces[0]!.methods[10]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[2]!.ty,
         },
         {
           abiName: "aim",
           publicName: "aim",
-          type: spec.interfaces[0]!.methods[10]!.args[2]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[3]!.ty,
         },
         {
           abiName: "splits",
           publicName: "splits",
-          type: spec.interfaces[0]!.methods[10]!.args[3]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[4]!.ty,
         },
         {
           abiName: "shots",
           publicName: "shots",
-          type: spec.interfaces[0]!.methods[10]!.args[4]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[5]!.ty,
         },
         {
           abiName: "leaves",
           publicName: "leaves",
-          type: spec.interfaces[0]!.methods[10]!.args[5]!.ty,
+          type: spec.interfaces[0]!.methods[12]!.args[6]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[10]!.return_type,
+      returnType: spec.interfaces[0]!.methods[12]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -862,10 +988,10 @@ export const Engulf = {
       abiName: "wake",
       publicName: "wake",
       entrypoint: __gh_entrypoints.Engulf.v0_1.wake,
-      effect: spec.interfaces[0]!.methods[11]!.effect,
+      effect: spec.interfaces[0]!.methods[13]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[11]!.return_type,
+      returnType: spec.interfaces[0]!.methods[13]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -1065,6 +1191,7 @@ export const engulf = {
         "Eaten": 0n,
         "Left": 1n,
         "Over": 2n,
+        "Back": 3n,
       },
     },
   },
@@ -1080,7 +1207,9 @@ export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data:
 export namespace __gh_codegen {
   export type engulf$v0_1$Books = engulf.v0_1.Books;
   export type engulf$v0_1$Config = engulf.v0_1.Config;
+  export type engulf$v0_1$End = engulf.v0_1.End;
   export type engulf$v0_1$EngulfError = engulf.v0_1.EngulfError;
+  export type engulf$v0_1$Seat = engulf.v0_1.Seat;
   export type engulf$v0_1$Sitter = engulf.v0_1.Sitter;
   export type engulf$v0_1$Winner = engulf.v0_1.Winner;
   export type engulf$v0_1$arena$Out = engulf.v0_1.arena.Out;

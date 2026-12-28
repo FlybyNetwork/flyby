@@ -57,6 +57,7 @@ impl Session {
                 home: HOME,
                 tasks: Address::new(who("tasks")),
                 token: Address::new(who("token")),
+                house: who("house"),
             });
         })
         .assert_success();
@@ -121,11 +122,25 @@ impl Session {
         entered
     }
 
+    /// For whoever sits there now.
     fn steer(&self, name: &str, seat: u32, call: u32, wish: Wish) -> TransactResult {
+        let life = self.sitters()[seat as usize].map_or(0, |s| s.life);
+        self.steer_in(life, name, seat, call, wish)
+    }
+
+    fn steer_in(&self, life: u32, name: &str, seat: u32, call: u32, wish: Wish) -> TransactResult {
         let Wish { aim, splits, shots, leaves } = wish;
-        let steered = self.run(name, move || game().steer(seat, call, aim, splits, shots, leaves));
+        let steered = self.run(name, move || game().steer(seat, life, call, aim, splits, shots, leaves));
         self.pass(1);
         steered
+    }
+
+    fn release(&self) -> TransactResult {
+        self.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM))
+    }
+
+    fn end_of(&self, name: &'static str) -> Option<End> {
+        self.run("anyone", move || game().end_of(&who(name))).assert_return_as()
     }
 
     /// The timer's next step.
@@ -150,6 +165,66 @@ impl Session {
 const NAMES: [&str; SEATS] = [
     "ann", "bob", "cat", "dan", "eve", "fay", "gus", "hal", "ida", "jon", "kim", "leo", "mia", "ned", "ora", "pat",
 ];
+
+/// Everything is there as often as it can be: eight pieces each, all viruses, shots and dots. The rest is taken from no player.
+fn crowd(s: &Session, close: i32) {
+    s.put(move |arena, _, dots| {
+        arena.pieces.clear();
+        for id in 0..(SEATS * PIECES) as i32 {
+            let at = Spot { x: (id % 12 - 6) * 3000 / close, y: (id / 12 - 5) * 3400 / close };
+            let worth = STAKE + id as u64 * 3000;
+            arena.pieces.push(Piece { id: id as u32, at, worth, apart: 9000, lunges: 300, lunge: Spot { x: 99, y: 99 } });
+        }
+        while arena.viruses.len() < MOST_VIRUSES {
+            arena.viruses.push(Virus { at: Spot { x: 20_000, y: 0 }, ..Virus::default() });
+        }
+        let way = Spot { x: 9000, y: 500 };
+        arena.shots = vec![Shot { from: Spot::default(), way, worth: SHOT, left: 400 }; SHOTS];
+        for (n, dot) in dots.iter_mut().enumerate() {
+            *dot = Dot { at: Spot { x: (n as i32 % 14 - 7) * 3000, y: (n as i32 / 14 - 7) * 2800 }, worth: DOT as u32 };
+        }
+    });
+}
+
+#[test]
+fn a_full_arena_fits_in_the_memory_of_a_call() {
+    let mut state = Vec::new();
+    for n in 0..BEST as u32 {
+        state.extend(who(&format!("winner {n}")).as_slice());
+        state.extend((9000 - n).to_be_bytes());
+    }
+    for (close, ends) in [(1, false), (12, false), (1, true)] {
+        let s = Session::new();
+        s.receive(HOME, &state).assert_success();
+        s.pass(10);
+        for (n, name) in NAMES.iter().enumerate() {
+            s.fill_purse(n as u64 + 2, name);
+        }
+        for (n, name) in NAMES.iter().enumerate() {
+            s.enter(name, n as u32).assert_success();
+        }
+        s.tick();
+        assert_eq!(s.sitters().iter().flatten().filter(|s| s.is_in).count(), SEATS);
+        crowd(&s, close);
+        if ends {
+            s.put(|_, clock, _| clock.ends = clock.at + 10);
+        }
+        let step = s.tick();
+        step.assert_success();
+        let parts = step.filter_events::<StepEvent>(&who("game"));
+        assert!(parts.last().unwrap().payload().is_last);
+        if ends {
+            assert_eq!(Session::outs(&step).len(), SEATS);
+        } else {
+            assert!(s.sitters().iter().flatten().count() == SEATS && parts.len() > 1);
+        }
+        for seat in 0..2 {
+            let bytes: BytesM<1000> = s.run("anyone", move || game().ground(seat)).assert_return_as();
+            assert_eq!(ends, bytes.as_slice().is_empty());
+        }
+        s.release().assert_success();
+    }
+}
 
 /// `BUILT=1 cargo test -p engulf -- --ignored --nocapture` prints them.
 #[test]
@@ -185,23 +260,9 @@ fn costs() {
     measure("fifteen come in", "operator", step());
     measure("sixteen players", "operator", step());
     let aim = Spot { x: 9000, y: 500 };
-    measure("steer", "ann", Box::new(move || game().steer(0, 1, aim, 0, 0, false)));
+    measure("steer", "ann", Box::new(move || game().steer(0, 1, 1, aim, 0, 0, false)));
     for (name, close) in [("spread out", 1), ("in a heap", 12)] {
-        s.put(move |arena, _, dots| {
-            arena.pieces.clear();
-            for id in 0..(SEATS * PIECES) as i32 {
-                let at = Spot { x: (id % 12 - 6) * 3000 / close, y: (id / 12 - 5) * 3400 / close };
-                let worth = STAKE + id as u64 * 3000;
-                arena.pieces.push(Piece { id: id as u32, at, worth, apart: 9000, lunges: 300, lunge: Spot { x: 99, y: 99 } });
-            }
-            while arena.viruses.len() < MOST_VIRUSES {
-                arena.viruses.push(Virus { at: Spot { x: 20_000, y: 0 }, ..Virus::default() });
-            }
-            arena.shots = vec![Shot { from: Spot::default(), way: aim, worth: SHOT, left: 400 }; 40];
-            for (n, dot) in dots.iter_mut().enumerate() {
-                *dot = Dot { at: Spot { x: (n as i32 % 14 - 7) * 3000, y: (n as i32 / 14 - 7) * 2800 }, worth: DOT as u32 };
-            }
-        });
+        crowd(&s, close);
         measure(&format!("everyone in eight pieces, {name}"), "operator", step());
         measure("and the step after that", "operator", step());
     }
@@ -394,6 +455,7 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         if dice.roll(20) == 0 {
             let amount = 1 + dice.roll(2 * STAKE);
             s.run("house", move || game().give(amount)).assert_success();
+            s.pass(5);
         }
         // Not all in every step, as each is a call of its own.
         for _ in 0..2 {
@@ -420,12 +482,12 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     }
     assert!(paid > 20 && rounds > 4, "{paid} paid in {rounds} rounds");
     let worth = s.books().arena + s.books().dots + s.books().waiting + s.books().owed;
-    let before: i128 = NAMES.iter().map(|name| s.held(name)).sum();
-    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)).assert_success();
+    let before = NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house");
+    s.release().assert_success();
     s.pass(10);
     assert_eq!(s.books(), Books { arena: 0, dots: 0, waiting: 0, owed: 0 });
     assert_eq!(s.held("game"), 0);
-    assert_eq!(NAMES.iter().map(|name| s.held(name)).sum::<i128>(), before + worth as i128);
+    assert_eq!(NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house"), before + worth as i128);
 }
 
 #[test]
@@ -471,9 +533,65 @@ fn a_gift_that_nobody_played_for_goes_back() {
     let s = Session::open(&["house"]);
     s.run("house", || game().give(STAKE)).assert_success();
     s.pass(10);
-    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)).assert_success();
+    s.release().assert_success();
     s.pass(10);
     assert_eq!((s.held("house"), s.held("game")), (PURSE, 0));
+}
+
+#[test]
+fn what_lies_about_with_nobody_there_goes_to_the_house() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.tick();
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    s.tick_to_out();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    s.tick();
+    let (ann, books) = (s.held("ann"), s.books());
+    s.enter("bob", 1).assert_success();
+    let released = s.release();
+    released.assert_success();
+    s.pass(10);
+    assert_eq!((s.held("ann"), s.held("bob")), (ann, PURSE), "whoever only waited gets their stake and no more");
+    assert_eq!((s.held("house"), s.held("game")), ((books.arena + books.dots) as i128, 0));
+    assert_eq!(Session::outs(&released), [Out { seat: 1, why: Why::Back, by: 0, worth: STAKE }]);
+}
+
+/// Both are in one block, so that neither sees the other.
+#[test]
+fn no_money_comes_into_a_room_that_goes_home_or_falls_asleep_in_the_same_block() {
+    type Call = fn(&Session) -> TransactResult;
+    let enters: Call = |s| s.run("bob", || game().enter(1));
+    let gives: Call = |s| s.run("bob", || game().give(STAKE));
+    let goes_home: Call = |s| s.release();
+    let falls_asleep: Call = |s| s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
+    for comes in [enters, gives] {
+        for goes in [goes_home, falls_asleep] {
+            for is_first in [true, false] {
+                let s = Session::open(&["ann", "bob"]);
+                // A timer with nobody there, whose next step is its last.
+                s.run("ann", || game().wake()).assert_success();
+                s.pass(BEAT_MS as u64);
+                let both = if is_first { [comes(&s), goes(&s)] } else { [goes(&s), comes(&s)] };
+                assert_eq!(both.each_ref().map(|ran| ran.is_success()), [true, false]);
+                s.pass(BEAT_MS as u64);
+                s.assert_whole();
+                // Whoever lost tries again, as the gateway does for them.
+                let again = if is_first { goes(&s) } else { comes(&s) };
+                s.pass(BEAT_MS as u64);
+                if s.held("game") > 0 {
+                    s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
+                    s.pass(1);
+                }
+                let sitter = s.sitters()[1];
+                assert!(sitter.is_none_or(|s| s.is_in), "a stake waits with no timer: {:?}", again.exec_result());
+                s.assert_whole();
+                s.release();
+                s.pass(10);
+                assert_eq!(s.held("game"), 0);
+            }
+        }
+    }
 }
 
 #[test]
@@ -533,6 +651,36 @@ fn nobody_eats_whoever_just_came_nor_is_eaten_by_them() {
         face(&s, 60_000_000, 20_000_000);
         s.put(move |arena, _, _| arena.lives[safe].safe = SAFE_MS);
         assert!(Session::outs(&s.tick()).is_empty());
+    }
+}
+
+#[test]
+fn whoever_just_came_is_left_in_peace_until_they_act() {
+    let quiet = Wish::default();
+    for (wish, is_safe) in [(quiet, true), (aim(900, 0), true), (Wish { splits: 1, ..quiet }, false), (Wish { shots: 1, ..quiet }, false), (Wish { leaves: true, ..quiet }, false)] {
+        let mut arena = Arena::new(1);
+        let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+        arena.enter(0, ARENA);
+        let mut wishes = [Wish::default(); SEATS];
+        wishes[0] = wish;
+        arena.step(&mut ground, &wishes, 50, ARENA);
+        assert_eq!(arena.lives[0].safe, if is_safe { SAFE_MS - 50 } else { 0 }, "{wish:?}");
+    }
+}
+
+#[test]
+fn whoever_comes_begins_far_from_those_who_could_eat_them() {
+    for seed in 0..200 {
+        let mut arena = Arena::new(seed);
+        for (id, x) in [(0, 15_000), (8, -4000)] {
+            arena.pieces.push(Piece { id, worth: 6 * STAKE, at: Spot { x, y: 0 }, ..Piece::default() });
+        }
+        // Somebody small does not matter.
+        arena.pieces.push(Piece { id: 16, worth: LEAST, at: Spot { x: -18_000, y: 0 }, ..Piece::default() });
+        arena.enter(5, ARENA);
+        let new = arena.pieces.last().unwrap().at;
+        let near = arena.pieces[..2].iter().map(|p| ((p.at.x - new.x) as f64).hypot((p.at.y - new.y) as f64)).fold(f64::MAX, f64::min);
+        assert!(near > 700.0 * 16.0, "seed {seed}: {near}");
     }
 }
 
@@ -628,11 +776,94 @@ fn a_stake_that_waits_can_be_taken_back() {
     s.enter("bob", 1);
     s.tick();
     s.steer("bob", 1, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
-    s.tick();
+    // Everyone is told, or the seat would seem taken.
+    let out = s.tick_to_out();
+    assert_eq!(out, Out { seat: 1, why: Why::Back, by: 0, worth: STAKE });
+    assert_eq!(s.end_of("bob").map(|end| end.out), Some(out));
+    assert!(s.standings().is_empty(), "nobody won anything with it");
     s.tick();
     assert_eq!(s.held("bob"), PURSE);
     assert!(s.sitters()[1].is_none());
     s.assert_whole();
+}
+
+#[test]
+fn a_stake_that_waits_is_not_given_back_for_silence() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.tick();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    s.enter("bob", 1);
+    let (round, ends, _) = s.round();
+    let mut call = 0;
+    while s.round().0 == round {
+        if !s.round().2 && call < 100 {
+            call += 1;
+            s.steer("ann", 0, call, aim(0, 0)).assert_success();
+        }
+        for _ in 0..10 {
+            assert!(Session::outs(&s.tick()).iter().all(|out| out.seat == 0), "bob's stake went back");
+        }
+    }
+    let began = s.now.get();
+    assert!(began / 1_000_000 >= ends + REST_MS, "it waited for all of {SHUT_MS} ms and the rest");
+    assert!(s.sitters()[1].unwrap().is_in);
+    // Only from then on is it silence.
+    let out = s.tick_to_out();
+    let took = (s.now.get() - began) / 1_000_000;
+    assert!(out.seat == 1 && (14_000..15_300).contains(&took), "{out:?} after {took}");
+}
+
+#[test]
+fn how_a_life_ended_can_be_asked_later() {
+    let s = Session::open(&["ann", "bob"]);
+    assert_eq!(s.end_of("bob"), None);
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    face(&s, 40_000_000, 32_000_000);
+    let out = s.tick_to_out();
+    assert_eq!(s.end_of("bob"), Some(End { life: 1, out, eater: Some(who("ann")) }));
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    let out = s.tick_to_out();
+    assert_eq!((out.why, s.end_of("ann")), (Why::Left, Some(End { life: 1, out, eater: None })));
+}
+
+#[test]
+fn a_call_from_the_last_life_changes_nothing() {
+    let s = Session::open(&["ann"]);
+    s.enter("ann", 0);
+    s.tick();
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    s.tick_to_out();
+    s.enter("ann", 0).assert_success();
+    s.tick();
+    s.steer_in(1, "ann", 0, 9, Wish { leaves: true, splits: 9, ..aim(0, 0) }).assert_success();
+    let seat: Seat = s.run("anyone", || game().seat_of(0)).assert_return_as::<Option<Seat>>().unwrap();
+    assert_eq!((seat.life, seat.call, seat.splits, seat.leaves), (2, 0, 0, false));
+    s.steer_in(2, "ann", 0, 1, aim(0, 0)).assert_success();
+    for _ in 0..70 {
+        assert!(Session::outs(&s.tick()).is_empty());
+    }
+}
+
+#[test]
+fn two_splits_and_shots_between_two_steps_both_count() {
+    let mut arena = Arena::new(1);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    arena.viruses.clear();
+    arena.pieces.push(Piece { worth: 8 * STAKE, ..Piece::default() });
+    let mut wishes = [Wish::default(); SEATS];
+    wishes[0] = Wish { splits: 2, ..aim(9000, 0) };
+    for (step, pieces) in [2, 4, 4].into_iter().enumerate() {
+        arena.step(&mut ground, &wishes, 50, ARENA);
+        assert_eq!(arena.pieces.len(), pieces, "after step {}", step + 1);
+    }
+    wishes[0].shots = 2;
+    for shots in [4, 8, 8] {
+        arena.step(&mut ground, &wishes, 50, ARENA);
+        assert_eq!(arena.shots.len(), shots);
+    }
 }
 
 #[test]
@@ -671,6 +902,8 @@ fn a_big_cell_bursts_on_a_virus_and_a_small_one_hides_there() {
         assert_eq!(is_there, pieces == 1);
         let dots: u64 = ground.dots.iter().map(|d| d.worth as u64).sum();
         assert_eq!(arena.money() + dots, worth + SHOT);
+        // All of them small enough for others to eat, or the biggest would lose nothing by it.
+        assert!(arena.pieces.iter().all(|p| p.worth <= worth / pieces as u64 + SHOT + pieces as u64));
     }
 }
 
