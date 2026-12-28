@@ -14,9 +14,10 @@ makes a block about every 10 ms while people use it. The record changes there, i
 at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a
 `delegation` is the number of one lock.
 
-A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026, with
-our patches. Session contracts use Thruput's Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of
-relying on memory.
+A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
+`npm start` runs Thruput's release. Our public session has our patches too, which make it quicker. Session contracts use Thruput's
+Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
+what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 
 ## Start
 
@@ -91,7 +92,7 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ## On the session
 
 State is in fields of the contract, such as `Map<u64, Balance>`: `.at(&key).get()`, `.at_mut(&key).increase(n)`, and
-`decrease`, which undoes the call if it would go below zero. All types: https://docs.rs/thruput-sdk (`storage`).
+`decrease`, which undoes the call if it would go below zero. All types: https://docs.rs/thruput-sdk/0.67.0 (`storage`).
 
 Implement `FlybyApp`:
 

@@ -13,12 +13,12 @@ npm start        # then open http://localhost:5172/fly/
 - It needs 8 GB of memory and over 10 GB of free disk. `npm start -- --apps site,tapline` starts less.
 - Without starting anything: `npm ci`, then `npm run example -- https://session.flyby.network`. It takes a record through our public session in about a minute and links each transaction on Stellar.
 
-What's real, what's a stand-in and what isn't built is in the [README](README.md#whats-real-whats-a-stand-in).
+The [README](README.md#whats-real-whats-a-stand-in) says what's real and what's a stand-in, and [what isn't built](README.md#unfinished).
 
 ## Changing things
 
 - To build an app on Flyby, read [site/public/skill.md](site/public/skill.md) in full and follow it.
 - `npm run new -- <name>` makes an app. Leave the ones in `apps/` alone unless you were asked to change them.
 - To build contracts: `rustup target add wasm32v1-none`, and the `stellar` tool, 30 or newer. On a Mac `brew install stellar-cli`, on Linux `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"` in this folder. Ignore its hint about `PATH`, as the build adds the folder. Don't build it with cargo.
-- Tests: `npm test`, `(cd engine && cargo test)`, `(cd stellar && cargo test)`.
+- Tests: `npm test`, `(cd engine && cargo test)`, `(cd stellar && cargo test)`. `npm test` needs Docker and a private Stellar network: once, run `npm start -- --network local` until every page is up, then stop it. Stop any other session first, as they use the same ports. It also needs what building contracts does.
 - Never print or commit keys. They are in the folders called `data` and in `.env` files.
