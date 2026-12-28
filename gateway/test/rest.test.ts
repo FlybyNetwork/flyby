@@ -19,6 +19,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { watchRest } from "../../apps/rest.ts";
 import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
 import { LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { isSold } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { Journal } from "../src/journal.ts";
@@ -170,6 +171,9 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   };
   const visits: { took: number; age: number }[] = [];
   for (let i = 0; i < 10; i++) {
+    // Around some times of day Tapline sells nothing, by its own rules.
+    const now = () => Math.floor(Date.now() / 1000 / COLUMN);
+    while (Array.from({ length: Number(COLUMNS) }, (_, ahead) => now() + ahead).some((column) => !isSold(column))) await sleep(1000);
     // Two come at once, and one of them leaves again.
     const [one] = await Promise.all([visit(), fetch(`${url}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: {} }) })]);
     visits.push(one);
