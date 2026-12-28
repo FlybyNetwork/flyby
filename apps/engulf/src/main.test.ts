@@ -210,7 +210,7 @@ test("an arena that stopped is woken, and lets its players out without a step", 
   assert.equal(calls.at(-1), "leave");
   out("left");
   await settled();
-  assert.ok(part("play").disabled === false);
+  assert.deepEqual([part("play").disabled, part("play").textContent, part("notice").textContent], [false, "Play again for 5 XLM", ""]);
 
   // So does one whose player waits, whose button is the only one there is.
   isStopped = false;

@@ -83,7 +83,7 @@ export async function openRoom(
 export async function closeRoom({ status: { network, hub } }: Pick<Flyby, "status">, { stellar, home }: Room) {
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(stellar, "hex"));
   const { result: record } = await openHub(network, hub, owner).record({ app: home!, key: Buffer.from("room") });
-  if (!record || record.rollback_from !== undefined) return false;
+  if (!record || record.rollback_from) return false;
   await (await new Standings({ ...clientOptions(network, owner), contractId: home! }).close()).signAndSend();
   return true;
 }

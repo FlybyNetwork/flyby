@@ -54,7 +54,8 @@ h1 { flex: 1; font-size: 1rem; letter-spacing: -0.01em; }
 #account { position: relative; --sign-accent: #1a1b1e; --sign-on-accent: #f7f8f8; }
 :is(#mute, #account)::after { content: ""; position: absolute; inset: -5px; }
 
-#clock { position: fixed; left: var(--edge); top: 4rem; font-size: 0.8125rem; color: var(--soft); pointer-events: none; }
+/* Without a `top` they come after the header, which a line on top of the page pushes down. */
+#clock { position: fixed; left: var(--edge); margin-top: 0.5rem; font-size: 0.8125rem; color: var(--soft); pointer-events: none; }
 #left { display: block; font: 350 2.5rem/1 var(--mono); letter-spacing: -0.06em; color: var(--ink); }
 #clock.ends #left { color: var(--red); }
 
@@ -62,7 +63,7 @@ h1 { flex: 1; font-size: 1rem; letter-spacing: -0.01em; }
 
 /* Cells and dots pass behind these. */
 #clock, #ranking, #worth { text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 12px var(--bg); }
-#ranking { position: fixed; right: var(--edge); top: 4rem; width: 13.5rem; pointer-events: none; }
+#ranking { position: fixed; right: var(--edge); margin-top: 0.5rem; width: 13.5rem; pointer-events: none; }
 li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: baseline; line-height: 1.75rem; font-size: 0.875rem; }
 li em { font: 500 0.8125rem var(--mono); color: var(--soft); }
 li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -71,7 +72,7 @@ li b { font: 500 0.875rem var(--mono); color: var(--ink); }
 .me :is(span, b, em, small) { color: var(--hot); }
 
 #notice {
-  position: fixed; left: 50%; top: 4rem; translate: -50% 0; max-width: min(26rem, calc(100% - 2.5rem)); padding: 0.45rem 0.8rem; text-align: center; text-wrap: balance;
+  position: fixed; left: 50%; margin-top: 0.5rem; translate: -50% 0; max-width: min(26rem, calc(100% - 2.5rem)); padding: 0.45rem 0.8rem; text-align: center; text-wrap: balance;
   font-size: 0.875rem; font-weight: 500; line-height: 1.35; color: var(--ink); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 7px; z-index: 2;
 }
 #notice:empty { display: none; }
@@ -130,20 +131,20 @@ kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
   #panel h2 { font-size: 1.6rem; }
   #best { margin-top: 1.1rem; padding-top: 0.9rem; }
   :root { --edge: max(1rem, env(safe-area-inset-left)); }
-  #ranking { width: 12rem; top: 3.75rem; }
+  #ranking { width: 12rem; margin-top: 0.25rem; }
   #ranking li { gap: 0.3rem; font-size: 0.8125rem; line-height: 1.5rem; }
   #ranking li:nth-child(n + 4):not(.me) { display: none; }
-  #clock { top: 3.75rem; }
+  #clock { margin-top: 0.25rem; }
   #left { font-size: 2rem; }
-  #notice { top: 9.5rem; }
+  #notice { margin-top: 6rem; }
   #sum { font-size: 2.5rem; }
-  #map { inset: 7.25rem auto auto calc(var(--edge) - 0.35rem); width: 5.5rem; height: 5.5rem; }
+  #map { margin-top: 3.75rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5.5rem; height: 5.5rem; }
 }
 @media (max-height: 30rem) {
   header { height: 2.75rem; }
-  #clock, #ranking { top: 2.75rem; }
+  #clock, #ranking { margin-top: 0; }
   #panel { padding: 1rem 1.25rem; top: 0.5rem; translate: none; left: 9rem; max-height: calc(100dvh - 1rem); }
   #panel h2 { font-size: 1.4rem; }
-  #map { inset: 6rem auto auto calc(var(--edge) - 0.35rem); width: 5rem; height: 5rem; }
+  #map { margin-top: 3.25rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5rem; height: 5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

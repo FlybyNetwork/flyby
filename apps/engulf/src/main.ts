@@ -265,6 +265,7 @@ async function missed() {
 }
 function stop() {
   isAlone = false;
+  if (isStuck) isStuck = false, notice("", 0);
   life.end();
   sight.end();
   alone.free();
@@ -316,7 +317,7 @@ function show() {
   put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
-    const goesBack = isStuck && !isIn;
+    const goesBack = isStuck && isSeated && !isIn;
     start.disabled = !me || !game.isRead || (isSeated ? !goesBack : isFull || !isOpen);
     put("play", goesBack ? `Get your ${STAKE / Number(TOKEN)} XLM back` : !isSeated && !isOpen ? "The arena is closed" : isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
