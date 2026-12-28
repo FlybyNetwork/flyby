@@ -321,7 +321,7 @@ await renew().catch(later);
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.
-const said = JSON.stringify({ home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
+const said = JSON.stringify({ hub, home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
 writeFileSync(values.out, said);
 if (values.served && existsSync(values.served)) writeFileSync(join(values.served, "oracle.json"), said);
 console.log(`Oracle: ${home} on Stellar, ${isOn ? `${here.app} on the session` : "not on this session"}`);

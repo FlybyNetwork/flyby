@@ -156,18 +156,19 @@ const start = (name: string, cwd: string, args: string[], ready: string, again =
   },
   // A session that cannot open says why, and would say the same again.
   tries: name === "flyby" ? 1 : undefined,
-  ready, again, old, lost: () => void lost.add(appOf(name)), ...untilOver(name),
+  ready, again, old, lost: () => void (up ? drop(appOf(name)) : lost.add(appOf(name))), ...untilOver(name),
 }), name, cwd, args);
 
-/** What was said last of the oracle, which is tried without end: the same is not said twice. */
+/** What the last run of the oracle's setup said is wrong. There is no end of them, so the same is not said twice. */
 let ofOracle = "";
 const tellOnce = (text: string) => {
-  if (text !== ofOracle) console.error(text);
+  if (text && text !== ofOracle) console.error(text);
   ofOracle = text;
 };
 /** Once all is up, a part that fails stops nothing. */
 let up = false;
-/** Runs a part that finishes by itself. If it fails a few times, that is the end of it, unless it is `live`, `aside` or all is up. */
+/** Runs a part that finishes by itself. If it fails a few times, that is the end of it, unless it is `live`, `aside` or all is up. The list
+ * does not wait for the oracle's first setup, whose tries count all the same. */
 const finish = (name: string, cwd: string, args: string[], aside = false) => orLeftOut(untilDone(name, {
   spawn: () => {
     const quiet = isNeeded(name) ? [] : NAMED;
@@ -180,7 +181,7 @@ const finish = (name: string, cwd: string, args: string[], aside = false) => orL
       if (!stopping) children.splice(children.indexOf(child), 1);
     });
   },
-  again: () => live || up || aside, tell: !live && appOf(name) === "oracle" ? tellOnce : undefined, ...untilOver(name),
+  again: () => live || aside || (up && appOf(name) !== "oracle"), tell: !live && appOf(name) === "oracle" ? tellOnce : undefined, ...untilOver(name),
 }), name, cwd, args);
 
 const isFreeAt = (port: number, at: string) => new Promise<boolean>((done) => {
@@ -274,6 +275,18 @@ const gateway = [...node, "src/main.ts", "--network", network, "--host", host, .
 if (council) gateway.push("--council", members.map((i) => (saved[i] && ours(saved[i], i) ? saved[i].url : memberAt(i))).join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
+if (!live) {
+  // The site would give out the oracle of an earlier session until this one's is set up, and an open page keeps it. A hub's address is of one network.
+  const file = join(root, "site/public/oracle.json");
+  const hubIn = (path: string) => {
+    try {
+      return (JSON.parse(readFileSync(path, "utf8")) as { hub?: string }).hub;
+    } catch {
+      return undefined;
+    }
+  };
+  if (hubIn(file) !== (hubIn(session) ?? null)) rmSync(file, { force: true });
+}
 const vite = join(root, "node_modules/vite/bin/vite.js");
 /** Builds beside the pages being served, which stay up until the new ones take their place. */
 async function build(name: string, cwd: string) {
@@ -328,7 +341,6 @@ function keepOracle() {
   void asked.then(async () => {
     for (;; await sleep(1_200_000)) {
       await setUpOracle(false);
-      ofOracle = "";
       if (missing.delete("oracle")) say("The oracle is set up now");
     }
   });

@@ -94,7 +94,7 @@ function run(dir: string, ...args: string[]) {
   undo.push(() => child.kill("SIGKILL"));
   const until = async (what: string) => {
     while (!said.includes(what)) {
-      if (child.exitCode !== null) assert.fail(`It ended before it said "${what}":\n${said}`);
+      if (child.exitCode !== null || child.signalCode !== null) assert.fail(`It ended before it said "${what}":\n${said}`);
       await sleep(20);
     }
   };
@@ -123,7 +123,8 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
   writeFileSync(join(dir, "apps/oracle/deploy.ts"), 'throw new Error("no room");');
   await until("oracle setup failed (1): no room. Trying again");
   assert.equal(ofOracle(), 3);
-  writeFileSync(join(dir, "apps/oracle/deploy.ts"), "");
+  // A run that works can have something to say too, and the next has the same.
+  writeFileSync(join(dir, "apps/oracle/deploy.ts"), 'console.error("The guard is not done");');
   await until("The oracle is set up now");
   const engine = pidIn(dir, "engine.pid");
   child.kill("SIGTERM");
@@ -178,6 +179,61 @@ test("an app whose program ends during the start is left out, and the site doesn
   assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: Auction\nCtrl-C/);
   child.kill("SIGTERM");
   assert.equal(await over, 0);
+});
+
+test("an app whose program ends once all is up has its page ended too, and the rest stays", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/auction/house/main.ts": `import { writeFileSync } from "node:fs"; writeFileSync("house.pid", String(process.pid)); ${READY}`,
+    "node_modules/vite/bin/vite.js": 'import { writeFileSync } from "node:fs"; writeFileSync("page.pid", String(process.pid)); console.log("ready in 1 ms"); setTimeout(() => {}, 60_000);',
+  });
+  const pid = (path: string) => Number(readFileSync(join(dir, path), "utf8"));
+  const { child, over, until } = run(dir, "--apps", "auction,budget");
+  await until("Ctrl-C stops everything");
+  process.kill(pid("apps/auction/house.pid"), "SIGKILL");
+  await until("auction stopped (null). Everything else goes on");
+  while (isThere(pid("apps/auction/page.pid"))) await sleep(20);
+  assert.ok(isThere(pid("apps/budget/page.pid")));
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("an oracle that fails after the list is told of as before it, and what its runs say is wrong comes once", { timeout: 60_000 }, async () => {
+  const late = (then: string) => `import { appendFileSync } from "node:fs"; import { existsSync } from "node:fs"; while (!existsSync("listed")) await new Promise((next) => setTimeout(next, 20)); appendFileSync("runs", "."); ${then}`;
+  const dir = await folder({ "apps/oracle/deploy.ts": late(FAILS) });
+  const { child, over, until, said } = run(dir, "--apps", "site");
+  await until("Ctrl-C stops everything");
+  assert.doesNotMatch(said(), /oracle/);
+  writeFileSync(join(dir, "site/listed"), "");
+  await until("The oracle is left out");
+  const runs = () => readFileSync(join(dir, "site/runs"), "utf8").length;
+  assert.ok(runs() >= 3);
+  writeFileSync(join(dir, "apps/oracle/deploy.ts"), late('console.error("The guard is not done");'));
+  await until("The oracle is set up now");
+  assert.equal(said().split("The guard is not done").length, 2);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a run of the oracle that works says once what is wrong", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "apps/oracle/deploy.ts": 'import { appendFileSync } from "node:fs"; appendFileSync("runs", "."); console.error("The guard is not done");' });
+  const { child, over, until, said } = run(dir, "--apps", "site");
+  await until("Ctrl-C stops everything");
+  const runs = () => readFileSync(join(dir, "site/runs"), "utf8").length;
+  while (runs() < 2) await sleep(20);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  assert.equal(said().split("The guard is not done").length, 2);
+});
+
+test("the site never has the oracle of an earlier session, and keeps that of its own", { timeout: 60_000 }, async () => {
+  for (const [old, stays] of [['{"hub":"COLD","home":"C1"}', false], ['{"home":"C1"}', false], ["{", false], ['{"hub":"CHUB","home":"C1"}', true]] as const) {
+    const dir = await folder({ "gateway/data/testnet/session.json": '{"hub":"CHUB"}', "site/public/oracle.json": old, "apps/oracle/deploy.ts": "setTimeout(() => {}, 60_000);" });
+    const { child, over, until } = run(dir, "--apps", "site");
+    await until("Ctrl-C stops everything");
+    assert.equal(existsSync(join(dir, "site/public/oracle.json")), stays, old);
+    child.kill("SIGTERM");
+    assert.equal(await over, 0);
+  }
 });
 
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {

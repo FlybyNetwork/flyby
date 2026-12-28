@@ -65,8 +65,8 @@ function hold({ stderr }: ChildProcess) {
     });
   }
   return {
-    letOut: () => {
-      if (!isOut) process.stderr.write(text);
+    letOut: (tell: (said: string) => unknown = (said) => process.stderr.write(said)) => {
+      if (!isOut) tell(text);
       isOut = true;
     },
     /** For the end of a line that says that it failed. */
@@ -139,7 +139,7 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
 }
 
 /** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything or throws, or without end if it is `again`. */
-export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop, tell = (text) => console.error(text) }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean; tell?: (text: string) => void }) {
+export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop, tell }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean; /** Told what a run said is wrong, or nothing. */ tell?: (text: string) => void }) {
   return new Promise<void>((done, fail) => {
     let failed = 0;
     const run = () => {
@@ -149,7 +149,7 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit,
       child.once("close", async (code) => {
         time.over();
         if (code === 0) {
-          errors.letOut();
+          errors.letOut(tell && ((text) => tell(text.trimEnd())));
           return done();
         }
         if (isStopping()) return;
@@ -157,7 +157,7 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit,
         const ends = isLast && !again();
         const what = `${name} ${time.isLate() ? `was not ready after ${limit! / 60_000} minutes` : `failed (${code})`}${errors.why()}`;
         if (ends && !stop) return fail(new Error(what));
-        tell(`${what}${ends ? "" : ". Trying again"}`);
+        (tell ?? console.error)(`${what}${ends ? "" : ". Trying again"}`);
         if (ends) return stop?.();
         await sleep(isLast ? 6 * pause : pause);
         if (!isStopping()) run();
