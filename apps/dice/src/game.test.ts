@@ -84,11 +84,12 @@ async function rolled(seed: number, count: bigint, block: bigint) {
 test("the proof is of the last roll, and holds only with the face it had on the session and the operator's key", async () => {
   const [last, before] = [await rolled(9, 2n, 20n), await rolled(3, 1n, 10n)];
   const rolls = [last, before];
+  const copied: object[] = [];
   /** What the session says that they landed on. */
   let faces = [last.face, before.face];
   const client = {
     getContractEvents: async ({ event }: { event: unknown }) => ({ events: event === flyby_engine.v0_1.RandomEvent ? rolls.map(({ answered }) => answered)
-      : event === flyby_engine.v0_1.RandomRequestEvent ? rolls.map(({ asked }) => asked)
+      : event === flyby_engine.v0_1.RandomRequestEvent ? [...copied, ...rolls.map(({ asked }) => asked)]
       : faces.map((face, i) => ({ fields: { face: BigInt(face) }, blockHeight: rolls[i]!.answered.blockHeight })) }),
   };
   const status = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, random: contracts.app };
@@ -99,6 +100,9 @@ test("the proof is of the last roll, and holds only with the face it had on the 
   const proven = async () => (await game.proof())!;
   const { face, isLast, is, asked, answered } = await proven();
   assert.deepEqual([face, isLast, is, asked, answered], [last.face, true, "same", 20n, 23n]);
+  // Somebody sent the same seed in a game of theirs, after it.
+  copied.push({ ...last.asked, fields: { ...last.asked.fields, tag: 2n }, blockHeight: 22n });
+  assert.deepEqual(await proven().then(({ is, asked }) => [is, asked]), ["same", 20n]);
   faces = [last.face % 6 + 1, before.face];
   assert.equal((await proven()).is, "wrong");
   faces = [last.face, before.face];

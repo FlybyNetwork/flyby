@@ -155,6 +155,7 @@ export class Game {
 
   /** Calls back with each side this player's die lands on. */
   watch(guess: Guesses, landed: (face: number, pot: number, lost: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
+    let lay = false;
     return this.#flyby.watch({
       contracts: [this.#app],
       read: async () => {
@@ -163,7 +164,9 @@ export class Game {
       },
       show: ({ mark, now }) => {
         if (guess.isOld(mark)) return;
-        if (now && !now.rolling && !this.#next.isRead) void this.#next.read();
+        const lies = !!now && !now.rolling;
+        if (lies) this.#next.refresh(!lay);
+        lay = lies;
         show(now);
       },
       take: (events) => {
@@ -195,7 +198,8 @@ export class Game {
       client.getContractEvents({ event: RandomEvent, ...about }),
       client.getContractEvents({ event: RollEvent, addresses: [this.#app], topics: { delegation }, ...last }),
     ]);
-    const asked = asks.events.find(({ fields }) => hex(fields.seed) === seed);
+    // Anybody can send the same seed in a game of theirs.
+    const asked = asks.events.find(({ fields }) => fields.tag === delegation && hex(fields.seed) === seed);
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
     // It lands in the transaction that answers it.
     const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);

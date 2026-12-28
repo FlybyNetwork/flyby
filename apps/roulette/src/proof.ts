@@ -16,6 +16,8 @@ type Answered = Pick<NonNullable<ReturnType<typeof RandomEvent.decode>>, "topics
 const BALLS = 30;
 /** Values that the table may have been given between a round's request and its ball. */
 const NEAR = 10;
+/** The next round asks for the key again if there was no answer by then. */
+const KEY_MS = 5000;
 
 export interface Proven {
   round: number;
@@ -48,8 +50,8 @@ export function roundsOf(numbers: readonly number[], last: number, balls: readon
 }
 
 /** What a proof shows of a round's number: that it is the `only` one there could be, that another was possible (`open`), or that
- * nobody can tell, as this browser had the key only after the request (`late`). */
-export type Held = "only" | "open" | "late" | "wrong";
+ * nobody can tell, as this page didn't have the key while it saw the round open (`unseen`). */
+export type Held = "only" | "open" | "unseen" | "wrong";
 
 /** Whether this round of this table could never have another number, whatever was bet, and it is this one. */
 export async function check(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array): Promise<Held> {
@@ -65,10 +67,10 @@ export function sayHeld(is: Held, number: number): { verdict: string; limits: st
   const beside = ". Another number can't be ruled out";
   if (is === "only") return { from, beside: "",
     verdict: `Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`,
-    limits: "The operator could work the number out before bets closed, but not change it." };
-  if (is === "late") return { from, beside,
-    verdict: `Checked in this browser: the proof fits ${number}. But your browser got the operator's key only after this round had asked for its number, so it can't rule out another one.`,
-    limits: "It has the key now, so it can check every later round in full." };
+    limits: "The operator could work the number out before bets closed, but not change it: your browser had the operator's key by then, going by your device's clock." };
+  if (is === "unseen") return { from, beside,
+    verdict: `Checked in this browser: the proof fits ${number}. But this page didn't see the round open with the operator's key in hand, so it can't rule out another number.`,
+    limits: "It can for a round whose bets close while you have this page in front of you, if your device's clock is right." };
   if (is === "open") return { beside, limits: "",
     verdict: `Checked in this browser: the proof fits ${number}, but another number was possible. The table asks once for a round and without a seed, and this request was another.`,
     from: "The operator's key, the table's address, the round, and the count and the seed of this request." };
@@ -92,13 +94,25 @@ export function besideKept({ round, digest, is }: Pick<Proven, "round" | "digest
   return kept.digest !== digest ? "other" : is === "wrong" ? "unproven" : "same";
 }
 
-/** Reads the operator's key at once: one that is read after a request proves less. */
+/** Reads the operator's key at once: one that comes after a round's request proves less. */
 export function openProofs(flyby: Flyby, app: string) {
   const { client, status } = flyby;
   const [table, random] = [engineAddress(app), engineAddress(status.random)];
-  const readKey = () => FlybyRandom.v0_1.key.view({ client, address: random, args: undefined });
-  let key = readKey();
-  key.catch(() => {});
+  let [operator, reading]: [Uint8Array | undefined, Promise<Uint8Array> | undefined] = [undefined, undefined];
+  /** The first answer counts for as long as the page is open. */
+  const readKey = async () => operator ?? await (reading ??= FlybyRandom.v0_1.key.view({ client, address: random, args: undefined, signal: AbortSignal.timeout(KEY_MS) })
+    .then(({ value }) => (operator = value)).finally(() => { reading = undefined; }));
+  readKey().catch(() => {});
+  /** The rounds that this page saw open while it had the key. */
+  const seen = new Set<number>();
+  let latest: number | undefined;
+  /** To call while the page shows a round as open. No word of the operator can add one that has closed, as this device's clock
+   * has to agree. */
+  function saw(round: number) {
+    if (operator && Date.now() < closes(round)) seen.add(round);
+    if (!operator && round !== latest) readKey().catch(console.warn);
+    latest = round;
+  }
   const order = "descending" as const;
   let known: { last: number; rounds: ReturnType<typeof roundsOf> } | undefined;
 
@@ -124,7 +138,7 @@ export function openProofs(flyby: Flyby, app: string) {
     const isIts = ({ fields }: { fields: { tag: bigint } }) => fields.tag === BigInt(round);
     const [asked, answered] = [asks.events.find(isIts), answers.events.find(isIts)];
     if (!asked || !answered) return;
-    const { value: operator, stateBlockHeight: read } = await key.catch(() => (key = readKey()));
+    const key = await readKey();
     const after = async (blockHeight: bigint) => {
       const { blockTimepoint } = await client.getBlockByHeight({ blockHeight: blockHeight as never }) as { blockTimepoint: bigint };
       return Number(blockTimepoint / 1_000_000n) - closes(round);
@@ -133,17 +147,17 @@ export function openProofs(flyby: Flyby, app: string) {
     const { seed, count } = asked.fields;
     const { proof, value } = answered.fields;
     const digest = await digestOf(asked, answered);
-    const is = await check(round, number, table, asked, answered, operator);
+    const is = await check(round, number, table, asked, answered, key);
     const all = {
-      app, tag: String(round), count: String(count), seed: hex(seed), key: hex(operator),
+      app, tag: String(round), count: String(count), seed: hex(seed), key: hex(key),
       proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number, digest,
     };
     return {
       round, number, digest, value: all.value,
       asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
-      is: is === "only" && asked.blockHeight <= read ? "late" : is,
+      is: is === "only" && !seen.has(round) ? "unseen" : is,
       all: JSON.stringify(all, null, 2),
     };
   }
-  return { roundAt, prove };
+  return { roundAt, prove, saw };
 }

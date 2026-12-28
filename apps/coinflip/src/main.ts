@@ -41,8 +41,10 @@ let own: Sent | undefined;
 let gone: { id: string; at: number } | undefined;
 /** The coin in the air. The session says who has the other side. `sent` is when its stake went out, if this page sent it. */
 let air: { heads: boolean; stake: bigint; since: number; sent?: number; flip?: Flip } | undefined;
-/** Whom somebody pressed to flip against, until they are signed in and that press goes on. */
-let chosen: string | undefined;
+/** Whom somebody pressed to flip against, or the bot if there's no `rival`, until they are signed in and that press goes on. */
+let chosen: { rival?: string } | undefined;
+/** What was said of the link to a stake. */
+let shared: string | undefined;
 /** The last one that landed, until another stake is picked. */
 let last: Done | undefined;
 /** The same until the next one lands, also after a reload: it can be checked. */
@@ -104,6 +106,10 @@ const { on, say, draw } = buttons(
     ]),
   ],
   (busy) => {
+    if (shared && !isShared()) {
+      if ($("notice").textContent === shared) say("");
+      shared = undefined;
+    }
     part(".money").hidden = !signIn.who;
     if (signIn.who) countUp($("balance"), balance, TOKEN, xlm);
     $("out").hidden = balance < TOKEN;
@@ -223,8 +229,8 @@ const rival = (heads: boolean, on: bigint) => {
 };
 /** What was pressed, for a page that starts over for whoever signs in. */
 function pressed(id: string) {
-  chosen = id === "flip" ? rival(heads, stake) : undefined;
-  return JSON.stringify({ id, heads, stake: String(stake), rival: chosen });
+  chosen = id === "flip" ? { rival: rival(heads, stake) } : undefined;
+  return JSON.stringify({ id, heads, stake: String(stake), ...chosen });
 }
 /** What they pressed is not to be had any more. */
 const off = () => {
@@ -268,12 +274,13 @@ async function send(heads: boolean, stake: bigint, waits = false) {
 }
 
 async function toss(heads: boolean, on: bigint, isRide = false) {
-  const other = chosen ?? rival(heads, on);
+  const { rival: other } = chosen ?? { rival: rival(heads, on) };
   chosen = undefined;
   await pays(on);
   const was = { balance, last };
   // The money can take seconds, and the sign-in longer.
-  if (other && other !== rival(heads, on)) throw new Told("That person isn't waiting any more, so nothing was sent. Choose again.");
+  if (other !== rival(heads, on)) throw new Told(other ? "That person isn't waiting any more, so nothing was sent. Choose again."
+    : "Somebody sat down on the other side meanwhile, so nothing was sent. Flip again to play against them.");
   if (!isRide) row = 0;
   const mine = air = { heads, stake: on, since: performance.now() } as NonNullable<typeof air>;
   turn++;
@@ -396,10 +403,11 @@ on("share", "", async () => {
   const { origin, pathname } = location, link = origin + pathname + linkTo(!seat!.heads, seat!.stake);
   try {
     await navigator.clipboard.writeText(link);
+    shared = "Link copied. Whoever opens it can flip against you.";
   } catch {
-    return `Send them this link: ${link}`;
+    shared = `Send them this link: ${link}`;
   }
-  return "Link copied. Whoever opens it can flip against you.";
+  return isShared() ? shared : "";
 });
 on("leave", "", async () => {
   const { heads, stake, app } = seat!;
@@ -442,6 +450,7 @@ const { again } = flyby.watch({
     return { found, all, held: money, approved, before, done, seat: seats[0] ?? old?.seat, old, lost: done ? undefined : ask };
   },
   show: ({ found, all, held, approved, before, done, seat: mine, old, lost }) => {
+    const wasReady = ready;
     [now, count, ready] = [found, all, approved && held >= TOKEN];
     if (before === turn) {
       seat = mine;
@@ -451,7 +460,7 @@ const { again } = flyby.watch({
     if (found.flip) up(found.flip);
     follow(old);
     if (done) void land(done);
-    if (ready && !air && !sending && !me.isAhead) void me.ahead();
+    if (ready && !air && !sending) me.refresh(!wasReady);
     if (lost) miss(lost);
     else gone = undefined;
     draw();
@@ -615,7 +624,7 @@ const wanted = signIn.wanted();
 if (wanted) {
   const { id, heads: one, stake: xlms, rival }: { id: string; heads: boolean; stake: string; rival?: string } = JSON.parse(wanted);
   [heads, stake, isWanted] = [one, BigInt(xlms), true];
-  chosen = rival;
+  if (id === "flip") chosen = { rival };
   side(heads);
   amount(stake);
   coin.lay(heads);

@@ -173,7 +173,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     if (e.key === "Escape" && !panel.hidden && !document.querySelector("dialog[open]")) close();
   });
   return {
-    number, stellar, close,
+    number, stellar, close, saw: proofs.saw,
     get isOpen() {
       return !panel.hidden;
     },

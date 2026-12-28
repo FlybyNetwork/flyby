@@ -49,6 +49,19 @@ test("a read that failed is tried once more, unless something else came first", 
   assert.equal(tries.length, 3, "the player has pressed");
   void ahead.read();
   await fail();
+  // The page is refreshed all the time, and one that can't work is not sent each time.
+  const from = performance.now();
+  const now = t.mock.method(performance, "now", () => from);
+  for (let i = 0; i < 20; i++) ahead.refresh(false);
+  assert.equal(tries.length, 4);
+  ahead.refresh(true);
+  ahead.refresh(true);
+  assert.equal(tries.length, 5, "one is on its way");
+  await fail();
+  now.mock.mockImplementation(() => from + 30_001);
+  ahead.refresh(false);
+  assert.equal(tries.length, 6);
+  await fail();
   t.mock.timers.tick(2000);
   tries.at(-1)!(slot(4n));
   await settled();

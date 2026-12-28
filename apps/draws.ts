@@ -19,6 +19,8 @@ export interface Slot {
 const AHEAD_MS = 5000;
 /** A read that failed is tried once more after this long. */
 const AGAIN_MS = 2000;
+/** And after that a refresh of the page leaves it alone for this long. */
+const REST_MS = 30_000;
 /** For a call that is only tried: the real one must not be known yet. */
 export const NO_SEED = new Uint8Array(32) as Asked["fields"]["seed"];
 
@@ -39,6 +41,7 @@ export class Ahead {
   #tried;
   #slot?: Slot;
   #isReading = false;
+  #failed = -Infinity;
   /** Counts what makes an earlier read out of date. */
   #turn = 0;
   constructor(tried: Parameters<typeof nextRequest>[0]) {
@@ -55,7 +58,14 @@ export class Ahead {
     const slot = await nextRequest(this.#tried);
     if (mine !== this.#turn) return;
     [this.#slot, this.#isReading] = [slot, false];
-    if (!slot && !isAgain) setTimeout(() => mine === this.#turn && void this.read(true), AGAIN_MS);
+    if (slot) return;
+    this.#failed = performance.now();
+    if (!isAgain) setTimeout(() => mine === this.#turn && void this.read(true), AGAIN_MS);
+  }
+
+  /** To call at each refresh of the page. `isNew` if a read can work since this one that could not before. */
+  refresh(isNew: boolean) {
+    if (!this.isRead && (isNew || performance.now() - this.#failed > REST_MS)) void this.read();
   }
 
   /** For one that is known without a read. */
