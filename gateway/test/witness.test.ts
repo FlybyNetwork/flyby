@@ -535,6 +535,53 @@ test("what holds up the next block stays named until that has run", async (t) =>
   }
 });
 
+test("what comes in after a check is through doesn't change its answer", async (t) => {
+  const is: Shape = { at: { block: 4500, time: FROM + 7 * MINUTE } };
+  let isThrough = false;
+  let status: object;
+  const url = await answers(t, () => {
+    if (isThrough) is.waits = "The next block takes in arrival 42, and it was not looked up on Stellar yet";
+    return status;
+  });
+  ({ status } = await session(t));
+  const start = async () => Object.defineProperty({ at: is.at, seen: engineSaid(t, []).seen, timeOf: async () => FROM + 5 * MINUTE, stop: async () => {} }, "waits", { get: () => is.waits });
+  let done: Compared | undefined;
+  const onCompared = (now: Compared) => {
+    done = now;
+    isThrough = true;
+  };
+  await witness({ session: url, dir: "none", port: 1, stellar: NETWORKS.testnet, upTo: 4000, say: () => {}, onCompared }, new AbortController().signal, start as never, reader(shows([])));
+  assert(is.waits);
+  assert.equal(verdict(done).code, ENDS.right);
+});
+
+test("what no block explains is named by each end, also if Stellar's server doesn't give the rest", async (t) => {
+  const at = { block: 3000, time: FROM + 5 * MINUTE };
+  for (const [upTo, isFound] of [[undefined, false], [4000, false], [undefined, true]] as const) {
+    const server = shows([{ hash: "made-up", at: FROM + 5 * MINUTE - 4000, out: 20n }], { size: 1 });
+    let isGiven = false;
+    const stellar = { ...server, getEvents: async (request: never) => {
+      if (isGiven) throw new Error("Request failed with status code 429");
+      const page = await server.getEvents(request);
+      isGiven = page.events.some((e: { txHash: string }) => e.txHash === "made-up");
+      return { ...page, latestLedger: page.latestLedger + 1000 };
+    } };
+    const stop = new AbortController();
+    const time = stopTime(t);
+    const { ending, compared, report } = await run(t, { at }, { upTo, stop, stellar });
+    await time.pass(20_000);
+    assert(isGiven);
+    assert.equal(compared(), undefined);
+    if (isFound) report({ kind: "disagrees", why: "Block 7 comes out differently" });
+    else stop.abort();
+    time.tick(30_000);
+    const { code, text } = await ending;
+    assert.equal(code, isFound ? ENDS.differs : ENDS.unchecked, text);
+    assert.match(text, /Open, as no block explains it so far: made-up/);
+    time.goesOn();
+  }
+});
+
 test("it asks for the operator only while nothing at all is on Stellar", async (t) => {
   const { seen } = engineSaid(t, [], [20n]);
   const at = { block: 4500, time: FROM + 7 * MINUTE };

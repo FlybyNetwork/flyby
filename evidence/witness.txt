@@ -1,37 +1,36 @@
 1. A session of our own, whose operator commits a false count
-Commit 1eaf4b30. node evidence/witness.ts 9861
-2026-12-28T19:12:13.721Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and the witness
-Hub CA7PSWD6N24SIF5GREYN23LECEUB6F4ZN4WOYYFYN6G3IE2OYGCYNKBV, new. Operator 1 signs alone, and there is no council
-App CBGEAQRT5ESYRLMEBFMVXSZUMU7P5A5XZQY5J6LL7UK5L6Y4STAX6HA7
-Owner of the counter GDJ4FP5IH4XMHNSWMVGXSMI5JJXJRUXGEPOVYOKDUXGLWBHODMSNUB2C
+Commit 61e19e56. node evidence/witness.ts 9861
+2026-12-28T20:05:53.707Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and the witness
+Hub CCX6KJHEFIM36KL3JEM2KCFQYMEPACIASAHA3B4VOYLVCVRI6AUACHSB, new. Operator 1 signs alone, and there is no council
+App CC2LJOHLBZPR2AMXERF5BR4YK6WJIUV6XLE2AABXUJMXE6K3QCZQKBYA
+Owner of the counter GDZDJ2BTNNJSD7GYISGDTTDZXA4KSJORPLBLA6DHEIBNSNIW6GIOE5HG
 
 All is right
 A counter on Stellar is locked for the session, tapped five times there, and committed at 5
-  https://testnet.steexp.com/tx/bdebdc3da428ae63fb56c4f966e5feec8e186c40368b836186b9d3a20ee48065
+  https://testnet.steexp.com/tx/0fb24e3b52b48b57aaefd8cab0f9f139c21558e908dd3c7087e83c8568360ae0
 20 of 50 deposited XLM are cashed out to a friend
-  https://testnet.steexp.com/tx/3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3
-$ npm run witness -- --session http://127.0.0.1:9861 --to 1142 --rpc https://soroban-rpc.testnet.stellar.gateway.fm
-  2026-12-28T19:13:07.296Z  Running every block of http://127.0.0.1:9861/ again up to 1,142. It is at 1,147
-  2026-12-28T19:13:07.296Z  Hub CA7PSWD6N24SIF5GREYN23LECEUB6F4ZN4WOYYFYN6G3IE2OYGCYNKBV, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
-  2026-12-28T19:14:08.135Z  It came to block 781, made at 2026-12-28 19:12:30 UTC. On Stellar 0 commits, 0 actions and 0 cash-outs match. The engine is at block 781, 14 a second, about 1 min to go
-  2026-12-28T19:15:08.247Z  It came to block 1,142, made at 2026-12-28 19:13:06 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3. The engine is at block 1,481, 13 a second
-  2026-12-28T19:15:44.431Z  ALL RIGHT up to block 1,142, made at 2026-12-28 19:13:06 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3
-It ended with 0, after 158 s
+  https://testnet.steexp.com/tx/1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b
+$ npm run witness -- --session http://127.0.0.1:9861 --to 1216 --rpc https://soroban-rpc.testnet.stellar.gateway.fm
+  2026-12-28T20:06:48.018Z  Running every block of http://127.0.0.1:9861/ again up to 1,216. It is at 1,220
+  2026-12-28T20:06:48.018Z  Hub CCX6KJHEFIM36KL3JEM2KCFQYMEPACIASAHA3B4VOYLVCVRI6AUACHSB, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
+  2026-12-28T20:07:48.819Z  It came to block 1,216, made at 2026-12-28 20:06:47 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b. The engine is at block 1,681, 30 a second
+  2026-12-28T20:07:55.937Z  ALL RIGHT up to block 1,216, made at 2026-12-28 20:06:47 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b
+It ended with 0, after 68 s
 
 The operator commits a count that nobody tapped
-2026-12-28T19:15:47.689Z  With its own right key, it commits 1,000,000. The hub takes it, as it wants no other signature here
-  https://testnet.steexp.com/tx/7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec
-$ npm run witness -- --session http://127.0.0.1:9861 --to 2731 --rpc https://soroban-rpc.testnet.stellar.gateway.fm
-  2026-12-28T19:15:58.078Z  Running every block of http://127.0.0.1:9861/ again up to 2,731. It is at 2,736
-  2026-12-28T19:15:58.078Z  Hub CA7PSWD6N24SIF5GREYN23LECEUB6F4ZN4WOYYFYN6G3IE2OYGCYNKBV, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
-  2026-12-28T19:16:58.849Z  It came to block 2,361, made at 2026-12-28 19:15:16 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3. The engine is at block 2,361, 10 a second, about 1 min to go
-  2026-12-28T19:17:59.147Z  It came to block 2,731, made at 2026-12-28 19:15:57 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3. Open, as no block explains it so far: 7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec. The engine is at block 3,181, 12 a second
-  2026-12-28T19:18:59.674Z  It came to block 2,731, made at 2026-12-28 19:15:57 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3. Open, as no block explains it so far: 7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec. The engine is at block 3,936, 12 a second
-  2026-12-28T19:20:02.556Z  It came to block 2,731, made at 2026-12-28 19:15:57 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 3e5048fc296ea7922405fbc95fef024591d621efc61165adf2f4ecf57ec638e3. Open, as no block explains it so far: 7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec. The engine is at block 4,063, 9 a second
-  2026-12-28T19:20:49.317Z  DIFFERS: Transaction 7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec took commit 2 of record 4, with the state 00000000000f4240 for CBGEAQRT5ESYRLMEBFMVXSZUMU7P5A5XZQY5J6LL7UK5L6Y4STAX6HA7 to Stellar at 2026-12-28 19:15:46 UTC, and no block made by 5 minutes later says so
-It ended with 20, after 292 s
-The transaction it names is the false one, 7f67a714ed969112eba25665b9436f64e45eb601c1a294828f403dcfce8ba3ec. The count on Stellar is still 1,000,000: a witness shows a false commit, and doesn't undo it
-2026-12-28T19:20:49.595Z
+2026-12-28T20:08:02.332Z  With its own right key, it commits 1,000,000. The hub takes it, as it wants no other signature here
+  https://testnet.steexp.com/tx/b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0
+$ npm run witness -- --session http://127.0.0.1:9861 --to 2062 --rpc https://soroban-rpc.testnet.stellar.gateway.fm
+  2026-12-28T20:08:12.651Z  Running every block of http://127.0.0.1:9861/ again up to 2,062. It is at 2,066
+  2026-12-28T20:08:12.651Z  Hub CCX6KJHEFIM36KL3JEM2KCFQYMEPACIASAHA3B4VOYLVCVRI6AUACHSB, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
+  2026-12-28T20:09:14.580Z  It came to block 2,062, made at 2026-12-28 20:08:12 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b. Open, as no block explains it so far: b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0. The engine is at block 2,666, 13 a second
+  2026-12-28T20:10:16.902Z  It came to block 2,062, made at 2026-12-28 20:08:12 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b. Open, as no block explains it so far: b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0. The engine is at block 3,290, 12 a second
+  2026-12-28T20:11:19.013Z  It came to block 2,062, made at 2026-12-28 20:08:12 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b. Open, as no block explains it so far: b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0. The engine is at block 3,903, 11 a second
+  2026-12-28T20:12:21.108Z  It came to block 2,062, made at 2026-12-28 20:08:12 UTC. On Stellar 1 commit, 1 action and 1 cash-out match, the last in 1f94106b14e3fe3637ed649af93092d21896259b322a392703ce5a5dd616b11b. Open, as no block explains it so far: b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0. The engine is at block 4,155, 9 a second
+  2026-12-28T20:13:02.934Z  DIFFERS: Transaction b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0 took commit 2 of record 4, with the state 00000000000f4240 for CC2LJOHLBZPR2AMXERF5BR4YK6WJIUV6XLE2AABXUJMXE6K3QCZQKBYA to Stellar at 2026-12-28 20:08:01 UTC, and no block made by 5 minutes later says so. If the session's clock is that far ahead of Stellar's, this looks the same
+It ended with 20, after 291 s
+The transaction it names is the false one, b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0. The count on Stellar is still 1,000,000: a witness shows a false commit, and doesn't undo it
+2026-12-28T20:13:03.186Z
 
 
 2. The first blocks of our public session, made from 27 December 2026, 09:49:10 to 17:18:11 UTC

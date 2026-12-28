@@ -1,5 +1,6 @@
-// What a witness ends with. "All right" only if nothing was left open, "differs" only for a proven contradiction,
-// and everything else is "couldn't check".
+// What a witness ends with. "All right" only if nothing was left open, "differs" only if the blocks contradict what it names,
+// and everything else is "couldn't check". A session whose clock is minutes fast or whose engine was updated can look the same
+// as one that differs, and the message says so then.
 
 /** For a script. Neither Node nor npm ends with these by itself. */
 export const ENDS = { right: 0, differs: 20, unchecked: 21 } as const;
@@ -34,12 +35,17 @@ export const words = (e: unknown) => (e as { message?: string } | undefined)?.me
 const NAMED = 5;
 const names = (all: string[]) => all.slice(0, NAMED).join(", ") + (all.length > NAMED ? ` and ${number(all.length - NAMED)} more` : "");
 
+/** What no block explains, or only one that came later. */
+export const unsettled = ({ open, early }: Pick<Compared, "open" | "early">) => [
+  ...(open.length ? [`Open, as no block explains ${open.length === 1 ? "it" : "them"} so far: ${names(open)}`] : []),
+  ...(early.length ? [`More than a minute before the block that explains ${early.length === 1 ? "it" : "them"}, so a clock may be wrong: ${names(early)}`] : []),
+];
+
 export function describe({ block, time, commits, actions, cashOuts, last, failed, open, early, isUnheard }: Compared) {
   return [
     `block ${number(block)}, made at ${clock(time)}. On Stellar ${many(commits, "commit")}, ${many(actions, "action")} and ${many(cashOuts, "cash-out")} match${last ? `, the last in ${last}` : ""}`,
     ...(failed.length ? [`${many(failed.length, "action")} of these failed there: ${names(failed)}`] : []),
-    ...(open.length ? [`Open, as no block explains ${open.length === 1 ? "it" : "them"} so far: ${names(open)}`] : []),
-    ...(early.length ? [`More than a minute before the block that explains ${early.length === 1 ? "it" : "them"}, so a clock may be wrong: ${names(early)}`] : []),
+    ...unsettled({ open, early }),
     ...(isUnheard ? ["The blocks make commits or cash-outs, and none of them is on Stellar. Is this the operator that your app names?"] : []),
   ].join(". ");
 }

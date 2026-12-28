@@ -8,7 +8,7 @@ import { heardUpTo, remembered } from "./bridge.ts";
 import { type Claim, MOST_BODY, said } from "./council.ts";
 import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
-import { clock, type Compared, describe, Differs, number, words } from "./verdict.ts";
+import { clock, type Compared, describe, Differs, number, unsettled, words } from "./verdict.ts";
 import { THRUPUT } from "./version.ts";
 import { within } from "./within.ts";
 
@@ -39,6 +39,8 @@ interface Landed {
   /** Its place among all that landed. */
   order: number;
   claim: Claim;
+  /** It was compared, and no block explained it. */
+  isOpen?: boolean;
 }
 
 /** The time that passed while it ran: a computer that slept does not look like a server that is silent. */
@@ -142,6 +144,11 @@ export class OnStellar {
     return !!this.#unread || (this.#read >= time && (!isAll || this.#isNewest));
   }
 
+  /** What was compared and isn't settled, whether or not the reading came to an end. */
+  get unsettled() {
+    return { open: this.#open.filter((l) => l.isOpen).map((l) => l.hash), early: this.#early.map((l) => l.hash) };
+  }
+
   /** What came of all that landed by `time`. */
   upTo(time: number): Omit<Compared, "block" | "time" | "isUnheard"> {
     const by = <T extends { at: number }>(all: T[]) => all.filter(({ at }) => at <= time);
@@ -173,6 +180,7 @@ export class OnStellar {
           ? `no block made by ${LATE_MS / 60_000} minutes later says so`
           : `the first block that says so, ${number(block!)}, was made ${Math.floor(wait / 60_000)} minutes later, so it may have been made for it`}. If the session's clock is that far ahead of Stellar's, this looks the same`);
       }
+      landed.isOpen = landed.at <= limit && !made;
       (!made ? open : wait > APART_MS ? this.#early : this.#matched).push(landed);
     }
     this.#open = open;
@@ -400,6 +408,8 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     stop.addEventListener("abort", now, { once: true });
   });
 
+  let done: Compared | undefined;
+  /** Gives whether all up to the block that was named is settled. */
   async function follow() {
     const time = awake();
     let [now, ranAt, readAt, spokeAt, lookedAt] = [0, 0, 0, 0, 0];
@@ -409,12 +419,11 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     let next: { block: number; time: number } | undefined;
     /** The block named with `upTo`. */
     let goal: { block: number; time: number } | undefined;
-    let done: Compared | undefined;
     let { given } = landed;
     /** Whether Stellar's server gave more since the last time. */
     const isMore = () => given !== (given = landed.given);
     for (;;) {
-      if (stop.aborted) return;
+      if (stop.aborted) return false;
       if (ended) throw ended;
       now = time();
       if (member.session && (member.session.hub !== hub || member.session.operator !== operator)) throw new Error(`${dir} belongs to another session. Name an empty folder with --dir`);
@@ -434,7 +443,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         const limit = isAll ? Infinity : last.time;
         try {
           await landed.step(member, next.time, limit);
-          if (stop.aborted) return;
+          if (stop.aborted) return false;
           if (ended) throw ended;
           rest = isMore() ? 0 : LEDGER_MS;
           if (!rest) readAt = now;
@@ -446,7 +455,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
             done = { ...last, ...found, isUnheard };
             options.onCompared(done);
             // What is open is settled within minutes, or no block comes any more. And what landed after a session's last block is not left out.
-            if (goal && !member.waits && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return;
+            if (goal && !member.waits && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return true;
             next = undefined;
             rest = isAll ? LEDGER_MS : 1000;
           }
@@ -476,18 +485,25 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     }
   }
   try {
-    const failed = await Promise.race([follow(), stopped]).then(() => ended, (e: unknown) => e)
-      ?? (stop.aborted && upTo ? new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here`) : undefined);
+    let isSettled = false;
+    const failed = await Promise.race([follow(), stopped]).then((all) => void (isSettled = all === true), (e: unknown) => e)
+      ?? (isSettled ? undefined : ended)
+      ?? (!isSettled && upTo ? new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here`) : undefined);
     const isDifferent = failed instanceof Differs;
     const doubt = await lastLook(isDifferent ? 3 : 1);
-    if (isDifferent && !doubt) throw failed;
     const why = doubt instanceof Replaced ? doubt.message
       : isDifferent ? `The session didn't say whether it's still the same one (${words(doubt)})`
       : failed ? words(failed) : "";
-    // Whatever it came upon and couldn't settle is named by each end, and none is all right with it.
+    // Whatever it came upon and couldn't settle is named by each end, and none is all right with it. A verdict without a
+    // difference names what `done` holds.
+    const isProven = isDifferent && !doubt;
+    const isUnnamed = (hash: string) => !(failed && words(failed).includes(hash)) && (isProven || !(done?.open.includes(hash) || done?.early.includes(hash)));
+    const left = unsettled({ open: landed.unsettled.open.filter(isUnnamed), early: landed.unsettled.early.filter(isUnnamed) });
+    if (isProven) throw left.length ? new Differs([failed.message, ...left].join(". ")) : failed;
+    if (isSettled && !why) return;
     const found = isDifferent ? [`So this isn't proven, but it was found: ${failed.message}`]
       : [member.waits, landed.unread, stop.aborted && busy].filter((what) => what && !why.includes(what));
-    if (why || found.length) throw new Error([why || "It was stopped while it waited", ...found].join(". "));
+    if (why || found.length || left.length) throw new Error([why || "It was stopped while it waited", ...found, ...left].join(". "));
   } finally {
     await end();
   }

@@ -176,7 +176,7 @@ Between the two it takes the operator's keys from the session's folder and commi
 operator's signature is all it asks for there. The witness ends with 20 and names the transaction. We run both sides, so it shows that the
 check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
 
-- **Which version ran.** The first part of the file is from commit 1eaf4b30, the second from 28efcdf9 and the one before it. In the second, a cash-out matched if its
+- **Which version ran.** The first part of the file is from commit 61e19e56, the second from 28efcdf9 and the one before it. In the second, a cash-out matched if its
   total was at most what the engine had said, where it has to be exact now. That version didn't look yet at what landed before the first block, whether an action's commit
   was on Stellar before it, how long before its block something landed, or whether each event of the hub was in the call of its transaction. It
   reported up to a block somewhat after the one that was named.
