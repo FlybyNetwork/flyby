@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { TOKEN } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+
+const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
 /** As much of an element as the page asks of one. */
 class Part {
   textContent = "";
+  className = "";
   value = "";
   hidden = false;
   disabled = false;
@@ -64,7 +68,7 @@ globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bo
 const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object }> = {};
 /** This player's bid in each while it is sealed, and all of them. */
 const mine: Record<string, object> = {};
-const others: Record<string, { name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
+const others: Record<string, { address?: string; name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
 /** Our program that opens the bids, if it is there. */
 let reader: object | undefined = {};
 /** Holds up the reads of the session. */
@@ -84,7 +88,7 @@ mock.module("./bidder.ts", { namedExports: {
   LEAST: TOKEN, START: 100, NAME: "auction", opensAlone: (reader?: object) => !!reader,
   Bidder: class {
     lots = async () => ({ lots, more: false });
-    address = "me";
+    address = player(2);
     look = async (auction: bigint) => {
       const found = { sale: sales[String(auction)], bid: mine[String(auction)], reader };
       await slow;
@@ -138,7 +142,7 @@ async function choose(title: string) {
   await settled();
 }
 // The player left before the end of the older one.
-const best = { bidder: "me", amount: 36n * TOKEN };
+const best = { bidder: player(2), amount: 36n * TOKEN };
 Object.assign(sales, { 11: { ...open(true), ends: at(-3_600_000), best }, 12: open() });
 others["11"] = [{ name: "You", isMine: true, amount: 36n * TOKEN }];
 await import("./main.ts");
@@ -410,4 +414,22 @@ test("a page in the back opens its bids on news from the session, and at a time 
   news([]);
   await settled();
   assert.deepEqual(tended, [], "nothing is due before");
+});
+
+test("a sale that was called off is not told as one whose bids stayed shut", async () => {
+  Object.assign(sales, { 11: { ...open(true), is_off: true } });
+  others["11"] = [{ name: "You", isMine: true, isBack: true }];
+  await choose("Lot 1");
+  assert.equal(part("#phase").textContent, "It was called off.");
+  sales["11"] = open(true);
+  await again();
+  assert.equal(part("#phase").textContent, "No bid was opened.");
+});
+
+test("of two bids alike only the one that won is marked", async () => {
+  Object.assign(sales, { 11: { ...open(true), best: { bidder: player(3), amount: 9n * TOKEN } } });
+  others["11"] = [3, 4].map((n) => ({ address: toBase58(player(n)), name: "", isMine: false, amount: 9n * TOKEN }));
+  await choose("Lot 2");
+  await choose("Lot 1");
+  assert.deepEqual(part("#bids").children.map(({ className }) => className), ["shown best", "shown"]);
 });

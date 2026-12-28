@@ -7,7 +7,7 @@ import { launch } from "../launch.ts";
 import { Auction } from "./src/auction.ts";
 
 if (process.argv.includes("--replace")) {
-  console.log("If something is still for sale in the contracts this replaces, our program opens no more bids there. Each that nobody opens goes back whole.");
+  console.log("End the running lots before you replace the auction's contracts: nobody opens bids on the old ones, and some old ones only give them back when asked.");
 }
 await launch({
   stellar: "flyby_auction",

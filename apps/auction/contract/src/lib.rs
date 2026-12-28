@@ -97,6 +97,8 @@ pub struct Sale {
     /// How often lost time was added.
     pub stalls: u32,
     pub over: bool,
+    /// Whether it was called off.
+    pub is_off: bool,
 }
 
 /// A bid that nobody has opened yet.
@@ -165,7 +167,7 @@ pub struct OverEvent {
 pub struct Reader {
     /// What copies are sealed for, an X25519 key.
     pub key: [u8; 32],
-    /// When it last said that it is there.
+    /// When it last said that it is there, or 0 once it said that it stops.
     pub at: TimePoint,
 }
 
@@ -372,6 +374,7 @@ impl Auction {
             }
         }
         sale.over = true;
+        sale.is_off = !is_sold;
         sale.best = sale.best.filter(|_| is_sold);
         self.sales.at_mut(&auction).set_exclusive(&sale);
         port.client().release(auction, encode(sale.best));
@@ -394,10 +397,15 @@ impl Auction {
     }
 
     /// Sets what copies are sealed for. The opener calls it again and again, so that a page can tell a
-    /// bidder who may not leave: a bid that nobody else opens can still be opened by its bidder.
-    pub fn read_with(&mut self, key: [u8; 32]) {
+    /// bidder who may not leave: a bid that nobody else opens can still be opened by its bidder. When it
+    /// stops, it is not `here` any more. Copies are still sealed for it, as it may come back in time.
+    pub fn read_with(&mut self, key: [u8; 32], here: bool) {
         self.check_opener();
-        let at = get_block_timepoint();
+        let at = if here {
+            get_block_timepoint()
+        } else {
+            TimePoint::new(0)
+        };
         self.reader.set_exclusive(&Reader { key, at });
     }
 
@@ -549,6 +557,7 @@ impl FlybyApp for Auction {
             best: None,
             stalls: 0,
             over: false,
+            is_off: false,
         });
         let tasks = config.tasks.client();
         tasks.schedule(delegation, BEAT_MS, u32::MAX);

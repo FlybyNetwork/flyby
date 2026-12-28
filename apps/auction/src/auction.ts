@@ -54,7 +54,7 @@ export namespace auction {
 
     export interface Reader { "key": __gh_client_contract.FixedBytes<32>; "at": bigint; }
 
-    export interface Sale { "seller": __gh_codegen.flyby_engine$v0_1$StellarAddress; "top": bigint; "ends": bigint; "closes": bigint; "best": __gh_codegen.auction$v0_1$Best | null; "stalls": bigint; "over": boolean; }
+    export interface Sale { "seller": __gh_codegen.flyby_engine$v0_1$StellarAddress; "top": bigint; "ends": bigint; "closes": bigint; "best": __gh_codegen.auction$v0_1$Best | null; "stalls": bigint; "over": boolean; "is_off": boolean; }
 
     export interface BidEvent extends __gh_client_contract.DecodedContractEvent<
       "BidEvent",
@@ -153,6 +153,7 @@ export namespace Auction {
 
     export interface ReadWithArgs {
       key: __gh_client_contract.FixedBytes<32>;
+      here: boolean;
     }
     export type ReadWithResult = void;
 
@@ -287,6 +288,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("read_with"),
           args: [
             { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+            { name: __gh_s("here"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -456,6 +458,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("best"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("auction"), major: __gh_s("0.1"), module_path: __gh_s("auction"), declared: __gh_s("Best") }, args: [] } } } },
           { name: __gh_s("stalls"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("is_off"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
         ],
       },
     },
@@ -759,6 +762,11 @@ export const Auction = {
           abiName: "key",
           publicName: "key",
           type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
+        },
+        {
+          abiName: "here",
+          publicName: "here",
+          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[6]!.return_type,

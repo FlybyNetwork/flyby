@@ -1,4 +1,5 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
@@ -183,18 +184,18 @@ function columns() {
   const all: Pick<typeof bids[number], "address" | "name" | "isMine" | "amount">[] = bids.filter((b) => b.isMine || !b.isBack);
   if (bid && !all.some((b) => b.isMine)) all.push({ address: "", name: "You", isMine: true, amount: undefined });
   const [turns, count] = [opened(), turned()];
-  const best = phase() === "over" ? sale?.best?.amount : undefined;
+  const best = sale?.best && toBase58(sale.best.bidder);
   /** Of two alike, the first to be sealed counts as the higher. */
   const rank = (amount: bigint) => turns.lastIndexOf(amount);
-  const some = all.length <= COLUMNS ? all : all.filter((b) => b.isMine || (b.amount !== undefined && b.amount === sale?.best?.amount))
-    .concat(all.filter((b) => !b.isMine && (b.amount === undefined || b.amount !== sale?.best?.amount))).slice(0, COLUMNS);
+  const some = all.length <= COLUMNS ? all : all.filter((b) => b.isMine || (!!best && b.address === best))
+    .concat(all.filter((b) => !b.isMine && (!best || b.address !== best))).slice(0, COLUMNS);
   while ($("bids").children.length > some.length) $("bids").lastChild!.remove();
   while ($("bids").children.length < some.length) $("bids").append(document.createElement("li"));
   some.forEach(({ address, name, isMine, amount }, i) => {
     const column = $("bids").children[i] as HTMLElement;
     const isShown = amount !== undefined && rank(amount) < count;
     const inside = isShown ? amount : isMine ? secret?.amount : undefined;
-    column.className = [isMine && "mine", isShown && "shown", isShown && amount === best && "best"].filter(Boolean).join(" ");
+    column.className = [isMine && "mine", isShown && "shown", isShown && phase() === "over" && address === best && "best"].filter(Boolean).join(" ");
     column.style.setProperty("--amount", inside === undefined ? "1" : String(Number(inside) / Number(lot()!.top)));
     if (!column.firstChild) column.innerHTML = "<i><b></b></i><span></span>";
     column.querySelector("b")!.textContent = inside === undefined ? "?" : xlm(inside);
@@ -238,6 +239,7 @@ function told() {
       return time() < sale!.ends + 7_000_000_000n || sale!.over ? "The bids open, the lowest first."
         : `${opened().length} of ${bids.length} bids are open. The others have ${seconds(sale!.closes)} s left.`;
     default:
+      if (sale?.is_off) return "It was called off.";
       if (!sale?.best) return bids.length ? "No bid was opened." : "Nobody bid on it.";
       return !isBest() ? "Sold to the highest bid." : `${lot()!.title} is yours. You pay ${xlm(best)} XLM${back ? `, and ${xlm(back)} came back` : ""}.`;
   }

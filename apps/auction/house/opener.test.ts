@@ -29,7 +29,9 @@ function session(t: TestContext) {
   }]));
   const events: { blockHeight: bigint; event?: { address: Uint8Array; topics: { auction: bigint }; fields: object } }[] = [];
   const calls: string[] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  /** When it said that it is there, or that it stops. */
+  const signs: [here: boolean, ms: number][] = [];
+  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, isAlone: false, isDeaf: false, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
@@ -38,10 +40,13 @@ function session(t: TestContext) {
     t.mock.method(method as typeof sale, "view", (async ({ args }: { args: Parameters<typeof give>[0] }) => {
       now.most = Math.max(now.most, ++asked);
       await turn();
+      if (now.lost && args.bidder?.[0] === now.lost) await new Promise(() => reads.push(now.lost!));
       asked--;
       return { value: give(args) };
     }) as never);
   const looked: bigint[] = [];
+  /** Whose bids were asked for. */
+  const reads: number[] = [];
   view(sale, ({ auction }) => {
     looked.push(auction);
     now.onSale?.();
@@ -52,14 +57,18 @@ function session(t: TestContext) {
   });
   view(bidOf, ({ auction, bidder }) => {
     now.onBid?.();
+    reads.push(bidder[0]!);
     return sales.get(auction)!.sealed.get(String(bidder));
   });
   for (const [name, method] of Object.entries({ readWith, open, openAll, settle })) t.mock.method(method, "invocation", (at: Uint8Array, _gas: unknown, args: unknown) => ({ at, name, args }));
-  type Call = { at: Uint8Array; name: string; args: { key: Uint8Array; auction: bigint; bids?: Opened[] } & Opened };
-  const executeAndWait = async ({ invocation: { at, name, args: { key, auction, bids: all, ...one } } }: { invocation: Call }) => {
+  type Call = { at: Uint8Array; name: string; args: { key: Uint8Array; here?: boolean; auction: bigint; bids?: Opened[] } & Opened };
+  const executeAndWait = async ({ invocation: { at, name, args: { key, here, auction, bids: all, ...one } } }: { invocation: Call }) => {
     if (name === "readWith") {
+      if (now.isDeaf) return new Promise(() => {});
       now.reader = key;
-      calls.push(name);
+      // The last one is quicker.
+      if (here) for (let i = 0; i < 5; i++) await turn();
+      signs.push([here!, Date.now() - START]);
       return { receipt: { success: true, events: [] } };
     }
     const bids = all ?? (name === "open" ? [one] : []);
@@ -71,6 +80,7 @@ function session(t: TestContext) {
     if (name === "open" && !lot.sealed.has(String(one.bidder))) throw new Error("NoBid");
     for (const { bidder } of bids) lot.sealed.delete(String(bidder));
     if (name === "settle" || !lot.sealed.size) lot.over = true;
+    now.onOpened?.();
     return { receipt: { success: true, events: [] } };
   };
   const flyby = {
@@ -97,7 +107,7 @@ function session(t: TestContext) {
   const file = join(mkdtempSync(join(tmpdir(), "opener-")), "opener.json");
   const said: { kind: string; job?: string; unread?: number }[] = [];
   const start = async () => {
-    const stop = await startOpener(flyby, toBase58(APP), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]));
+    const stop = await startOpener(flyby, toBase58(APP), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]), () => now.isAlone);
     t.after(stop);
     // It says for whom to seal.
     await stop.act();
@@ -113,7 +123,7 @@ function session(t: TestContext) {
     events.push({ blockHeight: height(), event: { address: APP, topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
     now.take!();
   }
-  return { start, bid, calls, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { start, bid, calls, signs, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 /** Finds the lots first, and then looks at them. */
 const twice = async (act: () => Promise<void>) => { await act(); await act(); };
@@ -125,10 +135,10 @@ test("all bids open at the end and not before, in one call, however many pages t
   await twice(act);
   to(9_999);
   await twice(act);
-  assert.deepEqual(calls, ["readWith"]);
+  assert.deepEqual(calls, []);
   to(10_002);
   await twice(act);
-  assert.deepEqual(calls.slice(1), ["openAll 4 21:5 22:9 23:2 24:7 25:3"]);
+  assert.deepEqual(calls, ["openAll 4 21:5 22:9 23:2 24:7 25:3"]);
 });
 
 test("a full lot is opened in two calls, what goes back first, and the gateway is not asked too much at once", async (t) => {
@@ -139,11 +149,11 @@ test("a full lot is opened in two calls, what goes back first, and the gateway i
   to(11_600);
   now.isBroken = true;
   await act();
-  assert.equal(calls.length, 1, "a call that failed is made again");
+  assert.equal(calls.length, 0, "a call that failed is made again");
   now.isBroken = false;
   to(12_200);
   await act();
-  const [first, second] = calls.slice(1).map((call) => call.split(" ").slice(2));
+  const [first, second] = calls.map((call) => call.split(" ").slice(2));
   assert.deepEqual([first!.length, second!.length, first![0]], [75, 75, "161:0"]);
   assert.equal(new Set([...first!, ...second!]).size, 150);
   assert.ok(now.most <= 50, `${now.most} questions at once`);
@@ -166,7 +176,7 @@ test("the time is read before the sale, whose end can move on in between", async
   // The session's clock goes on while the sale is read.
   now.onSale = () => to(10_050);
   await act();
-  assert.deepEqual(calls, ["readWith"]);
+  assert.deepEqual(calls, []);
   assert.equal(sale.over, false);
 });
 
@@ -181,7 +191,7 @@ test("nothing is opened once the time for it is over, also if the reading took l
   now.onBid = undefined;
   to(26_000);
   await act();
-  assert.deepEqual(calls, ["readWith"]);
+  assert.deepEqual(calls, []);
   assert.ok(said.every(({ kind }) => kind !== "retrying"));
 });
 
@@ -197,10 +207,11 @@ test("a bid that its copy does not open goes back in the same call, however ofte
   // Its page may be the only one who can open it, so it has a moment before anyone sees the others.
   to(11_400);
   await act();
-  assert.deepEqual(calls, ["readWith"]);
+  assert.deepEqual(calls, []);
   to(11_600);
   await act();
-  assert.deepEqual(calls.slice(1), ["openAll 4 22:0 23:0 24:0 25:0 21:5"]);
+  const [back, opened] = [String(calls[0]).split(" ").slice(2, 6), String(calls[0]).split(" ").slice(6)];
+  assert.deepEqual([calls.length, back.toSorted(), opened], [1, ["22:0", "23:0", "24:0", "25:0"], ["21:5"]]);
   assert.equal(said.at(-1)!.unread, 4);
 });
 
@@ -218,7 +229,7 @@ test("a bid that a page opened first is left out, and a call that failed is made
   now.isBroken = false;
   to(10_600);
   await act();
-  assert.deepEqual(calls.slice(1), ["openAll 4 22:9"]);
+  assert.deepEqual(calls, ["openAll 4 22:9"]);
 });
 
 test("a lot whose call has no answer keeps no other waiting", async (t) => {
@@ -231,7 +242,7 @@ test("a lot whose call has no answer keeps no other waiting", async (t) => {
   to(10_002);
   void act();
   for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done));
-  assert.deepEqual(calls.slice(1), ["openAll 5 22:9"]);
+  assert.deepEqual(calls, ["openAll 5 22:9"]);
 });
 
 test("after a restart it has the same key, and still opens what was sealed before", async (t) => {
@@ -246,7 +257,7 @@ test("after a restart it has the same key, and still opens what was sealed befor
   const { act } = await start();
   await twice(act);
   assert.equal(saved().key, key);
-  assert.deepEqual(calls, ["readWith", "readWith", "openAll 4 21:5 22:9"]);
+  assert.deepEqual(calls, ["openAll 4 21:5 22:9"]);
 });
 
 test("a sale that lost its timer is ended, once it can be", async (t) => {
@@ -255,14 +266,47 @@ test("a sale that lost its timer is ended, once it can be", async (t) => {
   await bid(21, 5);
   to(29_000);
   await twice(act);
-  assert.deepEqual(calls.filter((call) => call !== "readWith"), []);
+  assert.deepEqual(calls, []);
   to(31_000);
   await twice(act);
-  assert.deepEqual(calls.filter((call) => call !== "readWith"), ["settle 4"]);
+  assert.deepEqual(calls, ["settle 4"]);
 });
 
-test("it says again and again that it is there, and keeps the session awake while bids open", async (t) => {
-  const { start, bid, calls, to } = session(t);
+test("it says every ten seconds that it is there while somebody is, and that it stops", async (t) => {
+  const { start, signs, to, now } = session(t);
+  now.isAlone = true;
+  // A page has to know its key, also if nobody is there yet.
+  const { act, leave } = await start();
+  for (const ms of [30_000, 60_000]) {
+    to(ms);
+    await act();
+  }
+  assert.deepEqual(signs, [[true, 0]]);
+  now.isAlone = false;
+  for (const ms of [60_100, 65_000, 70_100, 80_100]) {
+    to(ms);
+    await act();
+  }
+  assert.deepEqual(signs.splice(0), [[true, 0], [true, 60_100], [true, 70_100], [true, 80_100]]);
+  // One still on its way must not come after the last.
+  to(90_100);
+  const signing = act();
+  await leave();
+  await signing;
+  assert.deepEqual(signs, [[true, 90_100], [false, 90_100]]);
+});
+
+test("it stops also if the session does not take its last sign", async (t) => {
+  const { start, now } = session(t);
+  const { leave } = await start();
+  now.isDeaf = true;
+  const at = performance.now();
+  await leave();
+  assert.ok(performance.now() - at < 4000);
+});
+
+test("the session is kept awake while bids open", async (t) => {
+  const { start, bid, to } = session(t);
   const { act, isDue } = await start();
   await bid(21, 5);
   await twice(act);
@@ -274,9 +318,43 @@ test("it says again and again that it is there, and keeps the session awake whil
   to(11_500);
   await act();
   assert.equal(isDue(), false);
-  to(46_000);
+});
+
+test("one read without an answer starts nothing over, and holds up the others only until time is short", async (t) => {
+  const { start, bid, calls, to, now, reads } = session(t);
+  const { act } = await start();
+  for (const [bidder, amount] of [[21, 5], [22, 9], [23, 2]] as const) await bid(bidder, amount);
+  await twice(act);
+  now.lost = 22;
+  to(10_100);
   await act();
-  assert.equal(calls.filter((call) => call === "readWith").length, 2);
+  assert.deepEqual([calls, reads.toSorted()], [[], [21, 22, 23]]);
+  reads.length = 0;
+  to(17_600);
+  await act();
+  assert.deepEqual([calls.splice(0), reads.splice(0)], [["openAll 4 21:5 23:2"], [22]]);
+  now.lost = undefined;
+  to(18_000);
+  await act();
+  assert.deepEqual([calls, reads], [["openAll 4 22:9"], [22]]);
+});
+
+test("if the second call of a full lot fails, only that one is made again", async (t) => {
+  const { start, bid, calls, sale, to, now } = session(t);
+  const { act } = await start();
+  for (let i = 0; i < 150; i++) await bid(21 + i, 1 + (i % 10));
+  await twice(act);
+  to(10_100);
+  now.onOpened = () => { now.isBroken = true; };
+  await act();
+  assert.deepEqual([calls.length, sale.sealed.size, sale.over], [1, 75, false]);
+  Object.assign(now, { onOpened: undefined, isBroken: false });
+  to(10_700);
+  await act();
+  const [first, second] = calls.map((call) => call.split(" ").slice(2));
+  assert.equal(calls.length, 2);
+  assert.equal(new Set([...first!, ...second!]).size, 150);
+  assert.equal(sale.over, true);
 });
 
 test("a bid is found behind a thousand events of others, and one that comes while it reads", async (t) => {
@@ -310,9 +388,9 @@ test("it goes by the session's clock, however wrong the computer's is", async (t
   await twice(act);
   to(3_609_900);
   await act();
-  assert.deepEqual(calls.filter((call) => call !== "readWith"), []);
+  assert.deepEqual(calls, []);
   assert.equal(isDue(), true);
   to(3_610_100);
   await act();
-  assert.deepEqual(calls.filter((call) => call !== "readWith"), ["openAll 4 21:5"]);
+  assert.deepEqual(calls, ["openAll 4 21:5"]);
 });

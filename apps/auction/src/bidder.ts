@@ -20,8 +20,8 @@ export const LEAST = TOKEN;
 /** Its own bid is opened by a page only this long after the end if our program is there, which does it at once for everybody. One
  * that our program cannot read is opened right at the end, before that program gives it back. */
 const OURS_MS = 5000;
-/** Our program says every 45 seconds that it is there. */
-const AWAY_MS = 120_000;
+/** Our program says every 10 seconds that it is there, and also when it stops. */
+const AWAY_MS = 25_000;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
 /** Where what was sealed is kept, by contract, session, lot and player. */

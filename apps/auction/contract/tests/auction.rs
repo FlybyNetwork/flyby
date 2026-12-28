@@ -88,7 +88,7 @@ impl House {
                 tasks: Address::new(who("tasks")),
                 token: Address::new(who("token")),
             });
-            house().read_with([5; 32]);
+            house().read_with([5; 32], true);
         })
         .assert_success();
         h.env.advance_block();
@@ -473,7 +473,44 @@ fn a_lot_full_of_bids_that_nobody_opened_gives_them_all_back() {
     let h = House::full(crowd);
     // The timer does it.
     h.at(TIME + OPENING_MS + 2 * BEAT);
-    assert!(h.sale().over);
+    let sale = h.sale();
+    assert!(sale.over && !sale.is_off);
+    assert_eq!(h.balance("auction"), 0);
+    for (name, _) in crowd {
+        assert_eq!(h.balance(name), TOP);
+    }
+}
+
+#[test]
+fn a_lot_full_of_bids_can_be_called_off() {
+    let crowd = &crowd()[..FULL];
+    let h = House::full(crowd);
+    let off = || FlybyAppClient::new(&who("auction")).flyby_release(ID);
+    h.run("operator", off).assert_success();
+    h.leap(1);
+    assert!(h.sale().is_off);
+    assert_eq!(h.balance("auction"), 0);
+    for (name, _) in crowd {
+        assert_eq!(h.balance(name), TOP);
+    }
+}
+
+#[test]
+fn a_lot_full_of_bids_that_cannot_be_read_gives_them_all_back() {
+    let crowd = &crowd()[..FULL];
+    let h = House::full(crowd);
+    h.at(TIME);
+    let all = crowd.iter().map(|&(name, _)| Opened {
+        bidder: who(name),
+        amount: 0,
+        salt: [0; 32],
+    });
+    let all: Vec<_> = all.collect();
+    h.run("operator", || house().open_all(ID, all))
+        .assert_success();
+    h.at(TIME + 1);
+    let sale = h.sale();
+    assert!(sale.over && sale.best.is_none());
     assert_eq!(h.balance("auction"), 0);
     for (name, _) in crowd {
         assert_eq!(h.balance(name), TOP);
@@ -537,6 +574,29 @@ fn costs() {
         app.flyby_release(ID)
     };
     println!("calling it off: {} gas", gas(&h, "operator", Box::new(off)));
+}
+
+#[test]
+fn a_right_seal_over_nothing_or_too_much_goes_back_and_one_over_the_top_price_buys() {
+    let h = House::new();
+    let all = vec![("alice", 0), ("bob", TOP + 1), ("carol", TOP)];
+    for &(name, amount) in &all {
+        h.bid(name, amount).assert_success();
+    }
+    h.at(TIME);
+    h.open_all("operator", all.clone()).assert_success();
+    h.at(TIME + 1);
+    let best = h.sale().best.unwrap();
+    assert_eq!((best.bidder, best.amount), (who("carol"), TOP * ONE));
+    assert_eq!(h.balances(), [FUND, FUND, FUND - TOP]);
+
+    // Without another bid nobody buys.
+    let h = House::new();
+    h.bid("alice", 0).assert_success();
+    h.at(TIME);
+    h.open_all("operator", vec![("alice", 0)]).assert_success();
+    h.at(TIME + 1);
+    assert_eq!((h.sale().best, h.balances()), (None, [FUND; 3]));
 }
 
 #[test]
@@ -616,7 +676,8 @@ fn an_auction_called_off_gives_everything_back() {
     assert_eq!(seller_got(&ended), 0);
     assert!(result(&ended).is_empty());
     h.at(TIME + 2);
-    assert_eq!(h.sale().best, None);
+    let sale = h.sale();
+    assert_eq!((sale.best, sale.over, sale.is_off), (None, true, true));
     assert_eq!(h.balances(), [FUND; 3]);
     h.tick().assert_success();
 }
@@ -920,7 +981,7 @@ fn an_auction_without_bids_sells_nothing() {
 fn only_the_opener_says_who_reads_the_bids() {
     let h = House::new();
     let reader = || house().reader();
-    let read_with = || house().read_with([6; 32]);
+    let read_with = || house().read_with([6; 32], true);
     fails(h.run("alice", read_with), AuctionError::NotAllowed);
     let kept = || {
         let kept = h
@@ -931,10 +992,16 @@ fn only_the_opener_says_who_reads_the_bids() {
     let first = kept();
     assert_eq!(first.key, [5; 32]);
     h.at(2_000);
-    h.run("operator", || house().read_with([5; 32]))
+    h.run("operator", || house().read_with([5; 32], true))
         .assert_success();
     h.at(2_001);
     assert_eq!(*kept().at, h.start + 2_000_000_000);
+    // It stops, and what is sealed for it meanwhile can still be read once it is back.
+    h.run("operator", || house().read_with([5; 32], false))
+        .assert_success();
+    h.at(2_002);
+    let gone = kept();
+    assert_eq!((gone.key, *gone.at), ([5; 32], 0));
 }
 
 #[test]

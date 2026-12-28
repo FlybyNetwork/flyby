@@ -108,7 +108,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   assert.deepEqual([name, amount, salt!.length], ["open", 5n, 32]);
   // It lost its key, was not there yet when the bid was sealed, or is gone.
   now = 10_000n * ms;
-  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 120_000n * ms }]) {
+  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 25_000n * ms }]) {
     await bidder.tend(4n);
     assert.equal(sent.pop()?.[0], "open");
   }

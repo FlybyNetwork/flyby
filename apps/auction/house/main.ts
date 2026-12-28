@@ -27,16 +27,18 @@ const code = [`engine/${engineFile}`, `stellar/${stellarFile}.wasm`].map((path) 
 let isOld = false;
 sameCode(deployed, code, () => { isOld = true; });
 if (isOld) {
-  log({ kind: "ready", app, note: "Nothing is sold and no bid is opened: this version needs its own contracts. Run deploy.ts with --replace, and then start this again" });
+  log({ kind: "ready", app, note: "A changed auction contract needs --replace. End the running lots first: until then nobody opens their bids" });
   // One that ends would only be started again.
   setInterval(() => {}, 2 ** 30);
   await new Promise(() => {});
 }
 // Whoever deployed the contract.
 const wallet = flyby.wallet(Buffer.from(engine, "hex"));
-const stopOpener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log);
-// It opens all within a second, for which the session has to be awake.
-const rest = watchRest(values.gateway, stopOpener.isDue);
+let isDue = () => false;
+// Opening takes a second, for which the session has to be awake.
+const rest = watchRest(values.gateway, () => isDue());
+const opener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log, rest.rests);
+({ isDue } = opener);
 const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log, rest.rests);
 // The page reads this to label them. Not in app.json, which every setup writes anew.
 const page = new URL("../public/", import.meta.url);
@@ -45,10 +47,10 @@ writeFileSync(new URL("house.json", page), JSON.stringify({ app, seller: stop.se
 log({ kind: "ready", app, seller: stop.seller, bots: stop.bots });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
+  process.once(signal, async () => {
     stop();
-    stopOpener();
     rest.stop();
+    await opener.leave();
     process.exit(0);
   });
 }
