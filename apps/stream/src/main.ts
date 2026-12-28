@@ -488,10 +488,10 @@ on("collect", "Sending it to Stellar", async () => {
   return "";
 });
 on("pause", "", async () => {
-  held = undefined;
+  [held, own] = [undefined, own + 1];
   const isStopping = !now!.paused, from = performance.now();
   await me.pause(now!.id, isStopping);
-  took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press. On Stellar alone it would wait for the next ledger, about 5 s.`;
+  took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press.`;
   await again();
   return "";
   // Both can wait for Stellar for a while, and the worker goes on earning until then.
@@ -506,6 +506,8 @@ $("copy").addEventListener("click", () => {
 let held: bigint | undefined;
 /** The stream that Stellar was asked to end, or may have been. Its pay goes on only if the payer presses that. */
 let asked: bigint | undefined;
+/** How often the payer pressed Pause or Go on. From then on that counts, and not what an end they may decline does with the pay. */
+let own = 0;
 /** The last press of "end". */
 let ending: symbol | undefined;
 /** What the session is asked for an end, one after the other. The first is sent at once. */
@@ -516,8 +518,9 @@ function ask(work: () => Promise<void>) {
 }
 /** Stops the pay for an end that is about to be signed. Gives what has it go on if that is not signed. */
 function hold(id: bigint) {
-  const mine = (ending = Symbol());
+  const mine = (ending = Symbol()), before = own;
   ask(async () => {
+    if (own !== before) return;
     try {
       await me.pause(id, true);
       void again();
@@ -525,7 +528,7 @@ function hold(id: bigint) {
       console.warn("Could not pause it:", e);
       if (!(e instanceof NoAnswer)) return;
     }
-    held = id;
+    if (own === before) held = id;
   });
   return (e: unknown) => ask(async () => {
     if (ending !== mine || held !== id) return;

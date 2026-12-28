@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { ago, ledgerSeconds, readKept, roundsOf, rowsOf } from "./kept.ts";
+import { ago, readKept, roundsOf, rowsOf } from "./kept.ts";
 
 const contract = (n: number) => StrKey.encodeContract(new Uint8Array(32).fill(n) as never);
 const flyby = { status: { hub: contract(3), operator: 7, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } } } as never;
@@ -24,13 +24,6 @@ test("it shows the counts, the money, and every round that is kept with both pri
   assert.deepEqual(rowsOf(market as never), ["1,029, 512 up and 510 down", "40 / 40 XLM"]);
   const rounds = [round, { ...round, number: 8n, start: 0n, outcome: 2 }];
   assert.deepEqual(roundsOf({ ...market, rounds } as never, (n) => `round ${n}`), ["round 9: up, $48,572.78 to $48,573.95", "round 8: returned"]);
-});
-
-test("a ledger's time is measured, and not told if it cannot be", async () => {
-  const answers = (latestLedger: number, latestLedgerCloseTime: unknown) => ({ getTransaction: async () => ({ latestLedger, oldestLedger: 100, latestLedgerCloseTime, oldestLedgerCloseTime: "1000" }) }) as never;
-  assert.equal(await ledgerSeconds({} as never, answers(300, "2000")), 5);
-  assert.equal(await ledgerSeconds({} as never, answers(100, "1000")), undefined);
-  assert.equal(await ledgerSeconds({} as never, answers(300, undefined)), undefined);
 });
 
 test("the time since a save is told in one unit", () => {

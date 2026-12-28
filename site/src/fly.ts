@@ -38,8 +38,6 @@ let onSessionNow = 0n;
 let adds: number[] = [];
 /** What the page says an add takes. */
 let perTap = 0;
-/** Calls that changed the counter on this flight. A timer or a die is one, whatever it adds. */
-let calls = 0;
 let ledger = 0;
 let leftAt = 0;
 let busy = false;
@@ -120,7 +118,6 @@ function play(work: () => Promise<unknown>, done: (ms: number) => void) {
 
 function added(ms: number) {
   adds.push(ms);
-  calls++;
   perTap = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(perTap)} each`, "adds");
   $("tap").textContent = spent(perTap);
@@ -202,7 +199,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
     async () => {
       if (!trip) {
         $("log").replaceChildren();
-        [onStellar, onSessionNow, adds, calls] = [again ? -1n : 0n, 0n, [], 0];
+        [onStellar, onSessionNow, adds] = [again ? -1n : 0n, 0n, []];
         notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
         spare = undefined;
@@ -276,8 +273,6 @@ function landed(count: bigint, start?: number) {
   hero.land(String(count));
   log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
-  // Stellar closes a ledger about every five seconds. For a few calls the way there and back takes as long.
-  if (calls >= 10) log(`On Stellar alone, one a ledger, your ${calls} calls take about`, spent(calls * 5000));
   trip = undefined;
   const wasAboard = !$("aboard").hidden;
   $("aboard").inert = false;
@@ -366,8 +361,8 @@ async function start() {
   };
   $("add").onclick = () => trip && void play(trip.add, added);
   $("timer").onclick = () =>
-    trip && void play(trip.count, (ms) => (calls++, log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms))));
-  $("roll").onclick = () => trip && void play(trip.roll, (ms) => (calls++, log("Asked for a dice roll", spent(ms))));
+    trip && void play(trip.count, (ms) => log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms)));
+  $("roll").onclick = () => trip && void play(trip.roll, (ms) => log("Asked for a dice roll", spent(ms)));
   $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   show();

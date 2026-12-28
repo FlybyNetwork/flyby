@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeText, markCalledOff, OPEN, readChange } from "./signers.ts";
+import { changeText, markChanges, OPEN, readChange } from "./signers.ts";
 
 const [old, fresh] = [1, 2].map((n) => Buffer.alloc(32, n)) as [Buffer, Buffer];
 const present = { owner: "G", signers: [old], threshold: 1, arrivals: 0n };
@@ -39,17 +39,23 @@ test("a hub from before says nothing, and one that can't be read is not taken fo
   assert.equal(await readChange(hub(() => ({ result: undefined })), 1), "");
 });
 
-test("the list of events tells a change that calls off another from new keys", async (t) => {
+test("the list of events tells new keys from a change that calls off another, or that was replaced", async (t) => {
   // They need a page and Vite.
   t.mock.module("./shell.ts", { namedExports: { APPS: {} } });
   t.mock.module("./pulse.ts", { namedExports: { isTestnet: () => true } });
   const { detail, nameOf } = await import("./entries.ts");
-  const hub = { operator: async () => ({ result: { unwrap: () => present } }) } as never;
-  const event = (signers: Buffer[], name = "signers_changing") => ({ id: "1", name, tx: "", ledger: 5000, at: new Date(), fields: { signers, threshold: 1, from: 20_000 } });
-  const [off, on, late] = [event([old]), event([fresh]), event([old])];
-  assert.deepEqual(await Promise.all([markCalledOff(off, 5000, hub, 1), markCalledOff(on, 5000, hub, 1), markCalledOff(late, 20_000, hub, 1)]), [true, false, false]);
-  assert.deepEqual([nameOf(off), detail(off)], ["Keys kept", "The change is called off"]);
-  assert.match(detail(on), /from ledger 20000/);
+  let isAway = true;
+  const hub = { operator: async () => { if (isAway) throw new Error("busy"); return { result: { unwrap: () => present } }; } } as never;
+  const event = (signers: Buffer[]) => ({ id: "1", name: "signers_changing", tx: "", ledger: 5000, at: new Date(), fields: { signers, threshold: 1, from: 20_000 } });
+  const [on, off] = [event([fresh]), event([old])];
+  await assert.rejects(markChanges([on, off], 5000, hub, 1), /busy/);
+  assert.deepEqual([nameOf(off), detail(on)], ["New keys announced", "A later change took its place"]);
+  isAway = false;
+  assert.equal(await markChanges([on, off], 5000, hub, 1), true);
+  assert.deepEqual([nameOf(off), detail(off), detail(on)], ["Keys kept", "The change is called off", "A later change took its place"]);
+  assert.equal(await markChanges([on, off], 5000, hub, 1), false);
   // Those keys may have been accepted since.
+  const late = event([old]);
+  assert.equal(await markChanges([late], 20_000, hub, 1), false);
   assert.match(detail(late), /from ledger 20000/);
 });

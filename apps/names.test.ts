@@ -309,7 +309,7 @@ async function regions() {
       names.nameCard(Object.assign(new Element(), { tag: "button" }) as never);
       await submit(body.querySelectorAll("form").at(-1)!, name);
     };
-    return { to, told, pick, nameOf: () => names.nameOf(account) };
+    return { to, told, pick, nameOf: () => names.nameOf(account), isUnnamed: names.isUnnamed, nameField: names.nameField };
   };
   return { at, refuses, posts, account, visit };
 }
@@ -411,4 +411,53 @@ test("a region whose names do not answer calls a guest without a name nothing, a
   page.to("us");
   await pass();
   assert.deepEqual([whoIs()!.name, at.us![account]], ["Ash", "Ash"]);
+});
+
+test("a guest who saved an empty name and signs up has none, and is offered to pick one", async () => {
+  for (const before of ["Ash", undefined]) {
+    const { at, account, visit } = await regions();
+    localStorage.removeItem("flyby-signed-in");
+    const page = await visit("eu");
+    await pass();
+    if (before) await page.pick(before);
+    await page.pick("");
+    assert.equal(at.eu![account], defaultName(account));
+    playsFor(address);
+    signedIn(who);
+    await pass(10_000);
+    assert.deepEqual([whoIs()!.name, at.eu![account], page.isUnnamed()], [undefined, usual, true]);
+    assert.deepEqual(page.told.at(-1), { name: usual, isPicked: false });
+  }
+});
+
+test("the menu of someone whose name a region puts off holds that name, and saving it untouched keeps it", async () => {
+  const { refuses, at, account, visit } = await regions();
+  playsFor(address);
+  signedIn({ ...who, name: "Kit" });
+  refuses.us = new Response("Try again in an hour.", { status: 429 });
+  const page = await visit("us");
+  await pass();
+  const { form, show } = page.nameField();
+  show();
+  const { value } = (form as unknown as Element).querySelector("input")!;
+  assert.equal(value, "Kit");
+  await submit(form as unknown as Element, value);
+  assert.equal(whoIs()!.name, "Kit", "still put off");
+  refuses.us = undefined;
+  await submit(form as unknown as Element, value);
+  assert.deepEqual([whoIs()!.name, at.us![account]], ["Kit", "Kit"]);
+});
+
+test("the button of a guest's card opens one card, and is what closes it", async () => {
+  const { visit } = await regions();
+  await visit("eu");
+  const names = await import("./names.ts?page=" + pages) as typeof import("./names.ts");
+  const by = Object.assign(new Element(), { tag: "button" }) as unknown as HTMLButtonElement;
+  const before = body.querySelectorAll("form").length;
+  names.nameCard(by);
+  const card = by.popoverTargetElement;
+  assert.ok(card);
+  // The browser closes it after this.
+  names.nameCard(by);
+  assert.deepEqual([by.popoverTargetElement === card, body.querySelectorAll("form").length], [true, before + 1]);
 });

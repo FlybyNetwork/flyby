@@ -111,7 +111,7 @@ export function paceText(s: Session) {
   return s.perSecond < 10 ? s.perSecond.toFixed(1) : s.perSecond.toFixed(0);
 }
 
-export const isTestnet = (s: Status) => s.network.passphrase.startsWith("Test");
+export const isTestnet = (s: Pick<Status, "network">) => s.network.passphrase.startsWith("Test");
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const seen = async () => {

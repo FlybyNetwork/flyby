@@ -262,7 +262,7 @@ test("what kept dollars from coming back is told, and the sum is read anew", asy
     [new Error("The wallet did not sign this transaction for G on this network"), /another account or network/],
     [new WalletError("no"), /didn't approve it/],
     [new Error("the simulation failed"), /didn't go through, and nothing was sent/],
-    [new Error("Stellar cannot say whether the transaction ab landed"), /can't tell whether it went through/],
+    [new Error("Stellar cannot say whether the transaction ab landed"), /don't know yet whether it went through/],
   ];
   for (const [refusal, says] of cases) {
     Object.assign(world, { outside: FIFTY, refusal: undefined });
@@ -347,7 +347,7 @@ test("dollars that landed without an answer are told of, as there is no button t
     throw new Error("Stellar cannot say whether the transaction ab landed");
   };
   await tab.cash.look();
-  assert.match(tab.said.at(-1)!, /^Stellar can't tell whether it went through/);
+  assert.match(tab.said.at(-1)!, /^We don't know yet whether it went through/);
 });
 
 test("a slow read doesn't offer dollars again that came back meanwhile", async () => {

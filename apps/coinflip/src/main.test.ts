@@ -630,7 +630,7 @@ test("the last flip can be checked until the next one lands, and says how soon i
   assert.equal(text("fast"), "Answered in 0.10 s.");
   now += 700;
   await flip();
-  assert.equal(text("fast"), "Answered in 0.10 s. 2 flips in the time of one Stellar ledger.");
+  assert.equal(text("fast"), "Answered in 0.10 s. 2 flips within 5 seconds.");
   pick.stake!((10n * X) as never);
   assert.deepEqual([text("what"), text("sum"), text("ride"), isOn("ride")], ["On this flip", "10", "Flip it all again", false]);
   proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };

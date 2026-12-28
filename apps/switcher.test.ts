@@ -26,6 +26,11 @@ test("arrow keys go round the list, and no key in it is the app's", async () => 
   assert.deepEqual(press("ArrowDown"), ["second", "kept", "ours"]);
   assert.deepEqual([press("ArrowDown")[0], press("ArrowDown")[0], press("ArrowUp")[0]], ["last", "first", "last"]);
   assert.deepEqual(press(" "), ["last", "kept"]);
+  // After a press on the row of the app itself, which has the focus nowhere in particular.
+  Object.assign(page, { activeElement: list });
+  assert.equal(press("ArrowDown")[0], "first");
+  Object.assign(page, { activeElement: list });
+  assert.equal(press("ArrowUp")[0], "last");
   const button = { name: "button", focus: rows[0]!.focus };
   on.click!({ target: { closest: () => null } });
   assert.equal(page.activeElement, rows[2]);

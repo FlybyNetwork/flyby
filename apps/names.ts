@@ -102,10 +102,12 @@ function cardOf(tag: HTMLButtonElement, address: string) {
 
 /** Lets a guest set their name, as they have no account's menu. */
 export function nameCard(by: HTMLButtonElement) {
+  // It is open, and the button closes it.
+  if (by.popoverTargetElement) return;
   const { form, fill } = nameForm(() => card.hidePopover());
   const card = cardBy(by, "Your name", fill, form);
-  card.showPopover();
-  form.querySelector("input")!.focus();
+  form.querySelector("input")!.autofocus = true;
+  by.popoverTargetElement = card;
 }
 
 /** A small card under `tag`, which is gone once it is closed. */
@@ -196,8 +198,8 @@ async function agree() {
   if (!isOn) return;
   const who = whoPlays();
   const [here, usual] = [known.get(mine!.account), defaultOf(mine!.account)];
-  // They had one before they last logged out, or signed up.
-  const had = here && here !== usual ? here : chosen();
+  // They had one before they last logged out, or signed up. The key's own usual one is what a guest has who wanted none.
+  const had = here && here !== usual && here !== defaultName(mine!.account) ? here : chosen();
   if (who && who.name === undefined && had) {
     signedIn({ ...who, name: had });
     tell();

@@ -12,7 +12,7 @@ flyby.status.hub;       // the hub on Stellar
 flyby.status.operator;  // the operator your contract locks records for</code></pre>
 <ul>
 <li>Get addresses from <code>status</code>, as a new session has new ones.</li>
-<li>With anything of value, pass the ones you know as <code>{ expect: { hub, operator } }</code>. Otherwise whoever takes over the gateway's address can point your players' deposits at their own contract.</li>
+<li>With anything of value, pass the ones you know as <code>{ expect: { hub, operator } }</code>. Otherwise whoever takes over the gateway's address can point your users' deposits at their own contract.</li>
 </ul>
 </section>
 <section id="sign-in">
@@ -65,7 +65,7 @@ async resume() {
 </section>
 <section id="find-session">
 <h2>Find a session</h2>
-<p>A player's record may be on another operator's session. <code>findSession</code> asks the hub who has it, and opens that session:</p>
+<p>A user's record may be on another operator's session. <code>findSession</code> asks the hub who has it, and opens that session:</p>
 <pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
 
 const flyby = await findSession({ network, hub }, app, key);
@@ -156,10 +156,10 @@ async function deposit() {
 }
 if (kept.get()) await deposit();  // when the page loads</code></pre>
 <ul>
-<li>Finish a kept one before the player can ask for another, which would count as the same.</li>
+<li>Finish a kept one before the user can ask for another, which would count as the same.</li>
 <li>The next try needs the same account and amount, so put them in the name if they can change.</li>
-<li><a href="/docs/keys/#make-one">Save the player's key</a> first, or the tokens are lost.</li>
-<li>Wait for the balance on the session to change before you let the player spend it.</li>
+<li><a href="/docs/keys/#make-one">Save the user's key</a> first, or the tokens are lost.</li>
+<li>Wait for the balance on the session to change before you let the user spend it.</li>
 </ul>
 </section>
 <section id="bindings">

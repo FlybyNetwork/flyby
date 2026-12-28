@@ -21,9 +21,9 @@ const MEANS: [said: RegExp, means: string][] = [
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],
   [/[Ff]riendbot/, "Stellar's test faucet didn't answer. Try again in a minute."],
   [/fee of over/, "Stellar is very busy and asks for a high fee, so nothing was sent. Try again later."],
-  [/did not land in time|did not take the transaction/, "Stellar was too slow or busy, so nothing was sent. Try again."],
+  [/did not land in time|did not take the transaction/, "Stellar is busy and didn't take it in time, so nothing was sent. Try again."],
   [/Transaction failed!/, "Stellar took it, but it failed, so nothing changed. Try again."],
-  [/cannot say whether/, "Stellar can't tell whether it went through. Look at what you have before you try again."],
+  [/cannot say whether/, "We don't know yet whether it went through. Look at what you have before you try again."],
   [/balance is too low/, "Your account on Stellar has too little for that. Try a smaller amount."],
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
 ];

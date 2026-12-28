@@ -1,6 +1,6 @@
 ---
 name: flyby
-description: Build a Stellar contract whose state runs in a Flyby session, which makes a block about every 10 ms while in use, and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
+description: Build a Stellar contract whose state runs in a Flyby session, which makes a block every 10 ms while in use, and settles back on Stellar. Use for trading, payments by the second, agents that spend, auctions, games or anything on Stellar that changes many times a second.
 ---
 
 # Build on Flyby
@@ -10,12 +10,12 @@ Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
-makes a block about every 10 ms while people use it. The record changes there, is committed to Stellar when the app asks, and is released
-at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a
-`delegation` is the number of one lock.
+makes a block every 10 ms while people use it, on a server like ours. With many users at once a block takes longer:
+`evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
+Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
-`npm start` runs Thruput's release. Our public session has our patches too, which make it quicker. Session contracts use Thruput's
+`npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
 Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
 what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 
@@ -63,11 +63,11 @@ It starts as the counter only.
 
 Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
-- `dice`: random values, with scores kept on Stellar
-- `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
 - `predict`: rounds on the price of bitcoin, for stakes
-- `budget`: a program that spends money within a limit and an end time
 - `stream`: pay by the second, to a Stellar account
+- `budget`: a program that spends money within a limit and an end time
+- `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
+- `dice`: random values, with scores kept on Stellar
 
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).

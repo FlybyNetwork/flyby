@@ -21,7 +21,7 @@
         <tr><td><code>--url</code></td><td>The gateway's public address, for <a href="/docs/client/#find-session">anyone looking for a record</a></td></tr>
         <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
         <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
-        <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of <a href="#our-engine">our faster engine</a>. You can switch a session back</td></tr>
+        <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of an engine you built, or of <a href="#our-engine">Thruput's with our patches</a>. Without it a session runs Thruput's release. You can switch a session back</td></tr>
         <tr id="cap"><td><code>--cap XLM=5000000</code></td><td>The most of a token the hub may hold for your session, in whole tokens. Repeatable. Kept until you give another</td></tr>
         <tr><td><code>--take-over</code></td><td>Go on after <a href="#take-over">your owner key was used outside the gateway</a></td></tr>
         <tr><td><code>--closing</code></td><td>Take no more deposits, to <a href="#close">end a session</a></td></tr>
@@ -41,17 +41,18 @@
     <p>Commits and the faucet's orders share an account on Stellar. Stellar takes one transaction of an account at a time, so when two meet, one waits for the other: some seconds, or up to a minute if Stellar is too busy to take it.</p>
   </section>
   <section id="our-engine">
-    <h2>Our engine</h2>
-    <p>A session is one node that runs <code>thruput node</code>, which its own help calls "a local development node". <code>npm start</code> installs Thruput's release, and everything works on that. The public session runs it with our patches, for Linux on x86-64. Each patch in <code>fast-engine</code> says at its top what it does, and what it means for a power cut where that matters.</p>
-    <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1">Our build</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
+    <h2>The engine</h2>
+    <p>The engine is <a href="https://github.com/thruputchain">Thruput</a>, the work of its developers. A session is one node of it: <code>thruput node</code>, which its own help calls "a local development node". <code>npm start</code> installs Thruput's release, and everything works on that.</p>
+    <p>The public session runs it with our patches, for Linux on x86-64. They're for how a session uses it: a block every 10&nbsp;ms, many small calls, one machine. Each patch in <code>engine-patches</code> says at its top what it does, and what it means for a power cut where that matters.</p>
+    <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1">The build with our patches</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
     <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
-echo "1ba0e1c7761c6920f581ffb04fea56fd578e25cf260a7fac3396c12d3b09506b  flyby-engine-linux-x86-64.tgz" | sha256sum -c
+echo "d8cab0b97e33dab606e63a7a8b0e4c090c3f6cd1d3e378711903f3702874b39e  flyby-engine-linux-x86-64.tgz" | sha256sum -c
 mkdir .engine &amp;&amp; tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine</code></pre>
     <p>To build the same files yourself:</p>
-    <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine</code></pre>
-    <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> compares the speed of both engines.</p>
-    <p>With our build a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. From outside you can't prove which engine or code it runs.</p>
+    <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches</code></pre>
+    <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> has our measurements with both builds.</p>
+    <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. From outside you can't prove which build or code it runs.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>
@@ -68,9 +69,9 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
     <p>What contracts store has to fit in the engine's memory, or the engine stops until you give it more.</p>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
-      <li>What one address gets from the faucet follows it: 600 storage tokens at once with 2&nbsp;GB, enough for 100 new players, and 1,200 with 4&nbsp;GB, for 200. Each hour brings up to 600 more.</li>
+      <li>What one address gets from the faucet follows it: 600 storage tokens at once with 2&nbsp;GB, enough for 100 new users, and 1,200 with 4&nbsp;GB, for 200. Each hour brings up to 600 more.</li>
       <li>On Linux, the session slows down at 35% in use. From 55% it takes only cash-outs: timers and random values wait, the faucet rests, and arriving records are released again. <code>/status</code> shows the share.</li>
-      <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> does so for every 10% that fills up. The stock engine waits until 90%, so restart it before 35%.</li>
+      <li>Overwritten data takes up memory until the engine clears it. With our patches that happens for every 10% that fills up. Thruput's release does it at 90%, so restart that one before 35%.</li>
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
   </section>
@@ -122,13 +123,13 @@ process.exit();</code></pre>
   </section>
   <section id="names">
     <h2>Names</h2>
-    <p>To take a player's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
+    <p>To take a user's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
   </section>
   <section id="backups">
     <h2>Keys and backups</h2>
     <ul>
       <li>Copy <code>keys.json</code> from the session's folder to one safe place. It only changes if you <a href="#new-keys">replace your key</a>. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
-      <li>Keep the folder on a mirrored disk. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
+      <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
@@ -151,16 +152,18 @@ const { signAuthEntry } = contract.basicNodeSigner(owner!, net.passphrase);
 await call.signAuthEntries({ address: owner!.publicKey(), signAuthEntry });
 const from = (await call.signAndSend()).result.unwrap();</code></pre>
         <code>signersMessage</code> is in <code>gateway/src/stellar.ts</code>. With a council there's a signature for each who signs. <code>signer</code> is their place in the present list, you at 0, and the signatures go in that order.</li>
-      <li>Wait for the ledger it returns, about a day later. Until then the session goes on with the old keys. Apps can ask for their records back in that time, and users can cash out. The <a href="/status/">status page</a> and the <a href="/explorer/">explorer</a> say from when the new keys can take over. If someone new joins, they start their member now. Go on only once its address answers <code>"state": "watching"</code> with a <code>block</code> close to the session's. It says <code>watching</code> from the start, so the block matters too.</li>
-      <li>Stop the gateway, and every member whose key or whose operator's key changes. With an old key the gateway's commits would be refused, and actions lost.</li>
-      <li>Let every one of the new signers accept, also those that stay. Read the change from the hub, and don't announce it again, which would start another day. <code>next</code> are the new signers in the order of the new list, and here <code>signer</code> is the place in that list. Any funded account may send it except <code>owner</code> and <code>payer</code>, so make <code>hub</code> with a new one as in step 2:
+      <li>Wait for the ledger it returns, about a day later. Until then the session goes on with the old keys. Apps can ask for their records back in that time, and users can cash out. This site's <a href="/status/">status page</a> and <a href="/explorer/">explorer</a> say from when the new keys can take over, but only for the one session they're made for. Tell the users of any other session yourself.
+        <p>If someone new joins, they start their member now. Go on only once its address answers <code>"state": "watching"</code> with a <code>block</code> close to the session's. It says <code>watching</code> from the start, so the block matters too. If it runs on the same machine as your <code>npm start</code>, add <code>--dir data/member-testnet-8790 --port 8790</code>, or 8792 in both for a second one, up to 8798. That's where <code>npm start</code> looks for it, and only if its <code>url</code> in step 7 is exactly <code>http://127.0.0.1:8790/</code>, with its own port.</p></li>
+      <li>In that same day, let every one of the new signers sign to accept, also those that stay. Do it before you stop anything, as one who is asleep would keep the session off. Sign last yourself: whoever has all the signatures can send them. Keep them for step 6. Read the change from the hub, and don't announce it again, which would start another day. <code>next</code> are the new signers in the order of the new list, and here <code>signer</code> is the place in that list:
         <pre data-src="gateway/test/signers.test.ts"><code>const announced = (await hub.signer_change({ operator })).result!;
-const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "accept", operator, announced)) }));
-(await (await hub.accept_signers({ operator, signatures: accepted })).signAndSend()).result.unwrap();</code></pre>
+const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "accept", operator, announced)) }));</code></pre></li>
+      <li>Once the ledger has come and you have every signature, stop the gateway, and every member whose key or whose operator's key changes. With an old key the gateway's commits would be refused, and actions lost. Also stop a new member that <code>npm start</code> will run.</li>
+      <li>Send the signatures. Any funded account may do it except <code>owner</code> and <code>payer</code>, so make <code>hub</code> with a new one as in step 2:
+        <pre data-src="gateway/test/signers.test.ts"><code>(await (await hub.accept_signers({ operator, signatures: accepted })).signAndSend()).result.unwrap();</code></pre>
         The old keys stay until this lands, so with a wrong new key nothing changes. You have six days, then it lapses and you announce it again. To call it off instead, announce the present list again.</li>
-      <li>Put your new key in <code>keys.json</code> as <code>signer</code>. In the gateway's <code>session.json</code>, <code>council</code> is <code>{"threshold": 3, "members": [{"url": "https://a.example/", "key": "G…"}, …]}</code>, with the members in the hub's order. Remove it if no member is left. A member with a new key puts it in its <code>key.json</code>. If yours changed, every member removes <code>signer</code> from its <code>session.json</code>, and asks the hub again. Do this only after step 5. If the gateway's log then says that a member answers <code>Only the operator may ask</code>, the Stellar server it asked was still behind: stop it, remove <code>signer</code> and start it again. Then copy <code>keys.json</code>, and a member its <code>key.json</code>, to the safe place again. The old copy can't sign any more, and a lost key can't be replaced.</li>
+      <li>Put your new key in <code>keys.json</code> as <code>signer</code>. In the gateway's <code>session.json</code>, <code>council</code> is <code>{"threshold": 3, "members": [{"url": "https://a.example/", "key": "G…"}, …]}</code>, with the members in the hub's order. Remove it if no member is left. A member with a new key puts it in its <code>key.json</code>. If yours changed, every member removes <code>signer</code> from its <code>session.json</code>, and asks the hub again. Do this only after step 6. If the gateway's log then says that a member answers <code>Only the operator may ask</code>, the Stellar server it asked was still behind: stop it, remove <code>signer</code> and start it again. Then copy <code>keys.json</code>, and a member its <code>key.json</code>, to the safe place again. The old copy can't sign any more, and a lost key can't be replaced.</li>
       <li>If a member that ran on this machine was dropped, move its folder away, such as <code>gateway/data/member-testnet-8792</code>. Otherwise <code>npm start</code> can take a member elsewhere for it, and stop.</li>
-      <li>Start them again. If you dropped a member or changed the threshold, leave out <code>--council</code> and <code>--threshold</code>, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its own. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
+      <li>Start them again. After a key change, leave out <code>--council</code> and <code>--threshold</code> for good, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its council. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
     </ol>
     <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays cash-outs and the engine's key.</p>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
