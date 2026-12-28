@@ -62,8 +62,6 @@ const VAULT_CLEAR: f64 = 0.15;
 const VAULT_MIN_REACH: f64 = 1.2;
 const CLEAR_LIFT: f64 = 0.8;
 const CLEAR_LIFT_SPAN: f64 = 0.19;
-/// A vault waits at the wall's face until its feet are no further than this under the top.
-const FEET_UNDER: f64 = 0.28;
 const VAULT_EXIT: f64 = 0.8;
 const SPRINT_FORWARD: f64 = 0.5;
 const EYE_SLACK: f64 = 0.05;
@@ -163,19 +161,17 @@ pub struct Traversal {
     pub advance: [f64; 9],
 }
 /// `u²(3 - 2u)` at nine even times: how far along a climb goes, then how high one onto a ledge, up by five eighths of its
-/// time, and one over a wall, up by half its time and down from five eighths on. Over a high one they are up by three
-/// eighths, or their feet would go deep into it.
+/// time, and one over a wall, up by half its time and down from five eighths on.
 const ALONG: [f64; 9] = [0.0, 0.043, 0.156, 0.316, 0.5, 0.684, 0.844, 0.957, 1.0];
 const ONTO: [f64; 9] = [0.0, 0.104, 0.352, 0.648, 0.896, 1.0, 1.0, 1.0, 1.0];
 const OVER: [f64; 9] = [0.0, 0.156, 0.5, 0.844, 1.0, 1.0, 0.741, 0.259, 0.0];
-const OVER_HIGH: [f64; 9] = [0.0, 0.259, 0.741, 1.0, 1.0, 1.0, 0.741, 0.259, 0.0];
 pub const TRAVERSALS: [Traversal; 6] = [
     Traversal { over: false, fits: 0.4, seconds: 0.3, rise: ONTO, advance: ALONG },
     Traversal { over: false, fits: 0.8, seconds: 0.67, rise: ONTO, advance: ALONG },
     Traversal { over: false, fits: 1.6, seconds: 0.67, rise: ONTO, advance: ALONG },
     Traversal { over: true, fits: 0.4, seconds: 0.67, rise: OVER, advance: ALONG },
     Traversal { over: true, fits: 0.8, seconds: 0.67, rise: OVER, advance: ALONG },
-    Traversal { over: true, fits: 1.6, seconds: 1.67, rise: OVER_HIGH, advance: ALONG },
+    Traversal { over: true, fits: 1.6, seconds: 1.67, rise: OVER, advance: ALONG },
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -706,8 +702,7 @@ fn find_traversal(
             travel,
             crouch: fit == Stance::Crouch,
             sag: jmin(0.0, s.y - from - sample(&t.rise, u) * rise),
-            // The face lies up to a probe's step before `enter`.
-            clear: jmax(0.0, enter - if t.over { PROBE_STEP } else { RADIUS }) + done * travel,
+            clear: if t.over { 1e9 } else { jmax(0.0, enter - RADIUS) + done * travel },
         }
     };
     let (mut up, mut over) = (None, None);
@@ -817,14 +812,14 @@ fn traverse_at(tr: &Traversing, u: f64) -> (f64, f64) {
     let kind = &TRAVERSALS[tr.kind];
     let lift = sample(&kind.rise, u);
     let raw = sample(&kind.advance, u) * tr.travel;
-    let on = if !kind.over {
-        (lift - CLEAR_LIFT) / CLEAR_LIFT_SPAN
-    } else if u < 0.5 {
-        1.0 - (1.0 - lift) * tr.height / FEET_UNDER
-    } else {
-        1.0
-    };
-    (if raw <= tr.clear { raw } else { tr.clear + (raw - tr.clear) * jmax(0.0, jmin(1.0, on)) }, lift)
+    (
+        if raw <= tr.clear {
+            raw
+        } else {
+            tr.clear + (raw - tr.clear) * jmax(0.0, jmin(1.0, (lift - CLEAR_LIFT) / CLEAR_LIFT_SPAN))
+        },
+        lift,
+    )
 }
 
 /// How high a vaulting eye that was at `was` a tick ago may be, to be under what hangs over the rest of

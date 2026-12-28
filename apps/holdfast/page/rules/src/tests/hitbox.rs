@@ -769,7 +769,7 @@ fn a_body_backed_against_a_wall_is_not_struck_from_beyond_it_in_any_stance() {
     }
 }
 
-/// The climbs and vaults that have shapes of their own, each at 41 moments of its clip.
+/// The climbs and vaults that have shapes of their own, each at 41 moments of its time.
 fn climbs() -> impl Iterator<Item = (usize, f64)> {
     (3..6).flat_map(|kind| (0..=40).map(move |k| (kind, k as f64 / 40.0)))
 }

@@ -46,8 +46,7 @@ const LEAN_R: usize = 2;
 const STAND: usize = 3;
 const CROUCH: usize = 4;
 /// The drawn soldier's parts at rest in each key pose, in the body's frame (metres from the feet: right,
-/// up, ahead of the facing): end a, end b, radius, in SHAPES' order. These, UPRIGHT, LEVEL, SWIM and PRONE_AIMED
-/// were measured on the soldier the page draws, in the moves it draws. Both are bought and not here.
+/// up, ahead of the facing): end a, end b, radius, in SHAPES' order.
 const KEYS: [[[f64; 7]; KEYED]; 3] = [
     // lying
     [
@@ -570,8 +569,7 @@ const PRONE_AIMED: [[f64; 7]; 4] = [
 /// The key points through each climb and vault (movement::TRAVERSALS' kinds), evenly in its time,
 /// start and end included.
 const CLIMB_POINTS: [usize; 6] = [0, 0, 0, 16, 16, 31];
-/// The standing body posed at each key point by ../climbs.mjs, in KEYS' frame along the climb's heading. A page with
-/// the bought moves draws a climbing body up to 0.7 m from these.
+/// The standing body posed at each key point by ../climbs.mjs, in KEYS' frame along the climb's heading.
 const CLIMBS: [[[f64; 7]; SHAPES]; 63] = [
     // over a low wall
     [

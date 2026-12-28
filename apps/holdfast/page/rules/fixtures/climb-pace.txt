@@ -1,0 +1,384 @@
+open, 0.5 by 0.1, from a crouch, still: 20 vaults 8f706ef857eba879
+open, 0.5 by 0.1, from a crouch, forward: 20 vaults 7c2fc1b4869c2bf5
+open, 0.5 by 0.1, from a crouch, sprint: 20 vaults 4110898b18010051
+open, 0.5 by 0.1, from a crouch, sideways: 20 vaults 01ec915efad2bca5
+open, 0.5 by 0.1, from a crouch, jumping: 20 vaults 7c2fc1b4869c2bf5
+open, 0.5 by 0.1, from a crouch, jump tapped: 20 vaults 05114c7de1c6db31
+open, 0.5 by 0.1, from a crouch, crouch: 20 vaults 97d9a929e29e85a9
+open, 0.5 by 0.1, from a crouch, crouch tapped: 20 vaults af2ee24f348f7c61
+open, 0.5 by 0.1, caught, still: 1 vaults 1b5ca5fdc9cbf294
+open, 0.5 by 0.1, caught, forward: 1 vaults 3fa5ff586be57d7d
+open, 0.5 by 0.1, caught, sprint: 1 vaults 6c13b30e4736f3e4
+open, 0.5 by 0.1, caught, sideways: 1 vaults 972388bc163e4f4c
+open, 0.5 by 0.1, caught, jumping: 1 vaults af7047753cd4869e
+open, 0.5 by 0.1, caught, jump tapped: 1 vaults 3d82f1ea0dedb5b1
+open, 0.5 by 0.1, caught, crouch: 1 vaults ae4a742e15d85913
+open, 0.5 by 0.1, caught, crouch tapped: 1 vaults c2a0a934f5c23910
+open, 0.5 by 0.3, from a crouch, still: 20 vaults 45db485e3c5c37ed
+open, 0.5 by 0.3, from a crouch, forward: 20 vaults 7117e682d0243941
+open, 0.5 by 0.3, from a crouch, sprint: 20 vaults be3b94355c435049
+open, 0.5 by 0.3, from a crouch, sideways: 20 vaults 475422fe37e27879
+open, 0.5 by 0.3, from a crouch, jumping: 20 vaults 7117e682d0243941
+open, 0.5 by 0.3, from a crouch, jump tapped: 20 vaults f9415bc9f9f528dd
+open, 0.5 by 0.3, from a crouch, crouch: 20 vaults 65a7dde138dcee15
+open, 0.5 by 0.3, from a crouch, crouch tapped: 20 vaults e3cdec250bf8bbcd
+open, 0.5 by 0.3, caught, still: 1 vaults ac2cd0e1c341909c
+open, 0.5 by 0.3, caught, forward: 1 vaults a5368946106e037b
+open, 0.5 by 0.3, caught, sprint: 1 vaults eb4b7c98e0a59ef2
+open, 0.5 by 0.3, caught, sideways: 1 vaults 966a9867b7cf0264
+open, 0.5 by 0.3, caught, jumping: 1 vaults 0e445e0994052884
+open, 0.5 by 0.3, caught, jump tapped: 1 vaults 556c9467be26678f
+open, 0.5 by 0.3, caught, crouch: 1 vaults 1334a0ab25ecd41c
+open, 0.5 by 0.3, caught, crouch tapped: 1 vaults 23ec85f4dd4d9976
+open, 0.81 by 0.1, from a crouch, still: 20 vaults f1b352463db3b251
+open, 0.81 by 0.1, from a crouch, forward: 20 vaults 320a6b01572ba8ed
+open, 0.81 by 0.1, from a crouch, sprint: 20 vaults 830c8766183590a1
+open, 0.81 by 0.1, from a crouch, sideways: 20 vaults adc05c6458c3bdb9
+open, 0.81 by 0.1, from a crouch, jumping: 20 vaults 320a6b01572ba8ed
+open, 0.81 by 0.1, from a crouch, jump tapped: 20 vaults a5e4c687d8e9fa81
+open, 0.81 by 0.1, from a crouch, crouch: 20 vaults 48324431672c9519
+open, 0.81 by 0.1, from a crouch, crouch tapped: 20 vaults c8d9125b4ceba51d
+open, 0.81 by 0.1, caught, still: 1 vaults a7ed19aa14edf724
+open, 0.81 by 0.1, caught, forward: 1 vaults fe027a04f9fd6b1f
+open, 0.81 by 0.1, caught, sprint: 1 vaults 578baf8133380edd
+open, 0.81 by 0.1, caught, sideways: 1 vaults d667e32f6a598db5
+open, 0.81 by 0.1, caught, jumping: 1 vaults 5bc813195d544714
+open, 0.81 by 0.1, caught, jump tapped: 1 vaults b6c96307fe7e7504
+open, 0.81 by 0.1, caught, crouch: 1 vaults 78ac5aa3cd9d87e5
+open, 0.81 by 0.1, caught, crouch tapped: 1 vaults 657aefa66ab22c9d
+open, 0.81 by 0.3, from a crouch, still: 20 vaults 37452dafde419a0d
+open, 0.81 by 0.3, from a crouch, forward: 20 vaults 3852f90d55f80109
+open, 0.81 by 0.3, from a crouch, sprint: 20 vaults 732021c6ed3b53bd
+open, 0.81 by 0.3, from a crouch, sideways: 20 vaults 1e89f88d8bea4fa5
+open, 0.81 by 0.3, from a crouch, jumping: 20 vaults 3852f90d55f80109
+open, 0.81 by 0.3, from a crouch, jump tapped: 20 vaults 5b15bdc078c1dbbd
+open, 0.81 by 0.3, from a crouch, crouch: 20 vaults 42a092a5890401e5
+open, 0.81 by 0.3, from a crouch, crouch tapped: 20 vaults 2d64ca59eb0fc629
+open, 0.81 by 0.3, caught, still: 1 vaults d41d1d775d16a225
+open, 0.81 by 0.3, caught, forward: 1 vaults e17707c9e439b331
+open, 0.81 by 0.3, caught, sprint: 1 vaults d4a53ff722658c17
+open, 0.81 by 0.3, caught, sideways: 1 vaults 3aa08d7399230c5f
+open, 0.81 by 0.3, caught, jumping: 1 vaults 0f24b74c87411faf
+open, 0.81 by 0.3, caught, jump tapped: 1 vaults 015093e1530cd7b6
+open, 0.81 by 0.3, caught, crouch: 1 vaults 0e7d6c80af5b4040
+open, 0.81 by 0.3, caught, crouch tapped: 1 vaults 4bf6e84bd393af76
+open, 1.1 by 0.1, from a crouch, still: 20 vaults 4ee5eda1d2bc1d45
+open, 1.1 by 0.1, from a crouch, forward: 20 vaults 9636e2b129681549
+open, 1.1 by 0.1, from a crouch, sprint: 20 vaults 35da854b940f5719
+open, 1.1 by 0.1, from a crouch, sideways: 20 vaults 0ffee77e1f87501d
+open, 1.1 by 0.1, from a crouch, jumping: 20 vaults 9636e2b129681549
+open, 1.1 by 0.1, from a crouch, jump tapped: 20 vaults 9ecfc0fcbb8afa6d
+open, 1.1 by 0.1, from a crouch, crouch: 20 vaults 1616f0df7d0e625d
+open, 1.1 by 0.1, from a crouch, crouch tapped: 20 vaults 105f6ffa23ab99b1
+open, 1.1 by 0.1, caught, still: 2 vaults 8c5a5e8ab05006c7
+open, 1.1 by 0.1, caught, forward: 2 vaults 9ada72e05a9d4f8c
+open, 1.1 by 0.1, caught, sprint: 2 vaults afc3311161228a3f
+open, 1.1 by 0.1, caught, sideways: 2 vaults 2505a70297e4155d
+open, 1.1 by 0.1, caught, jumping: 2 vaults 0869030985da930f
+open, 1.1 by 0.1, caught, jump tapped: 2 vaults 17d6e2b7c98d8b1c
+open, 1.1 by 0.1, caught, crouch: 2 vaults 939f861fceb12bc5
+open, 1.1 by 0.1, caught, crouch tapped: 2 vaults af8f7851d5863c00
+open, 1.1 by 0.3, from a crouch, still: 20 vaults 49cd4e6801109089
+open, 1.1 by 0.3, from a crouch, forward: 20 vaults e7796f62fa52c8ed
+open, 1.1 by 0.3, from a crouch, sprint: 20 vaults d894468bab1f7f59
+open, 1.1 by 0.3, from a crouch, sideways: 20 vaults f4a422312cebaf09
+open, 1.1 by 0.3, from a crouch, jumping: 20 vaults e7796f62fa52c8ed
+open, 1.1 by 0.3, from a crouch, jump tapped: 20 vaults 007aab35a18bc079
+open, 1.1 by 0.3, from a crouch, crouch: 20 vaults 71cb16bcb5a4d2b5
+open, 1.1 by 0.3, from a crouch, crouch tapped: 20 vaults a944c8a2a754e7c9
+open, 1.1 by 0.3, caught, still: 2 vaults 790107d47b09868e
+open, 1.1 by 0.3, caught, forward: 2 vaults b17e47da93d9ae99
+open, 1.1 by 0.3, caught, sprint: 2 vaults 0fe9e5b5a81b25bb
+open, 1.1 by 0.3, caught, sideways: 2 vaults 548a1507337a877e
+open, 1.1 by 0.3, caught, jumping: 2 vaults eec2eaec0d2522bd
+open, 1.1 by 0.3, caught, jump tapped: 2 vaults e0156bbe3d4bab3d
+open, 1.1 by 0.3, caught, crouch: 2 vaults d8f8870d2ad5058a
+open, 1.1 by 0.3, caught, crouch tapped: 2 vaults 6bcb0ee6acc37883
+open, 1.5 by 0.1, from a crouch, still: 20 vaults f36f22ad28149d25
+open, 1.5 by 0.1, from a crouch, forward: 20 vaults 70ba5f2a8be2e4a1
+open, 1.5 by 0.1, from a crouch, sprint: 20 vaults 7c3e0bb3be6e4f95
+open, 1.5 by 0.1, from a crouch, sideways: 20 vaults ecbb4573abe623c5
+open, 1.5 by 0.1, from a crouch, jumping: 20 vaults 70ba5f2a8be2e4a1
+open, 1.5 by 0.1, from a crouch, jump tapped: 20 vaults b15add6d9efbd091
+open, 1.5 by 0.1, from a crouch, crouch: 20 vaults e2023762d35a4c15
+open, 1.5 by 0.1, from a crouch, crouch tapped: 20 vaults 28c113db3828fa75
+open, 1.5 by 0.1, caught, still: 2 vaults 1d5d08e282870b85
+open, 1.5 by 0.1, caught, forward: 2 vaults 65213093bd0baf2d
+open, 1.5 by 0.1, caught, sprint: 2 vaults 32e26797fd193525
+open, 1.5 by 0.1, caught, sideways: 2 vaults c51da6a9070882eb
+open, 1.5 by 0.1, caught, jumping: 2 vaults c9251d47150705e7
+open, 1.5 by 0.1, caught, jump tapped: 2 vaults 69524c5bdae3d365
+open, 1.5 by 0.1, caught, crouch: 2 vaults abe40b2c60023c52
+open, 1.5 by 0.1, caught, crouch tapped: 2 vaults 5eea4ec52eac33f4
+open, 1.5 by 0.3, from a crouch, still: 20 vaults eba25b16e453c5f1
+open, 1.5 by 0.3, from a crouch, forward: 20 vaults 7bb916cc180e60c1
+open, 1.5 by 0.3, from a crouch, sprint: 20 vaults ba83109d99c8d0bd
+open, 1.5 by 0.3, from a crouch, sideways: 20 vaults 8c782cb977f93c15
+open, 1.5 by 0.3, from a crouch, jumping: 20 vaults 7bb916cc180e60c1
+open, 1.5 by 0.3, from a crouch, jump tapped: 20 vaults 236e3ed13db45761
+open, 1.5 by 0.3, from a crouch, crouch: 20 vaults 73624f3f6082eaa1
+open, 1.5 by 0.3, from a crouch, crouch tapped: 20 vaults cf0a056b0484d391
+open, 1.5 by 0.3, caught, still: 2 vaults 62c252b3dd25d57f
+open, 1.5 by 0.3, caught, forward: 2 vaults ddfd26cb90235d29
+open, 1.5 by 0.3, caught, sprint: 2 vaults e4b9e5b7805a642c
+open, 1.5 by 0.3, caught, sideways: 2 vaults 64841fc38063be8e
+open, 1.5 by 0.3, caught, jumping: 2 vaults 2615c57b830fac1a
+open, 1.5 by 0.3, caught, jump tapped: 2 vaults 2a3d1b15d8f25e79
+open, 1.5 by 0.3, caught, crouch: 2 vaults 52ef42f74cddb4fa
+open, 1.5 by 0.3, caught, crouch tapped: 2 vaults 5015a153e71a1fe6
+a slab over the landing, 0.5 by 0.1, from a crouch, still: 20 vaults 8f706ef857eba879
+a slab over the landing, 0.5 by 0.1, from a crouch, forward: 20 vaults 7c2fc1b4869c2bf5
+a slab over the landing, 0.5 by 0.1, from a crouch, sprint: 20 vaults 4110898b18010051
+a slab over the landing, 0.5 by 0.1, from a crouch, sideways: 20 vaults 01ec915efad2bca5
+a slab over the landing, 0.5 by 0.1, from a crouch, jumping: 20 vaults 7c2fc1b4869c2bf5
+a slab over the landing, 0.5 by 0.1, from a crouch, jump tapped: 20 vaults ca0aa3889365bfc5
+a slab over the landing, 0.5 by 0.1, from a crouch, crouch: 20 vaults 97d9a929e29e85a9
+a slab over the landing, 0.5 by 0.1, from a crouch, crouch tapped: 20 vaults af2ee24f348f7c61
+a slab over the landing, 0.5 by 0.1, caught, still: 1 vaults 1b5ca5fdc9cbf294
+a slab over the landing, 0.5 by 0.1, caught, forward: 1 vaults 3fa5ff586be57d7d
+a slab over the landing, 0.5 by 0.1, caught, sprint: 1 vaults 6c13b30e4736f3e4
+a slab over the landing, 0.5 by 0.1, caught, sideways: 1 vaults 972388bc163e4f4c
+a slab over the landing, 0.5 by 0.1, caught, jumping: 1 vaults dc19a75da036dfe0
+a slab over the landing, 0.5 by 0.1, caught, jump tapped: 1 vaults e66a36d1bfb9978d
+a slab over the landing, 0.5 by 0.1, caught, crouch: 1 vaults ae4a742e15d85913
+a slab over the landing, 0.5 by 0.1, caught, crouch tapped: 1 vaults c2a0a934f5c23910
+a slab over the landing, 0.5 by 0.3, from a crouch, still: 20 vaults 45db485e3c5c37ed
+a slab over the landing, 0.5 by 0.3, from a crouch, forward: 20 vaults 7117e682d0243941
+a slab over the landing, 0.5 by 0.3, from a crouch, sprint: 20 vaults be3b94355c435049
+a slab over the landing, 0.5 by 0.3, from a crouch, sideways: 20 vaults 475422fe37e27879
+a slab over the landing, 0.5 by 0.3, from a crouch, jumping: 20 vaults 7117e682d0243941
+a slab over the landing, 0.5 by 0.3, from a crouch, jump tapped: 20 vaults 52ea13814b9a73a1
+a slab over the landing, 0.5 by 0.3, from a crouch, crouch: 20 vaults 65a7dde138dcee15
+a slab over the landing, 0.5 by 0.3, from a crouch, crouch tapped: 20 vaults e3cdec250bf8bbcd
+a slab over the landing, 0.5 by 0.3, caught, still: 1 vaults ac2cd0e1c341909c
+a slab over the landing, 0.5 by 0.3, caught, forward: 1 vaults a5368946106e037b
+a slab over the landing, 0.5 by 0.3, caught, sprint: 1 vaults eb4b7c98e0a59ef2
+a slab over the landing, 0.5 by 0.3, caught, sideways: 1 vaults 966a9867b7cf0264
+a slab over the landing, 0.5 by 0.3, caught, jumping: 1 vaults 0e423059c1de9955
+a slab over the landing, 0.5 by 0.3, caught, jump tapped: 1 vaults a33f511ccb3de927
+a slab over the landing, 0.5 by 0.3, caught, crouch: 1 vaults 1334a0ab25ecd41c
+a slab over the landing, 0.5 by 0.3, caught, crouch tapped: 1 vaults 23ec85f4dd4d9976
+a slab over the landing, 0.81 by 0.1, from a crouch, still: 20 vaults f1b352463db3b251
+a slab over the landing, 0.81 by 0.1, from a crouch, forward: 20 vaults 320a6b01572ba8ed
+a slab over the landing, 0.81 by 0.1, from a crouch, sprint: 20 vaults 830c8766183590a1
+a slab over the landing, 0.81 by 0.1, from a crouch, sideways: 20 vaults adc05c6458c3bdb9
+a slab over the landing, 0.81 by 0.1, from a crouch, jumping: 20 vaults 320a6b01572ba8ed
+a slab over the landing, 0.81 by 0.1, from a crouch, jump tapped: 20 vaults 2a52b09ff5f9086d
+a slab over the landing, 0.81 by 0.1, from a crouch, crouch: 20 vaults 48324431672c9519
+a slab over the landing, 0.81 by 0.1, from a crouch, crouch tapped: 20 vaults c8d9125b4ceba51d
+a slab over the landing, 0.81 by 0.1, caught, still: 1 vaults a7ed19aa14edf724
+a slab over the landing, 0.81 by 0.1, caught, forward: 1 vaults fe027a04f9fd6b1f
+a slab over the landing, 0.81 by 0.1, caught, sprint: 1 vaults 578baf8133380edd
+a slab over the landing, 0.81 by 0.1, caught, sideways: 1 vaults d667e32f6a598db5
+a slab over the landing, 0.81 by 0.1, caught, jumping: 1 vaults defaf81d0fe6b3b0
+a slab over the landing, 0.81 by 0.1, caught, jump tapped: 1 vaults d95da7c1bd62af1c
+a slab over the landing, 0.81 by 0.1, caught, crouch: 1 vaults 78ac5aa3cd9d87e5
+a slab over the landing, 0.81 by 0.1, caught, crouch tapped: 1 vaults 657aefa66ab22c9d
+a slab over the landing, 0.81 by 0.3, from a crouch, still: 20 vaults 37452dafde419a0d
+a slab over the landing, 0.81 by 0.3, from a crouch, forward: 20 vaults 3852f90d55f80109
+a slab over the landing, 0.81 by 0.3, from a crouch, sprint: 20 vaults 732021c6ed3b53bd
+a slab over the landing, 0.81 by 0.3, from a crouch, sideways: 20 vaults 1e89f88d8bea4fa5
+a slab over the landing, 0.81 by 0.3, from a crouch, jumping: 20 vaults 3852f90d55f80109
+a slab over the landing, 0.81 by 0.3, from a crouch, jump tapped: 20 vaults 8e82706533cf5919
+a slab over the landing, 0.81 by 0.3, from a crouch, crouch: 20 vaults 42a092a5890401e5
+a slab over the landing, 0.81 by 0.3, from a crouch, crouch tapped: 20 vaults 2d64ca59eb0fc629
+a slab over the landing, 0.81 by 0.3, caught, still: 1 vaults d41d1d775d16a225
+a slab over the landing, 0.81 by 0.3, caught, forward: 1 vaults e17707c9e439b331
+a slab over the landing, 0.81 by 0.3, caught, sprint: 1 vaults d4a53ff722658c17
+a slab over the landing, 0.81 by 0.3, caught, sideways: 1 vaults 3aa08d7399230c5f
+a slab over the landing, 0.81 by 0.3, caught, jumping: 1 vaults 8e655260ca44249b
+a slab over the landing, 0.81 by 0.3, caught, jump tapped: 1 vaults c7de4697c5876366
+a slab over the landing, 0.81 by 0.3, caught, crouch: 1 vaults 0e7d6c80af5b4040
+a slab over the landing, 0.81 by 0.3, caught, crouch tapped: 1 vaults 4bf6e84bd393af76
+a slab over the landing, 1.1 by 0.1, from a crouch, still: 20 vaults 4ee5eda1d2bc1d45
+a slab over the landing, 1.1 by 0.1, from a crouch, forward: 20 vaults 9636e2b129681549
+a slab over the landing, 1.1 by 0.1, from a crouch, sprint: 20 vaults 35da854b940f5719
+a slab over the landing, 1.1 by 0.1, from a crouch, sideways: 20 vaults 0ffee77e1f87501d
+a slab over the landing, 1.1 by 0.1, from a crouch, jumping: 20 vaults 9636e2b129681549
+a slab over the landing, 1.1 by 0.1, from a crouch, jump tapped: 20 vaults acff5fdcb722f131
+a slab over the landing, 1.1 by 0.1, from a crouch, crouch: 20 vaults 1616f0df7d0e625d
+a slab over the landing, 1.1 by 0.1, from a crouch, crouch tapped: 20 vaults 105f6ffa23ab99b1
+a slab over the landing, 1.1 by 0.1, caught, still: 2 vaults 8c5a5e8ab05006c7
+a slab over the landing, 1.1 by 0.1, caught, forward: 2 vaults 9ada72e05a9d4f8c
+a slab over the landing, 1.1 by 0.1, caught, sprint: 2 vaults afc3311161228a3f
+a slab over the landing, 1.1 by 0.1, caught, sideways: 2 vaults 2505a70297e4155d
+a slab over the landing, 1.1 by 0.1, caught, jumping: 2 vaults aa9fe898e7e000e2
+a slab over the landing, 1.1 by 0.1, caught, jump tapped: 2 vaults 19316aed2ac87c60
+a slab over the landing, 1.1 by 0.1, caught, crouch: 2 vaults 939f861fceb12bc5
+a slab over the landing, 1.1 by 0.1, caught, crouch tapped: 2 vaults af8f7851d5863c00
+a slab over the landing, 1.1 by 0.3, from a crouch, still: 20 vaults 49cd4e6801109089
+a slab over the landing, 1.1 by 0.3, from a crouch, forward: 20 vaults e7796f62fa52c8ed
+a slab over the landing, 1.1 by 0.3, from a crouch, sprint: 20 vaults d894468bab1f7f59
+a slab over the landing, 1.1 by 0.3, from a crouch, sideways: 20 vaults f4a422312cebaf09
+a slab over the landing, 1.1 by 0.3, from a crouch, jumping: 20 vaults e7796f62fa52c8ed
+a slab over the landing, 1.1 by 0.3, from a crouch, jump tapped: 20 vaults cf561116968940e5
+a slab over the landing, 1.1 by 0.3, from a crouch, crouch: 20 vaults 71cb16bcb5a4d2b5
+a slab over the landing, 1.1 by 0.3, from a crouch, crouch tapped: 20 vaults a944c8a2a754e7c9
+a slab over the landing, 1.1 by 0.3, caught, still: 2 vaults 790107d47b09868e
+a slab over the landing, 1.1 by 0.3, caught, forward: 2 vaults b17e47da93d9ae99
+a slab over the landing, 1.1 by 0.3, caught, sprint: 2 vaults 0fe9e5b5a81b25bb
+a slab over the landing, 1.1 by 0.3, caught, sideways: 2 vaults 548a1507337a877e
+a slab over the landing, 1.1 by 0.3, caught, jumping: 2 vaults 95d459f7310b7c0a
+a slab over the landing, 1.1 by 0.3, caught, jump tapped: 2 vaults 17551ff6de6717c5
+a slab over the landing, 1.1 by 0.3, caught, crouch: 2 vaults d8f8870d2ad5058a
+a slab over the landing, 1.1 by 0.3, caught, crouch tapped: 2 vaults 6bcb0ee6acc37883
+a slab over the landing, 1.5 by 0.1, from a crouch, still: 20 vaults f36f22ad28149d25
+a slab over the landing, 1.5 by 0.1, from a crouch, forward: 20 vaults 70ba5f2a8be2e4a1
+a slab over the landing, 1.5 by 0.1, from a crouch, sprint: 20 vaults 7c3e0bb3be6e4f95
+a slab over the landing, 1.5 by 0.1, from a crouch, sideways: 20 vaults ecbb4573abe623c5
+a slab over the landing, 1.5 by 0.1, from a crouch, jumping: 20 vaults 70ba5f2a8be2e4a1
+a slab over the landing, 1.5 by 0.1, from a crouch, jump tapped: 20 vaults f97bfc90bda39805
+a slab over the landing, 1.5 by 0.1, from a crouch, crouch: 20 vaults e2023762d35a4c15
+a slab over the landing, 1.5 by 0.1, from a crouch, crouch tapped: 20 vaults 28c113db3828fa75
+a slab over the landing, 1.5 by 0.1, caught, still: 2 vaults 1d5d08e282870b85
+a slab over the landing, 1.5 by 0.1, caught, forward: 2 vaults 65213093bd0baf2d
+a slab over the landing, 1.5 by 0.1, caught, sprint: 2 vaults 32e26797fd193525
+a slab over the landing, 1.5 by 0.1, caught, sideways: 2 vaults c51da6a9070882eb
+a slab over the landing, 1.5 by 0.1, caught, jumping: 2 vaults 5865cd7de54783ef
+a slab over the landing, 1.5 by 0.1, caught, jump tapped: 2 vaults 5f9a94cf2b9d9801
+a slab over the landing, 1.5 by 0.1, caught, crouch: 2 vaults abe40b2c60023c52
+a slab over the landing, 1.5 by 0.1, caught, crouch tapped: 2 vaults 5eea4ec52eac33f4
+a slab over the landing, 1.5 by 0.3, from a crouch, still: 20 vaults eba25b16e453c5f1
+a slab over the landing, 1.5 by 0.3, from a crouch, forward: 20 vaults 7bb916cc180e60c1
+a slab over the landing, 1.5 by 0.3, from a crouch, sprint: 20 vaults ba83109d99c8d0bd
+a slab over the landing, 1.5 by 0.3, from a crouch, sideways: 20 vaults 8c782cb977f93c15
+a slab over the landing, 1.5 by 0.3, from a crouch, jumping: 20 vaults 7bb916cc180e60c1
+a slab over the landing, 1.5 by 0.3, from a crouch, jump tapped: 20 vaults 5ca0fb1350b8e031
+a slab over the landing, 1.5 by 0.3, from a crouch, crouch: 20 vaults 73624f3f6082eaa1
+a slab over the landing, 1.5 by 0.3, from a crouch, crouch tapped: 20 vaults cf0a056b0484d391
+a slab over the landing, 1.5 by 0.3, caught, still: 2 vaults 62c252b3dd25d57f
+a slab over the landing, 1.5 by 0.3, caught, forward: 2 vaults ddfd26cb90235d29
+a slab over the landing, 1.5 by 0.3, caught, sprint: 2 vaults e4b9e5b7805a642c
+a slab over the landing, 1.5 by 0.3, caught, sideways: 2 vaults 64841fc38063be8e
+a slab over the landing, 1.5 by 0.3, caught, jumping: 2 vaults 121179d65de0a331
+a slab over the landing, 1.5 by 0.3, caught, jump tapped: 2 vaults e9bb56b00ee17a71
+a slab over the landing, 1.5 by 0.3, caught, crouch: 2 vaults 52ef42f74cddb4fa
+a slab over the landing, 1.5 by 0.3, caught, crouch tapped: 2 vaults 5015a153e71a1fe6
+a low slab over the landing, 0.5 by 0.1, from a crouch, still: 20 vaults 240e6ec3a16238c1
+a low slab over the landing, 0.5 by 0.1, from a crouch, forward: 20 vaults dc2a5b9345ba2a7d
+a low slab over the landing, 0.5 by 0.1, from a crouch, sprint: 20 vaults 87c6323ed0ca9849
+a low slab over the landing, 0.5 by 0.1, from a crouch, sideways: 20 vaults 74b944e0797bd051
+a low slab over the landing, 0.5 by 0.1, from a crouch, jumping: 20 vaults dc2a5b9345ba2a7d
+a low slab over the landing, 0.5 by 0.1, from a crouch, jump tapped: 20 vaults cf7f776da7a0f5c1
+a low slab over the landing, 0.5 by 0.1, from a crouch, crouch: 20 vaults 081fc3f22e594135
+a low slab over the landing, 0.5 by 0.1, from a crouch, crouch tapped: 20 vaults 3b93023654c46b9d
+a low slab over the landing, 0.5 by 0.1, caught, still: 1 vaults 363895a846682e7d
+a low slab over the landing, 0.5 by 0.1, caught, forward: 1 vaults b7aa957a80af3871
+a low slab over the landing, 0.5 by 0.1, caught, sprint: 1 vaults c1d03e8caa0b0924
+a low slab over the landing, 0.5 by 0.1, caught, sideways: 1 vaults 71ae840465d80679
+a low slab over the landing, 0.5 by 0.1, caught, jumping: 1 vaults 5d672501d46c881d
+a low slab over the landing, 0.5 by 0.1, caught, jump tapped: 1 vaults b1febb0bd5d8e626
+a low slab over the landing, 0.5 by 0.1, caught, crouch: 1 vaults 2db146a55b09e922
+a low slab over the landing, 0.5 by 0.1, caught, crouch tapped: 1 vaults 36fdbd3ed3e23d6e
+a low slab over the landing, 0.5 by 0.3, from a crouch, still: 20 vaults 96d8feeb7f2c47fd
+a low slab over the landing, 0.5 by 0.3, from a crouch, forward: 20 vaults 6a9c6a4b8ef502f9
+a low slab over the landing, 0.5 by 0.3, from a crouch, sprint: 20 vaults 71a7c5bb80679bd9
+a low slab over the landing, 0.5 by 0.3, from a crouch, sideways: 20 vaults 219d98be5c525815
+a low slab over the landing, 0.5 by 0.3, from a crouch, jumping: 20 vaults 6a9c6a4b8ef502f9
+a low slab over the landing, 0.5 by 0.3, from a crouch, jump tapped: 20 vaults 3d7e8f5701209af5
+a low slab over the landing, 0.5 by 0.3, from a crouch, crouch: 20 vaults ebedd557f92659a9
+a low slab over the landing, 0.5 by 0.3, from a crouch, crouch tapped: 20 vaults 554d460d9d0def19
+a low slab over the landing, 0.5 by 0.3, caught, still: 1 vaults b2ef316153695e9d
+a low slab over the landing, 0.5 by 0.3, caught, forward: 1 vaults 5a0d1cbf475a34f2
+a low slab over the landing, 0.5 by 0.3, caught, sprint: 1 vaults c4cff1905b26b994
+a low slab over the landing, 0.5 by 0.3, caught, sideways: 1 vaults 8e4f837c8c542176
+a low slab over the landing, 0.5 by 0.3, caught, jumping: 1 vaults ae9c60a000a7c534
+a low slab over the landing, 0.5 by 0.3, caught, jump tapped: 1 vaults 701269d80362314c
+a low slab over the landing, 0.5 by 0.3, caught, crouch: 1 vaults 3f73fba691e4ef9d
+a low slab over the landing, 0.5 by 0.3, caught, crouch tapped: 1 vaults 97ab56d981d3adc0
+a low slab over the landing, 0.81 by 0.1, from a crouch, still: 20 vaults d4c34f33468160d9
+a low slab over the landing, 0.81 by 0.1, from a crouch, forward: 20 vaults 53235509741e41b1
+a low slab over the landing, 0.81 by 0.1, from a crouch, sprint: 20 vaults aeef4bdaaf62cbe9
+a low slab over the landing, 0.81 by 0.1, from a crouch, sideways: 20 vaults bc28a6283ec334b5
+a low slab over the landing, 0.81 by 0.1, from a crouch, jumping: 20 vaults 53235509741e41b1
+a low slab over the landing, 0.81 by 0.1, from a crouch, jump tapped: 20 vaults e97f844709172e25
+a low slab over the landing, 0.81 by 0.1, from a crouch, crouch: 20 vaults 887858cc3bef8095
+a low slab over the landing, 0.81 by 0.1, from a crouch, crouch tapped: 20 vaults b80122788962eab9
+a low slab over the landing, 0.81 by 0.1, caught, still: 1 vaults 8b6be63483bfcd04
+a low slab over the landing, 0.81 by 0.1, caught, forward: 1 vaults a04d6ccaa0294989
+a low slab over the landing, 0.81 by 0.1, caught, sprint: 1 vaults a350399a0ca9b966
+a low slab over the landing, 0.81 by 0.1, caught, sideways: 1 vaults 356617f1a287f1e4
+a low slab over the landing, 0.81 by 0.1, caught, jumping: 1 vaults ea4c69b500440509
+a low slab over the landing, 0.81 by 0.1, caught, jump tapped: 1 vaults 44fbe59c1ef92aaf
+a low slab over the landing, 0.81 by 0.1, caught, crouch: 1 vaults 5f0533d2a6343628
+a low slab over the landing, 0.81 by 0.1, caught, crouch tapped: 1 vaults 64a39394b4cfd53a
+a low slab over the landing, 0.81 by 0.3, from a crouch, still: 20 vaults f3bd845ecf4e7d9d
+a low slab over the landing, 0.81 by 0.3, from a crouch, forward: 20 vaults 6c4d2b354c090e75
+a low slab over the landing, 0.81 by 0.3, from a crouch, sprint: 20 vaults f39772c0c0f3657d
+a low slab over the landing, 0.81 by 0.3, from a crouch, sideways: 20 vaults 9f0bd2d51fa12fa1
+a low slab over the landing, 0.81 by 0.3, from a crouch, jumping: 20 vaults 6c4d2b354c090e75
+a low slab over the landing, 0.81 by 0.3, from a crouch, jump tapped: 20 vaults e6a172ff5b8918d9
+a low slab over the landing, 0.81 by 0.3, from a crouch, crouch: 20 vaults 25260a5591ca8e31
+a low slab over the landing, 0.81 by 0.3, from a crouch, crouch tapped: 20 vaults a1d86cf8e9fa73ad
+a low slab over the landing, 0.81 by 0.3, caught, still: 1 vaults aaa44600b7438411
+a low slab over the landing, 0.81 by 0.3, caught, forward: 1 vaults 005f5d87dc500e6f
+a low slab over the landing, 0.81 by 0.3, caught, sprint: 1 vaults b2ff80f9adc9d398
+a low slab over the landing, 0.81 by 0.3, caught, sideways: 1 vaults 17cfeebfa61d6839
+a low slab over the landing, 0.81 by 0.3, caught, jumping: 1 vaults 22bff2e098ad6eec
+a low slab over the landing, 0.81 by 0.3, caught, jump tapped: 1 vaults fa99995da94b791f
+a low slab over the landing, 0.81 by 0.3, caught, crouch: 1 vaults 2dbc816638ba7845
+a low slab over the landing, 0.81 by 0.3, caught, crouch tapped: 1 vaults e1aa493a831bfcb4
+a low slab over the landing, 1.1 by 0.1, from a crouch, still: 20 vaults e7926ecbe05b716d
+a low slab over the landing, 1.1 by 0.1, from a crouch, forward: 20 vaults 8ee9f1205bbadc95
+a low slab over the landing, 1.1 by 0.1, from a crouch, sprint: 20 vaults e1017329c85657d1
+a low slab over the landing, 1.1 by 0.1, from a crouch, sideways: 20 vaults 63606e7a632d820d
+a low slab over the landing, 1.1 by 0.1, from a crouch, jumping: 20 vaults 8ee9f1205bbadc95
+a low slab over the landing, 1.1 by 0.1, from a crouch, jump tapped: 20 vaults 1b5366c019092e89
+a low slab over the landing, 1.1 by 0.1, from a crouch, crouch: 20 vaults 6d93465186e42291
+a low slab over the landing, 1.1 by 0.1, from a crouch, crouch tapped: 20 vaults 94499776b093a549
+a low slab over the landing, 1.1 by 0.1, caught, still: 2 vaults 92653dafb77f3757
+a low slab over the landing, 1.1 by 0.1, caught, forward: 2 vaults c0ad3303b6eba472
+a low slab over the landing, 1.1 by 0.1, caught, sprint: 2 vaults 8f0d7162442c3ee6
+a low slab over the landing, 1.1 by 0.1, caught, sideways: 2 vaults 6bd85d3fffeca938
+a low slab over the landing, 1.1 by 0.1, caught, jumping: 2 vaults 9b7bd4f05e642186
+a low slab over the landing, 1.1 by 0.1, caught, jump tapped: 2 vaults 79181193ffe77957
+a low slab over the landing, 1.1 by 0.1, caught, crouch: 2 vaults 878a98c64a782765
+a low slab over the landing, 1.1 by 0.1, caught, crouch tapped: 2 vaults 9f50cbe6b1de7a38
+a low slab over the landing, 1.1 by 0.3, from a crouch, still: 20 vaults 5856468124e841f1
+a low slab over the landing, 1.1 by 0.3, from a crouch, forward: 20 vaults 6462655b6a015cf9
+a low slab over the landing, 1.1 by 0.3, from a crouch, sprint: 20 vaults d81d7bd0473b44dd
+a low slab over the landing, 1.1 by 0.3, from a crouch, sideways: 20 vaults 96ab1df90e76cf61
+a low slab over the landing, 1.1 by 0.3, from a crouch, jumping: 20 vaults 6462655b6a015cf9
+a low slab over the landing, 1.1 by 0.3, from a crouch, jump tapped: 20 vaults 5de8e95e0e148455
+a low slab over the landing, 1.1 by 0.3, from a crouch, crouch: 20 vaults 2b8846b791694519
+a low slab over the landing, 1.1 by 0.3, from a crouch, crouch tapped: 20 vaults 99c208aa005490d9
+a low slab over the landing, 1.1 by 0.3, caught, still: 2 vaults 89b9549928c3656e
+a low slab over the landing, 1.1 by 0.3, caught, forward: 2 vaults 807ed08ce0716a5e
+a low slab over the landing, 1.1 by 0.3, caught, sprint: 2 vaults dc82e1415296b19a
+a low slab over the landing, 1.1 by 0.3, caught, sideways: 2 vaults 5540d1b3ccc7acbc
+a low slab over the landing, 1.1 by 0.3, caught, jumping: 2 vaults f5a0ce0b7177ea2b
+a low slab over the landing, 1.1 by 0.3, caught, jump tapped: 2 vaults 95756b24808703cb
+a low slab over the landing, 1.1 by 0.3, caught, crouch: 2 vaults 1b8c0c14e1d706a2
+a low slab over the landing, 1.1 by 0.3, caught, crouch tapped: 2 vaults 8ef963f12e38ae0f
+a low slab over the landing, 1.5 by 0.1, from a crouch, still: 20 vaults f6d23bd058d7059d
+a low slab over the landing, 1.5 by 0.1, from a crouch, forward: 20 vaults d1314e2398427e01
+a low slab over the landing, 1.5 by 0.1, from a crouch, sprint: 20 vaults 7a4f03fb0393a295
+a low slab over the landing, 1.5 by 0.1, from a crouch, sideways: 20 vaults e1a081fd68391059
+a low slab over the landing, 1.5 by 0.1, from a crouch, jumping: 20 vaults d1314e2398427e01
+a low slab over the landing, 1.5 by 0.1, from a crouch, jump tapped: 20 vaults 049d6810f44f9f21
+a low slab over the landing, 1.5 by 0.1, from a crouch, crouch: 20 vaults 785c4592773ee3dd
+a low slab over the landing, 1.5 by 0.1, from a crouch, crouch tapped: 20 vaults 446b428e4c9adcbd
+a low slab over the landing, 1.5 by 0.1, caught, still: 2 vaults 931a6d14adf3c555
+a low slab over the landing, 1.5 by 0.1, caught, forward: 2 vaults b9462da202e48b94
+a low slab over the landing, 1.5 by 0.1, caught, sprint: 2 vaults 27e43689f76aae6b
+a low slab over the landing, 1.5 by 0.1, caught, sideways: 2 vaults 844bea3dddce369e
+a low slab over the landing, 1.5 by 0.1, caught, jumping: 2 vaults 182a3eaa78536a64
+a low slab over the landing, 1.5 by 0.1, caught, jump tapped: 2 vaults be98053c2da42814
+a low slab over the landing, 1.5 by 0.1, caught, crouch: 2 vaults a2cfaeb8f5af796e
+a low slab over the landing, 1.5 by 0.1, caught, crouch tapped: 2 vaults e63422f438a16b6a
+a low slab over the landing, 1.5 by 0.3, from a crouch, still: 20 vaults f0d578ee4ef81901
+a low slab over the landing, 1.5 by 0.3, from a crouch, forward: 20 vaults 7814da742f4e9dd5
+a low slab over the landing, 1.5 by 0.3, from a crouch, sprint: 20 vaults 144cda536a0f09b9
+a low slab over the landing, 1.5 by 0.3, from a crouch, sideways: 20 vaults 9eb2519ccfd2d039
+a low slab over the landing, 1.5 by 0.3, from a crouch, jumping: 20 vaults 7814da742f4e9dd5
+a low slab over the landing, 1.5 by 0.3, from a crouch, jump tapped: 20 vaults 78b2e019948c6dd9
+a low slab over the landing, 1.5 by 0.3, from a crouch, crouch: 20 vaults 7d05789208797c45
+a low slab over the landing, 1.5 by 0.3, from a crouch, crouch tapped: 20 vaults ed95cd9e991839e1
+a low slab over the landing, 1.5 by 0.3, caught, still: 2 vaults 3b0d22212b95a4df
+a low slab over the landing, 1.5 by 0.3, caught, forward: 2 vaults 3668f1ac810da8c1
+a low slab over the landing, 1.5 by 0.3, caught, sprint: 2 vaults 4871d20d985a00cf
+a low slab over the landing, 1.5 by 0.3, caught, sideways: 2 vaults 01b8fde78131ed51
+a low slab over the landing, 1.5 by 0.3, caught, jumping: 2 vaults 3453ee087a5e1ea4
+a low slab over the landing, 1.5 by 0.3, caught, jump tapped: 2 vaults caff012fb310e9d3
+a low slab over the landing, 1.5 by 0.3, caught, crouch: 2 vaults 91f4123e76ffba5e
+a low slab over the landing, 1.5 by 0.3, caught, crouch tapped: 2 vaults 993eaab0a72c0fe7
