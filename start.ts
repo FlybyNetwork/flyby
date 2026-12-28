@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
+import { bringUp, ended, few, holder, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -77,12 +77,20 @@ let stopping = false;
 async function stop(code: number) {
   if (stopping) return;
   stopping = true;
+  if (children.length) say("Stopping. This can take half a minute");
   // In reverse, so nothing loses what it depends on.
   for (const child of children.reverse()) {
     if (child.exitCode !== null || child.signalCode !== null) continue;
     const gone = new Promise((done) => child.once("exit", done));
     child.kill("SIGTERM");
     await Promise.race([gone, sleep(25_000)]);
+  }
+  // An engine ends some seconds after the program that ran it. A server starts again sooner without the wait.
+  if (children.length && !live) {
+    const folders = [`data/${network}`, ...members.map((i) => `${folderOf(i)}/engine`)];
+    const pids = await Promise.all(folders.map((folder) => ended(join(root, "gateway", folder, "chain/hog-devnode.pid"))));
+    const left = pids.filter((pid) => pid !== undefined);
+    say(left.length ? `The engine is still ending, as process ${left.join(" and ")}. The next start ends it` : "Stopped");
   }
   process.exit(code);
 }
@@ -131,6 +139,11 @@ if (!live) {
   const needs: [string, number][] = [["the session", 8787], ...wanted.map((name): [string, number] => [name, Number(ports[name as keyof typeof ports])])];
   for (const [name, port] of needs) {
     if (await isFree(port)) continue;
+    const runs = await holder("http://127.0.0.1:8787");
+    if (runs) {
+      console.error(`Flyby runs already, with ${runs}. Stop it first: Ctrl-C where \`npm start\` runs, or \`docker compose down\` in its folder.`);
+      process.exit(1);
+    }
     console.error(`Port ${port} is in use, and ${name} needs it. Stop what uses it${name in ports && wanted.length > 1 ? `, or start without ${name}: npm start -- --apps ${wanted.filter((w) => w !== name).join()}` : ""}.`);
     process.exit(1);
   }
@@ -270,9 +283,11 @@ const parts = {
 // A local network's friendbot pays from ten accounts, and hangs when more ask at once. Each app asks it, by itself or through the session.
 const inTurn = few(network === "local" ? 5 : Infinity);
 await Promise.all(wanted.map((name) => inTurn(parts[name as keyof typeof parts])));
+// Only here, as it needs the packages, which this may have had to install.
+const titles = new Map((live ? [] : (await import("./apps/preview.ts")).APPS).map(([name, title]) => [name, title]));
 say(live ? "Live: the pages are in dist/" : `
-${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
-Gateway   http://127.0.0.1:8787
+${wanted.map((name) => `${(titles.get(name) ?? "Flyby").padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
+${"Gateway".padEnd(12)}http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 up = true;
 // Run again, a setup pays for more storage.

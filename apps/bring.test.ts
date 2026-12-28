@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringUp, few, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringUp, ended, few, holder, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -142,4 +144,33 @@ test("an app with older contracts keeps the ways out that were listed for them",
   assert.deepEqual(waysOf({ a: ["had"] }, its, false), ["new"]);
   assert.deepEqual(waysOf({ b: ["had"] }, its, true), ["new"]);
   assert.deepEqual(waysOf({}, { app: "a" }, false), []);
+});
+
+test("a stop waits for an engine that is still ending, and names one that does not end", { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-ended-"));
+  const file = join(dir, "pid");
+  try {
+    assert.equal(await ended(file), undefined, "none ran");
+    const engine = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+    children.push(engine);
+    writeFileSync(file, `${engine.pid}\n`);
+    assert.equal(await ended(file, 300), engine.pid);
+    const gone = ended(file, 10_000);
+    setTimeout(() => engine.kill(), 300);
+    assert.equal(await gone, undefined);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a start beside another says which session runs there, and nothing about a program that is not one", async () => {
+  let answer = JSON.stringify({ hub: "CHUB", network: { passphrase: "Test SDF Network ; September 2015" } });
+  const server = createServer((_, res) => res.end(answer)).listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.equal(await holder(at), "a session on testnet whose hub is CHUB");
+  answer = "hello";
+  assert.equal(await holder(at), undefined);
+  await new Promise((done) => server.close(done));
+  assert.equal(await holder(at), undefined);
 });

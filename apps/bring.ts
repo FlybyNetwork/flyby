@@ -1,7 +1,7 @@
 // How start.ts brings the apps up. One whose contracts are older than this code must not hold up the others.
 
 import type { ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, renameSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -99,6 +99,31 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, isStop
     });
     run();
   });
+}
+
+/** Waits until the process named in a file has ended. Gives its number if it has not in time. */
+export async function ended(file: string, patience = 20_000) {
+  if (!existsSync(file)) return;
+  const pid = Number(readFileSync(file, "utf8"));
+  if (!(pid > 0)) return;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+  }
+  return pid;
+}
+
+/** Which session answers there, if one does. */
+export async function holder(gateway: string) {
+  try {
+    const { hub, network } = await (await fetch(`${gateway}/status`, { signal: AbortSignal.timeout(3000) })).json() as { hub: string; network: { passphrase: string } };
+    return `a session on ${network.passphrase.startsWith("Test") ? "testnet" : "a local network"} whose hub is ${hub}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What the operator's list of ways out has for an app: the calls of its contract that bring players' money out. A contract that is
