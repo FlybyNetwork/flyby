@@ -50,9 +50,25 @@ test("the curve does not go past where somebody stopped, turned back or began", 
     const [low, high] = [scenes[i]!.places[0]![0], places[0]![0]].sort((a, b) => a - b);
     for (const place of all.slice(i * 40, i * 40 + 41)) for (const n of [place[0], place[3]]) assert.ok(n >= low! - 1e-9 && n <= high! + 1e-9, `${n} is not in ${low} to ${high}`);
   });
-  // A corner is cut by a hand's width at most.
-  const corner = walk([scene(0, [0, 0, 0, 0]), scene(200, [100, 0, 0, 0]), scene(400, [100, 100, 0, 0]), scene(600, [100, 200, 0, 0])]);
-  assert.ok(corner.every(([x, y]) => x < 110 && y > -10));
+});
+
+test("whoever turns a corner stays within a hand's width of it, and only who turns back stops there", () => {
+  /** A metre each time, and at the corner by so many degrees. */
+  const corner = (degrees: number) => {
+    const [x, y] = [Math.cos((degrees * Math.PI) / 180) * 100, Math.sin((degrees * Math.PI) / 180) * 100];
+    const all = walk([[-200, 0], [-100, 0], [0, 0], [x, y], [2 * x, 2 * y]].map(([x, y], i) => scene(i * 200, [x!, y!, 0, 0])));
+    const pace = Math.hypot(all[81]![0] - all[79]![0], all[81]![1] - all[79]![1]) / 10;
+    // From the straight way in, or from the one out.
+    const off = Math.max(...all.map((p) => Math.min(Math.hypot(p[0] - Math.min(0, p[0]), p[1]), Math.hypot(p[0] - Math.max(0, p[0] * x + p[1] * y) / 1e4 * x, p[1] - Math.max(0, p[0] * x + p[1] * y) / 1e4 * y))));
+    return { pace, off };
+  };
+  // Half a metre a second is 0.05.
+  const at = [45, 80, 90, 100, 135, 180].map(corner);
+  for (const { off } of at) assert.ok(off < 10, `${off} cm`);
+  const paces = at.map(({ pace }) => pace);
+  assert.ok(paces[1]! > 0.3 && paces[3]! > 0.2, `${paces}`);
+  assert.ok(paces.every((pace, i) => !i || pace < paces[i - 1]!), `${paces}`);
+  assert.ok(paces.at(-1)! < 0.02, `${paces}`);
 });
 
 test("somebody's way before a respawn or a fall is no part of the curve after it", () => {

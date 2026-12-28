@@ -99,15 +99,15 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     scale = 0,
     isResized = false;
   const fit = () => {
-    const { clientWidth: w, clientHeight: h } = stage;
+    const { width: w, height: h } = stage.getBoundingClientRect();
     isResized = false;
     scale = devicePixelRatio;
     if (!w || !h) return;
     [wide, high] = [w, h];
     for (const c of [canvas, dock]) {
-      c.width = Math.round(w * scale);
-      c.height = Math.round(h * scale);
-      // As wide as its own pixels: one that is stretched by half a pixel is blurred.
+      c.width = Math.floor(w * scale);
+      c.height = Math.floor(h * scale);
+      // As wide as its own pixels: one that is stretched by half a pixel is blurred. And never wider than the stage, or the page scrolls.
       c.style.width = `${c.width / scale}px`;
       c.style.height = `${c.height / scale}px`;
       c.getContext("2d")!.scale(scale, scale);
@@ -115,7 +115,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     frame = framed(w, h);
     drawDock(dock.getContext("2d")!, frame);
   };
-  const sized = new ResizeObserver(() => void (isResized = stage.clientWidth !== wide || stage.clientHeight !== high));
+  const sized = new ResizeObserver(() => void (isResized = true));
   sized.observe(stage);
 
   let recorded: Recorded | undefined,
@@ -128,6 +128,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     told: { scene: Scene; board: ReturnType<typeof ranked>; most: number } | undefined;
   /** Those whose number would lie on a better one's. */
   const covered = new Set<number>();
+  let shown: Showing | undefined;
   void fetch("/match.json")
     .then((r) => r.json())
     .then(
@@ -210,7 +211,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     const numbered: [number, number][] = [];
     board.forEach(({ seat, kills }, i) => {
       const p = places[seat];
-      if (!p) return;
+      if (!p) return void covered.delete(seat);
       const [x, y] = onFrame(frame, metres(p)),
         look = (p[3] * Math.PI) / 180,
         ahead = onFrame(frame, [p[0] / 100 - Math.sin(look) * 4, p[1] / 100 - Math.cos(look) * 4, p[2] / 100]);
@@ -235,12 +236,18 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const turn = (t: number) => {
     raf = requestAnimationFrame(turn);
-    if (isResized || scale !== devicePixelRatio) fit();
-    else if (calm.matches && t - last < 1000) return;
-    if (!wide) return;
-    last = t;
-    const now = on?.feed.showing(t) ?? again(t);
-    if (now) paint(now);
+    const isDue = !calm.matches || t - last >= 1000,
+      isCleared = isResized || scale !== devicePixelRatio;
+    if (isCleared) fit();
+    if (!wide || (!isDue && !isCleared)) return;
+    if (isDue) {
+      last = t;
+      const now = on?.feed.showing(t) ?? again(t);
+      // Another match, or the same one from its start.
+      if (!now || !shown || now.scenes !== shown.scenes || now.at < shown.at) covered.clear();
+      shown = now;
+    }
+    if (shown) paint(shown);
   };
   fit();
   stage.classList.add("on");

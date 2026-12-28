@@ -31,13 +31,14 @@ function way(a: Scene | undefined, b: Scene | undefined, seat: number): Way | un
   return [(to[0] - from[0]) / time, (to[1] - from[1]) / time, (to[2] - from[2]) / time, turn(from[3], to[3]) / time];
 }
 
-/** The speed in a place, of the ways to it and from it: between both, and none where they turn back or stand. It is at most
- * three times the slower one, as a curve with more goes past the place and comes back. */
+/** The speed in a place, of the ways to it and from it: between both, less the more they turn back from a right angle on, and
+ * none where they stand. It is at most three times the slower one, as a curve with more goes past the place and comes back. */
 function speed(before: number[], after: number[]) {
-  if (before.reduce((sum, one, i) => sum + one * after[i]!, 0) <= 0) return before.map(() => 0);
   const mean = before.map((one, i) => (one + after[i]!) / 2);
-  const most = 3 * Math.min(Math.hypot(...before), Math.hypot(...after));
-  return mean.map((one) => one * Math.min(1, most / Math.hypot(...mean)));
+  const [came, went, both] = [before, after, mean].map((one) => Math.hypot(...one)) as [number, number, number];
+  if (!came || !went || !both) return before.map(() => 0);
+  const ahead = before.reduce((sum, one, i) => sum + one * after[i]!, 0) / (came * went);
+  return mean.map((one) => one * Math.min(1, (3 * Math.min(came, went)) / both) * Math.min(1, 1 + ahead));
 }
 /** On the ground, up, and in the turn each for itself. */
 const speeds = (before: Way, after: Way) => [...speed(before.slice(0, 2), after.slice(0, 2)), ...speed([before[2]], [after[2]]), ...speed([before[3]], [after[3]])];
