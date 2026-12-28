@@ -1,12 +1,13 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
+import { clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
+import { checkDraw, nextRequest, NO_SEED } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
@@ -28,8 +29,9 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16)
 
 export class Game {
   #delegation?: bigint;
-  /** The seed of the last roll in this game, and the operator's key as it was before. */
-  asked?: { seed: string; key: Uint8Array };
+  /** The seed of the last roll in this game, and as they were before it, the operator's key and which request it would be.
+   * Without a count that got no answer. */
+  asked?: { seed: string; key: Uint8Array; count?: bigint };
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -121,8 +123,12 @@ export class Game {
     const { delegation } = this.#which;
     const seed = randomSeed();
     const { client, status } = this.#flyby;
-    this.#key ??= (await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined })).value;
-    this.asked = { seed: hex(seed), key: this.#key };
+    const [key, slot] = await Promise.all([
+      this.#key ?? FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined }).then(({ value }) => value),
+      nextRequest((signal) => roll.view({ client, address: this.#app, args: { delegation, seed: NO_SEED }, caller: this.#player.account.address, signal })),
+    ]);
+    this.#key = key;
+    this.asked = { seed: hex(seed), key, count: slot?.tag === delegation ? slot.count : undefined };
     asking();
     await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
@@ -155,12 +161,12 @@ export class Game {
     });
   }
 
-  /** The face that this page's last roll had on the session, the number behind it, whether that is the only one there could be and
-   * says this face, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
+  /** The face that this page's last roll had on the session, the number behind it, what that `is`, wrong also if it says another
+   * face, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
   async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
-    const { seed, key } = this.asked;
+    const { seed, key, count } = this.asked;
     const { delegation } = this.#which;
     const { client, status } = this.#flyby;
     const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
@@ -180,9 +186,10 @@ export class Game {
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
     const face = Number(landed.fields.face);
+    const slot = count === undefined ? undefined : { tag: delegation, count };
+    const is = 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
     return {
-      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
-      isRight: 1 + first % 6 === face && await checkRandom(asked, answered, key),
+      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
     };
   }
 

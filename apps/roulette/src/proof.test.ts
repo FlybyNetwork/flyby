@@ -32,7 +32,7 @@ test("a round holds only with its own number, table, round and key", async () =>
 });
 
 test("a number that somebody could have picked among several does not hold, however good its proof", async () => {
-  for (const request of [{ seed: 7 }, { count: 2n }]) {
+  for (const request of [{ seed: 7 }, ...[2n, 3n, 4n, 5n, 6n, 7n, 8n].map((count) => ({ count }))]) {
     const { asked, answered, key, number } = await drawn(request);
     assert.equal(await checkRandom(asked, answered, key), true);
     assert.equal(await isProven(ROUND, number, table, asked, answered, key), false);

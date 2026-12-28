@@ -101,7 +101,8 @@
         <div><dt>In your browser</dt><dd>The keys to your record, one pair for each account you log in with. What you play without one belongs to this browser, and whoever logs in here next may keep it. Another browser starts a new record. Your account has one best round, out of all it kept, and at most one row in the table.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
-      <p>One operator runs the session, and Stellar doesn't check its work. Each roll follows from the operator's key and a seed from your browser, and the contract checks a proof of that. So neither of you can pick the number or know it before you roll. The operator learns it first, though, and a dishonest one could refuse to roll.</p>
+      <p>One operator runs the session, and Stellar doesn't check its work. One number is possible for each roll: it follows from the operator's key, a seed from your browser and your count of rolls in this game. The contract checks a proof of that, and you can't know the number before you roll. The operator learns it first, though, and a dishonest one could refuse to roll.</p>
+      <p>Your browser asks for the key and the count before it sends the seed, and the proof of your roll compares both. If it got no count in time, or you rolled in another tab in between, the proof says that it can't rule out another number.</p>
       <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the record that last reached Stellar.</p>
       <p>This is an unaudited prototype on a test network. There is no money in it.</p>
       <h3>The code</h3>

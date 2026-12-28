@@ -75,7 +75,7 @@ let inAir = false;
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
-const games: { asked?: { seed: string }; proof: () => Promise<object | undefined>; isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
+const games: { asked?: { seed: string; count?: bigint }; proof: () => Promise<object | undefined>; isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
 const kept = { total: 100n, best: 10n };
 const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
 const left = { turns: 0n, round: 0n, rolling: false };
@@ -99,7 +99,7 @@ mock.module("./game.ts", { namedExports: {
     constructor() { games.push(this); }
     isFunded = false;
     delegation = 7n;
-    asked?: { seed: string; key: Uint8Array };
+    asked?: { seed: string; key: Uint8Array; count?: bigint };
     fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
     start = async () => {
       calls.push("start");
@@ -114,11 +114,11 @@ mock.module("./game.ts", { namedExports: {
     proof = async () => {
       if (isUnsent) throw new Told("Too many others have rolled since.");
       if (!proven) return;
-      return { face: proven, isLast, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, isRight: true };
+      return { face: proven, isLast, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, is: "same" };
     };
     roll = async (asking: () => void) => {
       calls.push("roll");
-      this.asked = { seed: "0a", key: new Uint8Array([5]) };
+      this.asked = { seed: "0a", key: new Uint8Array([5]), count: 4n };
       asking();
       if (refuses) {
         this.asked = undefined;
@@ -518,7 +518,7 @@ test("after a reload this tab's last roll can be checked if it was sent and no o
   [isAway, inAir, proven] = [true, true, undefined];
   const mine = await load("air");
   await lands(6);
-  assert.deepEqual([mine.asked?.seed, isUp(6)], ["0a", true]);
+  assert.deepEqual([mine.asked?.seed, mine.asked?.count, isUp(6)], ["0a", 4n, true]);
   // It lands before the page knows of its game again.
   [onResume, proven] = [() => landed(2, 22, 0), 2];
   assert.equal((await load("early")).asked?.seed, "0a");
@@ -535,7 +535,7 @@ test("after a reload this tab's last roll can be checked if it was sent and no o
   [isLast, isUnsent] = [true, true];
   sessionStorage.setItem("dice-last-roll", JSON.stringify({ delegation: "7", seed: "0b", key: [5] }));
   const unsent = await load("unsent");
-  assert.equal(unsent.asked?.seed, "0b", "it may be on its way");
+  assert.deepEqual([unsent.asked?.seed, unsent.asked?.count], ["0b", undefined], "it may be on its way");
   const late = async () => {
     timers.findLast(({ ms }) => ms === 3000)!.then();
     await settled();

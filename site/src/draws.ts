@@ -41,7 +41,7 @@ export async function showDraws(list: HTMLElement) {
         const line = row([
           short(toBase58(value.topics.app)),
           `${hex.slice(0, 16)}…`,
-          good ? "The only value it could have" : "Not the value it should have",
+          good ? "Fits its request and the key" : "Not the value it should have",
           e.block.toLocaleString("en"),
         ]);
         line.title = hex;

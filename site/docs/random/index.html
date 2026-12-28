@@ -63,7 +63,7 @@ pub trait FlybyRandomApp {
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>Give <code>checkRandom</code> the request and answer events, and the key you read when the page opened:</p>
+<p>Give <code>checkRandom</code> the request and answer events, and the key you read when the page opened. With the same seed, another tag or count gives another value, so know both before you send the seed. The count is 1 for a tag's first request and goes up by one with each:</p>
 <pre data-name="Your page"><code>import { checkRandom, engineAddress } from "@flyby/sdk";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 
@@ -71,7 +71,8 @@ const { client, status } = flyby;
 const { value: key } = await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random) });
 
 // later, with the two events
-if (!(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre>
-<p>Read the key before anyone asks, or an operator could make one that gives the value it wants. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's our contract. The <a href="/explorer/#random">explorer</a> checks every value as it arrives.</p>
+const isIts = asked.fields.tag === tag &amp;&amp; asked.fields.count === count;
+if (!isIts || !(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre>
+<p>Read the key before anyone asks, or an operator could make one that gives the value it wants. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's our contract. The <a href="/explorer/#random">explorer</a> checks every value as it arrives, but it only sees requests, and can't tell which count was due.</p>
 </section>
 </article>
