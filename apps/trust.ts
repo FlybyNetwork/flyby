@@ -24,10 +24,14 @@ export async function isTrusting(net: StellarNetwork, address: string, token: st
   return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
 }
 
-/** What an account on Stellar holds of a token. Without a trustline for it that is nothing. */
+/** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */
 export async function heldThere(net: StellarNetwork, address: string, token: string) {
   const asset = await assetOf(net, token);
-  if (!address.startsWith("C")) return (await lineOf(net, address, asset))?.balance ?? 0n;
+  if (!address.startsWith("C")) {
+    const line = await lineOf(net, address, asset);
+    // What it offers for sale on Stellar's own exchange can't leave.
+    return line ? line.balance - (line.ext.type === "v1" ? line.ext.v1.liabilities.selling : 0n) : 0n;
+  }
   return BigInt((await openRpc(net).getSACBalance(address, asset, net.passphrase)).balanceEntry?.amount ?? 0);
 }
 

@@ -25,7 +25,7 @@ function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = fals
   });
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds }));
   mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ closeTime: String(now()) }));
-  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: trusts ? [{ val: { value: { balance: 990n } } }] : [] }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: trusts ? [{ val: { value: { balance: 990n, ext: { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: trusts ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }));
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
@@ -106,6 +106,9 @@ test("no trustline is nothing, and no answer from Stellar is not", async () => {
   assert.equal(seen.asked, 0, "nobody approves a trustline that they may have");
   stellar({ trusts: true });
   assert.equal(await heldThere(net, owner.address, token), 990n);
+  const ext = { type: "v1", v1: { liabilities: { buying: 5n, selling: 100n } } };
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [{ val: { value: { balance: 990n, ext } } }] }));
+  assert.equal(await heldThere(net, owner.address, token), 890n, "without what is in an open offer");
 });
 
 test("whoever signed in with a passkey is paid once their account is made, and a wallet once it may hold the token", async () => {
