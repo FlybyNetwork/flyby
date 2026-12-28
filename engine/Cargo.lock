@@ -406,6 +406,8 @@ version = "0.1.0"
 dependencies = [
  "flyby-engine",
  "flyby-port",
+ "flyby-testapp",
+ "flyby-token",
  "thruput-erc20-if",
  "thruput-sdk",
 ]
