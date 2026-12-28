@@ -356,6 +356,7 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
+      owes: () => payments.owes(),
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
       link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
