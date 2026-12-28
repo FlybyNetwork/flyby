@@ -13,6 +13,10 @@
 <ul>
 <li>All twelve pages want 8&nbsp;GB of memory. A container with 3&nbsp;GB ran out after ten.</li>
 <li>Have well over 10&nbsp;GB of disk free. With less than 10 left, a session slows down.</li>
+<li>On a clean Linux PC every page was up 3 minutes and 38 seconds after the first command. 86 seconds of that went into the engine, which is built once.</li>
+<li>You need no environment variables. Two are optional: <code>FLYBY_ENGINE</code> names <a href="/docs/operator/#our-engine">our engine</a>, and <code>ENGINE_MEMORY=8G</code> gives it more memory than 2&nbsp;GB.</li>
+<li>Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.</li>
+<li>Everything <code>npm audit</code> reports comes from the wallet kit that some apps use.</li>
 <li>Names for <code>--apps</code>: <code>site</code>, <code>tapline</code>, <code>engulf</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code>, <code>stream</code>, <code>roulette</code> and <code>coinflip</code>.</li>
 </ul>
 </section>
@@ -41,6 +45,7 @@ npm run example</code></pre>
 </section>
 <section id="what-listens-where">
 <h2>Ports</h2>
+<p>The first three have to be free. An app whose port is taken is left out.</p>
 <div class="wide" tabindex="0" role="region" aria-label="Ports"><table class="plain"><thead><tr><th>Port</th><th>What</th></tr></thead><tbody><tr><td>8787</td><td>The gateway, which your app talks to</td></tr>
 <tr><td>8788</td><td>The engine, for the gateway only</td></tr>
 <tr><td>5172</td><td>This site and the counter</td></tr>
