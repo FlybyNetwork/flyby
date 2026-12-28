@@ -540,13 +540,14 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   const flyby = await openFlyby("http://127.0.0.1:1");
   const wallet = flyby.wallet(new Uint8Array(32).fill(7));
   let rested = 0;
-  const now = performance.now.bind(performance);
-  t.mock.method(performance, "now", () => now() + rested);
-  /** The trips of a call after ten seconds without one. */
-  const trips = async (heard?: bigint) => {
+  // As after a sleep, which some browsers' `performance.now()` leaves out.
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + rested);
+  /** The trips of a call after ten seconds without one, if a block was heard of then, so long after it was asked for. */
+  const trips = async (heard?: bigint, late = 0) => {
     rested += 11_000;
     asked = [];
-    if (heard) flyby.saw(heard);
+    if (heard) flyby.saw(heard, Date.now() - late);
     await run(wallet, push);
     // Whether this is still the same engine is another question.
     return asked.filter((method) => method !== "getNetworkInfo");
@@ -554,6 +555,33 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   assert.deepEqual(await trips(2000n), ["sendTransaction"]);
   assert(expiry >= 2300 && expiry < 2400, `three seconds from the block it heard of, not ${expiry}`);
   assert.deepEqual(await trips(), ["getChainTip", "sendTransaction"]);
+  assert.deepEqual(await trips(2500n, 1500), ["sendTransaction"]);
+  assert(expiry >= 2950 && expiry < 3050, `and the blocks since it was asked for, not ${expiry}`);
+  assert.deepEqual(await trips(2600n, 3200), ["getChainTip", "sendTransaction"], "a call signed for that one would be too late");
+  assert(expiry >= 3300, String(expiry));
+});
+
+test("a session that took long to open has its newest block asked for before the first call", async (t) => {
+  const asked: string[] = [];
+  let late = 0;
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + late);
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) {
+      late = 3200;
+      return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    }
+    const { id, method } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getChainTip: { blockHeight: "1320", blockHash: "1".repeat(32) },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  await run((await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7)), push).catch(() => {});
+  assert(asked.includes("getChainTip"), asked.join());
 });
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
