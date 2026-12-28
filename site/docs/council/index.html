@@ -41,6 +41,26 @@
       <li>The keys and threshold can't change. Read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
   </section>
+  <section id="at-work">
+    <h2>One at work</h2>
+    <p>We ran a session on testnet with four members, and then used the operator's own keys to cheat. All four members were ours, on one
+      machine, so this shows that the check works. It doesn't show that anybody independent does it.</p>
+    <table class="few">
+      <thead><tr><th>What was sent to Stellar</th><th>What the hub did</th></tr></thead>
+      <tbody>
+        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/829c56fad968ef1281389ea5c48f81446bb02cb5b3dff027e631cabf89caf562">Took it</a></td></tr>
+        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/bd32777f0613c4c691e0b385cb6ae5bc02680bd273e5ea4ee95d6603c099a67e">Took it</a></td></tr>
+        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/937ffe2eb93167f7d2322329ce946f1cc58f5d31c4fc4ae33fbb58ea0677f566">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/4da06c6c43280abcad5e91d54ce37c7aa05a5e2544011c3c7723f612cc9da744">Refused it</a></td></tr>
+        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/7ba31e17838fa19f941d80a92d08794abbf8d620678c4d1141879a31539e4d82">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/a9d1e61b704958181bd6f8914dbea496d39578cbf3ba7fe1c92c602684e63fcc">Took it</a></td></tr>
+      </tbody>
+    </table>
+    <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
+      <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
+      twelve minutes, with new keys:</p>
+    <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
+  </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
     <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again, and the hub can't replace it. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>

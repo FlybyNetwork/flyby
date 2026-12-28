@@ -56,7 +56,16 @@
           deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
           still post wrong prices, hold random values back, run the clock late and release records early.
         </p>
-        <p>The public session has none yet. If we ran all the members, they would catch bugs and break-ins, but you would still trust us.</p>
+        <p>
+          The public session has none yet, so there Stellar asks for one signature, and it's ours. You can check that: the hub's
+          <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants, and each commit on Stellar lists who signed it.
+          The <a href="/status/">status page</a> says it too.
+        </p>
+        <p>
+          To see a council work, look at <a href="/docs/council/#at-work">one we ran on testnet</a>, with a session of its own and four members. All four refused to sign
+          a wrong count, and <a href="https://testnet.steexp.com/tx/937ffe2eb93167f7d2322329ce946f1cc58f5d31c4fc4ae33fbb58ea0677f566">Stellar refused it</a> without them. We ran every member ourselves.
+          That catches bugs, and a break-in that doesn't reach the members too, but you would still trust us. Only members run by other people change that.
+        </p>
       </section>
 
       <section id="way-out">

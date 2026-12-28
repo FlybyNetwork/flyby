@@ -6,6 +6,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A session in use makes a block about every 10 ms | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
@@ -50,6 +51,19 @@ diagnostic events:
 
 A player who asks for 31 XLM with 30 left is refused on the session, by its token contract. The hub only knows
 the total of an operator's deposits. In a dry run it accepted a wrong count and a cash-out of everybody's deposits, both signed by the operator.
+
+## The council
+
+`council.ts` runs a session and its four members on one machine, so it proves nothing about independence. It takes the operator's keys
+from the session's folder to cheat with them, and needs about 7 GB of memory. We had 6, and 0.9 GB of it went to swap, so the engines
+can use a little more than the file says.
+
+- **Time.** A member's answer took 0.47 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.3 s after the
+  call, most of it Stellar's own ledger.
+- **Pace.** That was with a block every 100 ms. At 10 ms this PC couldn't run five engines fast enough: with ours they made 19 blocks a
+  second, the session slowed down for its members, and an answer took 2.5 s.
+- **Memory.** About 1.2 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
+- **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 
 ## What to know when you read them
 
