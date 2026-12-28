@@ -4,14 +4,23 @@ import type { sessionClock } from "../../clock.ts";
 import { NotSignedIn, type SignIn } from "../../signin.ts";
 import { roundAt, spoken } from "./table.ts";
 
-type Clock = Pick<ReturnType<typeof sessionClock>, "now" | "told">;
+type Clock = Pick<ReturnType<typeof sessionClock>, "now" | "told" | "isSet">;
 /** A chip put down later than this before bets close would hardly get there. */
 export const TRAVEL_MS = 150;
 
-/** The round of a tap made just now, by the session's clock: this device's own can be off by more than a round. */
-export async function roundNow(clock: Clock) {
+let isWaiting = false;
+/** The round of a tap made just now, by the session's clock: this device's own can be off by more than a round. None if an earlier tap
+ * still waits for that clock, or each would put down a chip. */
+export async function roundNow(clock: Clock, say: (text: string) => void) {
+  if (isWaiting) return;
   const at = performance.now();
-  await clock.told();
+  if (!clock.isSet) {
+    isWaiting = true;
+    say("One moment, the table is checking the time.");
+    await clock.told();
+    isWaiting = false;
+    say("");
+  }
   return roundAt(clock.now() - (performance.now() - at)).round;
 }
 

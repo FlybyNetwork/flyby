@@ -11,6 +11,7 @@ const local = { rpcUrl: "", passphrase: "Standalone Network ; February 2017", fr
 const button = new Element();
 const signIn = startSignIn({ app: "roulette", name: "Roulette", line: "", network: async () => local, button: button as never });
 const said: string[] = [];
+const none = () => {};
 const say = (text: string) => void said.push(text);
 const tap = { spot: 17, chip: 5, round: 8 };
 /** Bets are open on this round. */
@@ -65,7 +66,7 @@ test("a chip from before the page started over goes down in its own round only, 
 test("a round is told by the session's clock, also right after the page opened on a device whose own is off", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: closes(8) + 60_000 });
   const clock = sessionClock();
-  const [isTaken, round] = [takes(clock, 8), roundNow(clock)];
+  const [isTaken, round] = [takes(clock, 8), roundNow(clock, none)];
   await turns();
   clock.heard(BigInt(closes(8) - 5000) * 1_000_000n);
   assert.deepEqual([await isTaken, await round, await takes(clock, 9)], [true, 8, false]);
@@ -73,7 +74,14 @@ test("a round is told by the session's clock, also right after the page opened o
 
 test("while no price comes, the device's clock has to do after a few seconds", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: closes(8) - 5000 });
-  const isTaken = takes(sessionClock(), 8);
+  const clock = sessionClock();
+  const tap = roundNow(clock, say), more = [roundNow(clock, say), roundNow(clock, say)];
+  await turns();
+  assert.deepEqual(said.splice(0), ["One moment, the table is checking the time."]);
+  assert.deepEqual(await Promise.all(more), [undefined, undefined], "three taps, one chip");
   t.mock.timers.tick(3000);
-  assert.equal(await isTaken, true);
+  assert.equal(await tap, 8);
+  assert.deepEqual(said.splice(0), [""]);
+  // Nothing waits a second time.
+  assert.deepEqual([await takes(clock, 8), await roundNow(clock, say), said], [true, 8, []]);
 });

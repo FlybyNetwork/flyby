@@ -9,9 +9,13 @@ export function sessionClock() {
   let ahead = Number.NEGATIVE_INFINITY;
   let told = () => {};
   const first = new Promise<void>((done) => { told = done; });
+  let isSet = false;
+  let set: Promise<void> | undefined;
   return {
-    /** Done once a price has told the time, or after three seconds without one. */
-    told: () => Promise.race([first, new Promise<void>((done) => setTimeout(done, 3000))]),
+    /** Whether `told` is done. */
+    get isSet() { return isSet; },
+    /** Done once a price has told the time, or if none does for three seconds from the first call on. */
+    told: () => (set ??= Promise.race([first, new Promise<void>((done) => setTimeout(done, 3000))]).then(() => { isSet = true; })),
     /** A price of this moment, in the session's nanoseconds, just came in. */
     heard(at: bigint) {
       ahead = clockGap(ahead, Number(at / 1_000_000n) - Date.now());

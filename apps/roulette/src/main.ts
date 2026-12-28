@@ -408,6 +408,7 @@ const joined = join().then(({ flyby, contracts }) => {
   });
   again = watched.again;
 
+  void clock.told();
   signIn.onChange(() => void again());
   void tappedBefore(signIn, isTaken, say, (tap) => {
     chip = CHIPS.find((one) => one === tap.chip) ?? chip;
@@ -419,7 +420,8 @@ const joined = join().then(({ flyby, contracts }) => {
 const isTaken = (round: number) => takes(clock, round);
 
 async function bet(spot: number, of?: number) {
-  const mine = chip, round = of ?? (await roundNow(clock));
+  const mine = chip, round = of ?? (await roundNow(clock, say));
+  if (round === undefined) return;
   // Before anything else: who does not sign in leaves nothing behind.
   if (!(await seated(signIn, { spot, chip: mine, round }, isTaken, say))) return;
   if (!(await isTaken(round))) {
