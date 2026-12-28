@@ -30,8 +30,9 @@ export function say(text: string, link?: { href: string; text: string }) {
 }
 
 /** What the way to the session takes: a question and its answer, and a shot until the contract's word on it is here; the
- *  block of the player's last shot; and who plays where. */
-export const net: { ping: number | null; shot: number | null; block?: number; region?: string; me?: string } = {
+ *  block of the player's last shot; who plays where; and, once a seat is given up, what waits until the session has let
+ *  the player go. */
+export const net: { ping: number | null; shot: number | null; block?: number; region?: string; me?: string; leave?: () => Promise<void> } = {
   ping: null,
   shot: null,
 };

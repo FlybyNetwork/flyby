@@ -1764,6 +1764,24 @@ fn nobody_leaves_a_fight() {
 }
 
 #[test]
+fn whoever_went_away_may_leave_soon_after_a_hit() {
+    let s = Session::open();
+    s.enter("ann", 0);
+    s.enter("ben", 1);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(AWAY_MS - 1000);
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    s.pass(10);
+    assert!(s.fighter(1).alive && s.hurt(1) > 0);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    s.pass(1000);
+    assert!(!s.fighter(1).alive);
+    s.run("ben", || game().leave(1)).assert_success();
+}
+
+#[test]
 fn a_bot_under_fire_makes_room_at_once() {
     let s = Session::open();
     s.enter("ann", 0);

@@ -815,6 +815,45 @@ it("a player whose seat went to another while their line was down may come in ag
   expect(closed).toEqual([1006]);
 });
 
+it("a player who was just hit is let go as soon as the contract allows it, and nobody waits for a line that is down", async () => {
+  const { open, me } = await rig();
+  const { link } = await open(),
+    from = performance.now(),
+    asked: number[] = [];
+  me.leave = async () => {
+    asked.push(performance.now() - from);
+    if (performance.now() - from < 4000) throw new Error("TooSoon");
+  };
+  const gone = async () => {
+    let at: number | undefined;
+    void net.leave!().then(() => (at = performance.now() - from));
+    await vi.advanceTimersByTimeAsync(8000);
+    return at;
+  };
+  link.close();
+  // Not asked again for a page that stays.
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(asked).toEqual([0]);
+  const at = await gone();
+  expect(at).toBeGreaterThanOrEqual(4000);
+  expect(at).toBeLessThan(4500);
+  const last = asked.length;
+  me.leave = () => new Promise(() => {});
+  const other = await open(),
+    then = performance.now() - from;
+  other.link.close();
+  expect((await gone())! - then).toBe(1000);
+  expect(asked).toHaveLength(last);
+  // Hit again and again, they go in the end.
+  me.leave = async () => {
+    throw new Error("TooSoon");
+  };
+  const third = await open(),
+    since = performance.now() - from;
+  third.link.close();
+  expect((await gone())! - since).toBeLessThan(6500);
+});
+
 it("a link that is not used leaves the seat to the one that is", async () => {
   const { open, left } = await rig(),
     one = await open(),
@@ -901,13 +940,13 @@ it("a win's own transaction is linked once it is on Stellar, unless a round has 
   const { link } = await open();
   let found!: (href?: string) => void;
   const asked: unknown[] = [];
-  Object.assign(field, { winners: "https://explorer.example/C", round: { number: 5, starts: 50_000, ends: 1e9 } });
+  Object.assign(field, { winners: "https://explorer.example/C", round: { number: 5, starts: 0, ends: 1e9 } });
   field.winsOf = async () => 3;
-  field.landed = (win) => (asked.push([win.name, win.wins, win.ended]), new Promise((done) => (found = done)));
+  field.landed = (win) => (asked.push([win.name, win.wins]), new Promise((done) => (found = done)));
   const text = expect.stringContaining("The win goes to Stellar.");
   said.length = 0;
   told().round(name);
-  await vi.waitFor(() => expect(asked).toEqual([[name, 3, 42_000]]));
+  await vi.waitFor(() => expect(asked).toEqual([[name, 3]]));
   found("https://explorer.example/tx");
   await vi.waitFor(() => expect(said).toHaveLength(2));
   expect(said).toEqual([

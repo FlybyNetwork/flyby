@@ -1310,6 +1310,7 @@ export function settingsMenu(
   ];
 
   let leaving = false,
+    gone = false,
     credits = false,
     moving: RegionList | null = null;
   const stay = () => {
@@ -1389,6 +1390,11 @@ export function settingsMenu(
   const draw = () => {
     if (page === "pause") {
       const panel = h("div", credits ? "panel pause cred" : "panel pause");
+      if (gone) {
+        panel.append(h("h2", "", "Leaving…"), h("p", "", "You were hit just now, so your soldier has to stay a few seconds longer."));
+        el.replaceChildren(panel);
+        return;
+      }
       if (credits) {
         const back = h("button", "", "Back");
         back.onclick = closeCredits;
@@ -1747,8 +1753,14 @@ export function settingsMenu(
       show("pause");
       openCredits();
     },
+    /** Says that the player is on the way out, until the page goes. */
+    leaving() {
+      gone = true;
+      show("pause");
+    },
     /** Escape, or the mouse let go by the browser: opens the menu; on the settings page goes back; on the menu, resumes. */
     escape(fromKey: boolean) {
+      if (gone) return;
       // The browser can let go of the mouse on the same Escape press its key arrives with: one press, one step.
       if (fromKey && performance.now() - unlockedAt < 300) return;
       if (!fromKey && !page) unlockedAt = performance.now();

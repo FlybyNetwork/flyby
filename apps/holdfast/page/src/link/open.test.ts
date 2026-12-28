@@ -9,7 +9,7 @@ vi.mock("../../../src/session.ts", () => ({
   enter: (_: unknown, on: { connected(): void }) => {
     order.push("key");
     connects.now = () => on.connected();
-    if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [] });
+    if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [], region: near.region });
     return Promise.reject(new Error(refuse.why));
   },
 }));
@@ -65,11 +65,16 @@ it("names the region that a player picked and that keeps them out, and none that
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
 });
 
-it("forgets the block of a shot in the session before", async () => {
+it("keeps the block of the last shot on getting in again, and forgets it in another region", async () => {
   const { contractLink } = await import("./open.ts");
   const { net } = await import("./chip.ts");
   refuse.why = "";
+  near.region = "eu";
+  await contractLink({} as never);
   net.block = 41;
+  await contractLink({} as never);
+  expect(net.block).toBe(41);
+  near.region = "us";
   await contractLink({} as never);
   expect(net.block).toBe(undefined);
 });

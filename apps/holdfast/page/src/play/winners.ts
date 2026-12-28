@@ -2,7 +2,6 @@
 import { openFlyby } from "@flyby/sdk";
 import { nameTag } from "../../../../names.ts";
 import { pageOf, txPage } from "../../../../signin.ts";
-import type { Commit } from "../../../../commits.ts";
 import { type Arena, titleOf } from "../../../src/arenas.ts";
 import type { Game } from "../../../src/session.ts";
 import { readKept } from "../link/kept.ts";
@@ -28,24 +27,20 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, more: object = {}, ..
 async function read(arena: Arena) {
   const game: Game = await fetch(`${arena.site}/game.json`, { cache: "no-store" }).then((r) => r.json());
   const flyby = await openFlyby(arena.gateway, { background: true, expect: game });
-  const { best, commit } = await readKept(flyby, game.home);
+  const { best, commit, tx } = await readKept(flyby, game.home);
   const onTest = flyby.status.network.passphrase.startsWith("Test");
-  return { best, since: game.since, page: onTest ? pageOf(game.home) : undefined, commit: onTest ? commit : undefined };
+  return { best: best.slice(0, MOST), since: game.since, commit, page: onTest ? pageOf(game.home) : undefined, tx: onTest ? tx : undefined };
 }
 
 const late = () => new Promise<never>((_, fail) => setTimeout(() => fail(new Error("No answer in time")), LATE_MS));
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
-  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; table?: string; tx?: string; past?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
-  function draw(arena: Arena, { best: all, since, page }: Omit<Awaited<ReturnType<typeof read>>, "commit">, commit?: Commit) {
-    const table = JSON.stringify(all),
-      best = all.slice(0, MOST),
-      tx = commit && txPage(commit.tx);
-    // Commits are looked for over half a day only, so a link stays as long as its table does. One of its servers may be
-    // behind, and then still names the transaction of the table before.
-    if (page !== last.page || table !== last.table) last = { page, table, past: last.tx ?? last.past };
-    if (tx && tx !== last.past) last.tx = tx;
+  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; commit?: string; tx?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
+  function draw(arena: Arena, { best, since, page, commit }: Omit<Awaited<ReturnType<typeof read>>, "tx">, tx?: string) {
+    // It may not be found again later, but it stays true of the same rows.
+    if (page !== last.page || commit !== last.commit) last = { page, commit };
+    if (tx) last.tx = txPage(tx);
     const now = JSON.stringify([best, since, page, last.tx]);
     // What somebody reads or has under the pointer stays while it is the same.
     if (now === shown) return;
@@ -65,10 +60,10 @@ export function winnersOf(box: HTMLElement): Winners {
     if (!document.hidden || !shown) {
       try {
         // All of it each time, as a new session has another contract, and the old one still answers.
-        const { commit, ...kept } = await Promise.race([read(arena), late()]);
+        const { tx, ...kept } = await Promise.race([read(arena), late()]);
         if (mine !== turn) return;
         draw(arena, kept);
-        const found = await Promise.race([commit, late()]);
+        const found = await Promise.race([tx, late()]);
         if (mine !== turn) return;
         if (found) draw(arena, kept, found);
       } catch (e) {

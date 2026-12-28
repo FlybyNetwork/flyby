@@ -683,6 +683,21 @@ describe("the keyboard lock and Ctrl binds in the menu", () => {
     }
   });
 
+  it("says that a player on the way out has to stay a little longer, and no key takes that away", () => {
+    page();
+    const menu = settingsMenu(new SettingsStore(null), { canvas: {} as HTMLCanvasElement, leave: () => {} });
+    menu.show("pause");
+    btn(menu.el, "Leave match").click();
+    btn(menu.el, "Leave match").click();
+    menu.leaving();
+    for (const press of [() => {}, () => menu.escape(true)]) {
+      press();
+      expect(menu.page).toBe("pause");
+      expect(menu.el.textContent).toContain("You were hit just now");
+      expect(menu.el.querySelector("button")).toBe(null);
+    }
+  });
+
   it("resetting the keys in full screen locks again without the keys only a Ctrl bind needs", () => {
     const { doc } = page(),
       locks: string[][] = [];

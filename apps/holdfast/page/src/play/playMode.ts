@@ -447,14 +447,18 @@ export async function playMode(
   });
   const moveTo = (region: string) => {
     choose(region);
-    depart(playSearch(location.search));
+    void depart(playSearch(location.search));
   };
-  const depart = (to: string) => {
+  const depart = async (to: string) => {
+    if (left.signal.aborted) return;
     left.abort();
     session?.dispose();
+    const slow = setTimeout(() => menu.leaving(), 400);
+    await net.leave?.();
+    clearTimeout(slow);
     location.search = to;
   };
-  const toDoor = (why?: "idle") => depart(doorSearch(location.search, why));
+  const toDoor = (why?: "idle") => void depart(doorSearch(location.search, why));
   document.body.append(menu.el);
   // A screen, the note box or the menu up is no play: no prompt, and its keys ask nothing.
   const fullPush = fullOn

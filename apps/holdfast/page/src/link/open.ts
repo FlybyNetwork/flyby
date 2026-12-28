@@ -56,9 +56,9 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     throw new KeptOut(why ? `${title} doesn't let you in. ${why}` : `Can't get into ${title} right now`, region.name);
   });
   look();
+  if (region !== net.region) net.block = undefined;
   net.region = region;
   net.me = player.name;
-  net.block = undefined;
   bots.forEach((b) => machines.add(b));
   const field = {
     region,
