@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
-import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -435,9 +435,11 @@ async function waiting(t: TestContext, look: () => Promise<bigint>) {
   return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
 }
 
-/** Cashes 0.6 out while Stellar answers with `says`, and returns what became of it: "sent", or why not. `asked` counts the looks. */
-async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), amount = 6_000_000n, memo = 0, options = {} as { check?: boolean } } = {}) {
-  const token = StrKey.encodeContract(new Uint8Array(32).fill(2));
+/** Cashes test dollars out while the trustline lookup gives `says`: the error's number, or 0. The memo lookup always answers.
+ * `ended` is "sent", or why not. */
+async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), token = StrKey.encodeContract(new Uint8Array(32).fill(2)), memo = 0, options = {} as { check?: boolean } } = {}) {
+  t.mock.restoreAll();
+  t.mock.timers.reset();
   const { url } = await gateway(t, () => {}, { operator: 3, tokens: [{ symbol: "TESTUSD", stellar: token, engine: toBase58(contract) }] });
   const flyby = await openFlyby(url);
   const seen = { asked: 0, ended: "" };
@@ -453,7 +455,7 @@ async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypa
   t.mock.timers.enable({ apis: ["setTimeout"] });
   // Nothing after this matters here.
   const wallet = { executeAndWait: () => new Promise(() => { seen.ended = "sent"; }) } as unknown as Wallet;
-  flyby.withdraw(wallet, contract, to, amount, options).catch((e) => { seen.ended = e instanceof NotTaken ? `not taken: ${e.message}` : e.message; });
+  flyby.withdraw(wallet, contract, to, 6_000_000n, options).catch((e) => { seen.ended = e instanceof NotTaken ? `not taken: ${e.message}` : e.message; });
   const pass = async (ms: number) => {
     t.mock.timers.tick(ms);
     for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done));
@@ -461,22 +463,15 @@ async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypa
   await pass(0);
   return { seen, pass };
 }
-const [NO_ACCOUNT, NO_TRUSTLINE] = [6, 13];
+const NO_TRUSTLINE = 13;
+const silent = () => new Promise<never>(() => {});
+const offline = async () => { throw new Error("offline"); };
 
 test("a cash-out to an account without a trustline is not sent, and says what to do", async (t) => {
   const { seen, pass } = await cashOut(t, async () => NO_TRUSTLINE);
   assert.equal(seen.ended, "", "it looks again first");
   await pass(5000);
-  assert.match(seen.ended, /^not taken: G\w+ has no trustline for TESTUSD, so nothing was sent. Its owner has to add one/);
-});
-
-test("a cash-out of less than 1 XLM to an account that does not exist is not sent, and one of 1 XLM is", async (t) => {
-  const { seen, pass } = await cashOut(t, async () => NO_ACCOUNT, { amount: 9_999_999n });
-  await pass(5000);
-  assert.match(seen.ended, /^not taken: G\w+ is not on Stellar yet, so nothing was sent. Send at least 1 XLM/);
-  t.mock.restoreAll();
-  t.mock.timers.reset();
-  assert.equal((await cashOut(t, async () => NO_ACCOUNT, { amount: 10_000_000n })).seen.ended, "sent");
+  assert.match(seen.ended, /^not taken: G\w+ has no trustline for TESTUSD, so nothing was sent. Its owner has to add one .* `check: false`/);
 });
 
 test("a trustline that one server of Stellar's shows late does not stop a cash-out", async (t) => {
@@ -487,31 +482,42 @@ test("a trustline that one server of Stellar's shows late does not stop a cash-o
   assert.deepEqual(seen, { asked: 2, ended: "sent" });
 });
 
-test("a cash-out goes on at once if the account can be paid or Stellar's answer is an error, and after ten seconds without one", async (t) => {
-  for (const says of [async () => 0, async () => { throw new Error("offline"); }]) {
-    assert.equal((await cashOut(t, says)).seen.ended, "sent");
-    t.mock.restoreAll();
-    t.mock.timers.reset();
+test("a missing trustline still counts if Stellar then fails, or takes its time for both answers", async (t) => {
+  for (const later of [silent, offline]) {
+    let says: () => Promise<number> = async () => NO_TRUSTLINE;
+    const { seen, pass } = await cashOut(t, () => says());
+    says = later;
+    await pass(5000);
+    await pass(10_000);
+    assert.match(seen.ended, /no trustline/);
   }
-  const { seen, pass } = await cashOut(t, () => new Promise(() => {}));
+  const slow = await cashOut(t, () => new Promise((done) => setTimeout(done, 9000, NO_TRUSTLINE)));
+  for (const ms of [9000, 5000, 9000]) await slow.pass(ms);
+  assert.match(slow.seen.ended, /no trustline/);
+});
+
+test("a cash-out goes on at once if the account can be paid or the trustline lookup fails, and after ten seconds if only the memo lookup answers", async (t) => {
+  // An account that does not exist has error 6, and is made by the payment if that is large enough.
+  for (const says of [async () => 0, async () => 6, offline]) assert.equal((await cashOut(t, says)).seen.ended, "sent");
+  const { seen, pass } = await cashOut(t, silent);
   await pass(9999);
   assert.equal(seen.ended, "");
   await pass(1);
   assert.equal(seen.ended, "sent");
 });
 
-test("a contract's account is not looked up, nor any with `check: false`, but one that needs a memo is still refused", async (t) => {
-  const cases: [Parameters<typeof cashOut>[2], RegExp][] = [
-    [{ to: StrKey.encodeContract(new Uint8Array(32).fill(4)) }, /^sent$/],
-    [{ options: { check: false } }, /^sent$/],
-    [{ options: { check: false }, memo: 1 }, /needs a memo/],
+test("no trustline is looked for if none is needed or `check` is false, and an account that needs a memo is refused at once", async (t) => {
+  const cases: [Parameters<typeof cashOut>[2], RegExp, number][] = [
+    [{ to: StrKey.encodeContract(new Uint8Array(32).fill(4)) }, /^sent$/, 0],
+    [{ token: Asset.native().contractId(NETWORKS.local.passphrase) }, /^sent$/, 0],
+    [{ options: { check: false } }, /^sent$/, 0],
+    [{ options: { check: false }, memo: 1 }, /needs a memo/, 0],
+    [{ memo: 1 }, /needs a memo/, 1],
   ];
-  for (const [given, ended] of cases) {
+  for (const [given, ended, asked] of cases) {
     const { seen } = await cashOut(t, async () => NO_TRUSTLINE, given);
     assert.match(seen.ended, ended);
-    assert.equal(seen.asked, 0);
-    t.mock.restoreAll();
-    t.mock.timers.reset();
+    assert.equal(seen.asked, asked);
   }
 });
 

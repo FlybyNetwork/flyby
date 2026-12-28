@@ -118,29 +118,25 @@ const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11:
 /** The number of the error that a contract refused the call with, if one did. */
 const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
 
-/** Why Stellar could not pay an account this much of a token yet, if so. Nothing if it takes over ten seconds to say:
- * that must keep nobody from cashing out. */
-export async function unpayable(net: StellarNetwork, { symbol, stellar }: { symbol: string; stellar: string }, to: string, amount: bigint) {
-  // A contract's account needs neither.
-  if (!StrKey.isValidEd25519PublicKey(to)) return;
+/** Whether an account has no trustline for a token, so that Stellar cannot pay it. False also if Stellar does not say within ten
+ * seconds, as that must keep nobody from cashing out. */
+export async function lacksTrustline(net: StellarNetwork, token: string, account: string) {
+  if (!StrKey.isValidEd25519PublicKey(account) || token === Asset.native().contractId(net.passphrase)) return false;
   const look = async () => {
     const { simulation } = await contract.AssembledTransaction.build({
-      ...readOptions(net), contractId: stellar, method: "balance", args: [new Address(to).toScVal()], parseResultXdr: scValToNative,
+      ...readOptions(net), contractId: token, method: "balance", args: [new Address(account).toScVal()], parseResultXdr: scValToNative,
     });
-    const code = simulation && "error" in simulation ? errorCode(simulation.error) : 0;
-    if (code === 13) return `${to} has no trustline for ${symbol}, so nothing was sent. Its owner has to add one on Stellar first`;
-    if (code === 6 && amount < 10_000_000n) return `${to} is not on Stellar yet, so nothing was sent. Send at least 1 XLM, which opens the account`;
+    if (!simulation || !("error" in simulation)) return "has one";
+    return errorCode(simulation.error) === 13 ? "has none" : undefined;
   };
-  const twice = async () => {
-    if (!(await look())) return;
-    // This server may not have heard yet of what was done a ledger ago.
-    await new Promise((done) => setTimeout(done, 5000));
-    return look();
-  };
-  return new Promise<string | undefined>((done) => {
+  const inTime = () => new Promise<Awaited<ReturnType<typeof look>>>((done) => {
     const timer = setTimeout(done, 10_000, undefined);
-    void twice().catch(() => undefined).then(done).finally(() => clearTimeout(timer));
+    void look().catch(() => undefined).then(done).finally(() => clearTimeout(timer));
   });
+  if ((await inTime()) !== "has none") return false;
+  // This server may not have heard yet of one made a ledger ago. Only that it is there undoes what it said.
+  await new Promise((done) => setTimeout(done, 5000));
+  return (await inTime()) !== "has one";
 }
 
 /** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */

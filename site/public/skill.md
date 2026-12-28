@@ -144,8 +144,8 @@ after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unles
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
   last bet of its own: say so on your page, or give each player their own value.
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
-- Tokens: `exit` to cash out. It can't see Stellar: without a trustline for the token, or with less than 1 XLM for an account
-  that doesn't exist, the payment waits until the account can take it. The client's `withdraw` checks both first.
+- Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
+  payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.
 
 ## Client
 
