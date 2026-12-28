@@ -56,7 +56,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     await Promise.all(people.slice(i, i + 10).map(async (one) => {
       await fund(session.wallet, one.account.address, 20n * TOKEN);
       assert.equal(await session.giveXlm(one.account.address, 4n * LEAST), true);
-      await run(one, ERC20.v0_1.adjustAllowance.invocation(xlm, gas(), { spender: app, difference: 2n * LEAST }));
+      await run(one, ERC20.v0_1.adjustAllowance.invocation(xlm, gas(), { spender: app, difference: 3n * LEAST }));
     }));
   }
 
@@ -80,8 +80,9 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const secrets = people.map((_, i) => ({ amount: LEAST / 2n + BigInt(i), salt: new Uint8Array(randomBytes(32)) }));
     const seals = await Promise.all(people.map(({ account }, i) => sealOf(auction, account.address, secrets[i]!)));
 
-    if (isOff) (await (await home.cancel({ id })).signAndSend()).result.unwrap();
     const from = performance.now();
+    // Stellar takes a second or more for it.
+    const cancelled = isOff && home.cancel({ id }).then((call) => call.signAndSend()).then(({ result }) => result.unwrap());
     const took: number[] = [];
     const why = new Set<string>();
     await Promise.all(people.map(async (one, i) => {
@@ -96,7 +97,9 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const all = await whole(() => everyone((page) => bidders.view({ ...at, args: { auction, page } })));
     const within = [1, 2, 3, 5].map((s) => `${took.filter((ms) => ms <= s * 1000).length} within ${s} s`).join(", ");
     t.diagnostic(`${took.length} of ${BIDDERS} heard that they are in: ${within}, the last after ${Math.round(Math.max(...took))} ms. ${all.length} are in. ${[...why].join(" | ")}`);
-    if (!isOff) assert.deepEqual([all.length, new Set(all.map(String)).size], [BIDDERS, BIDDERS]);
+    await cancelled;
+    if (isOff) assert.ok(all.length, "it was called off before the first bid");
+    else assert.deepEqual([all.length, new Set(all.map(String)).size], [BIDDERS, BIDDERS]);
     return { auction, sale, secrets, before };
   }
 
