@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { nameMessage, playerOf } from "@flyby/sdk";
 import { likeness, tidy, whyNotName } from "@flyby/sdk/names";
 import { profaneWords } from "@2toad/profanity";
+import { StrKey } from "@stellar/stellar-sdk";
 import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { cuss } from "cuss";
 import { defaultName, FIRST, LAST } from "../../apps/default-name.ts";
@@ -25,9 +26,18 @@ test("names that people have pass, also those that hide a bad word", () => {
   passes(["Ash88", "xX_Ash_Xx", "J.R.R. Tolkien", "Jean-Luc", "Zoë", "Łukasz", "Søren", "Иван", "Ελένη", "محمد", "שרה", "प्रिया", "विष्णु", "สมชาย", "김민준", "さくら", "田中 太郎", "李小龙", "Ayşə"]);
 });
 
-test("every default name passes and is as long as a name may be", () => {
-  passes(FIRST.flatMap((first) => LAST.map((last) => `${first} ${last} 99`)));
-  assert.equal(why(defaultName(playerOf(randomBytes(32)))), undefined);
+test("every default name passes, and is the same however the address is written", () => {
+  const names = new Set<string>();
+  for (let first = 0; first < 16; first++) for (let last = 0; last < 16; last++) for (let number = 0; number < 99; number++) {
+    const bytes = new Uint8Array(32).fill(7).with(0, first).with(1, last).with(2, number);
+    const name = defaultName(toBase58(bytes));
+    assert.match(name, new RegExp(`^${FIRST[first]} ${LAST[last]} \\d+$`));
+    names.add(name);
+    if (number % 11 === 0) for (const same of [StrKey.encodeContract(bytes), StrKey.encodeEd25519PublicKey(bytes)]) assert.equal(defaultName(same), name);
+  }
+  passes([...names]);
+  // All of 25,344 but those with 55, and Mesh 17: those players have the next number.
+  assert.equal(names.size, 16 * 16 * 98 - 16);
 });
 
 test("bad words are refused, also in disguise", () => {

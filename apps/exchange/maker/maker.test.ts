@@ -83,7 +83,12 @@ mock.module("../src/exchange.ts", {
     Exchange: {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
-        config: { view: async () => ({ value: book }) },
+        config: {
+          view: async ({ address }: { address: ContractAddress }) => {
+            if (toBase58(address) !== XLM) throw new Error("There is no such contract");
+            return { value: book };
+          },
+        },
         depth: { view: async () => ({ value: { bids: [...side(true), ...theirs], asks: side(false) } }) },
         orders: {
           view: async () => {
@@ -95,7 +100,7 @@ mock.module("../src/exchange.ts", {
     },
   },
 });
-const saved = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
+const saved: Record<string, string | undefined> = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
 mock.module("../../saved.ts", {
   namedExports: { load: () => saved, save: () => {}, gather: async () => {}, sameCode: () => {} },
 });
@@ -273,6 +278,31 @@ test("after a gap in the prices it does not take silence for calm", async (t) =>
   await start(t);
   await until("they are there again", () => open.length === 16);
   assert(gap() > 3 * usual, `${gap()} is no wider than ${usual}`);
+});
+
+test("an address without a book is not kept, so the right one is taken after it", async (t) => {
+  const { app, approved } = saved;
+  t.after(() => Object.assign(saved, { app, approved }));
+  Object.assign(saved, { app: undefined, approved: undefined });
+  const gifts: unknown[] = [];
+  const more = { faucet: async (to: unknown) => void gifts.push(to), approve: async () => {} };
+  await assert.rejects(start(t, more, "ADDRESS"), /ADDRESS|base58/i);
+  await assert.rejects(start(t, more, DOLLAR), /no such contract/);
+  assert.deepEqual([saved.app, gifts.length], [undefined, 0]);
+  await start(t, more, XLM);
+  assert.deepEqual([saved.app, gifts.length], [XLM, 1]);
+  await assert.rejects(start(t, more, DOLLAR), /belongs to another book/);
+});
+
+test("a wrong address that was written down gives way to the right one, but a book of its own does not", async (t) => {
+  const { app, approved } = saved;
+  t.after(() => Object.assign(saved, { app, approved, home: undefined }));
+  const approve = async () => {};
+  Object.assign(saved, { app: DOLLAR, approved: undefined, home: "its record" });
+  await assert.rejects(start(t, { approve }, XLM), /belongs to another book/);
+  saved.home = undefined;
+  await start(t, { approve }, XLM);
+  assert.deepEqual([saved.app, saved.approved], [XLM, XLM]);
 });
 
 test("it does not quote on a book in other lots", async (t) => {

@@ -1,4 +1,4 @@
-import { openFlyby } from "@flyby/sdk";
+import { engineAddress, openFlyby } from "@flyby/sdk";
 import { able, whyNot } from "../../buttons.ts";
 import { Trip } from "./trip.ts";
 
@@ -13,6 +13,8 @@ const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:
     throw e;
   });
 const trip = new Trip(flyby, contracts);
+// Its events reach the page this way. It also says which block is the newest, so a call after a pause needs no trip to ask.
+flyby.follow({ contracts: [engineAddress(contracts.app)], take() {} });
 
 /** One button at a time. `next` are the ones that make sense once this one is done. */
 function on(id: string, doing: string, work: () => Promise<unknown>, next: string[]) {

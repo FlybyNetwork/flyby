@@ -15,6 +15,7 @@ import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
 import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { REFLECTOR } from "../../gateway/src/reflector.ts";
+import { reasonOf } from "../reason.ts";
 import { load, save, topUp } from "../saved.ts";
 
 const built = (path: string) => readFileSync(new URL(`../../contracts/${path}`, import.meta.url));
@@ -197,7 +198,7 @@ async function wakeUp(app: ReturnType<typeof engineAddress>, delegation: bigint)
   await topUp(flyby, app);
   const { wake } = Oracle.v0_1;
   // Not here yet is fine too.
-  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch(console.warn);
+  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch((e) => console.warn(`Oracle: it could not be woken. The next run tries again. The reason: ${reasonOf(e)}`));
 }
 
 /** Whether the prices are on this session in the end. */
@@ -314,13 +315,13 @@ async function readOnce(tries: number) {
 
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
-const later = (e: unknown) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e);
+const later = (e: unknown) => console.warn(`Oracle: the guard or its example is not done. The next run tries again. The reason: ${reasonOf(e)}`);
 await readOnce(isOn ? 20 : 1).catch(later);
 await renew().catch(later);
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.
-const said = JSON.stringify({ home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
+const said = JSON.stringify({ hub, home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
 writeFileSync(values.out, said);
 if (values.served && existsSync(values.served)) writeFileSync(join(values.served, "oracle.json"), said);
 console.log(`Oracle: ${home} on Stellar, ${isOn ? `${here.app} on the session` : "not on this session"}`);

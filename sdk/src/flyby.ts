@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -37,6 +37,8 @@ export interface Status {
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
+  /** For how many hours that lasts, until it takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told. */
+  hoursLeft?: number;
   /** The share of the engine's memory in use, if it runs on Linux: above 0.55 it takes only cash-outs. */
   memory?: number;
   /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
@@ -106,6 +108,15 @@ export interface OpenOptions {
 /** The gateway waits for the engine no longer than this either. */
 const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
+
+let ran = { wall: Date.now(), page: performance.now(), slept: 0 };
+/** Milliseconds that only go forward. While a computer sleeps `performance.now()` stands still in some browsers and `Date.now()` does not. */
+function clock() {
+  const [wall, page] = [Date.now(), performance.now()];
+  const more = wall - ran.wall - (page - ran.page);
+  ran = { wall, page, slept: ran.slept + (more > 1000 ? more : 0) };
+  return page + ran.slept;
+}
 /** Without a touch for this long, nobody is taken to be at a page any more. */
 const ALONE_MS = 900_000;
 /** A little less than a session stays at full speed after a call. */
@@ -113,18 +124,18 @@ const AWAKE_MS = 240_000;
 
 /** When each page was last touched, and what wakes its sessions then: one for each, however often it is opened.
  * By the clock that goes on while a computer sleeps. */
-const touches = new WeakMap<Document, { at: number; wake: Map<string, () => void> }>();
+const touches = new WeakMap<Document, { at: number; wake: Map<string, (isBack: boolean) => void> }>();
 
 function touchesOf(page: Document) {
   const known = touches.get(page);
   if (known) return known;
-  const touch = { at: Date.now(), wake: new Map<string, () => void>() };
+  const touch = { at: Date.now(), wake: new Map<string, (isBack: boolean) => void>() };
   touches.set(page, touch);
   // Coming back to the page is a touch too.
   for (const kind of ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"]) {
     page.addEventListener(kind, () => {
       touch.at = Date.now();
-      for (const wake of touch.wake.values()) wake();
+      for (const wake of touch.wake.values()) wake(kind === "visibilitychange");
     }, { capture: true, passive: true });
   }
   return touch;
@@ -145,7 +156,7 @@ function hasRoom({ full }: Status) {
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
-  const asked = Date.now();
+  const asked = clock();
   const answer = statusOf(url);
   /** Whether this session is not to be asked any more. */
   let isOff = false;
@@ -180,17 +191,20 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
   const client = await opening;
-  // Any call wakes the engine, and this page may have none to make.
-  touch?.wake.set(url, () => {
-    if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
-  });
   const showFrom = readFrom(client);
-  /** The newest block we know of, and since when at least. By the clock that goes on while a computer sleeps. */
+  /** The engine had made no block beyond `height` at `at`, by `clock()`, so a call's expiry counted from there is never past already. */
   let tip = { height: BigInt(status.block), at: asked };
-  const saw = (block: bigint, at = Date.now()) => {
-    showFrom(block);
-    if (block > tip.height) tip = { height: block, at };
+  const heardOf = (height: bigint, at: number) => {
+    showFrom(height);
+    // What is true of a lower block at a later time is true of this one too.
+    if (height >= tip.height) tip = { height, at: Math.max(at, tip.at) };
   };
+  // Any call wakes the engine, and this page may have none to make. Whoever comes back to it may tap before its stream is open again.
+  touch?.wake.set(url, (isBack) => {
+    const sent = clock();
+    if (alone() || !(Date.now() > called + AWAKE_MS || (isBack && sent - tip.at > FRESH_MS))) return;
+    client.getChainTip().then(({ blockHeight }) => heardOf(blockHeight, sent), () => {});
+  });
   const hub = openHub(status.network, status.hub);
 
   const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
@@ -221,17 +235,17 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       tell();
     };
     const take = (events: StreamEvent[]) => {
-      for (const { block } of events) saw(BigInt(block));
+      for (const { block } of events) showFrom(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, alone, saw, crowd);
+    return follow(url, { ...options, take }, alone, showFrom, heardOf, crowd);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
   function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
-    const age = Date.now() - tip.at;
+    const age = clock() - tip.at;
     const { expiryBlocks, ...rest } = request;
-    if (!expiryBlocks || age < 0 || age > FRESH_MS) return request;
+    if (!expiryBlocks || age > FRESH_MS) return request;
     const blocks = blocksIn(expiryBlocks, status.blockMs);
     return { ...rest, blockExpiryHeight: blockHeight(tip.height + blocks + BigInt(Math.ceil(age / status.blockMs))) };
   }
@@ -249,15 +263,16 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Tell it of a block that you read elsewhere, as from the session's status, and by `Date.now()` when you asked: the answer may have been
      * long on its way. For two seconds from then, a call needs no trip to ask for the newest. */
-    saw,
+    saw: (block: bigint | number, at = Date.now()) => heardOf(BigInt(block), clock() - Math.max(0, Date.now() - at)),
 
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
       const wallet = openWallet(client, signer, status.blockMs);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
+        const sent = clock();
         const done = await wallet.executeAndWait(expiring(request), wait);
-        saw(done.receipt.blockHeight);
+        heardOf(done.receipt.blockHeight, sent);
         return done;
       };
       return { ...wallet, executeAndWait };
@@ -316,12 +331,19 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
-    /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one.
-     * An account that needs a memo, such as an exchange's, is refused. */
-    async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
+    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
+     * Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does not have that token. With
+     * `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that does not
+     * exist waits too, until it exists or this player is owed 1 XLM there. */
+    async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
+      const known = check && status.tokens.find((t) => t.engine === toBase58(token));
+      const lacks = known && lacksTrustline(status.network, known.stellar, to);
       if (await needsMemo(status.network, to)) {
         throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
+      }
+      if (known && await lacks) {
+        throw new NotTaken(`${to} has no trustline for ${known.symbol}, so nothing was sent. Its owner has to add one on Stellar first. With \`check: false\` the tokens are sent now and wait for it`);
       }
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));
@@ -557,7 +579,8 @@ function follow(
   url: string,
   { contracts, take, connected, heard }: FollowOptions,
   alone: () => boolean,
-  saw: (block: bigint) => void,
+  showFrom: (block: bigint) => void,
+  heardOf: (block: bigint, at: number) => void,
   crowd: (isCrowded: boolean) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
@@ -614,6 +637,7 @@ function follow(
       };
       wait();
       const quiet = alone() ? "&background" : "";
+      let opened = clock();
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         const why = answer.ok ? "" : await answer.text();
@@ -637,9 +661,18 @@ function follow(
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line.startsWith(": at ") && most !== BEATLESS_MS) {
-              most = BEATLESS_MS;
-              wait();
+            if (line.startsWith(": at ")) {
+              // It may have been on its way for seconds, so it says how long after it had our question it looked.
+              const [block, after] = line.slice(5).split(" ");
+              if (after) {
+                // No answer comes before its question, so if this seems to, the gateway's clock runs faster than ours.
+                opened = Math.min(opened, clock() - Number(after));
+                heardOf(BigInt(block!), opened + Number(after));
+              }
+              if (most !== BEATLESS_MS) {
+                most = BEATLESS_MS;
+                wait();
+              }
             }
             if (/^(data|: at|: ready)/.test(line)) own(() => heard?.());
             if (line.startsWith(": ready")) {
@@ -647,7 +680,7 @@ function follow(
               most = SILENT_MS;
               wait();
               // No event of that block or before will come, so what is read now has to show it.
-              saw(BigInt(line.slice(7).trim() || 0));
+              showFrom(BigInt(line.slice(7).trim() || 0));
               void ready();
             }
             if (line.startsWith("data: ")) {

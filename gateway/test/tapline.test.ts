@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { deploy, type Flyby, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -18,10 +18,12 @@ import { COLUMN, columnAt, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/ma
 import { isSold } from "../../apps/tapline/src/odds.ts";
 import { check } from "../../apps/tapline/src/proof.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
-import { readTotals } from "../../apps/tapline/src/totals.ts";
+import { isRefused, readTotals } from "../../apps/tapline/src/totals.ts";
+import { verdictOf } from "../../apps/tapline/src/verdict.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { PRICE as UNIT, postPrices, type PriceSource } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
+import { assetContract } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
@@ -123,9 +125,50 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   const { totals: kept } = await until("the totals on Stellar", async () => { const read = await readTotals(flyby, book); return read.totals && read; });
   assert.deepEqual([kept!.taps, kept!.staked, kept!.paid, kept!.owed], [1n, DOLLAR, bet.payout, 0n]);
   assert.equal(kept!.held, POOL + DOLLAR - bet.payout);
+  assert.equal((await until("the hub's answer", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; })).ok, true);
 
   const found = await check(flyby, { feed, home: book, height: ROW }, { column, row: Number(row) });
   assert.deepEqual([found.end, found.isWhole, found.commits.map(({ isSame }) => isSame)], ["won", true, [true]]);
   assert.equal(found.commits[0]!.hash, Buffer.from(kept!.prices).toString("hex"));
   t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}; the report covered ${kept!.until - kept!.from} seconds`);
+});
+
+test("totals that Stellar refuses are heard of, and the owner's smallest withdrawal has them sent anew", async () => {
+  const { client, wallet } = session;
+  const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
+  const feed = session.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine;
+  const { initialize, fund: fill, keep, report, isTold, withdraw } = Tapline.v0_1;
+  const owner = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  const me = owner.account.address;
+  const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
+    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, more: 0n, lead: BigInt(LEAD), leastStake: DOLLAR / 10n }));
+  const at = { client, address: app };
+  await fund(wallet, me, 20n * TOKEN);
+  await until("dollars", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value >= DOLLAR || (await session.giveDollars(me).catch(() => {}), false));
+  await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: DOLLAR }));
+  await run(owner, fill.invocation(app, gas(), { amount: DOLLAR }), fill);
+
+  // Its contract on Stellar looks at a token that the hub has none of, so nothing backs what the market holds.
+  const keeper = Keypair.random();
+  await friendbot(net, keeper.publicKey());
+  const empty = await assetContract(net, keeper, new Asset("NONE", keeper.publicKey()));
+  const status = { network: net, hub: session.hub.options.contractId, operator: session.operator, tokens: [{ symbol: "TESTUSD", stellar: empty, engine: toBase58(dollar) }] };
+  const flyby = { client, status, record: async () => undefined } as unknown as Flyby;
+  const book = await onStellar.make(flyby, keeper);
+  await run(owner, keep.invocation(app, gas(), { book: { port: session.port, home: toEngine(book) } }), keep);
+  assert.deepEqual([(await verdictOf(status, book)).ok, await isRefused(flyby, app)], [undefined, false], "nothing was sent yet");
+  await onStellar.open(flyby, keeper, book, app);
+  const send = () => run(owner, report.invocation(app, gas()), report);
+  await until("the record", () => send().then(() => true, () => false));
+
+  const first = await until("the refusal", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; });
+  assert.deepEqual([first.ok, await isRefused(flyby, app)], [false, true]);
+  assert.equal((await readTotals(flyby, book)).totals, undefined);
+  const told = async () => (await whole(() => isTold.view({ ...at, args: undefined }))).value;
+  assert.equal(await told(), true, "the session doesn't know");
+  await run(owner, withdraw.invocation(app, gas(), { amount: 1n }), withdraw);
+  assert.equal(await told(), false);
+  await send();
+  const next = await until("the next answer", async () => { const said = await verdictOf(status, book, first); return said.number !== first.number && said; });
+  assert(BigInt(next.number!) > BigInt(first.number!) && next.ok === false);
 });

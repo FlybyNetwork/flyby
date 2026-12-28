@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
-import { Address, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
+import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
 import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, uploadCode } from "../src/stellar.ts";
 
@@ -239,6 +239,24 @@ test("a hub is told from another contract by its code", async () => {
   const server = openRpc(net);
   assert(await runsOurs(server, calls.hub.options.contractId, "flyby_hub"));
   assert(!(await runsOurs(server, probe.options.contractId, "flyby_hub")));
+});
+
+test("an account without a trustline is told from one that has it", async () => {
+  const holder = Keypair.random();
+  await friendbot(net, holder.publicKey());
+  const asset = new Asset("TESTUSD", app.publicKey());
+  const token = await assetContract(net, app, asset);
+  const lacks = (account: string) => lacksTrustline(net, token, account);
+  // Also one that does not exist.
+  assert.deepEqual(await Promise.all([holder, Keypair.random()].map((k) => lacks(k.publicKey()))), [true, true]);
+  const server = openRpc(net);
+  const tx = new TransactionBuilder(await server.getAccount(holder.publicKey()), { fee: "1000", networkPassphrase: net.passphrase })
+    .addOperation(Operation.changeTrust({ asset }))
+    .setTimeout(60)
+    .build();
+  tx.sign(holder);
+  assert.equal((await server.pollTransaction((await server.sendTransaction(tx)).hash)).status, "SUCCESS");
+  assert.equal(await lacks(holder.publicKey()), false);
 });
 
 test("an exchange's account that needs a memo is told apart", async () => {
