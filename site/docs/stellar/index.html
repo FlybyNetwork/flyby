@@ -2,7 +2,7 @@
 <meta name="description" content="Lock a record from a Soroban contract, release it, and take it back if the operator is silent." />
 <article>
 <h1>Stellar contract</h1>
-<p class="lede">This Soroban contract owns your state. It locks records for a session and gets them back.</p>
+<p class="lede">This Soroban contract owns your state, and locks records for a session.</p>
 <p>Call the hub with <code>HubClient</code> from <code>flyby-stellar</code>:</p>
 <pre data-src="stellar/sdk/src/lib.rs"><code>/// The parts of the hub an app calls. `app` is always the calling contract.
 pub trait Hub {
