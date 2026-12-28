@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eleven apps that run on Flyby: a budget for a program, pay by the second, an exchange, an auction, a prediction market, a shooter and other games, a roulette table and a coin flip. Play them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: a shooter and other games, a budget for a program, pay by the second, an exchange, an auction, a prediction market, a roulette table and a coin flip. Play them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eleven apps that run on Flyby: a budget for a program, pay by the second, an exchange, an auction, a prediction market, a shooter and other games, a roulette table and a coin flip. Play them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: a shooter and other games, a budget for a program, pay by the second, an exchange, an auction, a prediction market, a roulette table and a coin flip. Play them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -18,6 +18,34 @@
         <h1>Showcase</h1>
         <p class="lede">All of these are live. Open one and try it with test money.</p>
       </div>
+
+      <section id="tapline" class="project">
+        <a class="app" data-app="tapline">
+          <div class="clip"><img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Tapline: Bitcoin's price line runs into a square that was tapped, and it pays." /></div>
+        </a>
+        <div>
+          <h2><a data-app="tapline">Tapline</a></h2>
+          <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
+          <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
+          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
+          <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
+          <p class="see">Source: <code>apps/tapline</code></p>
+        </div>
+      </section>
+
+      <section id="holdfast" class="project">
+        <a class="app" data-app="holdfast">
+          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1280" height="720" loading="lazy" alt="Holdfast: a shot over a rifle hits an opponent in the gate of a hall." /></div>
+        </a>
+        <div>
+          <h2><a data-app="holdfast">Holdfast</a></h2>
+          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
+          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
+          <p class="see">On Stellar: the best twenty players, bots included.</p>
+          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
+          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
+        </div>
+      </section>
 
       <section id="budget" class="project">
         <a class="app" data-app="budget">
@@ -72,34 +100,6 @@
           <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there.</p>
           <p class="see"><a class="button" data-app="auction">Open Sealed bids</a></p>
           <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
-
-      <section id="tapline" class="project">
-        <a class="app" data-app="tapline">
-          <div class="clip"><img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Tapline: Bitcoin's price line runs into a square that was tapped, and it pays." /></div>
-        </a>
-        <div>
-          <h2><a data-app="tapline">Tapline</a></h2>
-          <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
-          <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
-          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
-          <p class="see">Source: <code>apps/tapline</code></p>
-        </div>
-      </section>
-
-      <section id="holdfast" class="project">
-        <a class="app" data-app="holdfast">
-          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1280" height="720" loading="lazy" alt="Holdfast: a shot over a rifle hits an opponent in the gate of a hall." /></div>
-        </a>
-        <div>
-          <h2><a data-app="holdfast">Holdfast</a></h2>
-          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
-          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
-          <p class="see">On Stellar: the best twenty players, bots included.</p>
-          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
-          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
         </div>
       </section>
 

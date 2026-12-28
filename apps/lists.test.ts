@@ -33,6 +33,8 @@ test("every list of the apps has all of them", () => {
   for (const [path, what] of lists) assert.deepEqual(sorted(found(path, what)), apps, path);
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS, named, "apps/preview.ts");
+  // The same order wherever people see them.
+  for (const [path, what] of lists.filter(([path]) => /^site\/(apps\/)?index/.test(path))) assert.deepEqual(found(path, what), APPS.map(([name]) => name), path);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
@@ -84,7 +86,7 @@ test("every page of every app leads to Flyby, and to the next app until all were
     at = [...ports].find(([, port]) => port === next)![0];
   }
   assert.deepEqual(sorted(seen), apps);
-  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_AUCTION: "https://auction.test" }), /<a href="https:\/\/auction\.test">Next app: Sealed bids</);
+  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
 });
 
