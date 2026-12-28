@@ -83,6 +83,10 @@ export interface SessionOptions {
   feeds?: string[];
   /** Where everyone can reach the gateway, which the hub then tells whoever looks for a record. */
   url?: string;
+  /** The most of each token that the hub may hold for this session, by symbol. Kept until another is given. */
+  caps?: Map<string, bigint>;
+  /** Goes on from this number of the owner's account, which something other than this folder used. */
+  takeOver?: bigint;
   /** Take no more deposits, for good. All else goes on, so that everyone can leave. */
   closing?: boolean;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
@@ -118,6 +122,8 @@ interface Saved {
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {
   const { stellar: net } = options;
+  const strange = [...(options.caps?.keys() ?? [])].find((symbol) => !["XLM", DOLLAR].includes(symbol));
+  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
   // The node runs in this folder, so its paths cannot be relative.
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -139,7 +145,8 @@ export async function startSession(options: SessionOptions) {
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
-    if (!existsSync(file)) {
+    const isNew = !existsSync(file);
+    if (isNew) {
       // Those of a session that is gone, and that the new one owes nothing.
       rmSync(numbersFile, { force: true });
       save(file, await setUp(options, keys, wallet, numbersFile));
@@ -174,7 +181,7 @@ export async function startSession(options: SessionOptions) {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
     })), options.onError);
-    const numbers = Numbers.open(numbersFile, new Map(used), stellar);
+    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -187,14 +194,16 @@ export async function startSession(options: SessionOptions) {
       (await (await hub.set_url({ operator, url: options.url })).signAndSend()).result.unwrap();
     }
     let isRaised = true;
-    for (const { symbol, stellar: token } of options.closing || !saved.raised ? saved.tokens : []) {
+    for (const { symbol, stellar: token } of saved.tokens) {
+      const asked = options.closing ? 0n : options.caps?.get(symbol);
+      if (asked === undefined && saved.raised) continue;
       const { cap } = (await patiently(() => hub.pool({ operator, token }), options.onError)).result;
       // On the hub, so that it counts for every program that would send a deposit.
-      const wanted = options.closing ? 0n : raised(symbol, net, cap);
+      const wanted = asked ?? raised(symbol, net, cap);
       if (wanted === cap) continue;
       const set = async () => (await (await hub.set_cap({ operator, token, cap: wanted })).signAndSend()).result.unwrap();
       // A session with too low a limit still works.
-      await (options.closing ? set() : set().catch((e) => (options.onError(e), (isRaised = false))));
+      await (asked !== undefined ? set() : set().catch((e) => (options.onError(e), (isRaised = false))));
     }
     // Once, as from then on the old limit is one that its operator chose.
     if (!options.closing && !saved.raised && isRaised) {
@@ -299,8 +308,8 @@ export async function startSession(options: SessionOptions) {
     const filling = setInterval(fill, 600_000);
     // From test accounts, each of which starts with 10,000.
     const coins = stocked(xlm, XLM_STOCK, XLM_LOW, () => refill(options.stellar, keys.owner.publicKey(), XLM_STOCK + 500n * TOKEN));
-    // Whoever asks the faucet first must not find it empty.
-    await Promise.all([stock.ready(), coins.ready()]);
+    // Whoever asks the faucet first must not find it empty. A session that people use already does not keep them waiting.
+    if (isNew) await Promise.all([stock.ready(), coins.ready()]);
     const stop = async () => {
       stopped = true;
       clearInterval(filling);

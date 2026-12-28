@@ -31,8 +31,6 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
   let coming: bigint | undefined;
   /** An order may be on its way that we have no number of, as after a restart. */
   let unsure = true;
-  /** Whether there was none when it started, as in a new session. */
-  let wasEmpty: boolean | undefined;
   let filled = () => {};
   const full = new Promise<void>((done) => (filled = done));
   const again = (e: unknown, ms: number): never => {
@@ -48,8 +46,7 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
         // Before the balance, which then has what arrived.
         const isHere = coming === undefined || (await due()) > coming;
         const has = await held();
-        wasEmpty ??= has === 0n;
-        if (!wasEmpty || has >= low) filled();
+        if (has >= low) filled();
         if (!isHere || has >= low || Date.now() < next) return;
         coming = undefined;
         if (!unsure) break;
@@ -58,8 +55,9 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
       }
       let isQueued = false;
       coming = await order(() => (isQueued = true)).catch((e) => {
-        unsure = isQueued || !isUntaken(e);
-        return again(e, unsure ? lostMs : busyMs);
+        // Also when it was not taken: the one in its way can be an order from before a restart.
+        unsure = true;
+        return again(e, isQueued || !isUntaken(e) ? lostMs : busyMs);
       });
       if (coming !== undefined) return;
       next = Date.now() + lostMs;
@@ -73,7 +71,7 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
   void round();
   const timer = setInterval(round, roundMs);
   return {
-    /** Waits until an empty stock is full, but not forever: apps can do without. */
+    /** Waits until there is enough, but not forever: apps can do without. */
     ready: () => Promise.race([full, sleep(lostMs)]),
     stop: () => clearInterval(timer),
   };

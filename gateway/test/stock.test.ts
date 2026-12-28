@@ -152,16 +152,29 @@ test("an order that Stellar has is not made again soon, whatever is said after t
   assert.equal(made, 1);
 });
 
-test("a new session waits until its stock is full, and one that has some already does not", async (t) => {
+test("an order from before a restart that Stellar shows only later is not made twice", async (t) => {
+  let made = 0;
+  let newest = 0n;
+  stocked(t, {
+    order: async () => {
+      made++;
+      // The first has its number, and lands.
+      newest = 1n;
+      throw new Error('{ "result": "tx_bad_seq" }');
+    },
+    newest: async () => newest,
+    due: async () => 1n,
+    busyMs: 5,
+  });
+  await sleep(200);
+  assert.equal(made, 1);
+});
+
+test("the stock is ready once it is full", async (t) => {
   let held = 0n;
-  let isReady = false;
-  const fresh = stocked(t, { held: async () => held, order: async () => ((held += 30n), 0n) });
-  void fresh.stock.ready().then(() => (isReady = true));
-  while (held < 30n) await sleep(1);
-  assert.equal(isReady, false);
-  await fresh.stock.ready();
+  const { stock } = stocked(t, { held: async () => held, order: async () => ((held += 30n), 0n) });
+  await stock.ready();
   assert.equal(held, 60n);
-  await stocked(t, { held: async () => 1n, order: () => new Promise(() => {}) }).stock.ready();
 });
 
 test("the faucet says whether a gift came, and that it does not know when nobody answered", async () => {

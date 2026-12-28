@@ -3,7 +3,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { rpc, type Transaction } from "@stellar/stellar-sdk";
 import { load, save } from "./text.ts";
 
-const ELSEWHERE = "This session's accounts on Stellar are in use elsewhere: another copy of its folder is running. Stop one of them, or both would pay the same cash-outs";
+/** The folder may be all that knows who the deposits belong to, so neither tells anyone to give it up. */
+const PAID = "The account that pays this session's cash-outs was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again what that one paid. Delete neither: they say what each user has";
+const USED = (number: bigint) =>
+  `The account of this session's owner was used from outside this folder. If another copy of the folder runs, or ran since, stop this one and go on with that copy, as both would pay the same cash-outs. If not, someone sent a transaction with the owner's key. Only then, start this one once with --take-over ${number}. Keep the folder in any case: it says what each user has`;
 
 /** How long a server of Stellar's may be behind another. */
 const LAG_MS = 15_000;
@@ -15,6 +18,11 @@ interface Last {
   at: number;
 }
 type Server = Pick<rpc.Server, "getTransaction">;
+interface Owner {
+  account: string;
+  /** The number to go on from, though something else used the account: an operator who knows that no other copy runs gives it. */
+  takeOver?: bigint;
+}
 
 /** The number of the last transaction each of our accounts on Stellar may have sent, on disk
  * before it is sent. If Stellar knows a later one, this folder is an old copy: its engine
@@ -23,26 +31,30 @@ export class Numbers {
   readonly #file: string;
   readonly #last: Record<string, Last>;
   readonly #server: Server;
+  readonly #owner: Owner;
 
-  private constructor(file: string, last: Record<string, Last>, server: Server) {
+  private constructor(file: string, last: Record<string, Last>, server: Server, owner: Owner) {
     this.#file = file;
     this.#last = last;
     this.#server = server;
+    this.#owner = owner;
   }
 
-  /** `accounts` and the last number that Stellar has seen from each. */
-  static open(file: string, accounts: Map<string, bigint>, server: Server) {
+  /** `accounts` and the last number that Stellar has seen from each. Only the owner's can be taken over: the other
+   * one sends nothing but what a session pays, so whatever else used it has paid too. */
+  static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
     const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
     const last: Record<string, Last> = {};
     for (const [account, used] of accounts) {
       const old = saved[account] ?? used;
       last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : old;
-      if (used > last[account].number) {
-        throw new Error(`Its accounts on Stellar were used since ${file} was written, so this folder is an older copy of the session. It would pay cash-outs again that were paid since. Use the newest folder, or start a new session`);
-      }
+      if (account === owner.account && used === owner.takeOver && used >= last[account].number) last[account] = { number: used, hashes: [], at: 0 };
     }
+    const ahead = [...accounts].filter(([account, used]) => used > last[account]!.number);
+    if (ahead.some(([account]) => account !== owner.account)) throw new Error(PAID);
+    if (ahead[0]) throw new Error(USED(ahead[0][1]));
     save(file, last);
-    return new Numbers(file, last, server);
+    return new Numbers(file, last, server, owner);
   }
 
   async sending(tx: Transaction) {
@@ -50,9 +62,8 @@ export class Numbers {
     const before = this.#last[tx.source]!;
     if (number < before.number) return;
     // Nothing is sent past this, as the other copy may have paid what we are about to.
-    if (number > before.number + 1n) throw new Error(ELSEWHERE);
-    if (number > before.number && !(await this.#isOurs(before))) {
-      throw new Error(`Stellar does not know what we sent last, though its number was used. ${ELSEWHERE}`);
+    if (number > before.number + 1n || (number > before.number && !(await this.#isOurs(before)))) {
+      throw new Error(tx.source === this.#owner.account ? USED(number - 1n) : PAID);
     }
     // Another of ours may have taken the number meanwhile.
     const now = this.#last[tx.source]!;
