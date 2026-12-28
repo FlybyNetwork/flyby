@@ -179,7 +179,8 @@ check works, and not that somebody independent did it. It uses ports 9861 to 986
 - **The files are from earlier versions of the check.** There 1 stands for "differs" and 2 for "couldn't check", and it reported up to a block somewhat after the
   one that was named. It didn't look yet at what landed before the first block, or whether an action's commit was on Stellar before it.
 - **What its answers prove.** 0, "all right": every commit, action and cash-out that the operator brought to Stellar up to that block follows from the
-  blocks that the session gives. 20, "differs": a transaction or a block that it names does not. 21, "couldn't check": nothing, for or against the operator.
+  blocks that the session gives. 20, "differs": a transaction or a block that it names does not, or a block takes in something
+  that isn't what Stellar shows. 21, "couldn't check": nothing, for or against the operator.
 - **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: calls that the operator left out, wrong clocks,
   wrong prices and random values held back, for example.
 - **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says so and ends with 21.

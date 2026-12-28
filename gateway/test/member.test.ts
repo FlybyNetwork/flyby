@@ -126,6 +126,20 @@ test("blocks that skip one or go back in time are named", () => {
   assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
 });
 
+test("a Stellar server that refuses as it's asked too often isn't asked again at once", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-often-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let asked = 0;
+  const stellar = { getHealth: async () => {
+    asked++;
+    throw new Error("Request failed with status code 429");
+  } };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
+  await assert.rejects(arrivals.find(1n, AbortSignal.timeout(2500)));
+  assert.equal(asked, 1);
+});
+
 test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-missed-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -211,10 +225,9 @@ test("a block that was seen cannot come back as another one", (t) => {
   assert.throws(() => seen.past(5), /not known/);
   assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
   for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
-    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), { message: /was another one before/, doubt: undefined });
+    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), { message: /was another one before/, doubt: "garbled" });
   }
   seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
-  // Kept, and never run: what is wrong with it may be the line's fault.
   assert.throws(() => seen.keep([block(5)], seen.past(4)), { message: /was another one before/, doubt: "garbled" });
 });
 

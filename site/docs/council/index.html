@@ -89,7 +89,7 @@
       <thead><tr><th>It ends with</th><th>What that proves</th></tr></thead>
       <tbody>
         <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and cash-out that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
-        <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it, or a block's calls make something else than the block says. It names which</td></tr>
+        <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it. Or a block's calls make something else than the block says. Or a block takes in another deposit or record than Stellar shows, or tokens that came from nowhere. It names which</td></tr>
         <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived, which may be the line's fault. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
@@ -125,7 +125,8 @@
         same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
       <li>So with these patches and <code>eatmydata</code>, a day of our session takes three to four hours. With the engine that <code>npm start</code>
         installs, check a session's first hours, with <code>--to</code>.</li>
-      <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. On ext4 the engine stops at about
+      <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. If the session's engine has more memory, as our public one
+        with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
         If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,

@@ -74,8 +74,8 @@ export class OnStellar {
   readonly #hub: Hub;
   readonly #operator: number;
   readonly #stellar: Stellar;
-  /** Transactions with a commit, which can have several events, over two pages too. */
-  readonly #known = new Set<string>();
+  /** What each call of `commit` holds and the hub has not said yet. Its events can be on two pages. */
+  readonly #unsaid = new Map<string, Set<string>>();
   /** Those of a page that is not whole yet, so that asking again gets further. */
   readonly #got = new Map<string, Claim>();
   /** The commits of each delegation, as they landed. */
@@ -94,6 +94,8 @@ export class OnStellar {
   #read = 0;
   /** Everything there was has been read. */
   #isNewest = false;
+  /** Goes up with everything that Stellar's server gave. */
+  given = 0;
 
   constructor(hub: Hub, operator: number, stellar: Stellar) {
     this.#hub = hub;
@@ -104,12 +106,12 @@ export class OnStellar {
   /** Reads on to where the operator was registered. So a wrong operator, hub or server shows before the engine starts. */
   async begin(stop: AbortSignal, say: (text: string) => void) {
     const now = awake();
-    for (let since = 0; !this.#isWhole && !stop.aborted; ) {
+    for (let [since, given] = [0, 0]; !this.#isWhole && !stop.aborted; ) {
       try {
         await this.#page();
-        since = now();
       } catch (e) {
         if (!(e instanceof Busy)) throw e;
+        if (this.given !== given) [since, given] = [now(), this.given];
         if (now() - since > STILL_MS) throw new Error(`The Stellar server showed nothing for ${STILL_MS / 60_000} minutes: ${e.message}`);
         say(`Still trying: ${e.message}`);
         await timers.setTimeout(REST_MS, undefined, { signal: stop }).catch(() => {});
@@ -123,12 +125,10 @@ export class OnStellar {
   }
 
   /** Reads one more page if it's needed, and compares what landed up to `limit`. The engine has run every block
-   * up to `time`. Gives whether it got further. */
+   * up to `time`. */
   async step(engine: Engine, time: number, limit = time) {
-    const [cursor, read] = [this.#cursor, this.#read];
-    if (read < time || limit > time) await this.#page();
+    if (this.#read < time || limit > time) await this.#page();
     await this.#compare(engine, time, limit);
-    return cursor !== this.#cursor || read !== this.#read;
   }
 
   /** Whether all that landed by then was read, and all there is if `isAll`. */
@@ -207,6 +207,8 @@ export class OnStellar {
     const claims = new Map<number, Claim>();
     const failed: { at: number; text: string }[] = [];
     const ran: string[] = [];
+    /** All that the hub says of calls of `commit`. */
+    const says: { hash: string; what: string }[] = [];
     let order = this.#count;
     let isWhole = this.#isWhole;
     const isNewest = heardUpTo(page.cursor) >= page.latestLedger;
@@ -215,11 +217,19 @@ export class OnStellar {
       const event = this.#hub.parseEvent(topic, value);
       if (!event) throw new Error(`The hub says something in ${hash} that this check can't read`);
       isWhole ||= event.name === "OperatorRegistered";
-      if (event.name === "OperatorRegistered" || !isWhole) continue;
-      if (event.name === "ActionRan") ran.push(hash);
-      if (event.name === "ActionRan" && !event.data.ok) failed.push({ at, text: `${event.data.number} in ${hash}` });
+      if (!isWhole) break;
+      if (event.name === "OperatorRegistered") continue;
       if (event.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
-      else if (this.#known.has(hash) || found.some((f) => f.hash === hash)) continue;
+      else {
+        const isKnown = this.#unsaid.has(hash) || says.some((s) => s.hash === hash);
+        if (event.name === "Committed") says.push({ hash, what: commitName(event.data as Numbers) });
+        else if (event.name === "ActionRan") {
+          says.push({ hash, what: actionName(event.data as Pick<Numbers, "number">) });
+          ran.push(hash);
+          if (!event.data.ok) failed.push({ at, text: `${event.data.number} in ${hash}` });
+        } else throw new Error(`The hub says ${event.name} in ${hash}, which this check can't read`);
+        if (isKnown) continue;
+      }
       found.push({ hash, at, order: order++ });
     }
     if (!isWhole && (isNewest || page.events.length)) {
@@ -228,13 +238,22 @@ export class OnStellar {
     const list = found.filter((f) => !claims.has(f.order));
     for (let i = 0; i < list.length; i += AT_ONCE) {
       await Promise.all(list.slice(i, i + AT_ONCE).map(async ({ hash, order }) => {
-        const got = this.#got.get(hash) ?? await this.#ask(hash);
-        this.#got.set(hash, got);
+        let got = this.#got.get(hash);
+        if (!got) {
+          this.#got.set(hash, got = await this.#ask(hash));
+          this.given++;
+        }
         claims.set(order, got);
       }));
     }
-    // From here on nothing can fail, so a page counts once.
-    for (const { hash } of list) this.#known.add(hash);
+    // From here on nothing can fail and be tried again, so a page counts once.
+    for (const { hash, order } of list) {
+      const claim = claims.get(order)!;
+      this.#unsaid.set(hash, new Set("bundle" in claim ? [...claim.bundle.commits.map(commitName), ...claim.bundle.actions.map(actionName)] : []));
+    }
+    for (const { hash, what } of says) {
+      if (!this.#unsaid.get(hash)!.delete(what)) throw new Error(`The hub says ${what} in transaction ${hash}, and the call there doesn't hold it, which this check can't read`);
+    }
     this.#got.clear();
     this.#count = order;
     this.#isWhole = isWhole;
@@ -248,11 +267,13 @@ export class OnStellar {
       }
     }
     const newest = page.events.at(-1);
+    const [was, read] = [this.#cursor, this.#read];
     this.#isNewest = isNewest;
     if (isNewest) this.#read = Number(page.latestLedgerCloseTime) * 1000;
     // More of its ledger may follow.
     else if (newest) this.#read = Date.parse(newest.ledgerClosedAt) - 1;
     this.#cursor = page.cursor;
+    if (was !== this.#cursor || read !== this.#read) this.given++;
   }
 
   async #ask(hash: string) {
@@ -269,12 +290,16 @@ export class OnStellar {
   }
 }
 
+type Numbers = { delegation: bigint; number: bigint };
+const commitName = (c: Numbers) => `commit ${c.number} of record ${c.delegation}`;
+const actionName = (a: Pick<Numbers, "number">) => `action ${a.number}`;
+
 function tell({ claim, hash, at }: Landed) {
   const what = "out" in claim
     ? `a cash-out to ${claim.out.to}, ${claim.out.total} in all`
     : [
-      ...claim.bundle.commits.map((c) => `commit ${c.number} of record ${c.delegation}, with the state ${Buffer.from(c.state).toString("hex").slice(0, 200) || "(empty)"}`),
-      ...claim.bundle.actions.map((a) => `action ${a.number}`),
+      ...claim.bundle.commits.map((c) => `${commitName(c)}, with the state ${Buffer.from(c.state).toString("hex").slice(0, 200) || "(empty)"}`),
+      ...claim.bundle.actions.map(actionName),
     ].join(", ") + ` for ${claim.bundle.app}`;
   return `Transaction ${hash} took ${what} to Stellar at ${clock(at)}`;
 }
@@ -348,6 +373,9 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     /** The block named with `upTo`. */
     let goal: { block: number; time: number } | undefined;
     let done: Compared | undefined;
+    let { given } = landed;
+    /** Whether Stellar's server gave more since the last time. */
+    const isMore = () => given !== (given = landed.given);
     for (;;) {
       if (stop.aborted) return;
       if (ended) throw ended;
@@ -368,11 +396,11 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         const last = goal ?? next;
         const limit = isAll ? Infinity : last.time;
         try {
-          const isFurther = await landed.step(member, next.time, limit);
+          await landed.step(member, next.time, limit);
           if (stop.aborted) return;
           if (ended) throw ended;
-          if (isFurther) readAt = now;
-          rest = isFurther ? 0 : LEDGER_MS;
+          rest = isMore() ? 0 : LEDGER_MS;
+          if (!rest) readAt = now;
           if (landed.isRead(next.time, isAll)) {
             readAt = now;
             busy = "";
@@ -388,6 +416,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         } catch (e) {
           if (!(e instanceof Busy)) throw e;
           busy = e.message;
+          if (isMore()) readAt = now;
           rest = REST_MS;
         }
       }

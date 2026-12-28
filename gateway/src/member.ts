@@ -596,7 +596,7 @@ export class Arrivals {
       const more = await this.#read().catch((e) => void (why = e instanceof Error ? e.message : String(e.message ?? e)));
       if (!more) {
         if (tries % 60 === 10) this.#report({ kind: "retrying", what: `arrival ${arrival}`, why });
-        await sleep(1000, undefined, { signal });
+        await sleep(/\b429\b/.test(why) ? 10_000 : 1000, undefined, { signal });
       }
       signal.throwIfAborted();
     }
@@ -722,8 +722,8 @@ export class Seen {
         past = digest([past, time, txsHash, eventsHash]);
         const before = known.get(height)?.digest;
         if (before && before !== past) {
-          // It was kept as it came, and may have come garbled if it was never run.
-          throw new Disagreement(`Block ${height}, or one before it, was another one before`, height > this.height ? "garbled" : undefined);
+          // Either may have come garbled, this one or the one that was kept.
+          throw new Disagreement(`Block ${height}, or one before it, was another one before`, "garbled");
         };
         if (!before) put.run(height, past);
       }

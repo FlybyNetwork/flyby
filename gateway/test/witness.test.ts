@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { text } from "node:stream/consumers";
-import { setTimeout as sleep } from "node:timers/promises";
+import timers, { setTimeout as sleep } from "node:timers/promises";
 import { Account, Address, Contract, Keypair, nativeToScVal, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
+import type { Claim } from "../src/council.ts";
 import { Seen, type startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
@@ -31,7 +32,7 @@ const sent = (commits: Commit[], actions: Action[] = [], operator = 1, to = HUB)
   .addOperation(new Contract(to).call("commit", ...hub.spec.funcArgsToScVals("commit", { operator, app: APP, commits, actions, signatures: [] }))).setTimeout(0).build();
 
 /** What Stellar shows, a page of `size` events at a time, each in a ledger of its own. */
-type Shown = { hash: string; at: number } & ({ tx: Transaction } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true });
+type Shown = { hash: string; at: number } & ({ tx: Transaction; says?: Pick<Commit, "delegation" | "number"> } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true } | { other: string });
 const REGISTERED: Shown = { hash: "registered", at: FROM - 5 * MINUTE, registers: true };
 function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = [REGISTERED] } = {}) {
   const events = [...first, ...later];
@@ -50,18 +51,20 @@ function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = 
       };
     },
     getTransaction: async (hash: string) => {
-      const found = events.find((e) => e.hash === hash)!;
-      if (!("tx" in found)) return { status: "NOT_FOUND" };
+      const found = events.find((e) => e.hash === hash && "tx" in e);
+      if (!found || !("tx" in found)) return { status: "NOT_FOUND" };
       if (!envelopes.has(found.tx)) envelopes.set(found.tx, found.tx.toEnvelope());
       return { status: "SUCCESS", envelopeXdr: envelopes.get(found.tx) };
     },
   };
 }
+const bundleIn = (tx: Transaction) => (commitIn(tx, HUB, 1) as Extract<Claim, { bundle: unknown }>).bundle;
 const reader = (stellar: object) => new OnStellar({
   options: hub.options, spec: hub.spec,
   parseEvent: (_: unknown, e: Shown) => "registers" in e ? { name: "OperatorRegistered", data: {} } : "out" in e
     ? { name: "CashedOut", data: { token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total: e.out, amount: 1n } }
-    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : { name: "Committed", data: {} },
+    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "other" in e ? { name: e.other, data: {} }
+    : { name: "Committed", data: e.says ?? bundleIn(e.tx).commits[0] },
 } as never, 1, stellar as never);
 
 type Bundle = { commits: Commit[]; actions?: Action[] };
@@ -136,7 +139,8 @@ test("an action needs the commit it rests on, with it or before it, and counts i
   const { seen } = engineSaid(t, [{ commits: [commit(3n)], actions: [pays(1n)] }, { commits: [commit(4n), commit(2n)] }]);
   const on = (...txs: [tx: Transaction, runs?: bigint][]) => compare(reader(shows(txs.flatMap(([tx, runs], i) => {
     const one = { hash: `tx${i}`, at: FROM + i * 1000, tx };
-    return runs ? [one, { ...one, runs, ok: true }] : [one];
+    const { commits } = bundleIn(tx);
+    return [...commits.map((says) => ({ ...one, says })), ...(runs ? [{ ...one, runs, ok: true }] : [])];
   }))), seen, FROM + 5 * MINUTE);
   assert.equal((await on([sent([commit(3n)], [pays(1n)]), 1n])).actions, 1);
   assert.equal((await on([sent([commit(4n)])], [sent([], [pays(1n)]), 1n])).actions, 1);
@@ -146,6 +150,36 @@ test("an action needs the commit it rests on, with it or before it, and counts i
   await assert.rejects(on([sent([], [pays(1n)]), 1n]), without);
   await assert.rejects(on([sent([commit(2n)], [pays(1n)]), 1n]), without);
   await assert.rejects(on([sent([], [pays(1n)]), 1n], [sent([commit(3n)])]), without);
+});
+
+test("each event of the hub leads to a claim that is compared, or the check ends without an answer", async (t) => {
+  const { seen } = engineSaid(t, [{ commits: [commit(1n), commit(2n)], actions: [pays(1n)] }], [20n]);
+  const at = FROM + MINUTE;
+  const read = async (events: object[], size: number) => {
+    const { commits, actions, cashOuts, open, early } = await compare(reader(shows(events.map((e) => ({ at, ...e }) as Shown), { size })), seen, FROM + 5 * MINUTE);
+    assert.deepEqual([open, early], [[], []]);
+    return commits + actions + cashOuts;
+  };
+  const tx = sent([commit(1n), commit(2n)], [pays(1n)]);
+  const [one, two, ran] = [{ hash: "a", tx, says: commit(1n) }, { hash: "a", tx, says: commit(2n) }, { hash: "a", tx, runs: 1n, ok: true }];
+  // Another contract called the hub, with a commit that nobody made or an action.
+  const wrapper = { hash: "w", tx: sent([commit(3n, 99)], [], 1, contract(5)) };
+  const nested = [{ ...wrapper, says: commit(3n, 99) }, { ...wrapper, says: commit(4n, 99) }, { ...wrapper, runs: 1n, ok: true }];
+  for (let size = 1; size <= 6; size++) {
+    const honest = [one, two, ran, { hash: "b", out: 20n }, { hash: "c", out: 20n }];
+    assert.equal(await read(honest, size), honest.length);
+    assert.equal(await read([{ hash: "w", out: 20n }, { hash: "w", out: 20n }], size), 2);
+    for (const e of nested) {
+      for (const other of [{ hash: "w", out: 20n }, ...nested]) {
+        for (const events of [[e, other], [other, e]]) await assert.rejects(read(events, size), isTrouble(/transaction w: It reached the hub through another contract/i));
+      }
+    }
+    for (const more of [{ hash: "a", tx, says: commit(3n, 99) }, one, ran, { hash: "a", tx, runs: 2n, ok: true }]) {
+      await assert.rejects(read([one, two, ran, more], size), isTrouble(/in transaction a, and the call there doesn't hold it/));
+    }
+    await assert.rejects(read([one, two, ran, { hash: "a", other: "Deposited" }], size), isTrouble(/The hub says Deposited in a/));
+    await assert.rejects(compare(reader(shows([], { size, first: [{ ...one, at }, REGISTERED] })), seen, FROM + 5 * MINUTE), isTrouble(/doesn't go back/));
+  }
 });
 
 test("what landed after the last block and what failed there is named", async (t) => {
@@ -250,14 +284,39 @@ test("it's all right only if nothing is open, and different only if that is prov
   for (const code of [differs, unchecked]) assert(code > 14 && code < 64);
 });
 
-/** Time goes by, a second at a time. */
-async function pass(t: TestContext, ms: number) {
-  for (let i = 0; i < ms; i += 1000) {
-    t.mock.timers.tick(1000);
-    for (let turn = 0; turn < 10; turn++) await new Promise((done) => setImmediate(done));
-  }
+/** Stops the witness's own time only. The mock of all timers breaks those that a `fetch` before it set. */
+function stopTime(t: TestContext) {
+  let now = Date.now();
+  const waiting = new Set<{ until: number; done: () => void }>();
+  const mocks = [
+    t.mock.method(Date, "now", () => now),
+    t.mock.method(timers, "setTimeout", (ms: number, value: unknown, { signal }: { signal?: AbortSignal } = {}) => new Promise((done, fail) => {
+      const one = { until: now + ms, done: () => done(value) };
+      const abort = () => {
+        waiting.delete(one);
+        fail(signal!.reason);
+      };
+      if (signal?.aborted) return abort();
+      waiting.add(one);
+      signal?.addEventListener("abort", abort, { once: true });
+    })),
+  ];
+  const tick = (ms: number) => {
+    now += ms;
+    for (const one of waiting) if (one.until <= now && waiting.delete(one)) one.done();
+  };
+  return {
+    tick,
+    /** Time goes by, a second at a time. */
+    async pass(ms: number) {
+      for (let i = 0; i < ms; i += 1000) {
+        tick(1000);
+        for (let turn = 0; turn < 10; turn++) await new Promise((done) => setImmediate(done));
+      }
+    },
+    goesOn: () => mocks.forEach((m) => m.mock.restore()),
+  };
 }
-const stopTime = (t: TestContext) => t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
 
 const NONE = "11111111111111111111111111111111";
 /** A session that says it is at a block, and no more. */
@@ -330,45 +389,44 @@ test("a cash-out signed after the session's last block is not all right", async 
   const stellar = shows([{ hash: "late", at: FROM + 30 * MINUTE, out: 20n }]);
   for (const upTo of [undefined, 4999]) {
     const stop = new AbortController();
-    stopTime(t);
+    const time = stopTime(t);
     const { ending, compared } = await run(t, is, { stellar, upTo, stop });
     // Its block may still come, so it waits with the answer.
-    await pass(t, upTo ? 4 * MINUTE : 2 * MINUTE);
+    await time.pass(upTo ? 4 * MINUTE : 2 * MINUTE);
     assert.deepEqual(compared()!.open, ["late"]);
-    if (upTo) await pass(t, 2 * MINUTE);
+    if (upTo) await time.pass(2 * MINUTE);
     else stop.abort();
     const { code, text } = await ending;
     assert.equal(code, ENDS.unchecked);
     assert.match(text, /late/);
-    t.mock.timers.reset();
+    time.goesOn();
   }
   // The same without it.
-  stopTime(t);
+  const time = stopTime(t);
   const { ending } = await run(t, is, { upTo: 4999 });
-  await pass(t, 2 * MINUTE);
+  await time.pass(2 * MINUTE);
   assert.equal((await ending).code, ENDS.right);
 });
 
 test("a witness gives up after five minutes without an answer, and not while its engine reads back or the computer sleeps", async (t) => {
   const is: Shape = { isStarting: true };
-  stopTime(t);
+  const time = stopTime(t);
   const waits = await run(t, is, { upTo: 4000 });
-  await pass(t, 20 * MINUTE);
+  await time.pass(20 * MINUTE);
   assert(waits.lines.some((l) => /reading back/.test(l)));
   // The hub is asked for next, and nobody answers.
   is.isStarting = false;
-  await pass(t, 2000);
+  await time.pass(2000);
   waits.report({ kind: "retrying", why: "fetch failed" });
-  await pass(t, 2 * MINUTE);
-  t.mock.timers.tick(60 * MINUTE);
-  await pass(t, MINUTE);
-  const isOver = Promise.race([waits.ending.then(() => true), pass(t, 2000).then(() => false)]);
+  await time.pass(2 * MINUTE);
+  time.tick(60 * MINUTE);
+  await time.pass(MINUTE);
+  const isOver = Promise.race([waits.ending.then(() => true), time.pass(2000).then(() => false)]);
   assert.equal(await isOver, false);
-  await pass(t, 2 * MINUTE);
+  await time.pass(2 * MINUTE);
   const { code, text } = await waits.ending;
   assert.equal(code, ENDS.unchecked);
   assert.match(text, /Not one block could be run for 5 minutes: fetch failed/);
-  t.mock.timers.reset();
 
   // Blocks go on, and Stellar's server doesn't answer.
   let block = 3000;
@@ -379,26 +437,51 @@ test("a witness gives up after five minutes without an answer, and not while its
     if (asked++) throw new Error("no route");
     return getEvents(query);
   };
-  stopTime(t);
   const silent = await run(t, { get at() { return { block: block++, time: FROM + MINUTE }; } }, { stellar, upTo: 4000 });
-  await pass(t, 6 * MINUTE);
+  await time.pass(6 * MINUTE);
   const end = await silent.ending;
   assert.equal(end.code, ENDS.unchecked);
   assert.match(end.text, /The Stellar server showed nothing more for 5 minutes: no route/);
+});
+
+test("a Stellar server that gives a little at a time is waited for", async (t) => {
+  // It gives two transactions for each page that is asked for, so 100 take eight minutes.
+  let block = 4500;
+  const at = { get block() { return block++; }, time: FROM + 6 * MINUTE };
+  const commits = Array.from({ length: 199 }, (_, i) => commit(BigInt(i + 1)));
+  const { seen } = engineSaid(t, [{ commits }]);
+  const stellar = shows(commits.map((c, i) => ({ hash: `tx${i}`, at: FROM + 5 * MINUTE, tx: sent([c]) })), { size: 100 });
+  const { getEvents, getTransaction } = stellar;
+  let left = 0;
+  stellar.getEvents = async (query) => {
+    left = 2;
+    return getEvents(query);
+  };
+  stellar.getTransaction = async (hash) => {
+    if (left-- <= 0) throw new Error("429");
+    return getTransaction(hash);
+  };
+  const time = stopTime(t);
+  let end: ReturnType<typeof verdict> | undefined;
+  void run(t, { at }, { stellar, seen, upTo: 4000 }).then(async ({ ending }) => (end = await ending));
+  for (let i = 0; i < 60 * 60 && !end; i++) await time.pass(1000);
+  const { code, text } = end!;
+  assert.equal(code, ENDS.right, text);
+  assert.match(text, /199 commits/);
 });
 
 test("an arrival that Stellar doesn't show stays named until its block has run", async (t) => {
   for (const upTo of [undefined, 4000, 2999]) {
     const stop = new AbortController();
     const is: Shape = { at: { block: 3000, time: FROM + 5 * MINUTE }, missing: 42n };
-    stopTime(t);
+    const time = stopTime(t);
     const { ending } = await run(t, is, { upTo, stop, block: 3001 + (upTo === 4000 ? 2000 : 0) });
-    await pass(t, upTo ? 6 * MINUTE : 5000);
+    await time.pass(upTo ? 6 * MINUTE : 5000);
     stop.abort();
     const { code, text } = await ending;
     assert.equal(code, ENDS.unchecked, text);
     assert.match(text, /arrival 42, and Stellar does not show it/);
-    t.mock.timers.reset();
+    time.goesOn();
   }
 });
 
@@ -459,14 +542,14 @@ test("a Stellar server that can't show all of it ends it before the engine start
     return getHealth();
   };
   const on = reader(stellar);
-  stopTime(t);
+  const time = stopTime(t);
   const begins = on.begin(new AbortController().signal, () => {});
-  await pass(t, 11_000);
+  await time.pass(11_000);
   await begins;
 
   stellar.getHealth = async () => { throw new Error("no route"); };
   const never = assert.rejects(reader(stellar).begin(new AbortController().signal, () => {}), isTrouble(/nothing for 5 minutes: no route/));
-  await pass(t, 6 * MINUTE);
+  await time.pass(6 * MINUTE);
   await never;
 });
 
