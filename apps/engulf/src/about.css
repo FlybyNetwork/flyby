@@ -21,9 +21,11 @@ h2 { font-size: 1.75rem; letter-spacing: -0.03em; margin-bottom: 1.25rem; }
 .lede { font-size: 1.25rem; line-height: 1.45; max-width: 36rem; margin-top: 1rem; }
 section { margin-top: clamp(3rem, 6vw, 4.5rem); padding-top: 1.5rem; border-top: 1px solid var(--line); }
 section > p { max-width: 40rem; }
-section > p + p { margin-top: 0.9rem; }
+section > :is(p, ul) + p { margin-top: 0.9rem; }
+ul { max-width: 40rem; padding-left: 1.1rem; }
+li + li { margin-top: 0.4rem; }
 .rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 1.5rem; }
-.rules h2, .rules > p { grid-column: 1 / -1; margin: 0; }
+.rules h2, .rules > ul { grid-column: 1 / -1; margin: 0; }
 figure svg { display: block; width: 100%; margin-bottom: 0.9rem; border: 1px solid var(--line); }
 figcaption b { display: block; font-weight: 500; color: var(--ink); }
 .mine { fill: #173a1c; stroke: var(--hot); stroke-width: 2; vector-effect: non-scaling-stroke; }

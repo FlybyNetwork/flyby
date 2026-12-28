@@ -193,7 +193,7 @@ async function unstick() {
   isUnsticking = true;
   try {
     if (life.wish.leaves) return await me!.leave();
-    if (!was && isPlaying()) notice("The arena has stopped. Cash out to get your XLM at once.", 0);
+    if (!was && isPlaying()) notice("The arena has stopped. Get out to get your XLM at once.", 0);
     // The timer may only have been dropped.
     if (performance.now() - wokenAt < 10_000) return;
     wokenAt = performance.now();
@@ -291,7 +291,7 @@ async function missed() {
   if (!held || life.sits !== held) return;
   if (end?.life === held.life && end.seat === held.seat) return left(end, end.eater);
   stop();
-  result = { title: "Your cell is gone", line: "The page had no connection when it happened. What you got out with is in your balance." };
+  result = { title: "Your cell is gone", line: "The page had no connection, so it can't show how it ended. If you got out, the XLM is in your balance." };
   void purse();
 }
 function stop() {
@@ -346,8 +346,8 @@ function show() {
   $("panel").hidden = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
-  put("title", result?.title ?? "Eat, grow, cash out");
-  put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
+  put("title", result?.title ?? "Eat, grow, get out");
+  put("line", result?.line ?? "You enter with 5 test XLM: 4 are your cell and 1 is scattered as dots. What you eat is yours if you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
     const goesBack = isStuck && isSeated && !isIn;
@@ -356,7 +356,7 @@ function show() {
   }
   $("back").hidden = !isSeated || isIn || isElsewhere || isStuck || isEntering;
   $("purse").hidden = !signIn.who;
-  put("balance", `${xlm(balance + owed)} XLM`);
+  put("balance", `${xlm(balance + owed)} test XLM`);
 }
 
 function why(text = "", isBad = false) {
@@ -545,7 +545,7 @@ function frame() {
   } else if (!followed) painter.look({ x: 0, y: 0 }, radius(STAKE), now);
   const leaving = game.frames.at(-1)?.players.get(hot ?? -1)?.leaving;
   $("leave").classList.toggle("on", life.wish.leaves);
-  put("leaves", isPlaying() && life.wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Cash out");
+  put("leaves", isPlaying() && life.wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Get out");
   // Beside the panel, or above it.
   const box = isPlaying() ? undefined : panel.getBoundingClientRect();
   painter.middle = !box ? { x: 0, y: 0 } : box.width > innerWidth * 0.7 ? { x: 0, y: (box.top - innerHeight) / 2 } : { x: box.right / 2, y: 0 };
@@ -602,7 +602,7 @@ for (;;) {
     break;
   } catch (e) {
     console.warn(e);
-    trouble = silent(e, "The session is not running right now");
+    trouble = silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
 }

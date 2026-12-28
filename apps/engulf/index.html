@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content" />
     <title>Engulf: your cell is your money</title>
-    <meta name="description" content="A real-time arena for 16. Enter with 5 test XLM, eat dots and smaller cells, and cash out before someone bigger eats you." />
+    <meta name="description" content="A real-time arena for 16. Enter with 5 test XLM, eat dots and smaller cells, and get out before someone bigger eats you." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Engulf" />
     <meta property="og:title" content="Engulf: your cell is your money" />
-    <meta property="og:description" content="A real-time arena for 16. Enter with 5 test XLM, eat dots and smaller cells, and cash out before someone bigger eats you." />
+    <meta property="og:description" content="A real-time arena for 16. Enter with 5 test XLM, eat dots and smaller cells, and get out before someone bigger eats you." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="arena" tabindex="0" role="application" aria-label="The arena. Steer with the pointer or the arrow keys, Space splits, W shoots, C cashes out."></canvas>
+    <canvas id="arena" tabindex="0" role="application" aria-label="The arena. Steer with the pointer or the arrow keys, Space splits, W shoots, C gets you out."></canvas>
     <header>
       <h1>Engulf</h1>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
@@ -30,7 +30,7 @@
     <ol id="ranking" aria-label="The biggest"></ol>
     <p id="notice" role="status"></p>
     <section id="panel">
-      <h2 id="title">Eat, grow, cash out</h2>
+      <h2 id="title">Eat, grow, get out</h2>
       <p id="line">Enter with 5 test XLM. Whatever you eat is yours if you get out.</p>
       <button id="play" type="button" autocomplete="off" disabled>Play for 5 XLM</button>
       <p id="why" role="status"></p>
@@ -38,7 +38,7 @@
       <p id="purse" hidden><span>Balance</span> <b id="balance"></b> <button id="home" type="button">Cash out to Stellar</button></p>
       <div id="best">
         <h3><a id="contract" target="_blank" rel="noreferrer" title="See the contract that keeps them">Top 20 on Stellar</a></h3>
-        <p>Most cashed out in one life</p>
+        <p>Most taken out in one life</p>
         <ol id="standings"></ol>
       </div>
       <footer>
@@ -48,7 +48,7 @@
     </section>
     <section id="hand" aria-label="Your cell" hidden>
       <p id="worth"><b id="sum"></b> XLM</p>
-      <button id="leave" type="button"><span id="leaves">Cash out</span> <kbd>C</kbd></button>
+      <button id="leave" type="button"><span id="leaves">Get out</span> <kbd>C</kbd></button>
       <button id="split" type="button"><span>Split</span> <kbd>Space</kbd></button>
       <button id="shoot" type="button"><span>Shoot</span> <kbd>W</kbd></button>
     </section>
