@@ -7,7 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { Flyby } from "@flyby/sdk";
 import { createPubkeyAccount, Ed25519Signer } from "@thruputchain/client";
 import { startNames } from "../gateway/src/names.ts";
-import { localStorage } from "./pretend.ts";
+import { localStorage, Store } from "./pretend.ts";
 import { body, document, Element, leave, page, press, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
 import { whoIs } from "./who.ts";
@@ -26,11 +26,13 @@ Object.assign(document, { querySelectorAll: () => [] });
 
 let gateway: ReturnType<typeof startNames>;
 let pages = 0;
+let isSilent = false;
 mock.timers.enable({ apis: ["setTimeout"] });
 globalThis.fetch = (async (at: string, { body }: RequestInit = {}) => {
   const url = new URL(at);
   // A page that was left hears of no names, and stops asking.
   if (url.hostname !== `page${pages}`) return new Response("", { status: 404 });
+  if (isSilent) return new Response("", { status: 503 });
   if (!body) return Response.json({ names: gateway.of(url.searchParams.get("of")!.split(",")), at: Date.now() });
   return Response.json({ name: await gateway.set(JSON.parse(String(body)), () => undefined) });
 }) as typeof fetch;
@@ -128,6 +130,53 @@ test("an app without names offers none, but its menu has the name, so opening th
   assert.equal(button.textContent, ADDRESS);
   menu().showPopover();
   assert.equal((await open()).button.textContent, ADDRESS);
+});
+
+test("each visit writes anew that a name was offered, also while nobody is signed in", async () => {
+  localStorage.setItem("flyby-name-offered", "1");
+  const { setItem } = Store.prototype;
+  const written: string[] = [];
+  Store.prototype.setItem = function (place, text) {
+    written.push(`${place}: ${text}`);
+    setItem.call(this, place, text);
+  };
+  try {
+    await open();
+  } finally {
+    Store.prototype.setItem = setItem;
+  }
+  assert.equal(whoIs(), undefined);
+  assert(written.includes("flyby-name-offered: 1"));
+});
+
+test("opened for the name before the session told any, the menu goes there once it has", async () => {
+  await logIn(await open());
+  for (const isClosed of [false, true]) {
+    isSilent = true;
+    const { signIn } = await open();
+    const { form, input } = { form: menu().querySelector("form")!, input: menu().querySelector("input")! };
+    let focused = 0;
+    Object.assign(input, { focus: () => focused++ });
+    signIn.openName();
+    assert.deepEqual([form.hidden, focused], [true, 0]);
+    if (isClosed) (menu().ontoggle as (e: object) => void)({ newState: "closed" });
+    isSilent = false;
+    await pass(10_000);
+    await pass(10_000);
+    assert.deepEqual([form.hidden, focused], isClosed ? [true, 0] : [false, 1]);
+  }
+});
+
+test("the menu opened without its name field leaves the offer", async () => {
+  await logIn(await open());
+  isSilent = true;
+  const { button } = await open();
+  menu().showPopover();
+  assert.equal(menu().querySelector("form")!.hidden, true);
+  isSilent = false;
+  await pass(10_000);
+  await pass(10_000);
+  assert.equal(button.textContent, OFFER);
 });
 
 test("a press elsewhere on the page opens the menu at the name, however often", async () => {
