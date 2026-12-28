@@ -32,54 +32,48 @@
     <main id="main">
       <section class="opening">
         <h1>Fair play</h1>
-        <p>
-          Tapline is an unaudited prototype for test money. A contract holds some of it in place. The rest is up to one
-          operator.
-        </p>
+        <p>Tapline is an unaudited prototype for test money. A contract holds your bets. One operator, us, runs everything around it.</p>
       </section>
 
       <section class="two" id="operator">
         <div>
           <h2>Held by the contract</h2>
           <ul>
-            <li>Your payout is fixed when your tap lands, and set aside in full.</li>
-            <li>A touch is judged by the price feed's own record of each second, not by whoever asks for the payout.</li>
-            <li>Anyone may ask for any tap to be settled. It does not have to be us.</li>
-            <li>The pool's owner can withdraw only what is not set aside for open columns and taps.</li>
-            <li>A second without a price counts as one without a touch, for every tap alike. If more than two of a column's five seconds have no price, every stake on it that no price touched comes back.</li>
-            <li>The feed keeps one week of prices. A tap nobody settles within that week gets its stake back, even if it won. Our keeper settles taps as they end. If it stopped, anyone could call <code>settle</code> on the contract instead, but this site has no button for it.</li>
-            <li>On Stellar, Flyby's hub caps what this operator can pay out, and keeps other operators' tokens out of its reach.</li>
+            <li>Your payout is fixed and set aside in full when your tap lands. The pool's owner can withdraw only the rest.</li>
+            <li>The price feed's own record of each second decides whether the line touched your square.</li>
+            <li>Anyone can ask for a tap to be settled. Our keeper does it as squares end.</li>
+            <li>If more than two of a column's five seconds have no price, every untouched stake on it comes back.</li>
+            <li>On Stellar, Flyby's hub caps what the operator can pay out.</li>
           </ul>
         </div>
         <div>
           <h2>Up to the operator</h2>
           <ul>
-            <li>It runs the session. Stellar does not check its work, and there are no fraud proofs. It could record a wrong result.</li>
-            <li>We set the odds. In a test on real prices the pool kept about 4 of every 100 staked. <a href="/odds/#tested">See how they were tested</a>. On the XLM board every square costs three tenths more, as <a href="/odds/#xlm">its odds are less sure</a>, and the pool kept 17 to 20 in a day's tests.</li>
-            <li>It posts the price. It could post a wrong one, a late one, or none. A second it leaves out can cost you a touch, just as a wrong price could. If it leaves out three, stakes on squares that nothing touched come back.</li>
-            <li>It puts calls in order. It could hold back a tap, a settlement or a cash-out.</li>
-            <li>It signs every cash-out on Stellar. It could refuse, or pay out wrongly what it holds there, but nothing beyond that.</li>
+            <li>It runs the session. Stellar doesn't check its work and there are no fraud proofs, so it could record a wrong result.</li>
+            <li>It posts the price. It could post a wrong one, a late one or none, and one missing second can cost you a touch.</li>
+            <li>It sets the odds. <a href="/odds/#tested">In our tests</a> the pool kept about 4 of every 100 staked on Bitcoin and 17 to 20 on XLM.</li>
+            <li>It orders the calls. It could hold back a tap, a settlement or a cash-out.</li>
+            <li>It signs every cash-out. It could refuse, or pay out wrongly what it holds on Stellar, but nothing beyond that.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="part" id="money">
+        <h2>Your money</h2>
+        <div>
+          <ul>
+            <li>Your balance and your taps are on the session. Only your cash-out is a transaction on Stellar, paid by Flyby's hub, which holds as many test dollars as the session owes.</li>
+            <li>A cash-out goes to the account you logged in with. The page sees to that, not the contract: whoever has your session key can send your balance anywhere.</li>
+            <li>That key is kept in this browser. Clear the browser's data and it's gone, with the test money it held.</li>
+            <li>What you've cashed out is in your own account, opened by your passkey or wallet.</li>
           </ul>
         </div>
       </section>
 
       <section class="part" id="stellar">
-        <h2>On Stellar</h2>
+        <h2>Totals on Stellar</h2>
         <div>
-          <div class="table" tabindex="0" role="region" aria-label="Where each thing lives">
-            <table>
-              <thead><tr><th>What</th><th>Where</th></tr></thead>
-              <tbody>
-                <tr><th>Your test dollars</th><td>The session's faucet gives them to you there, so no transaction of yours is on Stellar. The operator issued them on Stellar, and Flyby's hub contract holds as many as the session owes.</td></tr>
-                <tr><th>Your balance while you play</th><td>The session</td></tr>
-                <tr><th>Taps, odds, wins and losses</th><td>The session, in Tapline's contract</td></tr>
-                <tr><th>What all players staked and got back</th><td>Stellar, <a href="#totals">added up for each board</a>. Tapline's contract sums it, and the operator writes it there within a minute or two of a change.</td></tr>
-                <tr><th>The price</th><td>The session, in a feed contract</td></tr>
-                <tr><th>Your cash-out</th><td>A Stellar transaction, paid from the hub to your account</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p>So Stellar can show you what came out, and how much of all stakes players got back. For a single tap, and for the sums behind the totals, you rely on the session.</p>
+          <p>Tapline's contract adds up every settled tap, and the operator writes the sums to Stellar within a minute or two. They show how much players got back. For a single tap you rely on the session.</p>
           <div class="table" id="totals">
             <table>
               <thead><tr><th>Read from Stellar</th><th>Bitcoin</th><th>XLM</th></tr></thead>
@@ -96,44 +90,21 @@
           </div>
           <p id="t-btc" role="status">Reading from Stellar.</p>
           <p id="t-xlm" role="status" hidden></p>
-          <p>To check it yourself, call <code>totals</code> on the contract with any Stellar tool; it needs no key of ours. While a board runs, the numbers are in the record that the contract lent to the session, which Flyby's hub on Stellar keeps, and <code>totals</code> reads them from there.</p>
-          <p>The app makes your session key in this browser and keeps it here, for the account you logged in with. Its cash-out goes to that account and nowhere else. The page sees to that, not the contract: whoever has the key could send the money elsewhere. Clear the browser's data and the key is gone, with whatever test money it held. What you cashed out stays in your account on Stellar, which your passkey or your wallet opens.</p>
+          <p>To check them yourself, call <code>totals</code> on the contract with any Stellar tool. It needs no key.</p>
         </div>
       </section>
 
       <section class="part" id="prices">
         <h2>Prices</h2>
         <div>
-          <p>
-            The operator reads Binance's public BTC/USDT market and takes the middle of the best bid and best offer. It posts that to
-            the feed as often as every block. The board shows it as a dollar price, though it is really priced in USDT.
-          </p>
-          <p>
-            It posts nothing while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours that averages many exchanges, is over 1% away. The board then takes no
-            new taps. It also posts nothing while <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is a few minutes behind, is over 10% away. If Stellar Index is silent, that looser check is all there is.
-          </p>
-          <p>
-            The feed keeps the lowest and highest price of each second. A square is touched if that range reaches it, including the price
-            already in force as the second began. It is Binance's price that counts, not the one on another exchange.
-          </p>
-          <p>
-            On the XLM board it is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, checked in the same way, and posted up to ten times a
-            second. Fewer people trade XLM, so one large trade or offer can move that price by a row or more.
-          </p>
-          <p>
-            Our feed is always a little behind Binance. <strong>Someone who reads Binance faster than the board can tap on a move the odds do
-            not know yet</strong>, and that pays well. Taps on a square close five seconds before it starts, so the next column is never on sale. That takes away some of the gain, not all of it.
-          </p>
-          <p>
-            We played Bitcoin's trades of 24 to 26 December 2026
-            and eight hours of XLM's prices, with the board 0.2 seconds behind Binance on Bitcoin, and had a player tap only when Binance's own trades or futures had moved ahead of the board, and only squares that way. On Bitcoin's board that player got about 111 back of every 100 staked, and about 121 on the squares nearest to closing. Someone who waited for moves twice as large got about 126 there.
-            On XLM's board it was about 93, and about 105 on the nearest. Someone who tapped every square in that time got back about 98 on Bitcoin's board and 83 on XLM's.
-          </p>
-          <p id="brake">
-            A brake limits what the pool can lose: while the pool is down more than a tenth of
-            what it has free, counted over this clock hour and the one before, no new column opens. Bets that should be settled by now and are not count as lost. Columns already open go on, so the
-            loss can pass that mark by what they have set aside, about a third of the pool at most. Bets already made are always paid in full.
-          </p>
+          <ul>
+            <li><strong>Bitcoin</strong> is the middle of Binance's best bid and offer for BTC/USDT. It's shown in dollars, though it's priced in USDT.</li>
+            <li><strong>XLM</strong> is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, posted up to ten times a second. Fewer people trade it, so one large trade can move it by a row or more.</li>
+            <li>A square is touched if the lowest to highest price of a second reaches it, including the price in force as that second began. Prices elsewhere don't count.</li>
+            <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
+            <li>The feed is always a little behind Binance. <strong>Someone who reads Binance faster can tap on a move the odds don't know yet</strong>, and <a href="/odds/#tested">that pays</a>. Closing squares five seconds early takes away some of the gain, not all of it.</li>
+            <li id="brake"><strong>The brake:</strong> no new column opens while the pool is down more than a tenth of what it has free, over this clock hour and the one before. Bets that are late to settle count as lost. Open columns go on, so the loss can pass that by about a third of the pool at most. Bets already made are paid in full.</li>
+          </ul>
         </div>
       </section>
 
@@ -148,42 +119,32 @@
               <li><b>Over</b>The rest settle</li>
             </ol>
           </div>
-          <p>The contract also turns taps away when:</p>
-          <ul>
-            <li>the price is old: the operator stops posting half a second after its source goes quiet, and the contract refuses a price posted over half a second ago;</li>
-            <li>prices began, or came back after more than three seconds away, within the last minute;</li>
-            <li>a price is missing from a second or some ten seconds ago, as somebody who sees prices elsewhere would know which way it went;</li>
-            <li>the price moves by more than eight rows every five seconds, on average: $80 for Bitcoin, $0.00016 for XLM;</li>
-            <li>the square starts in the first minute of an hour or a half hour, or just as US shares start or stop trading, <a href="/odds/">when Bitcoin often jumps</a>;</li>
-            <li>the square is more than 12 rows above or below the price;</li>
-            <li>the square would pay under 1.05× or over 25×;</li>
-            <li>the payout fell by more than a tenth between what you saw and what the contract would give;</li>
-            <li>the win would be more than an eighth of what the column still has set aside;</li>
-            <li>the column did not open, because the pool <a href="#brake">lost too much lately</a>;</li>
-            <li>you already have a tap on that square.</li>
-          </ul>
-          <p>A refused tap costs you nothing from your balance.</p>
+          <p>A refused tap costs you nothing. It's refused when the odds fell by more than a tenth since you saw them, or the price is over half a second old.</p>
+          <details>
+            <summary>Every other reason</summary>
+            <ul>
+              <li>Prices began, or came back after more than three seconds, within the last minute.</li>
+              <li>The price from a second or some ten seconds ago is missing.</li>
+              <li>The price moves more than eight rows every five seconds on average: $80 for Bitcoin, $0.00016 for XLM.</li>
+              <li>The square starts <a href="/odds/">at a time when Bitcoin often jumps</a>: the first minute of an hour or half hour, or as US shares start or stop trading.</li>
+              <li>It's more than 12 rows from the price, or would pay under 1.05× or over 25×.</li>
+              <li>The win would be more than an eighth of what the column still has set aside.</li>
+              <li>The column didn't open, because of <a href="#brake">the brake</a>.</li>
+              <li>You already have a tap on that square.</li>
+            </ul>
+          </details>
         </div>
       </section>
 
       <section class="part" id="stops">
         <h2>If the session stops</h2>
         <div>
-          <h3>It stops and comes back</h3>
-          <p>
-            The gateway is built to stop and restart without losing or repeating a cash-out. A sudden crash can undo the last moment of play, and a tap made in it is as if it never happened: no stake taken, no bet. Columns with missing prices are
-            settled then. A square that a price touched is paid. If fewer than three of the column's seconds have a price, the other stakes on it come back.
-          </p>
-          <h3>It is replaced</h3>
-          <p>
-            Test sessions are cleared from time to time and a new one starts empty. A balance you leave in the old one is gone, so
-            cash out when you are done.
-          </p>
-          <h3>It never comes back</h3>
-          <p>
-            Then your balance is stuck. Flyby lets an app take its records back from a silent operator, but that does not cover tokens:
-            they need the operator's signature to leave. This is one reason Tapline is for test money only.
-          </p>
+          <ul>
+            <li><strong>It comes back.</strong> Cash-outs are neither lost nor repeated. A crash can undo the last moment of play; a tap in it never happened, and its stake is yours. Touched squares are paid. If a column has fewer than three seconds with a price, its other stakes come back.</li>
+            <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one is gone, so cash out when you're done.</li>
+            <li><strong>It never comes back.</strong> Your balance is stuck: tokens need the operator's signature to leave. That's one reason Tapline is for test money only.</li>
+            <li><strong>Only our keeper stops.</strong> Anyone can call <code>settle</code> on the contract, but this site has no button for it. After a week the feed forgets the prices, and a tap nobody settled gets its stake back, even if it won.</li>
+          </ul>
         </div>
       </section>
 
@@ -203,13 +164,13 @@
             </tbody>
           </table>
           <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to cash out without the operator.</p>
-          <p><a class="button big" href="/odds/">See how the odds are set</a></p>
+          <p><a class="button big" href="/odds/">See the odds</a></p>
         </div>
       </section>
     </main>
 
     <footer class="foot">
-      <p>Tapline is the example app for <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar contracts. An unaudited prototype, with test money on a test network.</p>
+      <p>Tapline is the example app for <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar contracts. An unaudited prototype.</p>
       <nav aria-label="Tapline">
         <a href="/">Open the board</a>
         <a href="/about/#practice">Practice round</a>
