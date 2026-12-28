@@ -521,7 +521,10 @@ test("of a finished lot it is known that it is over before its bids are read, so
   assert.deepEqual(order.slice(0, 2), ["bids", "sale"]);
 });
 
-test("of two bids alike only the one that won is marked", async () => {
+test("of two bids alike only the one that won is marked", async (t) => {
+  // The bids on this lot were turned over a moment ago, in a test before this one.
+  const now = performance.now() + 5000;
+  t.mock.method(performance, "now", () => now);
   Object.assign(sales, { 11: { ...open(true), best: { bidder: player(3), amount: 9n * TOKEN } } });
   others["11"] = [3, 4].map((n) => ({ address: toBase58(player(n)), name: "", isMine: false, amount: 9n * TOKEN }));
   await choose("Lot 2");
