@@ -19,5 +19,6 @@ export function lastOf(text: string) {
   const lines = stripVTControlCharacters(text).split("\n");
   // Traces are indented, and what Node adds of its own is no reason.
   const line = lines.findLast((line) => /^[^\s]/.test(line) && /\w/.test(line) && !/^(\(|at |Node\.js v|(file|node):\S+$|\/\S+:\d+$)/.test(line));
-  return line && inOneLine(line.replace(/ \{$/, "").replace(/^(Uncaught )?\w*((Error|Exception)\b( \[\w+\])?| \[\w+\]): /, ""));
+  // An error without a trace is printed in brackets. Which ones have none depends on Node's version.
+  return line && inOneLine(line.replace(/ \{$/, "").replace(/^\[(\w*(Error|Exception)\b.*)\]$/, "$1").replace(/^(Uncaught )?\w*((Error|Exception)\b( \[\w+\])?| \[\w+\]): /, ""));
 }
