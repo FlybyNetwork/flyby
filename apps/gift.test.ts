@@ -111,7 +111,7 @@ const ways = {
     await pass(150, async (second) => {
       if (second === 15 && dialog()) await press("Close");
       if (dialog() && buttonOf("Try again")) await press("Try again");
-      if (second > 15 && second < 100) void signIn.money().catch(none);
+      if (second > 15 && second < 100) void signIn.moneyAgain().catch(none);
     });
   },
 };
@@ -145,7 +145,7 @@ test("one that never comes is said to be late, and nothing asks again but a new 
   const { signIn, sign } = await open(it.flyby);
   await pass(110, () => tell("pointermove"));
   // Pressed before it was late, so it is not meant for that.
-  const early = assert.rejects(signIn.money(), Told);
+  const early = assert.rejects(signIn.moneyAgain(), Told);
   await pass(60, () => tell("pointermove"));
   await early;
   assert.deepEqual([it.gave, sign()], [1, "Not here yet"]);
@@ -154,7 +154,9 @@ test("one that never comes is said to be late, and nothing asks again but a new 
   await pass(20, () => tell("pointermove"));
   assert.deepEqual([it.gave, beside()], [1, "Not here yet"]);
   Object.assign(it, { answers: "yes", after: 1 });
-  const pressed = next.money();
+  await assert.rejects(next.money(), Told);
+  assert.equal(it.gave, 1, "nor a page that asks unpressed");
+  const pressed = next.moneyAgain();
   await pass(3);
   await pressed;
   assert.deepEqual([it.gave, it.asked.deposits.length, it.balance(), beside()], [2, 0, 100n, ""]);
@@ -194,10 +196,10 @@ test("known limit: a gift that comes after it was asked for once more makes two"
   const it = slowSession("lost", 140);
   await signedIn();
   const { signIn } = await open(it.flyby);
-  void signIn.money().catch(none);
+  void signIn.moneyAgain().catch(none);
   await pass(125);
   it.after = 30;
-  void signIn.money().catch(none);
+  void signIn.moneyAgain().catch(none);
   await pass(60);
   assert.deepEqual([it.gave, it.asked.deposits.length, it.balance()], [2, 0, 200n]);
 });
@@ -208,7 +210,7 @@ test("a clock that was set back does not keep anyone waiting for longer", async 
   const { signIn, me } = await open(it.flyby);
   localStorage.setItem(`app-xlm-coming-hub-1-${toBase58(me.address)}`, String(Date.now() + 3_600_000));
   await assert.rejects(me.start(none, none), Told);
-  const pressed = signIn.money();
+  const pressed = signIn.moneyAgain();
   await pass(3);
   await pressed;
   assert.deepEqual([it.gave, it.balance()], [1, 100n]);
@@ -227,7 +229,7 @@ test("who has less than an app needs gets more once they ask, and others keep wh
   const start = player().start(none, none).then(() => { isDone = true; });
   await pass(2);
   // Looking at what is there does not forget that more is on its way.
-  assert.equal(await player().arrival({} as HTMLElement).isHere(), true);
+  assert.equal(await player().arrival({} as HTMLElement).isHere(), false);
   assert.ok(localStorage.getItem(`dear-xlm-coming-hub-1-${toBase58(me.address)}`));
   const next = player().start(none, none);
   await pass(1);
@@ -239,4 +241,33 @@ test("who has less than an app needs gets more once they ask, and others keep wh
   it.balances[coin] = 3n * TOKEN;
   await player().start(none, none);
   assert.deepEqual([it.asked.deposits.length, it.balance()], [1, 103n], "also from Stellar");
+});
+
+test("money that came while nobody looked leaves nothing behind that holds up the next", async () => {
+  const it = slowSession("lost", 5);
+  await signedIn();
+  const { me } = await open(it.flyby);
+  // They had some before, so a later visit takes nothing for the first.
+  localStorage.setItem(`app-given-hub-1-${toBase58(me.address)}`, "yes");
+  const start = me.start(none, none);
+  await pass(1);
+  const mark = `app-xlm-coming-hub-1-${toBase58(me.address)}`;
+  assert.ok(localStorage.getItem(mark));
+  it.balances[toBase58(address(8))] = 100n * TOKEN;
+  const { me: later } = await open(it.flyby);
+  assert.equal(await later.balance(), 100n * TOKEN);
+  assert.equal(localStorage.getItem(mark), null);
+  await pass(5);
+  await start;
+});
+
+test("what is said while it takes longer reads as the countdown does, without a full stop", async () => {
+  const it = slowSession("yes", 15);
+  await signedIn();
+  const { signIn } = await open(it.flyby);
+  const said: string[] = [];
+  const money = signIn.money((text) => said.push(text));
+  await pass(18);
+  await money;
+  assert.deepEqual(said, ["Your test XLM takes longer than usual, up to two minutes"]);
 });

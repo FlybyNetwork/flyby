@@ -245,7 +245,7 @@ async function start() {
   await again();
   if (!ready) {
     say("Getting your test money");
-    await signIn.money(say);
+    await signIn.moneyAgain(say);
     await again();
   }
   if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);

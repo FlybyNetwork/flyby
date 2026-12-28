@@ -255,7 +255,7 @@ on("open", "", async () => {
   const who = await signIn.need();
   if (!ready) {
     say("Getting your test money");
-    await signIn.money(say);
+    await signIn.moneyAgain(say);
     await again();
   }
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less, or cash out: your next budget then starts with ${START} again.`);

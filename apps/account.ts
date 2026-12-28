@@ -50,7 +50,7 @@ export interface AccountOptions {
   name: string;
   /** XLM a player starts with, in its smallest unit. */
   start: bigint;
-  /** With less XLM than this, `start` brings more. 1 XLM unless said otherwise. */
+  /** With less XLM than this a player has nothing to play with, and `start` brings more. 1 XLM unless said otherwise. */
   least?: bigint;
   /** Tokens the app takes from the player. */
   spends: ContractAddress[];
@@ -128,9 +128,12 @@ export class Account {
   }
 
   async balance() {
+    const asked = localStorage.getItem(this.coming);
     const now = await this.flyby.balance(this.coin, this.address, this.since);
     // The deposit is here, so the next one is a new one, whichever account it is from.
-    if (now >= TOKEN) {
+    if (now >= this.least) {
+      // So is the gift, if it was asked for before this was read.
+      if (asked && asked === localStorage.getItem(this.coming)) localStorage.removeItem(this.coming);
       // Another account that signed in here may have one of its own on the way.
       const from = owner() && [owner(), this.stellar.publicKey()];
       for (const key of Object.keys(localStorage)) {
@@ -174,9 +177,7 @@ export class Account {
   }
 
   /** They have test money now, or had it. No more comes unasked. */
-  protected had(balance = 0n) {
-    // Less than that is from before, so what was asked for is still to come.
-    if (balance >= this.least) localStorage.removeItem(this.coming);
+  protected had() {
     localStorage.setItem(this.given, "yes");
   }
 
@@ -194,9 +195,8 @@ export class Account {
       text: (amount) => `${xlm(BigInt(amount) * TOKEN)} XLM`,
       isHere: async () => {
         if (localStorage.getItem(this.given)) return true;
-        const balance = await this.balance();
-        if (balance < TOKEN) return false;
-        this.had(balance);
+        if ((await this.balance()) < this.least) return false;
+        this.had();
         return true;
       },
       bring: async (at, say, isPressed) => {
@@ -243,16 +243,15 @@ export class Account {
         return false;
       }
     }
-    let balance = await this.balance();
-    for (let isSlow = false; balance < this.least; balance = await this.balance()) {
+    for (let isSlow = false; (await this.balance()) < this.least; ) {
       if (isLate(Date.now())) throw new Late();
       if (Date.now() - asked > SLOW_MS && !isSlow) {
         isSlow = true;
-        say("Your test XLM takes longer than usual. It can be two minutes.");
+        say("Your test XLM takes longer than usual, up to two minutes");
       }
       await new Promise((done) => setTimeout(done, isSlow ? 500 : 50));
     }
-    this.had(balance);
+    this.had();
     return true;
   }
 
@@ -276,9 +275,9 @@ export class Account {
     };
     // It can leave only to an account that is there, as that of whoever signed in, and this page's own is made on the long way.
     if (!wallet && owner() && start <= MOST_XLM && !this.kept(account).get()) {
-      const balance = await this.balance(), isHere = balance >= this.least;
+      const isHere = (await this.balance()) >= this.least;
       if (isHere) {
-        this.had(balance);
+        this.had();
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
       }
       const isGiven = isHere || (await stocked().catch(async (e) => {

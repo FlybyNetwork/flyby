@@ -290,7 +290,7 @@ function carry(round: bigint, up: boolean) {
 /** A side was pressed by somebody who may not be able to stake yet, and that gets them what they need. */
 const sit = (pressed: Pressed) => seated(signIn, pressed, () => ready, again, async () => {
   say("Getting your test money");
-  await signIn.money(say);
+  await signIn.moneyAgain(say);
   await again();
 });
 
