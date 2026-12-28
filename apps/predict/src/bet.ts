@@ -80,13 +80,14 @@ export function size(gained: bigint) {
   return much < TOKEN / 100n ? "less than 0.01" : xlm(much);
 }
 
-/** How all these bets ended, in one sentence. `named` gives a round's time, and `isAway` says that nobody looked. */
-export function outcome(bets: Ended[], named: (round: bigint) => string, isAway: boolean) {
+/** How all these bets ended, in one sentence. `named` gives the time of a bet's round, if it's known, and `isAway` says that nobody looked. */
+export function outcome(bets: Ended[], named: (bet: Ended) => string | undefined, isAway: boolean) {
   const gained = bets.reduce((sum, { staked, amount }) => sum + amount - staked, 0n);
   const how = gained > 0n ? "won" : gained < 0n ? "lost" : "";
   const sum = how && `you ${how} ${size(gained)} XLM`;
+  const at = bets.length === 1 && named(bets[0]!), on = at ? ` on ${at}` : "";
   const said = bets.length === 1
-    ? (sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`)
+    ? (sum ? `${sum}${on}` : `your bet${on} came back`)
     : `${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;
   return { gained, how, text: isAway ? `While you were away, ${said}` : said[0]!.toUpperCase() + said.slice(1) };
 }

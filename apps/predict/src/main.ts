@@ -11,7 +11,7 @@ import { Told, xlm } from "../../money.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
-import { add, amountIn, cover, type House, LEAST, NONE, ours, outcome, type Pair, promise, size, standing, together, worth } from "./bet.ts";
+import { add, amountIn, cover, type Ended, type House, LEAST, NONE, ours, outcome, type Pair, promise, size, standing, together, worth } from "./bet.ts";
 import { ago, ledgerSeconds, readKept, roundsOf, rowsOf } from "./kept.ts";
 import { Player, START } from "./player.ts";
 import * as seat from "./seat.ts";
@@ -218,6 +218,9 @@ const whenever = (round: bigint) => {
   return at.toDateString() === new Date().toDateString() ? named(round) : `${at.toLocaleDateString("en", { day: "numeric", month: "long" })}, ${named(round)}`;
 };
 
+/** Rounds of a contract that this one replaced may have had another length, so their number gives no time. */
+const timeOf = ({ app, round }: Ended) => (app === contracts.app ? whenever(round) : undefined);
+
 /** Says how bets ended, all that nobody was told of yet at once. It stays, with what follows it, until the player's next bet. */
 function tell() {
   const { news } = me;
@@ -225,7 +228,7 @@ function tell() {
   if (!news.length || document.hidden) return;
   const isAway = news.some(({ round }) => !watched.has(round));
   me.told(news);
-  const { gained, how, text } = outcome(news, whenever, isAway);
+  const { gained, how, text } = outcome(news, timeOf, isAway);
   $("ended").append(Object.assign(document.createElement("p"), { textContent: text, className: how }));
   if (isAway) return;
   play(gained > 0n ? "won" : gained < 0n ? "lost" : "back");

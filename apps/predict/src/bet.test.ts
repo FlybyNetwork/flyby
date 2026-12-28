@@ -65,11 +65,12 @@ test("the page tells how much of a side is our bot's, and how much it can still 
 
 test("bets that ended are told in one sum, whether somebody watched or not", () => {
   const ended = (round: number, staked: number, amount: number) => ({ app: "", round: BigInt(round), staked: xlm(staked), amount: xlm(amount) });
-  const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, (round) => `round ${round}`, isAway);
+  const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, ({ round }) => `round ${round}`, isAway);
   assert.deepEqual(said(true, ended(1, 20, 0)), { gained: -xlm(20), how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
   assert.deepEqual(said(false, ended(1, 20, 40)), { gained: xlm(20), how: "won", text: "You won 20 XLM on round 1" });
-  assert.equal(outcome([{ app: "", round: 1n, staked: TOKEN, amount: TOKEN + 1000n }], String, false).text, "You won less than 0.01 XLM on 1");
+  assert.equal(outcome([{ app: "", round: 1n, staked: TOKEN, amount: TOKEN + 1000n }], ({ round }) => String(round), false).text, "You won less than 0.01 XLM on 1");
   assert.deepEqual(said(false, ended(1, 20, 20)), { gained: 0n, how: "", text: "Your bet on round 1 came back" });
+  assert.deepEqual([40, 20].map((amount) => outcome([ended(1, 20, amount)], () => undefined, true).text), ["While you were away, you won 20 XLM", "While you were away, your bet came back"]);
   assert.equal(said(true, ended(1, 20, 40), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM");
   assert.equal(said(false, ended(1, 5, 10), ended(2, 5, 0)).text, "2 rounds with your bets ended. In all, you got back what you bet");
 });

@@ -57,6 +57,8 @@ impl Game {
         ] {
             env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
         }
+        // Not by the real clock, as a busy machine is slow.
+        env.set_block_time_step(Some(TimeSpan::new(1_000_000)));
         env.setup_grant_storage_tokens(&who("predict"), tokens);
         let mut g = Game { env, start: 0 };
         g.run("operator", || {

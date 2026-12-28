@@ -44,9 +44,9 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **Stellar** keeps what the operator signs, and doesn't check it. No player or bet is in that record, and no other contract uses it yet.
 - **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
-- **Storage.** The result of a round with bets stays on the session for good and takes 0.00125 storage tokens. A new market
-  has 210 of them on its operator's own computer, which last for about 23 days with bets in every round. Then new bets fail until it gets
-  more, but rounds still end and pay. Each start of `deploy.ts` adds 200 if there are fewer than 400.
+- **Storage.** The result of a round with bets stays on the session for good and takes 0.00125 storage tokens, about 1.25 KB of the
+  engine's memory. With bets in every round that's 9 MB a day. `npm start` adds tokens every 20 minutes while there are fewer than 400. If
+  nothing does, the 210 of a new market last for about 23 days. Then new bets fail, but rounds still end and pay.
 - **Commits.** A round with bets is one commit, so up to five a minute. The operator pays for them, 0.00065 XLM for one on testnet on 27
   December 2026, with a smaller record.
 - **Bets can't be changed.** Nobody can sell one or take it back, and betting on the other side only evens it out.

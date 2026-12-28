@@ -126,6 +126,19 @@ test("bets that ended while nobody looked are told in one sum, also when the fir
   assert.equal(ended(), "While you were away, 3 rounds with your bets ended. In all, you lost 5 XLM");
 });
 
+test("a bet from a replaced contract is told without a time, as its rounds may have had another length", async () => {
+  const { at, again, ended } = await visit({}), before = toBase58(address(9));
+  // Rounds took 30 seconds there, and this one ran two minutes ago. Counted in rounds of 12, that would be in 1992.
+  const round = BigInt(Math.floor(Date.now() / 30_000) - 4);
+  for (const [paid, says] of [[10, "While you were away, you won 5 XLM"], [0, "While you were away, you lost 5 XLM"]] as const) {
+    at.rounds[String(round - open)] = paid;
+    localStorage.setItem(`predict-rounds-${before}-${toBase58(address(2))}`, JSON.stringify([String(round)]));
+    localStorage.removeItem(`predict-ended-${toBase58(address(2))}`);
+    await again();
+    assert.equal(ended().split("\n").at(-1), says);
+  }
+});
+
 test("one that ended while they watched and one from before are one message, and nothing is told twice", async () => {
   const { at, again, ended } = await visit({ "-1": "runs" });
   await again();
