@@ -178,7 +178,7 @@ async function witnessed(path: string, upTo: number) {
   let done: Compared | undefined;
   const dir = join(root, "witness");
   const lines: string[] = [];
-  const why = await witness({ session: shown + path, dir, port: 9670, stellar: net, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) }, new AbortController().signal)
+  const why = await witness({ session: shown + path, dir, port: 9678, stellar: net, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) }, new AbortController().signal)
     .then(() => undefined, (e) => e);
   rmSync(dir, { recursive: true, force: true });
   return { ...verdict(done, why), done, lines };

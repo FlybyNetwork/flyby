@@ -22,7 +22,7 @@ import {
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
-import { askAll, type Block } from "./journal.ts";
+import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
@@ -265,7 +265,7 @@ export async function startMember(options: MemberOptions) {
       seen.add(upTo, { bundles: [], exits: [] });
     };
 
-    const after = (at: number) => {
+    const after = (at: number, restMs = 0) => {
       const ask = (from: number, call = 0) => patiently(async () => {
         const query = `?from=${from}&call=${call}`;
         return within(signal, 20_000, async (signal) => {
@@ -274,7 +274,7 @@ export async function startMember(options: MemberOptions) {
           return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
         });
       });
-      const blocks = patiently(async () => whole(await ask(at + 1), ask));
+      const blocks = sleep(restMs, undefined, { signal }).then(() => patiently(async () => whole(await ask(at + 1), ask)));
       // It is waited for later, and we may stop before.
       blocks.catch(() => {});
       return blocks;
@@ -289,9 +289,10 @@ export async function startMember(options: MemberOptions) {
     if (height > 1) at = { block: height, time: (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
+      // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
+      const isBehind = blocks.length >= (options.isWitness ? MOST_BLOCKS : 1);
+      coming = after(blocks.at(-1)?.height ?? height, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
       if (blocks.length) {
-        // The next ones are on their way while these run.
-        coming = after(blocks.at(-1)!.height);
         checkOrder(blocks, height, at?.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
@@ -304,9 +305,6 @@ export async function startMember(options: MemberOptions) {
           await take();
           at = { block: height, time: millis(some.at(-1)!.time) };
         }
-      } else {
-        await sleep(options.isWitness ? WITNESS_LOOK_MS : LOOK_MS, undefined, { signal });
-        coming = after(height);
       }
     }
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -8,13 +8,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { StrKey } from "@stellar/stellar-sdk";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { HttpTransport } from "@thruputchain/client/transport";
-import { connect, gas, openWallet } from "@flyby/sdk";
+import { connect, gas, NETWORKS, openHub, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
-import { runAgain, whole } from "../src/member.ts";
+import { runAgain, startMember, whole } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
+import { type Compared, ENDS, verdict } from "../src/verdict.ts";
+import { OnStellar, witness } from "../src/witness.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
 async function engines(t: TestContext) {
@@ -174,4 +177,99 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   assert.deepEqual(read.map((b) => b.calls.length), calls);
   assert(answers.length > 1, "all of it fit one answer");
   await runAgain(await connect(second.url), second.url, read);
+});
+
+/** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */
+async function address(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-address-"));
+  const [account, NONE] = [toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519), "1".repeat(32)];
+  const chains = await Promise.all([9670, 9672].map(async (port) => {
+    mkdirSync(join(root, `${port}`));
+    const engine = await startNode({ dir: join(root, `${port}`), operator: account, port });
+    const journal = new Journal(join(root, `${port}.db`), engine.url);
+    const make = async (from: number, count: number, everyMs: number) => {
+      for (const { error } of await askAll(engine.url, Array.from({ length: count }, (_, i) =>
+        ["dev_produceBlock", { blockTimepoint: String(BigInt(from + i * everyMs) * 1_000_000n) }] as [string, object]))) assert.equal(error, undefined);
+    };
+    return { engine, journal, make };
+  }));
+  const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const is = { shown: 0, asked: 0, given: 0, lagMs: 0 };
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url!, "http://session");
+    if (url.pathname === "/status") return void response.end(JSON.stringify({ hub, operator: 1 + is.shown, block: 5000 }));
+    const blocks = await chains[is.shown]!.journal.blocks(Number(url.searchParams.get("from")), 100);
+    is.asked++;
+    is.given += blocks.length;
+    await sleep(is.lagMs);
+    response.end(JSON.stringify(blocks));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    for (const { journal, engine } of chains) {
+      await journal.close();
+      await engine.stop();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const dir = join(root, "witness");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ hub, operator: 1, account, port: NONE, tasks: NONE, random: NONE, keys: NONE, tokens: [], signer: hub, code: {} }));
+  const session = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  return { chains, hub, is, options: { session, dir, port: 9676, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" } } };
+}
+
+test("a witness doesn't hold against a session what another one at its address leaves out", { timeout: 120_000 }, async (t) => {
+  const { chains: [first, second], hub, is, options } = await address(t);
+  const began = Date.now() - 24 * 3_600_000;
+  await first!.make(began, 300, 100);
+  await second!.make(Date.now() - 60_000, 400, 100);
+  const { options: named, spec } = openHub(NETWORKS.testnet, hub);
+  // The first one paid out after its block 300, in a block that the witness never got.
+  const events = [["OperatorRegistered", began - 60_000], ["CashedOut", began + 600_000]] as const;
+  const landed = new OnStellar({ options: named, spec, parseEvent: (_: unknown, name: string) => ({ name, data: { token: hub, player: Buffer.alloc(32, 9), to: hub, total: 5n, amount: 5n } }) } as never, 1, {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async ({ cursor }: { cursor?: string }) => ({
+      events: cursor ? [] : events.map(([value, at]) => ({ txHash: "honest", ledgerClosedAt: new Date(at).toISOString(), topic: [], value })),
+      cursor: `${(100n << 32n) - 1n}-4294967295`, latestLedger: 99, latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)),
+    }),
+  } as never);
+  let done: Compared | undefined;
+  const ending = witness({ ...options, upTo: 4000, say: () => {}, onCompared: (now) => {
+    done = now;
+    if (now.block > 290) is.shown = 1;
+  } }, new AbortController().signal, startMember, landed).then(() => verdict(done), (e) => verdict(done, e));
+  const { code, text } = await ending;
+  assert.equal(code, ENDS.unchecked, text);
+  assert.match(text, /Another session answers at .* operator 2 /);
+});
+
+test("a witness asks a session in use for its blocks about once a second, and a member at once", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  let made = 150;
+  await first!.make(Date.now() - 60_000, made, 1);
+  // A block or more is there at each answer.
+  is.lagMs = 200;
+  let isOver = false;
+  const goesOn = (async () => {
+    for (; !isOver; made++) {
+      await first!.make(Date.now(), 1, 0);
+      await sleep(100);
+    }
+  })();
+  for (const isWitness of [true, false]) {
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness, report: () => {}, onExit: (why) => assert.fail(why) });
+    for (const since = Date.now(); (member.at?.block ?? 0) < made - 20; await sleep(50)) assert(Date.now() - since < 30_000, "it doesn't catch up");
+    [is.asked, is.given] = [0, 0];
+    const { block } = member.at!;
+    await sleep(5000);
+    const { asked, given } = is;
+    await member.stop();
+    assert(member.at!.block > block && given > asked, `${asked} times for ${given} blocks`);
+    assert(isWitness ? asked <= 7 : asked > 15, `${asked} times`);
+  }
+  isOver = true;
+  await goesOn;
 });

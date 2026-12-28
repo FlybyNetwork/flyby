@@ -10,7 +10,7 @@ import { text } from "node:stream/consumers";
 import timers, { setTimeout as sleep } from "node:timers/promises";
 import { Account, Address, Contract, Keypair, nativeToScVal, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
-import type { Claim } from "../src/council.ts";
+import { type Claim, MOST_BODY } from "../src/council.ts";
 import { Seen, type startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
@@ -337,7 +337,7 @@ type Shape = { isStarting?: boolean; missing?: bigint; at?: { block: number; tim
 /** Runs it with a member that is as `is`, which may change, and gives the verdict. */
 async function run(t: TestContext, is: Shape, { engine, stellar = shows([]) as object, seen = engineSaid(t, []).seen, upTo, stop = new AbortController(), block }:
   { engine?: string; stellar?: object; seen?: Seen; upTo?: number; stop?: AbortController; block?: number } = {}) {
-  const { url } = await session(t, { block, engine });
+  const { url, status } = await session(t, { block, engine });
   const lines: string[] = [];
   let done: Compared | undefined;
   let stops = 0;
@@ -353,7 +353,7 @@ async function run(t: TestContext, is: Shape, { engine, stellar = shows([]) as o
   const ending = witness({ session: url, dir: "none", port: 1, stellar: NETWORKS.testnet, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) },
     stop.signal, start as never, reader(stellar)).then(() => verdict(done), (e) => verdict(done, e));
   await Promise.race([begins, ending]);
-  return { ending, lines, report: (event: object) => tell.report(event), exit: (why: string) => tell.onExit(why), stops: () => stops, compared: () => done };
+  return { ending, lines, status, report: (event: object) => tell.report(event), exit: (why: string) => tell.onExit(why), stops: () => stops, compared: () => done };
 }
 const until = async (what: () => unknown) => {
   for (let i = 0; !what(); i++) {
@@ -551,6 +551,40 @@ test("a Stellar server that can't show all of it ends it before the engine start
   const never = assert.rejects(reader(stellar).begin(new AbortController().signal, () => {}), isTrouble(/nothing for 5 minutes: no route/));
   await time.pass(6 * MINUTE);
   await never;
+});
+
+test("it ends without an answer if another session answers at the address by then", async (t) => {
+  const at = { block: 3000, time: FROM + 5 * MINUTE };
+  const why = "Block 7 comes out differently";
+  for (const [change, code, text] of [
+    [{}, ENDS.differs, /Block 7/],
+    [{ hub: contract(9) }, ENDS.unchecked, /Another session answers at .*, or this one's engine was changed/],
+    [{ operator: 2 }, ENDS.unchecked, /Another session answers at .* operator 2 /],
+    [{ engine: "0.50.0" }, ENDS.unchecked, /Another session answers at .* engine 0\.50\.0/],
+    // It can't be read any more.
+    [{ block: "x".repeat(MOST_BODY + 1) }, ENDS.unchecked, /didn't say whether it's still the same one .*Block 7/],
+  ] as const) {
+    const { ending, report, status } = await run(t, {}, { engine: THRUPUT });
+    Object.assign(status, change);
+    report({ kind: "disagrees", why });
+    const is = await ending;
+    assert.equal(is.code, code, is.text);
+    assert.match(is.text, text);
+  }
+  // And when all was right up to then.
+  const is: Shape = { at };
+  const right = await run(t, is, { upTo: 4000 });
+  right.status.operator = 2;
+  is.at = { block: 4500, time: at.time + 2 * MINUTE };
+  assert.equal((await right.ending).code, ENDS.unchecked);
+  // One that goes on finds out within a minute or so.
+  const time = stopTime(t);
+  const goesOn = await run(t, { at });
+  goesOn.status.operator = 2;
+  let end: ReturnType<typeof verdict> | undefined;
+  void goesOn.ending.then((is) => (end = is));
+  for (let i = 0; i < 200 && !end; i++) await time.pass(1000);
+  assert.match(end!.text, /^COULDN'T CHECK: Another session answers/);
 });
 
 const MAIN = join(import.meta.dirname, "../src/witness-main.ts");

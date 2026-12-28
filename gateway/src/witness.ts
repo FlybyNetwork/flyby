@@ -54,6 +54,9 @@ function awake() {
 /** Stellar's server did not answer, or not with all of it. Asking again may help. */
 class Busy extends Error {}
 
+/** Another session answers at the address, so what is open or differs says nothing about the first. */
+class Replaced extends Error {}
+
 /** What a transaction committed, as its events do not say which state it was. */
 export function commitIn(tx: Transaction, hub: string, operator: number): Claim {
   const func = (tx.operations[0] as Operation.InvokeHostFunction).func;
@@ -323,8 +326,14 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
     return said(answer, most);
   };
-  const look = async () => await get("status", MOST_BODY) as Status;
-  const { block, hub, operator, engine } = await look();
+  const status = async () => await get("status", MOST_BODY) as Status;
+  const { block, hub, operator, engine } = await status();
+  /** The newest block, if it's still the same session. */
+  const look = async () => {
+    const now = await status();
+    if (now.hub === hub && now.operator === operator && now.engine === engine) return now.block;
+    throw new Replaced(`Another session answers at ${session} now, or this one's engine was changed: it has hub ${now.hub}, operator ${now.operator} and engine ${now.engine ?? "not named"}`);
+  };
   if (engine && engine !== THRUPUT) throw new Error(`The session runs engine ${engine}, and this is a witness with ${THRUPUT}. Take the version of Flyby that the session runs`);
   if (upTo !== undefined && !(Number.isInteger(upTo) && upTo >= 2 && upTo < block)) throw new Error(`The session is at block ${number(block)}, so name one from 2 to ${number(block - 1)}`);
   say(`Running every block of ${session} again${upTo ? ` up to ${number(upTo)}` : ""}. It is at ${number(block)}`);
@@ -345,7 +354,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         ended ??= doubt === "garbled" ? new Error(`${why}. Try once more, with an empty folder and over another line`)
           : doubt === "code" ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
           : doubt === "engine" && !engine ? new Error(`${why}. This is by engine ${THRUPUT}, and the session doesn't say which one it runs`)
-          : new Differs(`${why}${doubt === "engine" ? `. This is by engine ${THRUPUT}, as the session runs now. If it was updated while it ran, that looks the same` : ""}`);
+          : new Differs(`${why}${doubt === "engine" ? `. This is by engine ${THRUPUT}, which the session ran when this check began. If it was updated before that, it looks the same` : ""}`);
       }
     },
     onExit: (why) => void (ended ??= new Error(why)),
@@ -431,7 +440,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
       }
       if (now - lookedAt > SAY_MS) {
         lookedAt = now;
-        void look().then((s) => ([passed, tip] = [tip, s.block]), () => {});
+        void look().then((block) => ([passed, tip] = [tip, block]), (e) => void (e instanceof Replaced && (ended ??= e)));
       }
       if (rest) await timers.setTimeout(rest, undefined, { signal: stop }).catch(() => {});
     }
@@ -441,6 +450,14 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     if (ended) throw ended;
     if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here${missing() && `. ${missing()}`}`);
     if (stop.aborted && (missing() || busy)) throw new Error(`It was stopped while it waited: ${missing() || busy}`);
+    if (!stop.aborted) await look().catch((e) => {
+      if (e instanceof Replaced) throw e;
+    });
+  } catch (e) {
+    const doubt = await look().then(() => undefined, (e: unknown) => e);
+    if (doubt instanceof Replaced) throw doubt;
+    if (e instanceof Differs && doubt) throw new Error(`The session didn't say whether it's still the same one (${words(doubt)}), and only then this would be proven: ${e.message}`);
+    throw e;
   } finally {
     await end();
   }
