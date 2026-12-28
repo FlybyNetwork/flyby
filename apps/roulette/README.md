@@ -18,7 +18,8 @@ confirmed at once, and everyone sees the others' chips as they land.
   sets aside the most that the bank could lose on one number, so what it holds always covers what it owes: the test
   `the_table_always_holds_what_it_owes` checks that after every step.
 - `stellar/` lends the table to the session and gives back what Stellar has of it with `last()`: the latest 20 numbers, how many
-  balls landed, what was bet on the last one and paid for it, and a hash of its request and proof.
+  balls landed, what was bet on the last one and paid for it, a hash of its request and proof, the bank, and what players had won
+  and not collected. The amounts are the operator's word: nothing on Stellar checks them.
 
 ## Check a number
 

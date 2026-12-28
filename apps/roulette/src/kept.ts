@@ -19,6 +19,9 @@ export interface Kept {
   spins: bigint;
   staked: bigint;
   paid: bigint;
+  /** What the bank had after that ball, and what players had won and not collected. */
+  bank: bigint;
+  owed: bigint;
   /** The newest commit of the table, if there was one lately. */
   commit?: Commit;
 }
@@ -31,7 +34,7 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
   const commit = await newestCommit(status, home, ledger, server).catch((e) => void console.warn("Could not find the commit:", e));
   return {
     ledger, numbers: last ? [...last.numbers] : [], round: last ? Number(last.round) : undefined, digest: last ? toHex(new Uint8Array(last.digest)) : undefined,
-    spins: last?.spins ?? 0n, staked: last?.staked ?? 0n, paid: last?.paid ?? 0n, commit,
+    spins: last?.spins ?? 0n, staked: last?.staked ?? 0n, paid: last?.paid ?? 0n, bank: last?.bank ?? 0n, owed: last?.owed ?? 0n, commit,
   };
 }
 

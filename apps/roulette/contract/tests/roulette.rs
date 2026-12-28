@@ -264,7 +264,28 @@ impl Table {
     /// Once everybody has collected, the contract holds the bank and nothing else.
     fn assert_settled(&self) {
         assert_eq!(self.held("roulette"), self.bank());
+        assert_eq!(self.owed(), 0);
     }
+
+    /// In the smallest unit.
+    fn owed(&self) -> i128 {
+        self.run("operator", || game().owed()).assert_return_as()
+    }
+
+    /// Has what Stellar gets of the bank and of what players are owed fit what the contract holds, beside the bets of the rounds
+    /// that are not over.
+    fn assert_counts(&self, state: &[u8], in_play: i128) -> (i128, i128) {
+        let (bank, owed) = amounts(state);
+        assert_eq!(self.owed(), owed);
+        assert_eq!(self.held("roulette"), bank + owed + in_play);
+        (bank, owed)
+    }
+}
+
+/// The bank and what players are owed, as the state on Stellar has them.
+fn amounts(state: &[u8]) -> (i128, i128) {
+    let amount = |at: usize| i128::from_be_bytes(state[at..at + 16].try_into().unwrap());
+    (amount(80 + KEPT), amount(96 + KEPT))
 }
 
 fn fails(result: TransactResult, with: RouletteError) {
@@ -581,11 +602,14 @@ fn plays_at_random(seed: u64, bank: i128) {
             .wrapping_add(1442695040888963407);
         (state >> 33) % below
     };
+    // What they leave uncollected, from round to round.
+    let mut left = 0;
     for n in 0..ROUNDS {
         let round = t.first + n;
         t.at(n * ROUND_MS + 50);
         let bank = t.bank();
-        assert_eq!(t.held("roulette"), bank, "round {n}");
+        assert_eq!(t.held("roulette"), bank + left, "round {n}");
+        assert_eq!(t.owed(), left, "round {n}");
         for step in 0..7 {
             for name in PLAYERS {
                 if step == 6 {
@@ -634,7 +658,8 @@ fn plays_at_random(seed: u64, bank: i128) {
             let pots = t.pots(round);
             let staked: i128 = pots.iter().sum();
             let aside = bank - t.bank();
-            assert_eq!(t.held("roulette"), t.bank() + aside + staked);
+            assert_eq!(t.held("roulette"), t.bank() + aside + staked + left);
+            assert_eq!(t.owed(), left);
             let own = PLAYERS.map(|name| t.bets_of(name, round));
             for (spot, pot) in pots.iter().enumerate() {
                 assert_eq!(*pot, own.iter().map(|bets| bets[spot]).sum::<i128>());
@@ -660,6 +685,8 @@ fn plays_at_random(seed: u64, bank: i128) {
             t.run("bob", move || game().void(round)).assert_success();
             t.env.advance_block();
             assert_eq!(t.bank(), bank);
+            let staked: i128 = laid.pots.iter().sum();
+            assert_eq!(t.owed(), left + staked);
         } else {
             let (proof, number) = t.draw(round);
             t.at(n * ROUND_MS + BETS_MS + 60);
@@ -673,12 +700,28 @@ fn plays_at_random(seed: u64, bank: i128) {
                     .number,
                 number
             );
+            let due = to_pay(&laid.pots, number);
+            assert_eq!(
+                t.assert_counts(&sent(&landed), 0),
+                (t.bank(), left + due),
+                "round {n}"
+            );
         }
+        let last = n == ROUNDS - 1;
         for name in PLAYERS {
-            t.run(name, move || game().collect(round, &(0..SPOTS).collect()));
+            // One of them stays away for some rounds, and all come in the end.
+            for round in t.first..=round {
+                if last || (round == t.first + n && name != PLAYERS[n as usize % 3]) {
+                    t.run(name, move || game().collect(round, &(0..SPOTS).collect()));
+                }
+            }
         }
         t.env.advance_block();
-        t.assert_settled();
+        left = t.held("roulette") - t.bank();
+        assert_eq!(t.owed(), left);
+        if last {
+            t.assert_settled();
+        }
         assert_eq!(t.laid(round), laid);
     }
 }
@@ -1138,7 +1181,7 @@ fn stellar_gets_the_latest_numbers() {
     let landed = t.land(proof);
     let commits = landed.filter_events::<CommitEvent>(&who("port"));
     let state = commits[0].payload().state.as_slice().to_vec();
-    assert_eq!(state.len(), 48 + KEPT + 32);
+    assert_eq!(state.len(), 48 + KEPT + 32 + 32);
     assert_eq!(state[..8], 1u64.to_be_bytes());
     assert_eq!(state[8..16], t.first.to_be_bytes());
     assert_eq!(state[16..32], (10 * ONE).to_be_bytes());
@@ -1160,7 +1203,64 @@ fn stellar_gets_the_latest_numbers() {
             *sha256(&whole)
         })
         .assert_return_as();
-    assert_eq!(state[48 + KEPT..], digest);
+    assert_eq!(state[48 + KEPT..80 + KEPT], digest);
+    assert_eq!(amounts(&state), ((BANK - 350) * ONE, 360 * ONE));
+}
+
+#[test]
+fn stellar_gets_the_bank_and_what_is_owed_whatever_goes_on() {
+    let t = Table::new();
+    let (first, next) = (t.first, t.first + 1);
+    // Of the first round one bet is taken back, and its ball stays away.
+    t.bet("alice", 17, 10);
+    t.bet("bob", BLACK, 100);
+    t.take_back("bob", BLACK, 40 * ONE).assert_success();
+    let one = t.close();
+    // Before the next one lands, somebody plays a third.
+    t.at(ROUND_MS + 1);
+    let (two, number) = t.draw(next);
+    t.try_bet("bob", next, number, 50 * ONE).assert_success();
+    t.env.advance_block();
+    let won = 50 * 36 * ONE;
+    t.at(2 * ROUND_MS + 1);
+    t.run("bob", move || game().spin(next)).assert_success();
+    t.env.advance_block();
+    t.try_bet("bank", next + 1, 0, ONE).assert_success();
+    t.env.advance_block();
+    // The bank is all there, though it has set much of it aside.
+    let state = sent(&t.land_in(next, two));
+    let bank = (BANK + 50) * ONE - won;
+    assert_eq!(t.assert_counts(&state, 71 * ONE), (bank, won));
+    assert!(t.bank() < bank);
+    // The stuck ball lands in the block in which what the other one paid is collected. Both calls see what was before the block, so
+    // the amounts are those of a ball that came first.
+    t.run("bob", move || game().collect(next, &vec![number]))
+        .assert_success();
+    let state = sent(&t.land_in(first, one));
+    let bank = bank + 70 * ONE - 480 * ONE;
+    assert_eq!(amounts(&state), (bank, won + 480 * ONE));
+    assert_eq!(t.owed(), 480 * ONE);
+    t.collect("alice", &[17]).assert_success();
+    // The third round ends without a bet, and nothing is set aside any more.
+    t.run("bank", move || game().take_back(next + 1, 0, ONE))
+        .assert_success();
+    t.at(2 * ROUND_MS + BETS_MS + 1);
+    t.run("bob", move || game().spin(next + 1)).assert_success();
+    t.env.advance_block();
+    assert_eq!(t.bank(), bank);
+    // It goes home with what is owed by then.
+    let release = || FlybyAppClient::new(&who("roulette")).flyby_release(ID);
+    let home = t.run("operator", release);
+    t.env.advance_block();
+    let state = sent(&home);
+    assert_eq!(t.assert_counts(&state, 0), (bank, 120 * ONE));
+}
+
+#[test]
+fn a_table_that_nobody_played_goes_home_as_it_came() {
+    let t = Table::new();
+    let release = || FlybyAppClient::new(&who("roulette")).flyby_release(ID);
+    assert!(sent(&t.run("operator", release)).is_empty());
 }
 
 /// The state that a landing sent to Stellar.

@@ -12,9 +12,10 @@ const commit = (ledger: number, txHash: string) => ({ ledger, txHash, ledgerClos
 
 test("it tells the numbers with the ledger they were seen in, and the newest commit of this table alone", async () => {
   const getEvents = mock.fn(async (_: unknown) => ({ events: [commit(990, "aa"), commit(996, "bb")] }));
-  const kept = await readKept(flyby, HOME, table({ numbers: [17, 0], round: 9n, digest: new Uint8Array(32).fill(171) }), { getEvents } as unknown as rpc.Server);
+  const kept = await readKept(flyby, HOME, table({ numbers: [17, 0], round: 9n, digest: new Uint8Array(32).fill(171), spins: 2n, staked: 3n, paid: 4n, bank: 5n, owed: 6n }), { getEvents } as unknown as rpc.Server);
   assert.deepEqual([kept.ledger, kept.numbers, kept.round, kept.commit?.tx, kept.commit?.ledger], [1000, [17, 0], 9, "bb", 996]);
   assert.equal(kept.digest, "ab".repeat(32));
+  assert.deepEqual([kept.spins, kept.staked, kept.paid, kept.bank, kept.owed], [2n, 3n, 4n, 5n, 6n]);
   const { filters, startLedger } = getEvents.mock.calls[0]!.arguments[0] as { filters: { contractIds: string[]; topics: string[][] }[]; startLedger: number };
   assert.equal(startLedger, 820);
   assert.deepEqual(filters[0]!.contractIds, [contract(3)]);
