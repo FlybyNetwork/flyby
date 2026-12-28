@@ -88,8 +88,7 @@ function session(t: TestContext) {
     const lot = sales.get(auction)!;
     if (name === "openAll" && BigInt(Date.now() + back + ahead) * 1_000_000n >= lot.closes) throw new Error("WrongTime");
     const each = bids.map(({ bidder, amount }) => `${bidder[0]}:${amount / TOKEN}`);
-    // They are read side by side, so only what goes back has its place.
-    calls.push([name, auction, ...(bids.every(({ amount }) => amount) ? each.toSorted() : each)].join(" "));
+    calls.push([name, auction, ...each].join(" "));
     if (name === "open" && !lot.sealed.has(String(one.bidder))) throw new Error("NoBid");
     for (const { bidder } of bids) lot.sealed.delete(String(bidder));
     if (name === "settle" || !lot.sealed.size) lot.over = true;
@@ -154,6 +153,22 @@ test("all bids open at the end and not before, in one call, however many pages t
   to(10_002);
   await twice(act);
   assert.deepEqual(calls, ["openAll 4 21:5 22:9 23:2 24:7 25:3"]);
+});
+
+test("bids are opened in the order they came, also if one is read late", async (t) => {
+  const { start, bid, calls, to, now } = session(t);
+  const { act } = await start();
+  for (const bidder of [23, 21, 22]) await bid(bidder, 10);
+  await twice(act);
+  let asked = 0;
+  now.onBid = () => {
+    if (!asked++) throw new Error("No answer");
+  };
+  to(10_050);
+  await act();
+  to(10_200);
+  await act();
+  assert.deepEqual(calls, ["openAll 4 23:10 21:10 22:10"]);
 });
 
 test("a full lot is opened in two calls, what goes back first, and the gateway is not asked too much at once", async (t) => {
@@ -229,6 +244,45 @@ test("a page has its moment to open a bid also if the session was away at the en
   assert.deepEqual(calls, ["openAll 4 22:0"]);
 });
 
+for (const [when, back, tick, opens] of [
+  ["before the timer has run", 16_000, Infinity, 17_500],
+  ["with the timer a moment behind", 16_000, 16_200, 17_500],
+  ["with the timer seconds behind", 16_000, 20_000, 17_500],
+  ["with less than that left", 21_000, Infinity, 22_100],
+  ["with hardly any time left", 24_000, Infinity, 24_000],
+] as const) {
+  test(`after an outage a page has its moment to open a bid, ${when}`, async (t) => {
+    const { start, bid, calls, to, sale } = session(t);
+    const { act } = await start();
+    await bid(21, 5);
+    await bid(22, 9, new Uint8Array(96));
+    await twice(act);
+    for (let ms: number = back; ms < 25_000 && !sale.over; ms += 100) {
+      to(ms);
+      if (ms === tick) sale.closes = BigInt(START + tick + 15_000) * 1_000_000n;
+      await act();
+      assert.equal(calls.length, ms < opens ? 0 : 1, `at ${ms}`);
+    }
+    assert.deepEqual(calls, ["openAll 4 22:0 21:5"]);
+  });
+}
+
+test("a page of bidders that cannot be read after an outage holds up the others for a moment", async (t) => {
+  const { start, bid, calls, to, now } = session(t);
+  const { act } = await start();
+  for (let i = 0; i < 40; i++) await bid(21 + i, 5);
+  await twice(act);
+  now.noPage = 1;
+  to(16_000);
+  await act();
+  to(17_400);
+  await act();
+  assert.equal(calls.length, 0);
+  to(17_600);
+  await act();
+  assert.equal(calls.length, 1);
+});
+
 test("many pages have longer to open their bids, as a lot opens one a block for them", async (t) => {
   const { start, bid, calls, to } = session(t);
   const { act } = await start();
@@ -244,10 +298,12 @@ test("many pages have longer to open their bids, as a lot opens one a block for 
   assert.equal(calls.length, 2);
 });
 
-for (const [when, ends, back, closes] of [
-  ["with the session there all the time", 10_000, 10_000, 25_000],
-  ["with the session away from 40 minutes before the end", 2_410_000, 2_470_000, 2_485_000],
-  ["before the contract made up for the time away", 10_000, 16_000, 25_000],
+for (const [when, ends, back, closes, tick] of [
+  ["with the session there all the time", 10_000, 10_000, 25_000, Infinity],
+  ["with the session away from 40 minutes before the end", 2_410_000, 2_470_000, 2_485_000, Infinity],
+  ["with the session back and its timer gone", 10_000, 16_000, 25_000, Infinity],
+  ["with the timer a moment behind", 10_000, 16_000, 25_000, 16_200],
+  ["with the timer seconds behind", 10_000, 16_000, 25_000, 20_000],
 ] as const) {
   test(`a page tells no bid while someone can still choose which of theirs to open, ${when}`, async (t) => {
     const { start, bid, calls, to, now, sale, client, executeAndWait } = session(t);
@@ -265,6 +321,7 @@ for (const [when, ends, back, closes] of [
     let next: bigint | undefined = 0n;
     for (let ms: number = back; ms < back + 8_000 && !sale.over; ms += 100) {
       to(ms);
+      if (ms === tick) sale.closes = BigInt(START + tick + 15_000) * 1_000_000n;
       if (next !== undefined && BigInt(START + ms) * 1_000_000n >= next) next = await page.tend(4n);
       await act();
     }
@@ -279,7 +336,7 @@ test("a bid that goes back does not wait for its page once time is short", async
   const { act } = await start();
   await bid(22, 9, new Uint8Array(96));
   await twice(act);
-  to(18_000);
+  to(22_100);
   await act();
   assert.deepEqual(calls, ["openAll 4 22:0"]);
 });

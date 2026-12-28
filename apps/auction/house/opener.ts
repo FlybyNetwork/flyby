@@ -7,7 +7,7 @@ import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
-import { BIDDERS, heldUntil, inTime, PAGES } from "../src/bidder.ts";
+import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
 const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
@@ -19,10 +19,7 @@ const OPEN_MS = 60_000;
 const RETRY_MS = 500;
 /** The session is kept awake from this long before bidding ends. */
 const SOON_MS = 5000;
-/** A page has this long to open a bid that cannot be read here, as when the key was lost. Until then all others stay sealed. It
- * counts from when the session is there, as it can be away at the end. */
-const PAGES_MS = 1500;
-/** And this much more for each such bid, as a lot opens one a block for its pages. */
+/** Pages have this much longer than `PAGES_MS` for each further bid that cannot be read here, as a lot opens one a block for them. */
 const EACH_MS = 40;
 /** A sale this long past its end has lost its timer. */
 const LATE_MS = 5000;
@@ -60,7 +57,7 @@ interface Lot {
   block: bigint;
   /** The full pages of its bidders, which stay as they are. */
   pages: ContractAddress[][];
-  /** Each bid that was read and is still sealed. */
+  /** Each bid that was read and is still sealed, in the order they came. */
   bids: Map<string, Opened>;
   /** When to look at it again, by `performance.now()`: the time of day can be set back meanwhile. */
   at: number;
@@ -157,6 +154,11 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
         failed(`bid on ${auction}`, e);
       }
     }));
+    // Of equal bids at the same time the one opened first buys, and the answers come in any order.
+    for (const bidder of all.map(String)) {
+      const bid = bids.get(bidder);
+      if (bid && bids.delete(bidder)) bids.set(bidder, bid);
+    }
     return missing;
   }
 
@@ -193,7 +195,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     // Reading many can take long.
     const then = await time();
     // After that pages open their own, so it goes on without the bids that it got no answer about, and asks for them again later.
-    const left = Number(heldUntil(sale) - then) / 1e6;
+    const left = Number(heldUntil(sale, lot.ended) - then) / 1e6;
     if (missing && left > 0) return TICK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
     const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));

@@ -72,12 +72,14 @@
   </section>
   <section id="old-auction">
     <h2>Refunds on an old auction contract</h2>
-    <p>An auction contract that has a <code>refund</code> call keeps the money of a bid that was never opened until someone calls it. This version can't read such a contract, so use the code that deployed it. Wait until its last lot is over.</p>
+    <p>These steps are only for a contract whose <code>refund</code> takes <code>auction</code> and <code>bidder</code>. To tell, look for <code>pub fn refund</code> in <code>apps/auction/contract/src/lib.rs</code> of the commit that deployed it. Such a contract keeps the money of a bid that was never opened until someone makes that call.</p>
+    <p>If <code>refund</code> takes only <code>auction</code>, the contract is older, and these steps fail. There only the bidder can ask, on the old page, and every deposit waits for that. So don't replace it before all its bidders have their money: the new page doesn't know the old contract.</p>
+    <p>This version can't read either of them, so use the code that deployed it. Wait until its last lot is over.</p>
     <pre data-name="In the repository"><code>git worktree add ../flyby-old &lt;commit>
 cd ../flyby-old &amp;&amp; npm ci
 export VITE_GATEWAY=http://127.0.0.1:8787 AUCTION=&lt;address>
 node live/owed.ts auction=$AUCTION</code></pre>
-    <p>That shows what the contract still owes. <code>deploy.ts --replace</code> printed its address. Save this beside <code>package.json</code> there and run <code>node refund.mjs</code>:</p>
+    <p>That shows what the contract still owes. If the old commit has no <code>live/owed.ts</code>, leave out the last line. <code>deploy.ts --replace</code> printed its address. Save this beside <code>package.json</code> there and run <code>node refund.mjs</code>:</p>
     <pre data-name="refund.mjs"><code>import { randomBytes } from "node:crypto";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";

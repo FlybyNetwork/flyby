@@ -21,11 +21,20 @@ export const LEAST = TOKEN;
 const OPENING_MS = 15_000;
 /** With bids among them that it cannot read, our program opens none for this long at most, so that their pages can open those. */
 const HOLD_MS = 4000;
-/** Until then on the session, which our program and every page read there alike. */
-export const heldUntil = ({ closes }: { closes: bigint }) => closes - BigInt(OPENING_MS - HOLD_MS) * 1_000_000n;
-/** Pages open what our program can read only so long after that. Earlier, somebody could still choose which of their own to open
- * once they know what others bid. */
+/** A page has at least this long to open a bid that our program cannot read, as when the key was lost. */
+export const PAGES_MS = 1500;
+/** Pages open what our program can read only so long after it stopped waiting. Earlier, somebody could still choose which of their
+ * own to open once they know what others bid. */
 const AFTER_MS = 1500;
+/** Until then our program waits, and every page goes by the same. `seen` is when either first saw that bidding is over. If the
+ * session was away at the end, `closes` moves on only some blocks after it is back, so it counts from there too, but leaves time to
+ * open bids in any case. */
+export function heldUntil({ closes }: { closes: bigint }, seen: bigint) {
+  const ms = (time: number) => BigInt(time) * 1_000_000n;
+  const [held, first, latest] = [closes - ms(OPENING_MS - HOLD_MS), seen + ms(PAGES_MS), closes - ms(2 * AFTER_MS)];
+  const back = first < latest ? first : latest;
+  return held > back ? held : back;
+}
 /** A page looks at its lots again this often. */
 const LOOK_MS = 3000;
 /** Our program says every 10 seconds that it is there, and also when it stops. */
@@ -232,12 +241,9 @@ export class Bidder extends Account {
       return sale.ends;
     }
     // What our program cannot read has to be open before it gives that back. Whether it still runs nobody can tell for sure: its last
-    // sign is old as well if the session was away. The timer adds that time some blocks after it is back, so the page also waits
-    // from when it first sees the end, but never until too late.
+    // sign is old as well if the session was away.
     if (!this.#closed.has(auction)) this.#closed.set(auction, now);
-    const [held, closed, latest] = [heldUntil(sale), this.#closed.get(auction)!, sale.closes - after(2 * AFTER_MS)];
-    const seen = closed < latest ? closed : latest;
-    const due = isRead(reader, kept) ? (held > seen ? held : seen) + after(AFTER_MS) : now;
+    const due = isRead(reader, kept) ? heldUntil(sale, this.#closed.get(auction)!) + after(AFTER_MS) : now;
     if (now < due) return due;
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {
