@@ -48,6 +48,7 @@ function begin() {
     // The page finds nothing there: not yet, or no more.
     watch: () => ({ again: async () => {} }),
     follow: (page: typeof follows) => void (follows = page),
+    onCrowded() {},
   });
 }
 /** Apart from the others, which end with each test. */
