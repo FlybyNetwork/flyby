@@ -28,8 +28,9 @@ const RESEND_MS = 20;
 /** A contract's code takes long to send, so it is not sent again as soon. */
 const LARGE = 10_000;
 const LARGE_RESEND_MS = 2000;
-/** How long the engine is taken to be the same one before each wait for a call. */
+/** How long an answer about which engine this is counts as new. The next call sent after that has it asked again. */
 const NETWORK_MS = 10_000;
+const ASK_AFTER_MS = 1000;
 const OVERTAKEN = -32050;
 const TRIES = 5;
 /** The gateway refused it before the engine saw it, as this address asked for too much. */
@@ -110,7 +111,14 @@ class Transport extends HttpTransport {
       this.#receipts.delete(hash);
       return receipt as T;
     }
-    if (method === "getNetworkInfo" && this.#network && performance.now() < this.#network.until) return this.#network.answer as T;
+    // The client library asks this before it looks at a receipt. A call is signed for one engine and another refuses it, so an old
+    // answer does no harm, and nobody waits for the new one.
+    if (method === "getNetworkInfo" && this.#network) return this.#network.answer as T;
+    if (method === "sendTransaction" && this.#network && performance.now() >= this.#network.until) {
+      this.#network.until = performance.now() + NETWORK_MS;
+      // Not beside the call, which may take the only line that is open.
+      void rest(ASK_AFTER_MS).then(() => this.#ask("getNetworkInfo", {})).then((answer) => (this.#network!.answer = answer), () => {});
+    }
     const answer = await this.#ask<T>(method, params, options);
     if (method === "getNetworkInfo") this.#network = { answer, until: performance.now() + NETWORK_MS };
     if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
