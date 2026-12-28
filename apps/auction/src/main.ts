@@ -508,6 +508,7 @@ part(".offer").onclick = () => {
 part(".back").onclick = () => {
   selling = false;
   draw();
+  part(".offer").focus();
 };
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);

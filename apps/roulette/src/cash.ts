@@ -1,7 +1,7 @@
 // The way out: the button in the header, and what it opens.
 
 import { type Flyby, NotTaken, refusal } from "@flyby/sdk";
-import { $ } from "../../buttons.ts";
+import { $, toNotice } from "../../buttons.ts";
 import { pageOf, type SignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
@@ -33,8 +33,10 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
   /** Sends all dollars to the account that signed in. */
   async function send() {
     if (busy) return;
-    busy = go.disabled = true;
-    let sending = false;
+    busy = true;
+    // Not `disabled`, which would take the keyboard's place away.
+    go.ariaDisabled = "true";
+    let [sending, held] = [false, false];
     try {
       const who = await signIn.need();
       const to = brief(who.address);
@@ -49,21 +51,24 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
       const amount = await me.cashOutDollars(() => say(`${sum} has arrived at ${to} on Stellar.`, link));
       sum = dollars(amount);
       say(`${sum} is on its way to ${to} on Stellar.`, link);
+      held = out.contains(document.activeElement);
       out.hidden = true;
       sent();
     } catch (e) {
       console.error(e);
       say(sending ? whyNotSent(e) : whyNotReady(e));
     } finally {
-      busy = go.disabled = false;
+      busy = false;
+      go.ariaDisabled = "false";
       step("");
       show();
+      if (held) toNotice();
     }
   }
 
   $("cash").onclick = () => {
     out.hidden = !out.hidden;
-    if (!out.hidden) (busy ? $("stay") : go).focus();
+    if (!out.hidden) go.focus();
   };
   $("stay").onclick = () => {
     out.hidden = true;

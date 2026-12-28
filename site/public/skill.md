@@ -26,6 +26,7 @@ npm run example    # in a second terminal: one record and one token, all the way
 - It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
 - The first run compiles the engine for some minutes. `CARGO_BUILD_JOBS=4 npm start` spares some cores.
 - `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
+- All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
 - Ignore price source warnings.
 
 To build contracts:
@@ -51,7 +52,7 @@ npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves ht
 Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
 - `dice`: random values, with scores kept on Stellar
-- `auction`: sealed bids
+- `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
 - `predict`: rounds on the price of bitcoin, for stakes
 - `budget`: a program that spends money within a limit and an end time
 - `stream`: pay by the second, to a Stellar account
@@ -117,17 +118,20 @@ state changes, and its name in `#[contract(emits(…))]`. The counter has none; 
 
 ### Shared records
 
-Nobody owns a board or a match. Give it a fixed key, such as `b"room"`, and have whoever deploys
-the app lock it, at first and after each release. `get_caller()` says who plays, by a key the page makes with
-`flyby.wallet`. Keys are free, so one person can be many players.
+For matches, polls or rooms that anyone may open, have your Stellar contract number them, and lock each with its number
+as the key. Pass what the session needs, such as how long it runs, in `data`. `apps/auction` does all of this, down to
+the timer that ends it. If you need no bids or money, start from the counter and copy how that does it.
 
-Start from `--from predict`: its `deploy.ts` locks one (`join`) unless it's locked already (`joined`).
-`apps/overgrow` is a whole game on one.
+For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
+after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unless it's locked already (`joined`).
+`apps/engulf` is a whole game on one, with money in it.
+
+`get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 
 ### Built in
 
-- Timers: `schedule`, every 50 ms or slower. A dropped one still reads as set, so let any call do overdue work
-  and schedule again. [More](https://flyby.network/docs/timers/)
+- Timers: `schedule`, every 50 ms or slower. `flyby_tick` may call the port, to commit or release. A dropped timer
+  still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
   last bet of its own: say so on your page, or give each player their own value.
@@ -147,8 +151,17 @@ const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { dele
 await run(player, call);                    // signs, sends, waits
 ```
 
-Whole numbers of the session contract are `bigint` here, `u32` and `i32` too. In the Stellar contract's client those
-two are `number`.
+Read the session, without a key:
+
+```ts
+const { value } = await Counter.v0_1.count.view({ client: flyby.client, address: engineAddress(app), args: { delegation } });
+```
+
+Whole numbers of the session contract are `bigint` here, `u32` and `i32` too, and an empty `Option` is `null`. In the
+Stellar contract's client those two are `number`, and an empty `Option` is `undefined`.
+
+After a lock, `await flyby.arrived(delegation)` before the first call. Another visitor gets the number of the lock from
+`(await flyby.record(home, key))?.delegation`, with the key's bytes. It's nothing once the record is released.
 
 Read what Stellar holds, without a signature:
 

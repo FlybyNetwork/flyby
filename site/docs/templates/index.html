@@ -9,7 +9,7 @@
     <tbody>
       <tr><td>counter</td><td>A number counts up on the session</td><td>Lock, commit and release. <a href="/docs/first-app/">Your first app</a> starts from it</td></tr>
       <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and an action on Stellar</td></tr>
-      <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>Sealed values, deposits, paying a seller on Stellar</td></tr>
+      <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
       <tr><td><a href="/docs/templates/predict/">predict</a></td><td>Up or down in the next 30 seconds</td><td>Past prices, timers, many players in one block</td></tr>
       <tr><td><a href="/docs/templates/budget/">budget</a></td><td>A program spends within limits its owner signed</td><td>A key with a limit and an end time</td></tr>
       <tr><td><a href="/docs/templates/stream/">stream</a></td><td>Pay that builds up by the second</td><td>A sum over time without a call a second</td></tr>
@@ -25,7 +25,7 @@ npm run dev -w @flyby/garden</code></pre>
     <ul>
       <li>Your copy is in <code>apps/garden</code>. Its page is at <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>.</li>
       <li>Without <code>--from</code> you get the counter.</li>
-      <li>To try a template as it is, run <code>npm run dev -w @flyby/dice</code>.</li>
+      <li>To try a template as it is, run <code>npm start -- --apps dice</code>.</li>
     </ul>
   </section>
   <section id="change">

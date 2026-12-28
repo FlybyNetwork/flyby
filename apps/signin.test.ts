@@ -100,6 +100,7 @@ test("once somebody is in, the dialog does not go back to the ways to sign in, a
   signIn.onChange((who) => told.push(who!.address));
   const need = signIn.need();
   await press("Connect Wallet");
+  assert.equal(dialog()!.ariaLabel, "Connect Wallet");
   await press("xBull");
   await press("Back");
   await press("Create New Passkey Wallet");
