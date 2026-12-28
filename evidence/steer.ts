@@ -29,10 +29,14 @@ const game = new Game({
   },
 });
 const unfollow = game.follow(flyby, at);
+await until(50, async () => game.isRead);
+if (!game.sitters.some((one) => !one)) {
+  console.log("The arena is full. Try again when somebody is out");
+  process.exit(1);
+}
 await flyby.faucet(cell.address, undefined, undefined, 20);
 await until(200, async () => (await flyby.balance(coin, cell.address)) >= BigInt(STAKE));
 await flyby.approve(cell.wallet, coin, at, 20n * TOKEN);
-await until(50, async () => game.isRead);
 await cell.enter(game.sitters.findIndex((one) => !one));
 await until(20, async () => isIn);
 const seat = game.seatOf(cell.name), held = { seat, life: game.sitters[seat]!.life };
