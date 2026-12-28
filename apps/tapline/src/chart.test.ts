@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstOnSale, follow, ROWS, rowsFor } from "./chart.ts";
+import { eased, firstOnSale, follow, squaresOn } from "./chart.ts";
+import { COLUMNS } from "./market.ts";
 import { countdown } from "./panel.ts";
 
-/** In rows of five dollars. */
-const line = (...prices: number[]) => prices.map((price) => price / 5);
-const board = (...rows: [number, number][]) => {
-  const pays = Array<number>(ROWS).fill(0);
-  for (const [row, times] of rows) pays[row - 100] = times;
-  return { column: 1, row: 100, pays };
-};
-
-test("the chart shows as many rows as there is something to see in", () => {
-  // The price is 542.5, in the middle of row 108.
-  assert.equal(rowsFor(108.5, line(541, 543), undefined, []), 7, "a still market fills it with a few");
-  assert.equal(rowsFor(108.5, line(541, 543), board([104, 900], [112, 900]), []), 9, "a fair square is in view");
-  assert.equal(rowsFor(108.5, line(541, 543), board([101, 2400]), []), 7, "a far one need not be");
-  assert.equal(rowsFor(108.5, line(541, 543), undefined, [{ row: 103 }]), 11, "but a bet is");
-  assert.equal(rowsFor(108.5, line(512.5, 543), undefined, []), 12, "and so is the line");
-  assert.equal(rowsFor(108.5, line(100, 543), undefined, []), ROWS, "up to all of them");
+test("a square keeps its size to the pixel while somebody plays", () => {
+  for (const [all, tall, dots] of [[1440, 730, 1], [1280, 550, 2], [390, 480, 3], [844, 390, 2], [821, 640, 1.5]] as const) {
+    const right = all < 640 ? 54 : 76;
+    const one = squaresOn(all, tall, right, 28, dots);
+    for (const size of [one.width, one.height, one.now]) assert.equal(size * dots, Math.round(size * dots), "whole pixels of the screen");
+    const columns = (all - right - one.now) / one.width;
+    assert.ok(columns >= (all < 640 ? 5 : COLUMNS) && columns < COLUMNS + 0.5, `${columns} columns fit`);
+    assert.deepEqual(squaresOn(all, tall, right, 28, dots, one), one);
+    assert.deepEqual(squaresOn(all, tall - 50, right, 28, dots, one), one, "a phone's address bar comes and goes");
+    assert.notEqual(squaresOn(all, 2 * tall, right, 28, dots, one).height, one.height, "another window has its own size");
+  }
 });
 
 test("the board rests until the price is far from its middle, and then goes there without a jerk", () => {
@@ -27,9 +23,9 @@ test("the board rests until the price is far from its middle, and then goes ther
     /** The board shows $100 from top to bottom. */
     const run = (price: number, seconds: number) => Array.from({ length: Math.round(seconds * rate) }, () => (follow(view, price, 100, 1 / rate), view.middle));
     assert.deepEqual([...new Set([...run(1017, 2), ...run(983, 2)])], [1000], "squares hold still under a finger");
-    const way = [1000, ...run(1030, 1.5)];
+    const way = [1000, ...run(1030, 2.5)];
     const steps = way.slice(1).map((middle, i) => (middle - way[i]!) * rate);
-    assert.ok(steps.every((speed) => speed >= 0 && speed < 60), `${rate} frames: it neither turns back nor races`);
+    assert.ok(steps.every((speed) => speed >= 0 && speed < 30), `${rate} frames: it neither turns back nor races`);
     assert.ok(Math.abs(way.at(-1)! - 1030) < 0.6, `${rate} frames: it is there in time`);
   }
   const view = { middle: 1000, centre: 1000, speed: 0 };
@@ -37,6 +33,21 @@ test("the board rests until the price is far from its middle, and then goes ther
   assert.equal(view.middle, 1200, "far off the board it jumps");
   follow(view, 1210, 100, 5);
   assert.equal(view.middle, 1210, "and after a pause");
+});
+
+test("the tip of the line smooths ticks, is quick over a real move, and never goes where the price was not", () => {
+  const walk = (from: number, price: number, ms: number) => {
+    let tip = from;
+    for (let t = 0; t < ms; t += 16) {
+      const next = eased(tip, price, 10, 16);
+      assert.ok(next >= tip && next <= price);
+      tip = next;
+    }
+    return (tip - from) / (price - from);
+  };
+  assert.ok(walk(1000, 1000.2, 100) < 0.5, "a tick");
+  assert.ok(walk(1000, 1010, 100) > 0.75, "a row");
+  assert.ok(walk(1000, 1010, 600) > 0.97);
 });
 
 test("a column goes off sale as long before it starts as the market says", () => {
