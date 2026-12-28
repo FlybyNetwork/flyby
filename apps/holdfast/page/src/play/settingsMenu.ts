@@ -238,7 +238,7 @@ export function settingsMenu(
     canvas?: HTMLCanvasElement;
     onOpen?: () => void;
     onClose?: () => void;
-    status?: () => { ping: number | null; block?: number } | null;
+    status?: () => { ping: number | null; block?: number; name?: string } | null;
     leave?: () => void;
     region?: { arenas: Arena[]; at(): string | undefined; me(): string | undefined; move(to: string): void };
     /** Play under a canvas pushes into full screen (fullScreenPush.ts). */ fullPush?: boolean;
@@ -1358,6 +1358,7 @@ export function settingsMenu(
     creditsNote = "Loading the credits…";
   // The round trip to the match, kept current while the menu is up.
   const meta = h("p", "meta");
+  const named = h("p", "meta");
   const paintMeta = () => {
     let s: ReturnType<NonNullable<typeof o.status>> = null;
     try {
@@ -1365,6 +1366,7 @@ export function settingsMenu(
     } catch {
       /* no session to ask yet */
     }
+    named.textContent = s?.name ? `You play as ${s.name}` : "";
     meta.textContent = s
       ? `Ping ${s.ping === null ? "–" : `${s.ping} ms`}${s.block ? ` · Your last shot is in block ${s.block.toLocaleString("en")}` : ""}`
       : "";
@@ -1455,7 +1457,7 @@ export function settingsMenu(
       const open2 = h("button", "", "Credits");
       open2.onclick = openCredits;
       panel.append(open2);
-      panel.append(h("p", "", "The match goes on while this is open. Esc resumes."), meta);
+      panel.append(h("p", "", "The match goes on while this is open. Esc resumes."), named, meta);
       el.replaceChildren(panel);
       paintMeta();
       return;

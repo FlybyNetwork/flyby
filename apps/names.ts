@@ -35,8 +35,9 @@ let signedAt = 0;
 let refused: string | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isSoon = false;
-/** Draws what the menu's button says. */
-let changed = () => {};
+/** Those who say what the player is called. */
+const changed = new Set<() => void>();
+const tell = () => changed.forEach((draw) => draw());
 
 /** Some apps list players by their key on Stellar. */
 const accountOf = (address: string) => (StrKey.isValidEd25519PublicKey(address) ? playerOf(StrKey.decodeEd25519PublicKey(address)) : address);
@@ -51,7 +52,7 @@ export function playAs({ url }: Pick<Flyby, "url">, wallet: Wallet) {
     // Another region has names of its own.
     for (const one of [known, asked]) one.clear();
     [isOn, isOff, refused] = [false, false, undefined];
-    changed();
+    tell();
   }
   mine = { url, wallet, account: toBase58(wallet.account.address) };
   soon();
@@ -78,12 +79,25 @@ export function nameTag(address: string) {
 }
 
 function cardOf(tag: HTMLButtonElement, address: string) {
-  const card = make("div", { className: "sign-card", popover: "auto", role: "dialog", ariaLabel: "Player" });
   const name = make("b", { textContent: tag.textContent });
-  card.append(name, make("p", { className: "sign-address", textContent: address }), copyButton(address));
+  return cardBy(tag, "Player", () => { name.textContent = tag.textContent; }, name, make("p", { className: "sign-address", textContent: address }), copyButton(address));
+}
+
+/** Lets a guest set their name, as they have no account's menu. */
+export function nameCard(by: HTMLButtonElement) {
+  const { form, fill } = nameForm(() => card.hidePopover());
+  const card = cardBy(by, "Your name", fill, form);
+  card.showPopover();
+  form.querySelector("input")!.focus();
+}
+
+/** A small card under `tag`, which is gone once it is closed. */
+function cardBy(tag: HTMLButtonElement, ariaLabel: string, opens: () => void, ...inside: Node[]) {
+  const card = make("div", { className: "sign-card", popover: "auto", role: "dialog", ariaLabel });
+  card.append(...inside);
   card.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
-    name.textContent = tag.textContent;
+    opens();
     const { left, bottom } = tag.getBoundingClientRect();
     const page = document.documentElement;
     Object.assign(card.style, { left: `${Math.max(16, Math.min(left, page.clientWidth - 304))}px`, top: `${Math.max(16, Math.min(bottom + 8, page.clientHeight - 170))}px` });
@@ -157,7 +171,7 @@ function draw() {
     const name = called(tag.dataset.player!);
     if (tag.textContent !== name) tag.textContent = name;
   }
-  changed();
+  tell();
 }
 
 /** Each app has a key of its own. Here the name of whoever signed in and that of the key become one. */
@@ -168,7 +182,7 @@ async function agree() {
   // They had one before they last logged out.
   if (who.name === undefined && here && here !== usual) {
     signedIn({ ...who, name: here });
-    return changed();
+    return tell();
   }
   const name = who.name || usual;
   if (name === here || name === refused) return;
@@ -216,7 +230,7 @@ async function rename(text: string): Promise<string | undefined> {
   if (why) return why;
   const who = whoPlays();
   if (who) signedIn({ ...who, name });
-  changed();
+  tell();
 }
 
 function nameForm(done: () => void) {
@@ -256,7 +270,7 @@ function nameForm(done: () => void) {
 
 /** For the menu of whoever is signed in. `show` is for each time that it opens, and `draw` for when `isAsked` may say otherwise. */
 export function nameField(draw = () => {}) {
-  changed = draw;
+  changed.add(draw);
   const { form, save, fill } = nameForm(() => {
     save.textContent = "Saved";
     setTimeout(() => { save.textContent = "Save"; }, 1500);
@@ -279,4 +293,15 @@ export function isAsked() {
   if (!isOn || !who?.asks || who.name !== undefined) return false;
   const here = known.get(mine!.account);
   return !here || here === defaultName(who.address);
+}
+
+/** Tells what others call the player, and whether they chose it: once the gateway has told names, and whenever that changes. */
+export function ownName(told: (own: { name: string; isPicked: boolean }) => void) {
+  const draw = () => {
+    if (!isOn || !mine) return;
+    const name = called(mine.account);
+    told({ name, isPicked: whoPlays()?.name !== undefined || name !== defaultOf(mine.account) });
+  };
+  changed.add(draw);
+  draw();
 }

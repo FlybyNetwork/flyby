@@ -37,6 +37,11 @@ const CSS = `
 .hf-door .hf-big:disabled{background:var(--panel);border-color:var(--edge);color:var(--text);cursor:default}
 .hf-door .hf-big span{margin-top:3px;font:400 13px/1.3 var(--sans);color:var(--soft)}
 .hf-door .hf-big span:empty{display:none}
+.hf-door .hf-as{display:flex;align-items:center;min-height:36px;margin-top:8px;font-size:14px;white-space:pre}
+.hf-door .hf-as b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}
+.hf-door .hf-as button{flex:none;min-height:36px;margin-left:4px;padding:0 8px;border:0;border-radius:3px;background:none;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.hf-door .hf-as .hf-pick{min-height:32px;margin-left:12px;padding:0 12px;border:1px solid var(--edge);font-weight:500;text-decoration:none}
+.hf-door .hf-as .hf-pick:hover{border-color:var(--soft)}
 .hf-door .hf-load{min-height:40px;margin-top:12px}
 .hf-door .hf-load .hf-track{height:2px;background:var(--line);overflow:hidden}
 .hf-door .hf-load .hf-fill{height:100%;background:var(--ink);transform:scaleX(0);transform-origin:left;transition:transform .25s linear}
@@ -309,6 +314,7 @@ export function frontDoor(
   };
   const about = el("a", { href: "/about/" }, "How it works");
   const offer = el("p", { class: "hf-keep", hidden: "" });
+  const named = el("p", { class: "hf-as" });
   const load = el("div", { class: "hf-load", "aria-live": "polite" });
   const warning = el("div", { class: "hf-warn", role: "status", hidden: "" });
   // The player's own keys, once their settings are read.
@@ -364,7 +370,7 @@ export function frontDoor(
         ]
       : []),
     ...(regions ? [regions.el] : []),
-    ...(handheld ? [] : [play, load, ...(standIns ? [el("p", {}, STAND_INS)] : [])]),
+    ...(handheld ? [] : [play, named, load, ...(standIns ? [el("p", {}, STAND_INS)] : [])]),
     voice,
   );
   form.addEventListener("submit", (e) => {
@@ -380,6 +386,7 @@ export function frontDoor(
   const account = el("button", { type: "button", class: "hf-sign" });
   signing?.(account).then(
     async (signIn) => {
+      if (!handheld) void import("./nameLine.ts").then(({ nameLine }) => nameLine(named, signIn), (e: unknown) => console.warn(e));
       const [{ player }, { offersToKeep }] = await Promise.all([import("../link/signIn.ts"), import("../link/firstWin.ts")]);
       if (signIn.who || !offersToKeep(player())) return;
       const sign = el("button", { type: "button" }, "Sign up");

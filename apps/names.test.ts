@@ -10,7 +10,7 @@ import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/clie
 import { type NotNamed, startNames } from "../gateway/src/names.ts";
 import { defaultName } from "./default-name.ts";
 import { localStorage } from "./pretend.ts";
-import { body, document, type Element, leave } from "./pretend.page.ts";
+import { body, document, Element, leave } from "./pretend.page.ts";
 import { playsFor, signedIn, whoIs } from "./who.ts";
 
 const address = Keypair.random().publicKey();
@@ -267,5 +267,22 @@ test("after a silence the name is brought again", async () => {
   await pass();
   answers = works;
   await pass(10_000);
+  assert.equal(gateway.of([account])[account], "Ash");
+});
+
+test("the page is told what the player is called and whether they chose it, and a guest can choose too", async () => {
+  playsFor(undefined);
+  const { ownName, nameCard, account } = await open();
+  const told: object[] = [];
+  ownName((own) => told.push(own));
+  // Not before the session has told names.
+  assert.deepEqual(told, []);
+  await pass();
+  const usual = defaultName(account);
+  assert.deepEqual(told.at(-1), { name: usual, isPicked: false });
+  const by = Object.assign(new Element(), { tag: "button" });
+  nameCard(by as never);
+  await submit(body.querySelector("form")!, "Ash");
+  assert.deepEqual(told.at(-1), { name: "Ash", isPicked: true });
   assert.equal(gateway.of([account])[account], "Ash");
 });

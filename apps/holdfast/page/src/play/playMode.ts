@@ -166,6 +166,7 @@ import { GUN_IN_HAND, INDEX_ROTATION } from "./mounts.ts";
 import { Captions, captionLayer } from "./captions.ts";
 import { usePalette } from "./palette.ts";
 import { net } from "../link/chip.ts";
+import { nameOf } from "../../../../names.ts";
 import type { OnlineGame } from "./onlinePlay.ts";
 
 // The longest the load waits, ms, for parts only other players' guns show, once it has got to drawing them.
@@ -437,6 +438,7 @@ export async function playMode(
               ? null
               : (net.ping ?? (s.client.clock.samples > 0 ? Math.round(s.client.clock.rtt) : null)),
           block: net.block,
+          name: net.me && nameOf(net.me),
         }
       );
     },
