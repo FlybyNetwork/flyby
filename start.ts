@@ -12,6 +12,7 @@ import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
+import { CELL } from "./apps/cell.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -276,7 +277,7 @@ const bring = (names: string[]) => names.map((name) => () => inTurn(parts[name a
 if (wanted.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionUp, bring(wanted.filter((name) => name !== "auction")));
 else await Promise.all(bring(wanted).map((one) => one()));
 say(live ? "Live: the pages are in dist/" : `
-${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
+${wanted.map((name) => `${({ site: "Flyby", engulf: CELL }[name] ?? name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 up = true;
