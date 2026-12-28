@@ -322,8 +322,12 @@ on("out", "Cashing out", async () => {
   await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
   say(`Cashing out to ${brief(who.address)}`);
   const left = await collectOld(), down = inBets();
-  const going = await cashOut(me, flyby, again);
-  return [going, down && `${written(down)} XLM are in bets and stay here.`, left].filter(Boolean).join(" ");
+  const rest = (down: number) => [down && `${written(down)} XLM are in bets and stay here.`, left].filter(Boolean).map((text) => ` ${text}`).join("");
+  let said = "";
+  const going = await cashOut(me, flyby, again, (...arrived) => {
+    if (["", said].includes($("notice").textContent)) $("notice").replaceChildren(...arrived, rest(inBets()));
+  });
+  return (said = going + rest(down));
 });
 
 const showStake = choices($("stakes"), STAKES, stake, String, (one) => { stake = one; });

@@ -58,7 +58,8 @@ let flyby: sdk.Flyby;
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => ({}) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
-modules.module("../../cash.ts", { namedExports: { cashOut: async () => "95 XLM is on its way." } });
+let arrives: (...what: string[]) => void;
+modules.module("../../cash.ts", { namedExports: { cashOut: async (...given: unknown[]) => ((arrives = given[3] as typeof arrives), "95 XLM is on its way.") } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 modules.module("../../arrival.ts", { namedExports: { countUp: (at: Element, to: bigint) => { at.textContent = String(Number(to) / 1e7); } } });
 let now = 0;
@@ -546,6 +547,12 @@ test("a cash-out says what stays behind: open bets, old stakes, and that those c
   press(true);
   await wait(20);
   assert.equal(await says({}), "95 XLM is on its way. 5 XLM are in bets and stay here.");
+  const box = elements.get("notice")!;
+  arrives("95 XLM has arrived.", " See it");
+  assert.equal(box.children.join(""), "95 XLM has arrived. See it 5 XLM are in bets and stay here.");
+  box.textContent = "Something newer";
+  arrives("a second time");
+  assert.equal(box.children[0], "95 XLM has arrived.", "it takes nothing newer away");
 });
 
 test("before the sign-in a press plays for points, and nothing is sent", async () => {
