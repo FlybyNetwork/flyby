@@ -125,7 +125,8 @@ exchanges, checked against two other sources. These are stand-ins:
 - **The operator:** us, with one node for each session and no council.
 - **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker.
 - **Shops:** Budget's shop runs in the page, and so does the program unless you run [your own](apps/budget/agent.ts). Nothing is delivered in Sealed bids.
-- **Holdfast's looks:** plain shapes for its soldiers and guns, as we may not pass on the models, moves and sounds we bought.
+- **Holdfast's looks:** a clone shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought.
+  The [live game](https://holdfast.flyby.network) shows the full look.
 
 ## What it uses of Stellar
 
