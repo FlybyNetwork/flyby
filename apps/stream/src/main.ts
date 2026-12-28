@@ -1,4 +1,4 @@
-import { engineAddress, fromEngine, needsMemo, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, friendbot, fromEngine, needsMemo, openRpc, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -70,10 +70,11 @@ const late = () => left() < -5;
 let put = 0n;
 /** It is over, and no money ever came. */
 const isUnpaid = () => !!now?.over && !put && !now.paid;
-/** Only the browser that put the money in can pause it. */
+/** Only the browser that opened it can put the first money in, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
-/** How much of what was paid out Stellar has. */
-let landed = 0n;
+/** How much of what each stream paid out Stellar has. */
+const arrived = new Map<bigint, bigint>();
+const landed = () => (now && arrived.get(now.id)) ?? 0n;
 /** How long it took to pause it or have it go on, from the press until the session had it. */
 let took = "";
 const all = () => (!now || isUnpaid() ? 0n : !now.over ? now.left + now.owed + now.paid : put || (now.per_second * now.time) / 1_000_000_000n);
@@ -91,7 +92,7 @@ const xlmOnStellar = tokens[0]!.stellar;
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 /** What they fill in before they press "open". */
 const FIELDS = ["rate", "time", "to"];
-const RUNS = "You are in. A stream of yours is running already.";
+const RUNS = "A stream of yours is running already.";
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
 /** When "open" was last pressed by a person. A browser asks for a passkey only right after that. */
@@ -107,7 +108,7 @@ const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
   TooLate: "The stream's time is up. Everyone gets paid out now.",
   NotAllowed: "The first money has to come from the browser that opened the stream.",
-  NotHere: "This stream is over. Start a new one.",
+  NotHere: `This stream is over.${watched ? "" : " Start a new one."}`,
   NotOver: "The stream still runs. Try again in a few seconds.",
   BadAmount: "The stream can't take that amount.",
 };
@@ -115,7 +116,7 @@ const REFUSED = {
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!watched && (!now || now.over) ? ["open"] : []),
-  ...(!watched && ready && left() > 0 && all() === 0n ? ["fund"] : []),
+  ...(isMine() && ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(isMine() && left() > 0 && all() > 0n ? ["pause"] : []),
   ...(!watched && left() > 0 ? ["end"] : []),
@@ -126,15 +127,15 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (watched && isRead ? "There's no such stream on this session. It may have run on an earlier one." : "")
-    : isDry ? `Signed. The pay starts once ${watched ? "the payer adds" : "you add"} the money` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() > 0 ? took : "";
   $("payer").textContent = isUnpaid() ? "Paid in" : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
   $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
-  $("paid").textContent = xlm(landed);
-  $("coming").hidden = !now || now.paid <= landed;
-  $("coming").textContent = `${xlm((now?.paid ?? 0n) - landed)} XLM on its way to Stellar`;
+  $("paid").textContent = xlm(landed());
+  $("coming").hidden = !now || now.paid <= landed();
+  $("coming").textContent = `${xlm((now?.paid ?? 0n) - landed())} XLM on its way to Stellar`;
   $("hand").hidden = !!watched || !now || isUnpaid();
   if (now) $<HTMLAnchorElement>("link").href = page(now.id);
   // Before there is one, nobody is named yet.
@@ -147,7 +148,7 @@ const { on, say, draw } = buttons(() => [
   $("back").hidden = !!watched || !now?.over || isUnpaid() || !signIn.who || !network.passphrase.startsWith("Test");
   if (signIn.who) $<HTMLAnchorElement>("back").href = pageOf(signIn.who.address);
   $("out").hidden = balance < TOKEN;
-  $("fund").hidden = !isDry || !!watched;
+  $("fund").hidden = !isDry || !isMine();
   $("pause").hidden = !isMine() || left() <= 0 || isDry;
   $("pause").textContent = isPaused ? "Go on" : "Pause";
   $("end").hidden = !!watched || left() <= 0;
@@ -191,7 +192,7 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   if (found?.id !== now?.id) {
     $("payouts").replaceChildren();
     put = watched ? 0n : me.put;
-    [landed, took] = [0n, ""];
+    took = "";
   }
   [balance, ready, now, isRead] = [mine, approved && mine >= TOKEN, found, true];
   if (now && !now.over && put !== all()) {
@@ -211,10 +212,13 @@ async function follow() {
   const { id, paid, to } = now, mine = `${id} ${paid}`;
   if (awaited === mine) return;
   awaited = mine;
-  try {
-    await me.landed(id, fromEngine(to));
-    if (now?.id === id && landed < paid) landed = paid;
+  const has = (amount: bigint) => {
+    if ((arrived.get(id) ?? 0n) < amount) arrived.set(id, amount);
     draw();
+  };
+  try {
+    await me.landed(id, fromEngine(to), (coming) => has(paid - coming));
+    has(paid);
   } catch (e) {
     console.warn("Could not see the payout on Stellar:", e);
     // Once it is over nothing else happens that would have it looked at again.
@@ -309,12 +313,17 @@ async function start() {
       if (e instanceof NotSignedIn) return "";
       throw e;
     }
-    await found();
-    if (now && !now.over) return RUNS;
   }
   const who = await signIn.need();
   reached(0);
-  await again();
+  await found().catch((e) => {
+    console.warn("Could not read Stellar:", e);
+    throw new Told("Stellar didn't answer, so nothing was started. Try again in a moment.");
+  });
+  if (now && !now.over) {
+    isAsking = false;
+    return RUNS;
+  }
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
@@ -322,7 +331,11 @@ async function start() {
   }
   if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
   if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and this pay can't carry one. Enter another.");
-  if (named && rate * BigInt(time) < TOKEN && (await isNew(named))) throw new Told("That account is new on Stellar, which takes at least 1 XLM to open. Pay more in all, or enter another.");
+  // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
+  if (named && (await isNew(named))) {
+    say("Opening their account on Stellar");
+    await patient(() => friendbot(network, named), say);
+  }
   // Side by side, as the device asks for a passkey only soon after the press.
   await together(say, (say) => payable(network, who, xlmOnStellar, say), (say) => patient(() => me.prepare(), say));
   reached(1);
@@ -379,7 +392,7 @@ on("end", "Asking Stellar to end it", async () => {
   await me.end(who);
   say("Stellar has your request. Waiting for the session to act on it");
   const over = await ended(() => me.look(id));
-  if (!over) return "Stellar has your request, but the session hasn't acted on it. Until it does, the worker goes on earning.";
+  if (!over) return `Stellar has your request, but the session hasn't acted on it.${now?.paused ? "" : " Until it does, the worker goes on earning."}`;
   await again();
   say("");
   return "";
@@ -412,11 +425,18 @@ const { again } = flyby.watch({
 async function found() {
   await again();
   if (watched || !signIn.who || (now && !now.over)) return;
-  await me.find(signIn.who.address).catch((e) => console.warn("Could not read Stellar:", e));
+  await me.find(signIn.who.address);
   await again();
 }
-signIn.onChange(() => void found());
-void found();
+/** The same, until Stellar answers. */
+async function seek() {
+  await found().catch((e) => {
+    console.warn("Could not read Stellar:", e);
+    setTimeout(() => void seek(), 5000);
+  });
+}
+signIn.onChange(() => void seek());
+void seek();
 setInterval(draw, 250);
 $("notice").textContent = "";
 draw();
@@ -426,7 +446,7 @@ count();
 const wanted = signIn.wanted();
 if (wanted !== undefined) {
   // They may be watching their first money come, or close that.
-  const isIn = await signIn.need().then(found).then(() => true, () => false);
+  const isIn = await signIn.need().then(seek).then(() => true, () => false);
   FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
   if (now && !now.over) say(RUNS);
   else if (isIn) $("open").click();

@@ -50,7 +50,7 @@ export namespace stream {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "paused": bigint | null; "over": boolean; }
+    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "over": boolean; "paused": bigint | null; }
 
     export type StreamError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n;
 
@@ -335,8 +335,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("owed"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("paused"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } } },
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("paused"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } } },
         ],
       },
     },

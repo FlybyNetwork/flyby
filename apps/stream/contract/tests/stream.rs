@@ -327,6 +327,166 @@ fn only_the_one_who_opened_it_pauses_it() {
 }
 
 #[test]
+fn there_is_nothing_to_pause_before_the_first_money() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, RATE, ENDS).assert_success();
+    let pause = |paused| w.run("payer", move || streams().pause(ID + 1, paused));
+    w.at(1000);
+    fails(pause(true), StreamError::NotAllowed);
+    fails(pause(false), StreamError::NotAllowed);
+    w.at(21_000);
+    w.run("payer", || streams().fund(ID + 1, FUNDS))
+        .assert_success();
+    w.at(22_000);
+    pause(false).assert_success();
+    // Only from the first money on, and all of that.
+    w.at(25_000);
+    let out = w.run("anyone", || streams().collect(ID + 1));
+    assert_eq!(paid(&out), [(TO, 4 * RATE)]);
+}
+
+/// Counts by the millisecond what the contract works out in one sum.
+struct Clock {
+    rate: i128,
+    funded: i128,
+    /// In thousandths of the smallest unit.
+    earned: i128,
+    ms: u64,
+    ends: Option<u64>,
+    paused: bool,
+}
+
+impl Clock {
+    fn go(&mut self, to: u64) {
+        while self.ms < to {
+            if self.ends.is_some_and(|ends| self.ms < ends) && !self.paused {
+                self.earned = (self.earned + self.rate).min(self.funded * 1000);
+            }
+            self.ms += 1;
+        }
+    }
+}
+
+#[test]
+fn in_any_order_of_calls_the_pay_is_the_time_that_ran_at_the_rate() {
+    const NEXT: u64 = ID + 1;
+    let mut seed = 7u64;
+    let mut roll = move |sides: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % sides
+    };
+    for round in 0..40 {
+        let w = World::new();
+        let rate = [RATE, 99, 1_234_567, 1][round % 4];
+        w.receive(NEXT, HOME, rate, ENDS).assert_success();
+        w.at(1);
+        w.run("operator", || {
+            port().credit(NEXT + 1, &XLM, &who("payer"), 1000 * RATE)
+        })
+        .assert_success();
+        w.run("payer", || {
+            token().adjust_allowance(&who("streams"), 1000 * RATE)
+        })
+        .assert_success();
+        let mut c = Clock {
+            rate,
+            funded: 0,
+            earned: 0,
+            ms: 2,
+            ends: None,
+            paused: false,
+        };
+        let read = || {
+            w.run("operator", || streams().stream(NEXT))
+                .assert_return_as::<Option<Stream>>()
+                .unwrap()
+        };
+        let mut out = 0;
+        loop {
+            let to = c.ms + 1 + roll(2 * ENDS / 25);
+            if c.ends.is_some_and(|ends| to >= ends) {
+                break;
+            }
+            c.go(to);
+            w.at(to);
+            let what = roll(5);
+            let call = match what {
+                0 => {
+                    // Often less than the time needs, so that it runs dry.
+                    let amount = 1 + rate * roll(20) as i128;
+                    c.funded += amount;
+                    c.ends.get_or_insert(to + ENDS);
+                    w.run("payer", move || streams().fund(NEXT, amount))
+                }
+                1 | 2 => {
+                    let paused = what == 1;
+                    let call = w.run("payer", move || streams().pause(NEXT, paused));
+                    if c.ends.is_none() {
+                        fails(call, StreamError::NotAllowed);
+                        continue;
+                    }
+                    if c.paused == paused {
+                        // It does nothing, and counts nothing on.
+                        call.assert_success();
+                        continue;
+                    }
+                    c.paused = paused;
+                    call
+                }
+                3 => {
+                    let close = w.run("anyone", || streams().close(NEXT));
+                    fails(close, StreamError::NotOver);
+                    continue;
+                }
+                _ => {
+                    let call = w.run("anyone", || streams().collect(NEXT));
+                    if !call.is_success() {
+                        fails(call, StreamError::TooLittle);
+                        assert!(c.earned / 1000 - out < LEAST + 1);
+                        continue;
+                    }
+                    out += paid(&call).iter().map(|p| p.1).sum::<i128>();
+                    call
+                }
+            };
+            call.assert_success();
+            c.go(to + 1);
+            w.at(to + 1);
+            let now = read();
+            assert_eq!((now.paid, now.left + now.owed + out), (out, c.funded));
+            // The clock is a millisecond further by now, and a sum is rounded down.
+            let ahead = c.earned / 1000 - now.owed - out;
+            assert!((0..=rate / 1000 + 1).contains(&ahead), "{ahead} at {rate}");
+        }
+        let ends = c.ends.unwrap();
+        // By its time, or by the payer on Stellar before that.
+        let early = round % 3 == 0 && ends > c.ms + 2;
+        let at = if early { ends - 1 } else { ends + roll(5000) };
+        c.go(at);
+        w.at(at);
+        let end = if early {
+            w.run("operator", || {
+                FlybyAppClient::new(&who("streams")).flyby_release(NEXT)
+            })
+        } else {
+            w.run("anyone", || streams().close(NEXT))
+        };
+        let sums = paid(&end);
+        let to = |who: &StellarAddress| -> i128 {
+            sums.iter().filter(|p| p.0 == *who).map(|p| p.1).sum()
+        };
+        let earned = out + to(&TO);
+        assert!((0..=1).contains(&(c.earned / 1000 - earned)));
+        assert_eq!(earned + to(&PAYER), c.funded);
+        went_home(&end, earned);
+        w.at(at + 1);
+        // Only the other stream's money is left.
+        let other = w.stream();
+        assert_eq!(w.held(), other.left + other.owed);
+    }
+}
+
+#[test]
 fn pausing_often_does_not_eat_a_low_rate() {
     let w = World::new();
     w.receive(ID + 1, HOME, 99, ENDS).assert_success();

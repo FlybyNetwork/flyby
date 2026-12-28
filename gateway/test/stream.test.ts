@@ -99,7 +99,7 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   // What was earned before the pause can go out during it, and is all there is.
   await call("collect", collect.invocation(app, gas(), { id: first }), collect);
   assert.deepEqual([(await look(first))!.paid, (await look(first))!.owed], [paused.owed, 0n]);
-  await me.landed(first, worker.publicKey());
+  await me.landed(first, worker.publicKey(), () => {});
   const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(app), to: to.publicKey() })).result;
   assert.equal(await sent(worker), paused.owed);
   await stop(first, false);
@@ -114,7 +114,7 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   })));
   assert.ok(ended!.paid >= paused.owed + RATE && ended!.paid < paused.owed + 2n * RATE, `${ended!.paid} after ${paused.owed}`);
   assert.ok(ranOut!.paid >= RATE * 2n && ranOut!.paid < RATE * 4n, `${ranOut!.paid}`);
-  await Promise.all([first, second].map((id) => me.landed(id, worker.publicKey())));
+  await Promise.all([first, second].map((id) => me.landed(id, worker.publicKey(), () => {})));
   assert.equal(await sent(worker), ended!.paid + ranOut!.paid);
   for (const [who, { paid }] of [[one, ended!], [two, ranOut!]] as const) {
     await until("what was not earned", async () => (await sent(who)) === all - paid);

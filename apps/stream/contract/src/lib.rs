@@ -75,12 +75,17 @@ pub struct Stream {
     pub owed: i128,
     pub paid: i128,
     pub since: TimePoint,
+    pub over: bool,
     /// Since when it is paused. Nothing is earned until it goes on.
     pub paused: Option<TimePoint>,
-    pub over: bool,
 }
 
 impl Stream {
+    /// It waits for its first money, and its time has not begun.
+    fn is_waiting(&self) -> bool {
+        self.left + self.owed + self.paid == 0
+    }
+
     /// Moves what was earned since the last time from `left` to `owed`. Nothing is
     /// earned while nothing is left, also not once more is added.
     fn earn(&mut self, now: TimePoint) {
@@ -205,7 +210,7 @@ impl Streams {
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
-        if stream.left + stream.owed + stream.paid == 0 {
+        if stream.is_waiting() {
             ensure(get_caller() == stream.from, StreamError::NotAllowed);
             stream.ends = self.timer(id, stream.time);
             stream.since = now;
@@ -242,6 +247,7 @@ impl Streams {
     pub fn pause(&mut self, id: u64, paused: bool) {
         let mut stream = self.running(id);
         ensure(get_caller() == stream.from, StreamError::NotAllowed);
+        ensure(!stream.is_waiting(), StreamError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         match stream.paused {
@@ -310,8 +316,8 @@ impl FlybyApp for Streams {
             owed: 0,
             paid: 0,
             since: get_block_timepoint(),
-            paused: None,
             over: false,
+            paused: None,
         });
     }
 

@@ -1,4 +1,4 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
@@ -84,8 +84,8 @@ export class Payer extends Account {
     await this.call(pause.invocation(this.app, gas(), { id, paused }), pause);
   }
 
-  /** Waits until Stellar has paid the worker all that this stream has sent them by now. */
-  async landed(id: bigint, to: string) {
+  /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. */
+  async landed(id: bigint, to: string, coming: (amount: bigint) => void, hub: Pick<ReturnType<typeof openHub>, "paid"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
     const { client } = this.flyby;
     const token = engineAddress(this.flyby.status.tokens[0]!.engine);
     const only = { addresses: [this.app], topics: { stream: id } };
@@ -98,10 +98,16 @@ export class Payer extends Account {
     for (; sent.latestIndexedBlockHeight < blockHeight; sent = await newest()) await new Promise((done) => setTimeout(done, 100));
     for (;;) {
       for (const { transactionHash } of sent.events) {
-        const receipt = await client.getTransactionReceipt({ transactionHash });
-        const exits = receipt ? flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token }) : [];
+        // The event can be there before its receipt.
+        const receipt = await client.waitForTransactionReceipt(transactionHash);
+        const exits = flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token });
         // At its end only the payer may get something, if the worker had all of theirs before.
-        if (exits.some((exit) => fromEngine(exit.fields.to) === to)) return this.flyby.paidOut(token, receipt!, to);
+        const exit = exits.findLast(({ fields }) => fromEngine(fields.to) === to);
+        if (!exit) continue;
+        const { operator, tokens } = this.flyby.status;
+        const { result } = await hub.paid({ operator, token: tokens[0]!.stellar, player: exit.topics.player as unknown as Buffer, to });
+        coming(exit.fields.total - result);
+        return this.flyby.paidOut(token, receipt, to);
       }
       // A page can be empty and not the last.
       if (!sent.nextCursor) break;
@@ -110,15 +116,14 @@ export class Payer extends Account {
     throw new Error("The session does not show what it sent");
   }
 
-  /** Looks on Stellar for the last stream of whoever signed in, and keeps it as the last one here if it still runs: another
-   * browser may have opened it. */
+  /** Looks on Stellar for the last stream of whoever signed in that still runs, among their newest five, and keeps it as the last
+   * one here: another browser may have opened it. */
   async find(payer: string, home: Pick<Home, "streams" | "stream"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
-    const id = (await home.streams({ payer })).result - 1n;
-    // Another account in this browser has a stream with the same number.
-    if (id < 0n || (this.place?.id === id && this.place.payer === payer)) return;
-    const { over, operator, session } = (await home.stream({ payer, id })).result.unwrap();
-    if (over || operator !== this.flyby.status.operator) return;
-    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer }));
+    const count = (await home.streams({ payer })).result;
+    const ids = [1n, 2n, 3n, 4n, 5n].filter((back) => back <= count).map((back) => count - back);
+    const last = await Promise.all(ids.map(async (id) => ({ id, ...(await home.stream({ payer, id })).result.unwrap() })));
+    const one = last.find(({ over, operator }) => !over && operator === this.flyby.status.operator);
+    if (one) localStorage.setItem(this.#saved, JSON.stringify({ id: String(one.id), session: String(one.session), payer }));
   }
 
   /** Pays everyone, in case the timer did not. */

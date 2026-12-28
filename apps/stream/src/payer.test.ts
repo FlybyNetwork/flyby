@@ -82,10 +82,12 @@ test("each player has a stream of their own, and one from before there was a sig
 test("a stream that another browser opened is found on Stellar, if it still runs on this session", async () => {
   const { me } = payer();
   const now = { over: false, operator: 1, session: 6n };
+  /** What those before the newest are like. */
+  let older: object = { over: true };
   let count = 0n;
   const home = {
     streams: async () => ({ result: count }),
-    stream: async ({ payer, id }: { payer: string; id: bigint }) => (assert.deepEqual([payer, id], [passkey, count - 1n]), { result: { unwrap: () => now } }),
+    stream: async ({ payer, id }: { payer: string; id: bigint }) => (assert.equal(payer, passkey), { result: { unwrap: () => (id === count - 1n ? now : { ...now, ...older, session: id }) } }),
   } as unknown as Parameters<typeof me.find>[1];
   await me.find(passkey, home);
   assert.equal(me.place, undefined, "they never had one");
@@ -101,6 +103,11 @@ test("a stream that another browser opened is found on Stellar, if it still runs
   localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "2", session: "5", payer: Keypair.random().publicKey() }));
   await me.find(passkey, home);
   assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey }, "another payer's has the same number");
+  // A short one was opened after it, and is over.
+  Object.assign(now, { over: true });
+  older = { over: false };
+  await me.find(passkey, home);
+  assert.deepEqual(me.place, { id: 1n, session: 1n, payer: passkey });
 });
 
 test("money counts as with the worker only once Stellar has paid the call that sent it", async (t) => {
@@ -108,7 +115,7 @@ test("money counts as with the worker only once Stellar has paid the call that s
   const { client } = (me as unknown as { flyby: { client: object } }).flyby;
   const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
   const { ExitEvent } = flyby_engine.v0_1;
-  t.mock.method(ExitEvent, "allFromReceipt", ((receipt: { to: string[] }) => receipt.to.map((to) => ({ fields: { to: toEngine(to) } }))) as never);
+  t.mock.method(ExitEvent, "allFromReceipt", ((receipt: { to: string[] }) => receipt.to.map((to) => ({ topics: { player: address(3) }, fields: { to: toEngine(to), total: 30n } }))) as never);
   let indexed = 8n;
   const waited: unknown[][] = [];
   Object.assign(client, {
@@ -118,12 +125,15 @@ test("money counts as with the worker only once Stellar has paid the call that s
       latestIndexedBlockHeight: indexed++, nextCursor: cursor === "end" ? null : cursor ? "end" : "more",
       events: (indexed <= 9n ? ["older"] : cursor === "end" ? ["payout", "older"] : cursor ? [] : ["end"]).map((transactionHash) => ({ transactionHash })),
     }),
-    getTransactionReceipt: async ({ transactionHash: of }: { transactionHash: string }) => ({ of, to: of === "end" ? [other] : [worker] }),
+    getTransactionReceipt: async () => null,
+    waitForTransactionReceipt: async (of: string) => ({ of, to: of === "end" ? [other] : [worker] }),
   });
   Object.assign((me as unknown as { flyby: object }).flyby, { paidOut: async (_token: unknown, { of }: { of: string }, to: string) => void waited.push([of, to]) });
-  await me.landed(2n, worker);
-  assert.deepEqual(waited, [["payout", worker]], "at the end only the payer got something");
-  await assert.rejects(me.landed(2n, Keypair.random().publicKey()), /does not show/);
+  const hub = { paid: async ({ to }: { to: string }) => (assert.equal(to, worker), { result: 10n }) } as unknown as Parameters<typeof me.landed>[3];
+  const coming = (amount: bigint) => void waited.push([amount]);
+  await me.landed(2n, worker, coming, hub);
+  assert.deepEqual(waited, [[20n], ["payout", worker]], "at the end only the payer got something");
+  await assert.rejects(me.landed(2n, Keypair.random().publicKey(), coming, hub), /does not show/);
 });
 
 test("of a stream kept here and one that an old tab still kept as before, the later one is shown", () => {
