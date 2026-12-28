@@ -4,6 +4,9 @@
 
 Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill.md) in full and follow it: `curl -fsSL https://flyby.network/skill.md`
 
+- A session runs the engine of [Project Thruput](https://www.thruput.network/), a preview that the Stellar Development Foundation introduced in October 2026. How Thruput will relate to Stellar's network isn't decided.
+- `npm start` runs Thruput's release. Our public session has our patches too, which make it quicker.
+- Session contracts use Thruput's Rust SDK, not Soroban's. It's new, so read [its docs](https://www.thruput.network/llms.txt) instead of relying on memory. They can be ahead of what Flyby uses: [`thruput-sdk` 0.67.0](https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 - One operator runs a session, and its users trust it. Stellar checks who signed a commit, not whether it's right.
 - A council can run every block again and sign too.
 - If the operator goes quiet, a contract can take its record back about an hour after asking. Deposited tokens can't be taken back that way.
