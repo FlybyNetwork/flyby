@@ -1,7 +1,7 @@
 // How start.ts brings the apps up. One whose contracts are older than this code must not hold up the others.
 
-import type { ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, renameSync } from "node:fs";
+import { type ChildProcess, execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -42,17 +42,42 @@ export interface Part {
   tries?: number;
   pause?: number;
   isStopping: () => boolean;
-  /** Stops everything. */
-  stop: () => void;
+  /** Stops everything. Without it, everything else goes on: a part that never got ready or done throws, in one line. */
+  stop?: () => void;
+}
+
+/** What went wrong, in one line. Of an error that ended a program, that is its message and its cause. */
+export function reasonOf(text: string) {
+  const [error, cause] = [/^\w*Error\b.*?: (.+)$/m, /^ *\[cause\]: (?:\w*Error\b.*?: )?(.+)$/m].map((what) => what.exec(text)?.[1]);
+  if (error) return cause ? `${error} (${cause})` : error;
+  return text.split("\n").find((line) => line.trim() && !line.startsWith("("));
+}
+
+/** Holds back what a part says on a piped stderr, until it is known whether it fails. */
+function hold({ stderr }: ChildProcess) {
+  let text = "";
+  let isOut = false;
+  stderr?.on("data", (chunk: Buffer) => void (isOut ? process.stderr.write(chunk) : (text += chunk)));
+  return {
+    letOut: () => {
+      if (!isOut) process.stderr.write(text);
+      isOut = true;
+    },
+    /** For the end of a line that says that it failed. */
+    why: () => {
+      const reason = isOut ? undefined : reasonOf(text);
+      return reason ? `: ${reason}` : "";
+    },
+  };
 }
 
 /**
- * Runs a part and waits until it is ready. If it stops, everything does, unless it is `again`. One whose contracts are older than
- * this code may not work with them: if it stops, or never gets ready, everything else goes on.
+ * Runs a part and waits until it is ready. If it stops, everything does, unless it is `again` or has no `stop`. One whose contracts
+ * are older than this code may not work with them: if it stops, or never gets ready, everything else goes on.
  * Gives whether they are older.
  */
 export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, tries = TRIES, pause = PAUSE_MS, isStopping, stop }: Part) {
-  return new Promise<boolean>((done) => {
+  return new Promise<boolean>((done, fail) => {
     const isOld = () => {
       old = true;
       setTimeout(() => done(true), patience).unref();
@@ -61,21 +86,30 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
     let isReady = false;
     const run = () => {
       const child = spawn();
+      const errors = hold(child);
+      if (old) errors.letOut();
       // Its last lines come before this, and after its exit.
       child.once("close", async (code) => {
         if (isStopping()) return;
         const more = !again && !old && !isReady && --tries > 0;
-        console.error(`${name} stopped (${code})${more ? ". Trying again" : ""}`);
+        const what = `${name} stopped (${code})${errors.why()}`;
+        const isLeftOut = !again && !more && !old && !stop;
+        if (isLeftOut && !isReady) return fail(new Error(what));
+        console.error(`${what}${more ? ". Trying again" : isLeftOut ? ". Everything else goes on. Start again to have it back" : ""}`);
         if (old) done(true);
-        if (!again && !more) return old ? undefined : stop();
+        if (!again && !more) return old ? undefined : stop?.();
         await sleep(pause);
         if (!isStopping()) run();
       });
       createInterface(child.stdout!).on("line", (line) => {
         console.log(`${name}: ${line}`);
-        if (!old && line.includes('"kind":"old contract"')) isOld();
+        if (!old && line.includes('"kind":"old contract"')) {
+          isOld();
+          errors.letOut();
+        }
         if (!line.includes(ready)) return;
         isReady = true;
+        errors.letOut();
         done(old);
       });
     };
@@ -83,37 +117,62 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
   });
 }
 
-/** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything, or without end if it is `again`. */
+/** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything or throws, or without end if it is `again`. */
 export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, isStopping, stop }: Pick<Part, "spawn" | "pause" | "isStopping" | "stop"> & { again: () => boolean }) {
-  return new Promise<void>((done) => {
+  return new Promise<void>((done, fail) => {
     let failed = 0;
-    const run = () => spawn().once("exit", async (code) => {
-      if (code === 0) return done();
-      if (isStopping()) return;
-      const isLast = ++failed >= TRIES;
-      const ends = isLast && !again();
-      console.error(`${name} failed (${code})${ends ? "" : ". Trying again"}`);
-      if (ends) return stop();
-      await sleep(isLast ? 6 * pause : pause);
-      if (!isStopping()) run();
-    });
+    const run = () => {
+      const child = spawn();
+      const errors = hold(child);
+      child.once("close", async (code) => {
+        if (code === 0) {
+          errors.letOut();
+          return done();
+        }
+        if (isStopping()) return;
+        const isLast = ++failed >= TRIES;
+        const ends = isLast && !again();
+        const what = `${name} failed (${code})${errors.why()}`;
+        if (ends && !stop) return fail(new Error(what));
+        console.error(`${what}${ends ? "" : ". Trying again"}`);
+        if (ends) return stop?.();
+        await sleep(isLast ? 6 * pause : pause);
+        if (!isStopping()) run();
+      });
+    };
     run();
   });
 }
 
-/** Waits until the process named in a file has ended. Gives its number if it has not in time. */
-export async function ended(file: string, patience = 20_000) {
-  if (!existsSync(file)) return;
-  const pid = Number(readFileSync(file, "utf8"));
-  if (!(pid > 0)) return;
-  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
+/** The processes that one started: those in its group, which stay there when it is gone, and all that they started. */
+export function ranBy(pid: number) {
+  let all: number[][];
+  try {
+    all = execFileSync("ps", ["-Ao", "pid=,ppid=,pgid="], { encoding: "utf8" }).trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  } catch {
+    // A stop goes on without `ps`.
+    return [];
   }
-  return pid;
+  const found = new Set([pid]);
+  for (let before = 0; before < found.size;) {
+    before = found.size;
+    for (const [one, parent, group] of all) if (group === pid || found.has(parent!)) found.add(one!);
+  }
+  found.delete(pid);
+  return [...found];
+}
+
+/** Waits until these processes have ended. Gives those that have not in time. */
+export async function ended(pids: number[], patience = 20_000) {
+  const isThere = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (const end = Date.now() + patience; (pids = pids.filter(isThere)).length && Date.now() < end;) await sleep(100);
+  return pids;
 }
 
 /** Which session answers there, if one does. */

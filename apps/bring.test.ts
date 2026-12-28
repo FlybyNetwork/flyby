@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringUp, ended, few, holder, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringUp, ended, few, holder, ranBy, reasonOf, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -146,20 +146,60 @@ test("an app with older contracts keeps the ways out that were listed for them",
   assert.deepEqual(waysOf({}, { app: "a" }, false), []);
 });
 
-test("a stop waits for an engine that is still ending, and names one that does not end", { timeout: 20_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "flyby-ended-"));
-  const file = join(dir, "pid");
+test("an oracle or an app that fails three times is left out, with its reason in one line", { timeout: 20_000 }, async (t) => {
+  const loud = (times: number, line = "") => {
+    const part = failing(t, times, line);
+    const errors = `throw new TypeError("fetch failed", { cause: new Error("no such host") })`;
+    let runs = 0;
+    return { ...part, spawn: () => {
+      const child = spawn(process.execPath, ["-e", ++runs > times ? line : errors], { stdio: ["ignore", "pipe", "pipe"] });
+      children.push(child);
+      return child;
+    } };
+  };
+  const out = t.mock.method(process.stderr, "write", () => true);
+  const reason = "(1): fetch failed (no such host)";
+  const setUp = loud(9);
+  await assert.rejects(untilDone("dice setup", { ...setUp, again: () => false }), { message: `dice setup failed ${reason}` });
+  assert.deepEqual(setUp.said(), Array(2).fill(`dice setup failed ${reason}. Trying again`));
+  const house = loud(9);
+  await assert.rejects(untilReady("auction", { ...house, ready: '"kind":"ready"', again: false }), { message: `auction stopped ${reason}` });
+  assert.equal(out.mock.callCount(), 0, "a trace was printed");
+  // What one that works says is not lost.
+  await untilDone("dice setup", { ...loud(0, 'console.error("careful")'), again: () => false });
+  assert.equal(out.mock.calls.map(({ arguments: [text] }) => text).join(""), "careful\n");
+  // Later it is only told of.
+  const later = loud(0, `${READY} process.exitCode = 1`);
+  assert.equal(await untilReady("auction", { ...later, ready: '"kind":"ready"', again: false }), false);
+  while (!later.said().length) await new Promise((next) => setTimeout(next, 20));
+  assert.deepEqual(later.said(), ["auction stopped (1). Everything else goes on. Start again to have it back"]);
+});
+
+test("the reason is the message of an error, or else the first line that is no warning of Node", () => {
+  assert.equal(reasonOf('file:///a.ts:1\n  throw new Error("x: y");\n\nError [ERR_A]: no: 503\n    at a\n'), "no: 503");
+  assert.equal(reasonOf("(node:1) ExperimentalWarning: SQLite\n\nThe hub does not know it\nmore"), "The hub does not know it");
+  assert.equal(reasonOf(""), undefined);
+});
+
+test("a stop knows the engines that it ran, waits for them, and names one that does not end", { timeout: 20_000 }, async () => {
+  // As the engine has it: a program in the group of its gateway runs it in a group of its own.
+  const run = (code: string, detached: boolean) => `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { detached: ${detached}, stdio: "ignore" }); setTimeout(() => {}, 60_000);`;
+  const gateway = spawn(process.execPath, ["-e", run(run("setTimeout(() => {}, 60_000)", true), false)], { detached: true, stdio: "ignore" });
+  children.push(gateway);
+  let its: number[] = [];
+  while (its.length < 2) its = ranBy(gateway.pid!);
   try {
-    assert.equal(await ended(file), undefined, "none ran");
-    const engine = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
-    children.push(engine);
-    writeFileSync(file, `${engine.pid}\n`);
-    assert.equal(await ended(file, 300), engine.pid);
-    const gone = ended(file, 10_000);
-    setTimeout(() => engine.kill(), 300);
-    assert.equal(await gone, undefined);
+    assert.ok(!its.includes(gateway.pid!) && !its.includes(process.pid));
+    const gone = new Promise((done) => gateway.once("exit", done));
+    gateway.kill("SIGKILL");
+    await gone;
+    assert.deepEqual(ranBy(gateway.pid!).sort(), its.sort(), "one that was killed");
+    assert.deepEqual(await ended(its, 300), its);
+    setTimeout(() => its.forEach((pid) => process.kill(pid)), 300);
+    assert.deepEqual(await ended(its, 10_000), []);
+    assert.deepEqual(ranBy(gateway.pid!), []);
   } finally {
-    rmSync(dir, { recursive: true });
+    for (const pid of ranBy(gateway.pid!)) process.kill(pid, "SIGKILL");
   }
 });
 

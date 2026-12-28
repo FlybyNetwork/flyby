@@ -1,0 +1,168 @@
+// Runs start.ts itself, with small programs in place of the engine, the contracts and the pages.
+
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { THRUPUT } from "../gateway/src/version.ts";
+
+const undo: (() => void)[] = [];
+after(() => undo.reverse().forEach((step) => step()));
+
+const isThere = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+const FAILS = 'throw new Error("no friendbot");';
+const READY = 'console.log(\'{"kind":"ready"}\'); setTimeout(() => {}, 60_000);';
+const ENGINE = `process.on("SIGINT", () => setTimeout(() => process.exit(), 300)); setTimeout(() => {}, 60_000);`;
+/** Runs the engine in a group of its own, and passes a stop on to it, as `thruput` does. */
+const RUNS_ENGINE = `const engine = require("child_process").spawn(process.execPath, ["engine.cjs"], { detached: true, stdio: "ignore" });
+require("fs").writeFileSync("engine.pid", String(engine.pid));
+process.on("SIGINT", () => { engine.kill("SIGINT"); process.exit(); });
+setTimeout(() => {}, 60_000);`;
+const GATEWAY = `import { spawn } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+writeFileSync("gateway.pid", String(process.pid));
+const runner = spawn(process.execPath, ["runner.cjs"], { stdio: "ignore" });
+process.on("SIGTERM", () => { runner.kill("SIGINT"); process.exit(); });
+while (!existsSync("engine.pid")) await new Promise((next) => setTimeout(next, 20));
+${READY}`;
+
+const freePort = async () => {
+  const probe = createServer().listen(0, "127.0.0.1");
+  await new Promise((done) => probe.once("listening", done));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => probe.close(done));
+  return port;
+};
+
+/** A folder with start.ts, on ports of its own, and what it runs. */
+async function folder(files: Record<string, string> = {}, port?: number) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "flyby-start-")));
+  undo.push(() => rmSync(dir, { recursive: true, force: true }));
+  const text = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const own = new Map([["8787", port ?? await freePort()]]);
+  for (const [, one] of text("start.ts").matchAll(/: "(51\d\d)"/g)) own.set(one!, await freePort());
+  // All at once, as one of the new numbers can have an old one in it.
+  const start = text("start.ts").replace(new RegExp([...own.keys()].join("|"), "g"), (one) => String(own.get(one)));
+  const setUp = (out: string) => `import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("${out}", "{}");`;
+  const all: Record<string, string> = {
+    "package.json": '{"type":"module"}',
+    "start.ts": start,
+    "apps/bring.ts": text("apps/bring.ts").replace("PAUSE_MS = 5000", "PAUSE_MS = 50"),
+    "apps/preview.ts": 'export const APPS = [["dice", "Dice", "1"], ["auction", "Auction", "2"], ["budget", "Budget", "3"]];',
+    ".tools/bin/thruput": `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`,
+    "node_modules/vite/bin/vite.js": 'console.log("ready in 1 ms"); setTimeout(() => {}, 60_000);',
+    "gateway/src/main.ts": GATEWAY,
+    "gateway/runner.cjs": RUNS_ENGINE,
+    "gateway/engine.cjs": ENGINE,
+    "gateway/data/testnet/session.json": "{}",
+    "apps/starter/deploy.ts": setUp("public/counter.json"),
+    "apps/oracle/deploy.ts": setUp("public/oracle.json"),
+    "apps/dice/deploy.ts": setUp("public/app.json"),
+    "apps/budget/deploy.ts": setUp("public/app.json"),
+    "apps/auction/deploy.ts": setUp("public/app.json"),
+    "apps/auction/house/main.ts": READY,
+    "site/package.json": '{"type":"module"}',
+    ...files,
+  };
+  for (const [path, what] of Object.entries(all)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), what);
+  }
+  chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
+  for (const path of ["apps/orphaned.ts", "gateway/src/version.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  return dir;
+}
+
+/** Starts it, and gives what it says. */
+function run(dir: string, ...args: string[]) {
+  const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: "" } });
+  let said = "";
+  for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
+  const over = new Promise<number | null>((done) => child.once("close", done));
+  undo.push(() => child.kill("SIGKILL"));
+  const until = async (what: string) => {
+    while (!said.includes(what)) {
+      if (child.exitCode !== null) assert.fail(`It ended before it said "${what}":\n${said}`);
+      await sleep(20);
+    }
+  };
+  return { child, over, until, said: () => said };
+}
+const pidIn = (dir: string, name: string) => Number(readFileSync(join(dir, "gateway", name), "utf8"));
+
+test("an oracle and an app that cannot be set up are left out in one line each, and the rest starts and stops", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "apps/oracle/deploy.ts": FAILS, "apps/dice/deploy.ts": FAILS, "apps/auction/house/main.ts": FAILS });
+  const { child, over, until, said } = run(dir, "--apps", "site,dice,auction,budget");
+  await until("Ctrl-C stops everything");
+  assert.doesNotMatch(said(), /^\s+at |throw new/m);
+  for (const [title, what, where] of [["The oracle", "oracle setup failed", "cd site"], ["Dice", "dice setup failed", "cd apps/dice"], ["Auction", "auction stopped", "cd apps/auction"]]) {
+    const lines = said().split("\n").filter((line) => line.startsWith(`${title} is left out`));
+    assert.equal(lines.length, 1, title);
+    assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!), lines[0]);
+  }
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: .*(The oracle|Dice|Auction), .*, .*\nCtrl-C/);
+  assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
+  // The oracle is tried again by itself.
+  writeFileSync(join(dir, "apps/oracle/deploy.ts"), "");
+  await until("The oracle is set up now");
+  const engine = pidIn(dir, "engine.pid");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  assert.match(said(), /Stopped/);
+  assert.ok(!isThere(engine));
+});
+
+test("without the site's own setup everything stops", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "apps/starter/deploy.ts": FAILS });
+  const { over, said } = run(dir, "--apps", "site,budget");
+  assert.equal(await over, 1);
+  assert.match(said(), /site setup failed \(1\)\n/);
+  assert.ok(!isThere(pidIn(dir, "engine.pid")));
+});
+
+test("a gateway that was killed has its engine ended by the stop", { timeout: 60_000 }, async () => {
+  const dir = await folder();
+  const { over, until, said } = run(dir, "--apps", "budget");
+  await until("Ctrl-C stops everything");
+  process.kill(pidIn(dir, "gateway.pid"), "SIGKILL");
+  assert.equal(await over, 1);
+  assert.match(said(), /Stopped/);
+  assert.ok(!isThere(pidIn(dir, "engine.pid")));
+});
+
+test("a start that is turned away says nothing about the engine of the session that runs", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "gateway/src/main.ts": 'throw new Error("Another gateway is using this folder");' });
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  undo.push(() => other.kill());
+  mkdirSync(join(dir, "gateway/data/testnet/chain"));
+  writeFileSync(join(dir, "gateway/data/testnet/chain/hog-devnode.pid"), String(other.pid));
+  const began = Date.now();
+  const { over, said } = run(dir, "--apps", "budget");
+  assert.equal(await over, 1);
+  assert.ok(Date.now() - began < 15_000);
+  assert.match(said(), /Another gateway is using/);
+  assert.doesNotMatch(said(), /still ending/);
+  assert.ok(isThere(other.pid!));
+});
+
+test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {
+  const server = createServer((_, res) => res.end(JSON.stringify({ hub: "CHUB", network: { passphrase: "Test SDF Network ; September 2015" } }))).listen(0, "127.0.0.1");
+  undo.push(() => server.close());
+  await new Promise((done) => server.once("listening", done));
+  const dir = await folder({}, (server.address() as AddressInfo).port);
+  const { over, said } = run(dir, "--apps", "budget");
+  assert.equal(await over, 1);
+  assert.match(said(), /^Flyby runs already, with a session on testnet whose hub is CHUB\. Stop it first/);
+  assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
+});
