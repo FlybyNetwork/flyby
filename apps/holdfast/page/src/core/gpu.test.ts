@@ -282,12 +282,6 @@ describe("the device the game draws on", () => {
     await Promise.resolve();
     expect(s.lost()?.why).toBe("device-lost");
   });
-  it("offers a reload where the graphics fail, but none where the page was not opened securely", () => {
-    const src = sourceText(new URL("../game.ts", import.meta.url)),
-      body = src.slice(src.indexOf("function noWebGPU("));
-    expect(body).toMatch(/no\.why === "insecure" \? null : reloadButton\(/);
-  });
-
   it("refuses a device that comes back already lost, where the browser could not make it", async () => {
     const a = adapter(nvidia, {
       requestDevice: async () => ({

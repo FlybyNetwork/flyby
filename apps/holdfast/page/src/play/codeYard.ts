@@ -1,6 +1,4 @@
-// Trial: a small container yard whose buildings, props and surfaces are all made by code, after Saltline's
-// . The container follows its builder; the other props and the shed are written to its
-// sizes. Its solids are the dock's kinds' (sim/dock.ts codeYardBoxes). Static geometry is merged into one mesh per material.
+// A small container yard whose buildings, props and surfaces are all made by code. Its solids are the dock's kinds' (sim/dock.ts codeYardBoxes). Static geometry is merged into one mesh per material.
 import * as THREE from "three/webgpu";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";

@@ -19,8 +19,10 @@ import {
   type Bundle,
   type CashOut,
   type HubCalls,
+  NO_TRUSTLINE,
   type Queued,
   Refused,
+  TOO_LITTLE,
 } from "../src/stellar.ts";
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
@@ -739,6 +741,25 @@ test("a payment that was too small for a new account goes at once when more is o
   assert.deepEqual(payments.next(false), cashOut("new", 13n));
 });
 
+test("the last reason Stellar gave for a refused cash-out is kept until it is paid", () => {
+  const file = owing([cashOut("line", 5n), cashOut("small", 5n), cashOut("odd", 5n)]);
+  let payments = new Payments(file);
+  const why: Record<string, number> = { line: NO_TRUSTLINE, small: TOO_LITTLE, odd: 0 };
+  for (let i = 0; i < 3; i++) {
+    const out = payments.next(false)!;
+    payments.failed(out, true, why[out.to]);
+    // That Stellar could not be reached says nothing of the account.
+    payments.failed(out, false);
+  }
+  payments.close();
+  payments = new Payments(file);
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 3, noTrustline: 1, tooLittle: 1 });
+  payments.failed(cashOut("small", 5n), true, 0);
+  payments.paid(cashOut("line", 5n));
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 2 });
+  payments.close();
+});
+
 test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   for (const isBusy of [false, true]) {
@@ -841,6 +862,25 @@ test("cash-outs kept by an older version are paid", () => {
   const payments = new Payments(file);
   assert.deepEqual(payments.next(false), cashOut("a", 5n));
   payments.close();
+});
+
+test("cash-outs that Stellar refused before the reason was kept stay as they are, and have one from the next try", () => {
+  const file = owing([cashOut("a", 5n), cashOut("b", 7n), cashOut("c", 9n)]);
+  let payments = new Payments(file);
+  for (const n of [1, 2]) payments.failed(payments.next(false)!, true, n);
+  const owed = payments.unpaid();
+  payments.close();
+  const db = new DatabaseSync(file);
+  db.exec("ALTER TABLE payment DROP COLUMN why");
+  const rows = () => db.prepare("SELECT token, recipient, total, amount, refusals, tries, since FROM payment ORDER BY recipient").all();
+  const before = rows();
+  payments = new Payments(file);
+  assert.deepEqual(rows(), before);
+  assert.deepEqual([payments.health().failed, payments.health().noTrustline, payments.unpaid()], [2, undefined, owed]);
+  payments.failed(cashOut("a", 5n), true, 13);
+  assert.deepEqual([payments.health().failed, payments.health().noTrustline], [2, 1]);
+  payments.close();
+  db.close();
 });
 
 test("one who exits again during each of their payments does not keep the others waiting", (t) => {

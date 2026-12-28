@@ -16,6 +16,8 @@ export interface Who {
 export const brief = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
 const PLACE = "flyby-signed-in";
+/** That somebody opened the menu, which has the name. It stays when they log out. */
+const OFFERED = "flyby-name-offered";
 const SHARED = "flyby.network";
 const YEAR = 365 * 86_400;
 
@@ -37,6 +39,23 @@ function read(text: string | null | undefined): Who | undefined {
   }
 }
 
+/** Keeps a text for all apps that share the sign-in, or no longer. */
+function keep(place: string, text?: string) {
+  try {
+    if (isShared()) {
+      const value = text === undefined ? "" : encodeURIComponent(text);
+      document.cookie = `${place}=${value}; Domain=${SHARED}; Path=/; Max-Age=${value ? YEAR : 0}; Secure; SameSite=Lax`;
+    } else if (text !== undefined) localStorage.setItem(place, text);
+    else localStorage.removeItem(place);
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+}
+
+/** Whether this browser's people were offered a name. */
+export const wasOffered = () => (isShared() ? document.cookie.split("; ").includes(`${OFFERED}=1`) : localStorage.getItem(OFFERED) === "1");
+export const offered = () => keep(OFFERED, "1");
+
 export function whoIs(): Who | undefined {
   if (!isShared()) return read(localStorage.getItem(PLACE));
   for (const one of document.cookie.split("; ")) {
@@ -52,15 +71,7 @@ export function whoIs(): Who | undefined {
 
 /** Notes who is signed in, or that nobody is. False if this browser does not keep it. */
 export function signedIn(who?: Who) {
-  try {
-    if (isShared()) {
-      const value = who ? encodeURIComponent(JSON.stringify(who)) : "";
-      document.cookie = `${PLACE}=${value}; Domain=${SHARED}; Path=/; Max-Age=${who ? YEAR : 0}; Secure; SameSite=Lax`;
-    } else if (who) localStorage.setItem(PLACE, JSON.stringify(who));
-    else localStorage.removeItem(PLACE);
-  } catch (e) {
-    console.warn("Nothing is kept here:", e);
-  }
+  keep(PLACE, who && JSON.stringify(who));
   return whoIs()?.address === who?.address;
 }
 

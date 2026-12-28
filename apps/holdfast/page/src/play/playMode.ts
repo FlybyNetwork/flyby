@@ -12,7 +12,6 @@ import {
   finishedKeeper,
   keepFinished,
   lostView,
-  playedAt,
   showFinished,
 } from "./finishedMatch.ts";
 import { sawInPlay, seenInPlay } from "../net/scoreboard.ts";
@@ -158,7 +157,7 @@ import { casePort, viewPort } from "./spentCase.ts";
 import { actionKey, settingsMenu } from "./settingsMenu.ts";
 import { gameCursor, onceCalm } from "./gameCursor.ts";
 import { ARENAS, choose } from "../../../src/arenas.ts";
-import { doorSearch, playSearch } from "./frontDoor.ts";
+import { departure } from "./depart.ts";
 import { otherRegion } from "./regionList.ts";
 import { SHADOW_ONLY } from "../render/engine.ts";
 import { gunSwitch } from "./gunSwitch.ts";
@@ -167,6 +166,7 @@ import { GUN_IN_HAND, INDEX_ROTATION } from "./mounts.ts";
 import { Captions, captionLayer } from "./captions.ts";
 import { usePalette } from "./palette.ts";
 import { net } from "../link/chip.ts";
+import { nameOf } from "../../../../names.ts";
 import type { OnlineGame } from "./onlinePlay.ts";
 
 // The longest the load waits, ms, for parts only other players' guns show, once it has got to drawing them.
@@ -437,6 +437,8 @@ export async function playMode(
             s.message() !== null
               ? null
               : (net.ping ?? (s.client.clock.samples > 0 ? Math.round(s.client.clock.rtt) : null)),
+          block: net.block,
+          name: net.me && nameOf(net.me),
         }
       );
     },
@@ -446,14 +448,16 @@ export async function playMode(
   });
   const moveTo = (region: string) => {
     choose(region);
-    depart(playSearch(location.search));
+    void depart({ play: true });
   };
-  const depart = (to: string) => {
-    left.abort();
-    session?.dispose();
-    location.search = to;
-  };
-  const toDoor = (why?: "idle") => depart(doorSearch(location.search, why));
+  const depart = departure(
+    () => {
+      left.abort();
+      session?.dispose();
+    },
+    () => menu.leaving(),
+  );
+  const toDoor = (why?: "idle") => void depart(why ? { [why]: true } : {});
   document.body.append(menu.el);
   // A screen, the note box or the menu up is no play: no prompt, and its keys ask nothing.
   const fullPush = fullOn
@@ -1214,7 +1218,7 @@ export async function playMode(
   await sfx.preload([...PORT_WEAPONS], (done, of) => say?.(`sounds ${done} of ${of}`));
   await door?.ready(scopeWarm);
   // A result that grew old while the player was at the door is none.
-  if (door && finishedBefore && !finishedFor(location.search)) {
+  if (door && finishedBefore && !finishedFor()) {
     sawInPlay(null);
     sideLine = sideNote(null);
   }
@@ -1405,7 +1409,6 @@ export async function playMode(
       }
       if (live)
         keepEnd(board.over, `${board.heard}`, () => ({
-          where: playedAt(location.search),
           release: built(),
           next: Date.now() + secondsLeft * 1000,
           match: online!.client.matchState?.matchNumber ?? null,

@@ -26,6 +26,9 @@ export declare const Error: {
     6: {
         message: string;
     };
+    7: {
+        message: string;
+    };
 };
 /**
  * Struct: Budget
@@ -36,9 +39,18 @@ export interface Budget {
      */
     agent: Uint8Array;
     /**
+     * Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
+     * also keep back the other budgets of the same commit.
+     */
+    broke: boolean;
+    /**
      * Who puts the first money in on the session, which starts the time.
      */
     from: Uint8Array;
+    /**
+     * When these terms were signed, by the ledger's clock.
+     */
+    opened: bigint;
     /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */
@@ -65,4 +77,8 @@ export interface Budget {
      * The only one on the session that it can pay.
      */
     to: Uint8Array;
+    /**
+     * The most that can be put in, and so the most it can spend in all.
+     */
+    total: bigint;
 }

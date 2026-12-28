@@ -6,8 +6,9 @@ Flyby is for teams on Stellar whose app needs an answer faster than a ledger, wh
 contract locks a record for a *session*, a fast chain with a block about every 10 ms ([measured](evidence/pace.txt)), and gets it
 back when it's released.
 
-- Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or play [Tapline](https://tapline.trade), which
-  pays if Bitcoin's price touches the square you tapped.
+- Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app.
+  [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped, and [Holdfast](https://holdfast.flyby.network) is a
+  shooter where a contract decides every step and every shot.
 - If whoever runs the session goes silent, your contract can take its record back about an hour after asking. We
   [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
 - It's a testnet prototype that nobody has audited, and [you trust that operator](#trust). You can
@@ -124,8 +125,8 @@ exchanges, checked against two other sources. These are stand-ins:
 - **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the bank of Tapline and Roulette.
 - **The operator:** us, with one node for each session and no council.
 - **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker.
-- **Shops:** Budget's shop runs in the page, and so does the program unless you run [your own](apps/budget/agent.ts). Nothing is delivered
-  in Sealed bids, and a seller can bid too, also from another account.
+- **Shops:** Budget's shop is a program of ours that sells free prices, and nothing makes it answer. The program that buys runs in the page, unless
+  you run [your own](apps/budget/agent.ts). Nothing is delivered in Sealed bids, and a seller can bid too, also from another account.
 - **Holdfast's looks:** a clone shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought.
   The [live game](https://holdfast.flyby.network) shows the full look.
 
@@ -183,7 +184,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine
   [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/) than Soroban. So an app has a contract for each, and
-  [the hub](stellar/hub/src/lib.rs#L310) and [the port](engine/port/src/lib.rs#L137) carry the record between them.
+  [the hub](stellar/hub/src/lib.rs#L310) and [the port](engine/port/src/lib.rs#L137) carry the record between them. Stellar can't run the session's rules again. Some
+  contracts there check the result: Budget's and Stream's note a sum that the signed terms don't allow, and Tapline's refuses totals that can't be right.
 - **The lock.** On Solana the account gets another owner for that time. A Soroban contract's storage
   [can't change owner](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub
   keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L406).
@@ -230,6 +232,8 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 - `apps/` has a folder for each app and the price oracle. The files beside those are shared, such as `signin.ts` and `account.ts`.
   `site/` is flyby.network, `live/` how we serve it.
 - `apps/holdfast/` is one big game, about half of the code here.
+
+![Holdfast as it is played: a shot over a rifle hits an opponent in the gate of a hall](site/src/clips/holdfast.jpg)
 
 ### Tests
 

@@ -66,8 +66,8 @@
           <div><dt>You</dt><dd>Send where you walked and what you shot at, up to about forty times a second. A key that your browser makes signs each call, so you can play at once, and it can do nothing but play. Sign up with a passkey or a Stellar wallet if you like, and this browser keeps your name and wins with that account. If the account has played here before, it goes on with the wins it had, and those you made without it stay in this browser for whoever signs up next. There's nothing to pay.</dd></div>
           <div><dt>The contract</dt><dd>Checks every call and keeps places, health and score. It runs on a Flyby session, which makes <a href="http://localhost:5172/status/">about a hundred blocks a second</a> while people play.</dd></div>
           <div><dt>Regions</dt><dd>Our game runs in Europe and in the US. Each is a session of its own, with its own contract and its own hub on Stellar. The page picks the one that answers fastest and has room, and you can choose the other. You only meet players in your region, and a link you share leads to the same one.</dd></div>
-          <div><dt>Our bots</dt><dd>Fill up the dock while someone is there, always leave a seat free, and make way as more people come. The score list marks them. They send the same calls as you, and the contract holds them to the same rules.</dd></div>
-          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that somebody won. Bots can get into it too. Each region has a table of its own, and a row in it is a key in a browser, not a Stellar account. A new session, or a new version of the contract, starts a new table.</dd></div>
+          <div><dt>Our bots</dt><dd>Fill up the dock while someone is there, always leave a seat free, and make way as more people come. The score list marks them. They send the same calls as you, and the contract holds them to the same rules but one: they may leave right after a hit.</dd></div>
+          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that a player won. Our bots are left out of it. Each region has a table of its own, and a row in it is a key in a browser, not a Stellar account. A new session, or a new version of the contract, starts a new table.</dd></div>
         </dl>
       </section>
 
@@ -83,7 +83,7 @@
         <h3>Hang in the air</h3>
         <p>They can stay at the top of a jump for over a second, or beside a container for two and a half, and shoot from there. The contract doesn't check which way someone looks either. On your screen they can have their back to you and still hit you.</p>
         <h3>Dodge the score</h3>
-        <p>They can leave just before you kill them, and come back unhurt 3.5 seconds later. They lose their score, and you don't get the kill. They can also fill the seats with players of their own, shoot those, and get into the table on Stellar that way.</p>
+        <p>No player can leave for five seconds after a hit, so nobody gets out of being killed that way. Only our bots may, to make room. But they can fill the seats with players of their own, shoot those, and get into the table on Stellar that way.</p>
         <h3>And whoever runs the session</h3>
         <p>One operator runs the session and puts the calls in order. It could hold yours back, set the clock wrong or close the dock in the middle of a round. It could also write a wrong table of winners, as nobody else checks this session. <a href="http://localhost:5172/security/">What you trust it with</a>. This is an unaudited prototype on a test network. No money is involved, so the most you can lose is a round. Clear this site's data and you are a new player, as your key lives only in your browser.</p>
       </section>

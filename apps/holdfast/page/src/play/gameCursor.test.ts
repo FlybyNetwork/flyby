@@ -355,6 +355,31 @@ describe("the game's pointer", () => {
     expect(seen).toEqual([]);
   });
 
+  it("lets a key press the button that has the focus, and none that was held since play", () => {
+    const p = page(() => new El());
+    p.cursor.sync();
+    const seen: string[] = [];
+    p.win.addEventListener("click", () => seen.push("click"));
+    const pressed = real("click", { detail: 0 });
+    p.win.dispatchEvent(pressed);
+    expect([seen, pressed.defaultPrevented]).toEqual([["click"], false]);
+    p.win.dispatchEvent(real("click", { detail: 1 }));
+    expect(seen).toEqual(["click"]);
+    const key = (type: string, code: string, repeat = false) => {
+      const e = real(type, { code, repeat });
+      p.win.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([key("keydown", "Space", true), key("keydown", "ArrowDown", true)]).toEqual([true, false]);
+    key("keyup", "Space");
+    expect([key("keydown", "Space"), key("keydown", "Space", true)]).toEqual([false, false]);
+    key("keyup", "Space");
+    expect(key("keydown", "Space", true)).toBe(true);
+    p.cover(false);
+    p.cursor.sync();
+    expect(key("keydown", "Space", true)).toBe(false);
+  });
+
   it("goes as the screen closes, and play turns again on the same lock with no new one asked", () => {
     const p = page(() => new El());
     p.cursor.sync();
