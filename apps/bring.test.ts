@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringUp, ended, few, holder, ranBy, reasonOf, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, ranBy, reasonOf, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -213,4 +213,30 @@ test("a start beside another says which session runs there, and nothing about a 
   assert.equal(await holder(at), undefined);
   await new Promise((done) => server.close(done));
   assert.equal(await holder(at), undefined);
+});
+
+test("the others wait for the program of the first, but not for its page, nor for long", async () => {
+  const did: string[] = [];
+  const others = ["a", "b"].map((name) => async () => void did.push(name));
+  let [run, end] = [() => {}, () => {}];
+  const up = new Promise<void>((done) => { run = done; });
+  const all = bringFirst(() => (did.push("first"), new Promise<void>((done) => { end = done; })), up, others, 60_000);
+  const settle = () => new Promise((done) => setTimeout(done, 20));
+  await settle();
+  assert.deepEqual(did, ["first"]);
+  run();
+  await settle();
+  assert.deepEqual(did, ["first", "a", "b"]);
+  let isOver = false;
+  void all.then(() => { isOver = true; });
+  await settle();
+  assert.equal(isOver, false);
+  end();
+  await all;
+  // One that never runs, and one that fails.
+  did.length = 0;
+  void bringFirst(() => new Promise(() => {}), new Promise(() => {}), others, 50);
+  await new Promise((done) => setTimeout(done, 150));
+  assert.deepEqual(did, ["a", "b"]);
+  await assert.rejects(bringFirst(async () => { throw new Error("no"); }, up, others), /^Error: no$/);
 });

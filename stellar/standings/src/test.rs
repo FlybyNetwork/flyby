@@ -85,6 +85,39 @@ fn a_silent_session_loses_the_room_but_not_what_it_committed() {
 }
 
 #[test]
+fn a_last_commit_that_cannot_be_read_does_not_keep_the_next_session_out() {
+    let w = world();
+    let room = w.open();
+    assert!(w.commit(room, 1, &w.won(4), true));
+    for length in [1, 35, 37] {
+        let room = w.open();
+        let bad = Bytes::from_slice(&w.chain, &[7; 37][..length]);
+        assert!(w.commit(room, 1, &bad, false));
+        let ready = w.game.close();
+        w.chain.ledger().set_sequence_number(ready);
+        w.game.rollback();
+        assert_eq!(w.score(), [4]);
+        // Both games refuse a room whose state they cannot read, so the next one has to get a good one.
+        let next = w.open();
+        assert_ne!(next, room);
+        let app = &w.game.address;
+        let lent = w.hub.hub.record(app, &super::room(&w.chain)).unwrap();
+        assert_eq!(lent.state, w.won(4));
+        assert!(w.commit(next, 1, &w.won(4), true));
+    }
+}
+
+#[test]
+fn a_release_that_cannot_be_read_is_refused() {
+    let w = world();
+    let room = w.open();
+    let bad = Bytes::from_array(&w.chain, &[7; 35]);
+    assert!(!w.commit(room, 1, &bad, true));
+    assert!(w.commit(room, 1, &w.won(3), true));
+    assert_eq!(w.score(), [3]);
+}
+
+#[test]
 fn only_the_host_moves_the_room() {
     let w = world();
     w.open();
