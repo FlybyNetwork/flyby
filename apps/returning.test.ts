@@ -8,6 +8,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
+import "./errors.ts";
 import * as trust from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { fromFeed } from "./exchange/src/market.ts";
@@ -48,6 +49,7 @@ function begin() {
     // The page finds nothing there: not yet, or no more.
     watch: () => ({ again: async () => {} }),
     follow: (page: typeof follows) => void (follows = page),
+    onCrowded() {},
   });
 }
 /** Apart from the others, which end with each test. */

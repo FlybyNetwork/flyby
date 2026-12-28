@@ -34,7 +34,8 @@ To build contracts:
 ```sh
 rustup target add wasm32v1-none
 brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
-                                 # without Homebrew: https://developers.stellar.org/docs/tools/cli
+# on Linux, in the repository's folder: Stellar's ready-made one, without sudo. Ignore its hint about PATH
+curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
 ```
 
 Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
@@ -106,8 +107,8 @@ Calls in one block all see the state from before it:
 - To count, use a `Balance` and `increase`. Any number of those fit in one block.
 - To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
   later block and sees what the other did.
-- Use plain `set` only if the old value doesn't matter. If two calls read 4 and both `set` 5, both succeed and one is
-  lost without an error.
+- Use plain `set` only if the old value doesn't matter. Two calls that `set` the same value both succeed, so if both
+  read 4 and `set` 5, one is lost without an error. If the values differ, one waits for a later block.
 - Keep players' state apart, such as in a `Map` by player, and nobody waits.
 - In a test nobody waits: two such calls in one block fail. Call `next_block` between them.
 

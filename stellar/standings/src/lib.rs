@@ -74,7 +74,10 @@ impl Standings {
     pub fn rollback(env: Env) {
         only_host(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &room(&env));
-        env.storage().instance().set(&Key::Standings, &state);
+        // A session can commit anything. If it is no standings, those it was lent stay, as no session takes others.
+        if decode(&env, &state).is_ok() {
+            env.storage().instance().set(&Key::Standings, &state);
+        }
     }
 
     /// The best players, best first, as the session last committed them.

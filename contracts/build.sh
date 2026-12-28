@@ -13,7 +13,14 @@ command -v thruput >/dev/null || {
 
 if [ $# -eq 0 ] || [ -d "apps/$1/stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
-  [ "${major:-0}" -ge 30 ] || { echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. Ready made: brew install stellar-cli, or https://developers.stellar.org/docs/tools/cli. Or built here in about ten minutes: cargo install stellar-cli --locked --root .tools" >&2; exit 1; }
+  [ "${major:-0}" -ge 30 ] || {
+    case $(uname) in
+      Darwin) get="brew install stellar-cli" ;;
+      *) get="curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" ;;
+    esac
+    echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. Get it with: $get" >&2
+    exit 1
+  }
 fi
 
 if [ $# -gt 0 ]; then
@@ -28,6 +35,14 @@ for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
 done
 
+# Where cargo builds: a folder in each of the two, unless CARGO_TARGET_DIR or a setting of cargo's names another.
+target() {
+  facts=$(cd "$1" && cargo metadata --no-deps --format-version 1) || return
+  printf '%s\n' "$facts" | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'
+}
+on_engine=$(target engine)
+if [ -n "$stellar" ]; then on_stellar=$(target stellar); fi
+
 if [ $# -eq 0 ]; then
   (cd stellar && stellar contract build)
 elif [ -n "$stellar" ]; then
@@ -35,23 +50,25 @@ elif [ -n "$stellar" ]; then
 fi
 for name in $engine; do
   (cd engine && thruput build --package "flyby-$name" --bindings ts)
-  cp "engine/target/thruput/flyby_$name.rv32a" contracts/engine/
-  cp "engine/target/thruput/flyby_$name.ts" sdk/src/bindings/
+  cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
+  cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
 for app in $apps; do
   # Half of the memory a contract gets holds Holdfast's dock, and most of it an arena of Engulf's, so their stacks have less than the usual 30K.
-  case $app in holdfast | engulf) stack="--stack-size 12K" ;; *) stack="" ;; esac
+  # Others say so in their Cargo.toml, which `npm run new` copies.
+  stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
+  case $app in holdfast | engulf) stack="--stack-size 12K" ;; esac
   (cd engine && thruput build --package "$app" --bindings ts $stack)
-  cp "engine/target/thruput/$app.rv32a" contracts/engine/
-  cp "engine/target/thruput/$app.ts" "apps/$app/src/"
+  cp "$on_engine/thruput/$app.rv32a" contracts/engine/
+  cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done
-if [ $# -eq 0 ]; then cp stellar/target/wasm32v1-none/release/flyby_probe.wasm contracts/stellar/; fi
+if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi
 
 # The Stellar generator writes a package; only its compiled module is kept.
 tmp=sdk/src/bindings/tmp
 trap 'rm -rf "$tmp"' EXIT
 for name in $stellar; do
-  cp "stellar/target/wasm32v1-none/release/flyby_$name.wasm" contracts/stellar/
+  cp "$on_stellar/wasm32v1-none/release/flyby_$name.wasm" contracts/stellar/
   npx --no-install stellar-js generate --overwrite --output-dir "$tmp" \
     --contract-name "$name" --wasm "contracts/stellar/flyby_$name.wasm" >/dev/null
   npx --no-install tsc --ignoreConfig --target es2024 --module nodenext --declaration \

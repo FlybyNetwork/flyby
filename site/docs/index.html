@@ -32,6 +32,24 @@
 <div><dt><a href="/docs/tokens/">Tokens</a></dt><dd>Deposit, spend in any block, cash out.</dd></div>
 </dl>
 </section>
+<section id="from-stellar">
+<h2>What it uses of Stellar</h2>
+<ul>
+<li>Every contract is built for Protocol 30, with <code>soroban-sdk</code> 30.</li>
+<li>Our apps make a contract account for a passkey, with Smart Account Kit and OpenZeppelin's account code. Stellar Wallets Kit connects other wallets.</li>
+<li>A commit can <a href="/docs/commits/">call another contract</a> in the same transaction.</li>
+<li>Our <a href="/docs/prices/">price oracle</a> answers through SEP-40. An example contract compares it with Reflector and refuses a price that's old or over 10% off.</li>
+</ul>
+</section>
+<section id="what-it-costs">
+<h2>Cost</h2>
+<ul>
+<li>A commit cost its operator 0.0006 to 0.0075 XLM on testnet, and locking a record cost 0.018 to 0.043. These are single transactions.</li>
+<li>Our public session is free. We pay its fees.</li>
+<li>For a session of your own you need a server. See <a href="/docs/operator/">what it needs</a>.</li>
+<li>Not sure it fits? <a href="/use/">See who it's for, and poor fits</a>.</li>
+</ul>
+</section>
 <section id="what-to-trust">
 <h2>Trust</h2>
 <p>Flyby is an unaudited prototype on testnet. You trust whoever runs the session: Stellar checks their signature on a commit, but can't tell if the commit is right.</p>

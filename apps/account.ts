@@ -379,11 +379,14 @@ export class Account {
   }
 
   /** Sends one call to the app; a refusal has the name the contract gives it. */
-  protected call(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2]) {
-    return this.inTurn(async () => {
-      const { receipt } = await run(this.wallet, invocation, method);
-      this.changed(receipt.blockHeight);
-    });
+  protected call(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2], timeoutMs?: number) {
+    return this.inTurn(() => this.callNow(invocation, method, timeoutMs));
+  }
+
+  /** The same beside whatever else is on its way, for one that cannot wait: a cash-out can take a while. */
+  protected async callNow(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2], timeoutMs?: number) {
+    const { receipt } = await run(this.wallet, invocation, method, timeoutMs);
+    this.changed(receipt.blockHeight);
   }
 
   /** One after another: two in one block would clash over the balance. */
