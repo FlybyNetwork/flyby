@@ -175,7 +175,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
 
 ## Trust
 
-The main limits are here, and all that we know of on the [security page](https://flyby.network/security/).
+The main limits are here, and more are on the [security page](https://flyby.network/security/). Each app's own are on its pages.
 
 - **The operator** orders the calls, signs the commits, sets the clock and posts [the prices](https://flyby.network/docs/prices/).
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
