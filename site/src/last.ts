@@ -27,6 +27,7 @@ export function remember(status: Status) {
 export async function lastPlace(): Promise<Place | undefined> {
   const own = await fetch("/counter.json", { cache: "no-store" }).then((r) => r.json() as Promise<Partial<Place>>).catch(() => undefined);
   const last = remembered();
-  if (!own?.network || !own.hub || own.operator === undefined || (own.hub === last?.hub && own.operator === last.operator)) return last;
-  return { network: own.network, hub: own.hub, operator: own.operator, tokens: [] };
+  if (!own?.network || !own.hub || own.operator === undefined) return last;
+  const isSame = own.hub === last?.hub && own.operator === last.operator;
+  return { network: own.network, hub: own.hub, operator: own.operator, tokens: isSame ? last.tokens : [] };
 }

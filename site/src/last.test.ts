@@ -85,8 +85,8 @@ test("the site's own session goes before another that this browser saw, and brin
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(status("own"))));
   const tokens = [{ symbol: "XLM" }];
   for (const [hub, known] of [["another", []], ["own", tokens]] as const) {
-    kept = { "flyby-session": JSON.stringify({ ...status(hub), tokens }) };
+    kept = { "flyby-session": JSON.stringify({ ...status(hub), network: { rpcUrl: "old" }, tokens }) };
     const place = await lastPlace();
-    assert.deepEqual([place?.hub, place?.tokens], ["own", known]);
+    assert.deepEqual([place?.hub, place?.network.rpcUrl, place?.tokens], ["own", "", known]);
   }
 });
