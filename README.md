@@ -311,23 +311,22 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 
 ## Repository
 
-- **Read first:** `stellar/hub/src/lib.rs`, `engine/port/src/lib.rs` and `gateway/src/bridge.ts`. They're the core, about 1,700 lines.
-- **Holdfast is a big game**, and more than half of all lines here. The parts to read are its contract, `apps/holdfast/contract/src/`,
-  and its link to the session, `apps/holdfast/page/src/link/link.ts`.
+**Flyby is these four folders.** Read the three files named here first. They're the core, about 1,700 lines.
 
-What each folder has:
-
-- `stellar/`: the hub, the SDK, the counter and an example that reads prices.
-- `engine/`: the session's side, with tokens, timers and random values.
-- `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
+- `stellar/`: the hub, `hub/src/lib.rs`, with the SDK for contracts on Stellar and an example that reads prices.
+- `engine/`: the session's side. The port, `port/src/lib.rs`, with tokens, timers, random values and the SDK for contracts there.
+- `gateway/`: the program between the two. Commits go through `src/bridge.ts`, and a council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.
-- `apps/`: [our apps](https://flyby.network/apps/), the templates and the price oracle.
-- `apps/holdfast/`: `contract/` decides every step, shot and round, and `host/` starts the arena and its bots.
-  `page/` is the game in the browser, and `page/rules/` how it moves and shoots before the contract has answered. Run it with
-  `npm start -- --apps holdfast`.
-- `site/`: flyby.network and its docs.
-- `contracts/`: the built contracts, so running Flyby needs no contract build.
-- `fast-engine/`: our engine patches. `live/`: how we serve the public session.
+
+**Built on it:**
+
+- `apps/`: a folder for each of [our apps](https://flyby.network/apps/), the templates and the price oracle. The files beside those folders
+  are what the apps share. Start with `signin.ts` (signing in), `account.ts` (deposits and cash-outs), `wallet.ts` (wallets) and
+  `launch.ts` (puts an app on both chains).
+- `apps/holdfast/`: a big game, and more than half of all lines here. The parts to read are its contract, `contract/src/`, and its link to the
+  session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`.
+- `site/`: flyby.network and its docs. `live/`: how we serve the public session.
+- `contracts/`: the built contracts, so running Flyby needs no contract build. `fast-engine/`: our engine patches.
 
 Some of Holdfast's models, moves and sounds are bought and may not be passed on, so they aren't here. Plain shapes stand in
 for its soldiers and guns.
