@@ -210,7 +210,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (where === "up" || where === "home") return;
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
-      notice.say("Locking it on Stellar, so that only Flyby can change it. This takes 2 to 10 seconds");
+      notice.say("Locking it on Stellar, so that only Flyby can change it. This takes another 2 to 10 seconds");
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       await flyby.hasRoom();
