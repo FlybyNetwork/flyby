@@ -91,6 +91,7 @@ const CSS = `
 .hf-door :is(nav,footer) :is(a,button),.hf-door .hf-where button,.hf-door [data-sign][data-sign][data-sign][data-sign]{min-height:44px}
 .hf-door nav button{padding:0 7px;white-space:nowrap}
 }
+@media (max-width:384px){.hf-door header{column-gap:4px}.hf-door nav button{padding:0 4px}.hf-door [data-sign]{margin-left:0}}
 @media (orientation:landscape) and (max-height:560px){
 .hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
 .hf-door .hf-stage{height:calc(100dvh - 80px);grid-row:1/3}
