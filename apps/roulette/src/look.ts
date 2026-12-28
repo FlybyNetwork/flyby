@@ -137,7 +137,8 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
       copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser did not allow it"));
       fact("Proof", copy);
-      if (proven.round === latest.round) await onStellar(proven, isOurs);
+      // The newest one that is out. Stellar holds it until the ball that runs now gets there.
+      if (i === (isOut(latest.round) ? 0 : 1)) await onStellar(proven, isOurs);
     } catch (e) {
       console.warn("Could not read the round:", e);
       if (isOurs()) verdict.textContent = "The session did not answer. Open it again in a moment.";

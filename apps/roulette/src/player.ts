@@ -7,13 +7,10 @@ import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Chips } from "./chips.ts";
 import { isDry, isShort, NoGift } from "./gift.ts";
-import { Roulette, roulette } from "./roulette.ts";
+import { Roulette } from "./roulette.ts";
 import { broughtBy, closes, DOLLAR, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
 const { table, ball, laid, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
-const { BetEvent, BackEvent } = roulette.v0_1;
-/** The most events that the session gives in one answer. */
-const PAGE = 200;
 /** What the table may take before it has to be allowed again, and when that is. */
 const LEAVE = 100_000n * DOLLAR;
 /** All that one player can bet in a round. */

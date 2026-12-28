@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { NoAnswer, NotTaken } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { sessionClock } from "../../clock.ts";
 import { address, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
 import { Roulette, roulette } from "./roulette.ts";
-import { broughtBy, closes, DOLLAR, SPOTS } from "./table.ts";
+import { broughtBy, closes, DOLLAR, roundAt, SPOTS } from "./table.ts";
 
 const app = toBase58(address(1));
 const place = (table: string) => `roulette-rounds-${table}-${toBase58(address(2))}`;
@@ -332,6 +333,24 @@ test("while nobody knows who the computers are, all players are counted", async 
   const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n]), lie([17, 1n]), lie([RED, 5n])];
   assert.deepEqual(await table(pots, 2n, mine, theirs).bets(5, []), { all: pots, mine, computers: lie(), people: 2 });
   assert.equal((await table(mine, 1n, mine, lie()).bets(5, [])).people, undefined);
+});
+
+test("Undo is there though the device's clock was two minutes ahead until the first price", (t) => {
+  const { player } = playing([], {});
+  const now = 1_800_000_003_000;
+  t.mock.method(Date, "now", () => now + 120_000);
+  const clock = sessionClock();
+  const early = roundAt(clock.now()).round;
+  assert.equal(clock.isTold, false);
+  clock.heard(BigInt(now) * 1_000_000n);
+  const { round } = roundAt(clock.now());
+  assert.deepEqual([clock.isTold, early > round], [true, true]);
+  player.chips.read(early, lie());
+  player.chips.is(player.chips.put(round, 17, DOLLAR), "down");
+  assert.deepEqual(chips(player, round), [17, 1n]);
+  player.chips.read(round, lie([17, 1n]));
+  assert.deepEqual(chips(player, round), [17, 1n]);
+  assert.deepEqual(chips(new Player(player["flyby"], { app }), round), [17, 1n]);
 });
 
 test("a chip that came down while the page was loaded again is the newest one", () => {

@@ -358,6 +358,7 @@ const joined = join().then(({ flyby, contracts }) => {
     contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
     read: async () => {
       const { mark } = guess;
+      const { isTold } = clock;
       const { round } = roundAt(clock.now());
       // The computers may sit down later than this page opens.
       if (!computers.length && round !== looked) {
@@ -367,9 +368,9 @@ const joined = join().then(({ flyby, contracts }) => {
       const [now, funds, bets, ball, before] = await Promise.all([
         player.table(), player.funds(), player.bets(round, computers), player.ball(round), player.ball(round - 1),
       ]);
-      return { mark, round, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
+      return { mark, isTold, round, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
     },
-    show: ({ mark, round, now, funds, bets, balls }) => {
+    show: ({ mark, isTold, round, now, funds, bets, balls }) => {
       table = now;
       for (const [of, ball] of balls) {
         const known = rounds.get(of);
@@ -386,7 +387,7 @@ const joined = join().then(({ flyby, contracts }) => {
         if (!seen.isTold) Object.assign(seen, bets);
         // Of a round whose bets were all taken back there is no ball.
         seen.isThrown = !!seen.run || (!!balls[0][1] && total(seen.all) > 0n);
-        if (clock.now() < closes(round)) player.chips.read(round, bets.mine);
+        if (isTold && clock.now() < closes(round)) player.chips.read(round, bets.mine);
         showCash(money);
       }
       draw();
@@ -395,8 +396,9 @@ const joined = join().then(({ flyby, contracts }) => {
       let ours = false;
       for (const e of events) {
         const quote = PriceEvent.decode(e);
+        // What was read before the first price may be of a round that is not on.
+        if (!quote || !clock.isTold) ours = true;
         if (quote) clock.heard(quote.fields.at);
-        else ours = true;
       }
       return ours;
     },
