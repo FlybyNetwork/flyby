@@ -7,7 +7,7 @@ import { sendAs } from "../../agree.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { Budgets, budget } from "./budget.ts";
-import { LIFE_MS, look, Program } from "./program.ts";
+import { LIFE_MS, look, Program, through } from "./program.ts";
 
 const { fund, close } = Budgets.v0_1;
 const { OverEvent } = budget.v0_1;
@@ -58,8 +58,8 @@ export class Owner extends Account {
   }
 
   /** The program of this browser that spends this budget. Another tab may have opened a later one, which has its own. */
-  async program(id: bigint) {
-    const agent = (await this.look(id))?.agent;
+  async program(id: bigint, isOn?: () => boolean) {
+    const agent = (await through(() => this.look(id), isOn))?.agent;
     if (!agent) throw new Error("NotHere");
     for (const key of [this.place?.key, this.#waiting(agent)]) {
       const it = key && new Program(this.flyby, this.app, Uint8Array.from(key));

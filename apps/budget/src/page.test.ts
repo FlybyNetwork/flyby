@@ -54,7 +54,7 @@ const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
 const { flyby } = session();
 const app = toBase58(address(1)), [shop, here] = [flyby.wallet(new Uint8Array(32)).account.address, address(9)];
-type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean; connected: () => void };
+type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
 let watch!: Watch;
 Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
 Object.assign(flyby, { watch: (given: Watch) => ((watch = given), { again: async () => given.show(await given.read()) }) });
@@ -184,7 +184,7 @@ test("what was said of a budget goes when it is over, whichever notice it was", 
   await again();
   assert.equal(text("notice"), "");
   await again();
-  assert.equal(text("state"), "Your last budget is over. It spent 1 XLM. The other 4 XLM has arrived in your Stellar account.");
+  assert.equal(text("state"), "The last budget shown here is over. It spent 1 XLM. The other 4 XLM has arrived in your Stellar account.");
 });
 
 test("an outside program that pays nothing has spent it all, is at the limit, or is waited for", async () => {
@@ -248,7 +248,7 @@ test("the program goes on until the owner has signed the end, and stops then", a
   await part("end").click();
   await wait(10);
   assert.equal(spending, 0);
-  assert.match(text("state"), /^Your last budget is over\./);
+  assert.match(text("state"), /^The last budget shown here is over\./);
 });
 
 test("money that is added takes away that the budget is spent", async () => {
@@ -340,13 +340,31 @@ test("money that comes while Stellar is asked for budgets shows at once", async 
   await until(() => works("open"));
 });
 
-test("a budget opened elsewhere while the page was cut off shows once it is back", async () => {
+test("a budget that Stellar is late to tell of is looked for again once something happens to it", async () => {
   await visit(undefined);
-  assert.ok(works("open"));
-  does.find = async () => { [now, place] = [running(), { id: 3n, session: 9n }]; };
-  watch.connected();
+  others = { 9: running() };
+  let looks = 0;
+  does.find = async () => { if (++looks === 2) place = { id: 3n, session: 9n }; };
+  watch.take([{ funded: 9n }]);
+  await until(() => looks === 1 && works("open"));
+  await wait(5);
+  watch.take([{ funded: 9n }]);
   await until(() => works("end"));
-  assert.ok(part("open").hidden);
+  assert.equal(looks, 2);
+});
+
+test("what was pressed before the sign-in is pressed again, also if the look takes a while and something happens meanwhile", async () => {
+  wanted = JSON.stringify(["3", "2", "60", ""]);
+  let opened = 0, looks = 0;
+  void visit(undefined, undefined, { find: async () => { looks++; await wait(100); }, open: async () => { opened++; } });
+  for (const at of [1, 2]) {
+    await until(() => looks === at);
+    changed();
+  }
+  await until(() => opened === 1 && spending === 1);
+  wanted = undefined;
+  refuses = "NotHere";
+  await until(() => spending === 0);
 });
 
 test("what an older page kept of the fields is filled in, and the others stay as they are", async () => {

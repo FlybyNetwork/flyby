@@ -29,6 +29,19 @@ const DONE = ["NotEnough", "TooLate", "NotHere"];
 const until = (at: number, now: number) => (at - now > LONGEST_MS ? 0 : Math.max(at - now, 0));
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** Tries again each second what doesn't get through, as long as `isOn` says. Throws what the contract refuses. */
+export async function through<T>(work: () => Promise<T>, isOn = () => true) {
+  while (isOn()) {
+    try {
+      return await work();
+    } catch (e) {
+      if (DONE.includes((e as Error).message) || refusal(e) || needsTokens(e)) throw e;
+      console.warn("No answer, trying again:", e);
+      await sleep(LONGEST_MS);
+    }
+  }
+}
+
 /** What it knows of a budget that it spends. */
 interface Running {
   id: bigint;
@@ -78,17 +91,11 @@ export class Program {
   /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
    * tried again. Throws what the contract refuses once the budget is done. */
   async spend(id: bigint, amount: bigint, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
-    const budget = await look(this.#flyby, this.#app, id);
+    const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
     while (isOn()) {
-      try {
-        await this.#once(one, amount, now);
-      } catch (e) {
-        if (DONE.includes((e as Error).message) || refusal(e) || needsTokens(e)) throw e;
-        console.warn("Could not pay, trying again:", e);
-        one.next = now() + LONGEST_MS;
-      }
+      await through(() => this.#once(one, amount, now), isOn);
       await sleep(until(one.next, now()));
     }
   }

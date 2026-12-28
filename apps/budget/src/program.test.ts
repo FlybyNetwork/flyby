@@ -65,8 +65,15 @@ test("the page's program goes on after calls that didn't get through, and stops 
     if (++asked % 2) throw new TypeError("Failed to fetch");
     return pay(...given);
   });
+  // Also if the first look at the budget doesn't.
+  const { view } = Budgets.v0_1.budget;
+  let looked = 0;
+  t.mock.method(Budgets.v0_1.budget, "view", async (...given: Parameters<typeof view>) => {
+    if (!looked++) throw new TypeError("Failed to fetch");
+    return view(...given);
+  });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);
-  assert.deepEqual([orders.length, asked], [2, 6]);
+  assert.deepEqual([orders.length, asked, looked], [2, 6, 2]);
   t.mock.method(it, "pay", async () => { throw new NoTokens("No tokens"); });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /No tokens/);
 });

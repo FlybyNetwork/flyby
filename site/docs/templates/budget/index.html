@@ -40,13 +40,14 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <p>The program, <code>apps/budget/src/program.ts</code>, holds only its own key and runs in Node or in a page. Each payment carries an order number.</p>
     <p>To run one outside the page, run <code>npm ci</code> once in a copy of the repository, and then start <code>agent.ts</code> with the line that the page shows. It prints its address, which goes next to the limits, and finds its budgets by <code>FundEvent</code>'s <code>agent</code>. It spends all that name it in turn, whoever opened them. Its key stays in <code>apps/budget/data</code>.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);</code></pre>
-    <p>The shop, <code>apps/budget/src/shop.ts</code>, reads the payment events and delivers what's paid, even if it was cut off at the time. Payers pick their own numbers, so it goes by budget and number together.</p>
+    <p>The shop, <code>apps/budget/src/shop.ts</code>, reads the payment events and delivers what's paid. After it was cut off, it delivers only the newest eight, which is what the page shows. A shop of your own has to read them all. Payers pick their own numbers, so it goes by budget and number together.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
       <li>A budget pays one address. For several shops, open one for each, or send a list with the limits and check it in <code>pay</code>.</li>
       <li>A program in the page runs only while that's open. A reload starts it again.</li>
+      <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>

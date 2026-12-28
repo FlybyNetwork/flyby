@@ -103,6 +103,16 @@ test("a budget that another browser opened is found on Stellar while it runs, an
   assert.equal(await me.find(passkey, stellar({}, {}, { over: true })), true);
   assert.deepEqual(me.place, { id: 1n, session: 71n, key: undefined, owner: passkey });
   await assert.rejects(me.program(71n), /isn't in this browser/);
+  // One lost answer doesn't keep a program from starting.
+  let looked = 0;
+  mock.method(console, "warn", () => {});
+  mock.method(me, "look", async () => {
+    if (!looked++) throw new TypeError("Failed to fetch");
+    return { over: false, agent: address(7) };
+  });
+  await assert.rejects(me.program(71n), /isn't in this browser/);
+  assert.equal(looked, 2);
+  delete (me as Partial<Owner>).look;
   localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
   await me.find(passkey, stellar({}, {}));
   assert.ok(me.place!.key);

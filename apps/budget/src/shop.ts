@@ -17,11 +17,8 @@ export interface Payment {
   amount: bigint;
 }
 
-/** The answers to the `most` newest orders, by "<budget>/<order>". Orders are numbered by the time. */
-export const newest = (answers: Record<string, string>, most: number) => {
-  const order = ([key]: [string, string]) => Number(key.split("/")[1]);
-  return Object.fromEntries(Object.entries(answers).sort((a, b) => order(a) - order(b)).slice(-most));
-};
+/** The last `most` answers, by "<budget>/<order>": an object keeps such keys in the order they came. */
+export const newest = (answers: Record<string, string>, most: number) => Object.fromEntries(Object.entries(answers).slice(-most));
 
 /** A shop that answers an order once it sees the money, which needs no account or API key. */
 export class Shop {

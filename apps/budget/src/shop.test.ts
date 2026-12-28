@@ -79,19 +79,19 @@ test("what came since is read through every page, and one that fails is asked fo
   assert.deepEqual(starts.at(-1), { kind: "atHeight", blockHeight: 9n });
 });
 
-test("what is shown keeps the price it was bought at, however often the page is opened again", () => {
-  const orders = Array.from({ length: 40 }, (_, i) => `${i < 20 ? 2 : 1}/${1000 + i}`);
-  let kept: Record<string, string> = {};
-  // A page opened again is given old orders too, and answers those it has forgotten at the price of now.
-  for (const price of ["bought", "second", "third"]) {
-    const answers = { ...kept };
-    for (const order of orders) {
-      answers[order] ??= price;
-      kept = newest(answers, 16);
-    }
+test("what is shown keeps the price it was bought at, however often the page is opened again and whatever the numbers are", () => {
+  // Those of the page's own program are the time, and another's may start at one again.
+  const orders = [...Array.from({ length: 20 }, (_, i) => `1/${1_800_000_000_000 + i}`), ...Array.from({ length: 20 }, (_, i) => `2/${i + 1}`)];
+  let answers: Record<string, string> = {};
+  for (const order of orders) answers = newest({ ...answers, [order]: "bought" }, 16);
+  // A page opened again is given the last eight, and answers those it has forgotten at the price of now.
+  for (const price of ["second", "third"]) {
+    answers = JSON.parse(JSON.stringify(answers));
+    for (const order of orders.slice(-8)) answers[order] ??= price;
+    answers = newest(answers, 16);
   }
-  assert.deepEqual(Object.keys(kept), orders.slice(-16));
-  assert.deepEqual([...new Set(Object.values(kept))], ["bought"]);
+  assert.deepEqual(Object.keys(answers), orders.slice(-16));
+  assert.deepEqual([...new Set(Object.values(answers))], ["bought"]);
 });
 
 test("a new page looks back through so many pages at most, and a program through all in which its budget can have come", async () => {

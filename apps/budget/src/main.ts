@@ -122,7 +122,7 @@ const { on, say, draw } = buttons(() => [
   $("until").textContent = isEmpty ? "Closes in" : "Ends in";
   $("state").textContent = stuck && signIn.who && !open ? stuck
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
-    : !now?.over ? "" : `Your last budget is over. It spent ${exact(now.spent)} XLM. ${
+    : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
     returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}`;
   $("links").hidden = !now;
@@ -282,7 +282,7 @@ async function work(id: bigint) {
   const mine = (working = Symbol());
   // One that was stopped while it paid says nothing more.
   const isOn = () => running === id && working === mine;
-  const spend = async () => (await me.program(id)).spend(id, PRICE, { isOn, now: clock.now });
+  const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, now: clock.now });
   // The last one here may still be asleep. A tab that was duplicated goes on by itself too, but one is enough.
   const before = spending;
   spending = before.then(async () => {
@@ -443,8 +443,6 @@ const { again } = flyby.watch({
     }
     return ours;
   },
-  // They may have opened one elsewhere meanwhile.
-  connected: () => void lookFor(),
 });
 
 let looking: Promise<void> | undefined;
@@ -471,7 +469,7 @@ async function look() {
         await again();
         if (!isOpen()) stuck = "Your budget is on its way from Stellar to the session.";
       }
-      isKnown = !!signIn.who && !stuck && !next;
+      isKnown = !!signIn.who && !stuck;
       draw();
       if (!stuck) return;
     } catch (e) {
@@ -494,7 +492,7 @@ async function heard(id: bigint) {
   known.add(id);
   try {
     const one = await me.look(id);
-    if (one && !one.over && fromEngine(one.owner) === signIn.who.address) await lookFor();
+    if (one && !one.over && fromEngine(one.owner) === signIn.who.address) await lookFor().then(() => { if (!isOpen()) known.delete(id); });
   } catch (e) {
     known.delete(id);
     console.warn("Could not see whose budget it is:", e);

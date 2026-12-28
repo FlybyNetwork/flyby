@@ -108,10 +108,7 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
   },
 
   async budget(address) {
-    const funded = await all(address, "FundEvent", budget.v0_1.FundEvent).catch((e) => {
-      throw e.code === "contractDecodeFailed" ? new Error("This Budget contract is from before its events named the program. Read it with live/owed.ts of the commit that it was deployed from.") : e;
-    });
-    const ids = once(funded.map((e) => e.budget as bigint));
+    const ids = once((await all(address, "FundEvent", budget.v0_1.FundEvent)).map((e) => e.budget as bigint));
     return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => lumens(b.over ? 0n : b.left) })) };
   },
 
@@ -241,10 +238,16 @@ if (!asked.length) {
 }
 
 const money = (amount: bigint) => (Number(amount) / 1e7).toLocaleString("en", { minimumFractionDigits: 7 });
-let short = 0;
+let [short, unread] = [0, 0];
 for (const [name, app] of asked) {
   assert(kinds[name], `There is no ${name} that holds money`);
-  const { rows, looked, live } = await check(name, engineAddress(app));
+  // One that is laid out in another way than this code expects must not keep the others from being checked.
+  const found = await check(name, engineAddress(app)).catch((e) => {
+    unread++;
+    console.log("UNREAD", name, app.slice(0, 8), e.code === "contractDecodeFailed" ? "is from other code than this. Run live/owed.ts from the commit it was deployed from" : e.message);
+  });
+  if (!found) continue;
+  const { rows, looked, live } = found;
   for (const { symbol, held, owes, gift, more, why } of rows) {
     if (!held && !owes) continue;
     if (more < 0n) short++;
@@ -253,6 +256,6 @@ for (const [name, app] of asked) {
   }
   console.log("  ", `${looked} looked at, ${live} open`);
 }
-if (short) throw new Error(`${short} hold less than they owe`);
+if (short || unread) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`].filter(Boolean).join(", "));
 console.log("Every contract holds what it owes");
 process.exit(0);
