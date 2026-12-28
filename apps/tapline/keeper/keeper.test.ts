@@ -378,7 +378,11 @@ async function keeping(t: TestContext, saved: object) {
     return world.lent;
   });
   const hub = hubLog();
-  t.mock.method(onStellar, "verdict", (_: Flyby, home: string, last?: Parameters<typeof hub.verdict>[1]) => hub.verdict(home, last));
+  let looking = 0;
+  t.mock.method(onStellar, "verdict", (_: Flyby, home: string, last?: Parameters<typeof hub.verdict>[1]) => {
+    looking++;
+    return hub.verdict(home, last).finally(() => looking--);
+  });
   t.mock.method(onStellar, "renew", async () => void calls.push("renew"));
   t.mock.method(Tapline.v0_1.isTold, "view", async () => ({ value: world.told }));
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: world.free }));
@@ -438,7 +442,7 @@ async function keeping(t: TestContext, saved: object) {
   /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
   const pause = async () => {
     do await new Promise((done) => setTimeout(done, 20));
-    while (running.isTelling() && !world.slow);
+    while ((running.isTelling() && !world.slow) || (looking && !hub.world.slow));
   };
   const minutes = async (count = 1) => {
     for (; count > 0; count--) {
