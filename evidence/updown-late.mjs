@@ -49,4 +49,12 @@ for (const [kind, list] of Object.entries(late)) {
 const gaps = prices.slice(1).map(({ at }, i) => at - prices[i].at);
 say("Prices, apart by", gaps);
 for (const limit of [500, 700, 1000]) console.log(`  more than ${limit} ms: ${gaps.filter((one) => one > limit).length}`);
+/** The sample can miss a standstill, so every timer that was due in one is looked at. */
+console.log(`Timers that were due while no price came for over two seconds, of ${ran.length} runs in all`);
+for (const [i, gap] of gaps.entries()) {
+  if (gap <= 2000) continue;
+  const from = prices[i].at, those = [];
+  for (const { block, due } of ran) if (due >= from && due <= from + gap) those.push(await timeOf(block) - due);
+  console.log(`  ${new Date(from).toISOString()}, ${gap} ms: ${those.length ? `late by ${those.sort((a, b) => b - a).join(", ")} ms` : "none"}`);
+}
 process.exit();
