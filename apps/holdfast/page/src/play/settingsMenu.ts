@@ -1032,7 +1032,7 @@ export function settingsMenu(
         ),
         slider(
           "Interface volume",
-          "Menus, the play area's warnings and a match's start and end, under the master volume.",
+          "Menus and a match's start and end, under the master volume.",
           { min: 0, max: 1, step: 0.01 },
           () => v().audio.interface,
           (n) => set({ audio: { interface: n } }),
@@ -1052,7 +1052,7 @@ export function settingsMenu(
         ),
         slider(
           "Music volume",
-          "The menu music, the music while the last play areas close and the win and loss stingers, under the master volume; it dips under footsteps.",
+          "The menu music and the win and loss stingers, under the master volume; it dips under footsteps.",
           { min: 0, max: 1, step: 0.01 },
           () => v().audio.music,
           (n) => set({ audio: { music: n } }),
@@ -1294,7 +1294,7 @@ export function settingsMenu(
         ),
         choice<Palette>(
           "Colour-blind palette",
-          "Changes the colours that tell the sides, a kill, armour, low health and the play area apart, for the kind of colour blindness named. Off keeps the game's own colours.",
+          "Changes the colours that tell the sides, a kill, armour and low health apart, for the kind of colour blindness named. Off keeps the game's own colours.",
           [
             ["Off", "off"],
             ["Protanopia", "protanopia"],

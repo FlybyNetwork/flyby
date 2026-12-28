@@ -110,6 +110,13 @@ test("a record is lent only once its owner's deposit from before a restart is th
   isPaying = false;
   await wait(6);
   assert.equal(asked.opened, 1);
+  market.record = { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) };
+  isPaying = true;
+  await wait(3700);
+  assert.equal(asked.renewed, 0, "nor is it renewed before one from a restock");
+  isPaying = false;
+  await wait(6);
+  assert.equal(asked.renewed, 1);
 });
 
 test("a session that did not answer for an hour gets its save within two minutes of its answer", async (t) => {

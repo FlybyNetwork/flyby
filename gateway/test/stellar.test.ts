@@ -37,7 +37,9 @@ before(async () => {
   });
   const wasmHash = await uploadCode(net, app, "flyby_probe");
   const made = await contract.Client.deploy(null, { ...clientOptions(net, app), wasmHash });
-  probe = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const { contractId } = (await made.signAndSend()).result.options;
+  probe = await contract.Client.from({ ...clientOptions(net, app), contractId });
   const xlm = await assetContract(net, app);
   names = Buffer.concat(
     [xlm, owner!.publicKey()].map((a) => Buffer.from(new Address(a).toScVal().toXdr())),

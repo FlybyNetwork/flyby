@@ -24,15 +24,15 @@
         <a class="go" href="/">Play</a>
         <span class="wants">Played on a computer, with a mouse</span>
       </header>
-      <div class="hello">
-        <h1>How Holdfast works</h1>
+      <div class="hello" role="region" aria-labelledby="how">
+        <h1 id="how">How Holdfast works</h1>
         <p class="lede">Eight players at the docks, one rifle each. Every step and every shot is a call to a contract, in a session that settles on Stellar. The contract says who hit whom.</p>
       </div>
     </div>
     <main>
       <section class="judge">
-        <h2>Did that shot hit?</h2>
-        <p>News takes time to reach you, so you always see the others where they were a moment ago. So your page says with each shot how late it saw them. The contract looks back at where they stood then, but never more than half a second. Try it on a corner of the dock:</p>
+        <h2>Late shots</h2>
+        <p>It takes time for data to reach you, so you always see the others where they were a moment ago. With each shot, your page tells the contract how late it saw them. The contract looks back to where they stood then, but never more than half a second. Try it on a corner of the dock:</p>
         <div class="plan">
           <svg id="plan" viewBox="1100 -2750 2900 1220" role="img" aria-label="Plan of a corner of the dock. A player runs out from behind a container and back. You stand nearby."></svg>
           <div class="say">
@@ -43,12 +43,12 @@
             <p id="verdict" role="status">The dashed ring is what you see. The solid dot is where they are by now.</p>
           </div>
         </div>
-        <p>So a player who just got behind a container can still be hit by someone who saw them in the open. Every shooter has to choose who gets the benefit of the doubt. Here it is whoever aimed well, up to that limit.</p>
+        <p>So a player who just got behind a container can still be hit by someone who saw them in the open. A game like this has to favour either the shooter or the target. This one favours the shooter, up to half a second.</p>
       </section>
 
       <section class="refuses">
         <h2>What it refuses</h2>
-        <p>Your browser draws the game, but it cannot talk the contract into anything. A call that breaks a rule changes nothing.</p>
+        <p>Your browser draws the game, and the contract checks every call. One that breaks a rule changes nothing.</p>
         <ul>
           <li><b>Running too fast</b> More than 6.4 metres a second, or more than 4 metres saved up to spend at once.</li>
           <li><b>Going through things</b> The contract knows the dock as 2,524 boxes, and checks every corner of the way, not just where you ended.</li>
@@ -57,34 +57,34 @@
           <li><b>Shooting through cover</b> A shot ends at the first box it meets, and a cable reel or a skip counts as one. Stairs, railings and other things that are mostly gaps let shots through. How much it hurts depends on where it hits and how far it came.</li>
           <li><b>Hurting someone who just came back</b> They are safe for three seconds, or until they shoot.</li>
         </ul>
-        <p>Everyone starts with 100 health and 60 armour. Health heals after five seconds without a hit, armour does not. First to 20 kills wins the round. If nobody gets there in six minutes, the most wins. If two share the most, or whoever had it has left, nobody does.</p>
+        <p>Everyone starts with 100 health and 60 armour. Health heals after five seconds without a hit, armour doesn't. First to 20 kills wins the round. If nobody gets there in six minutes, the player with the most kills wins. If two are level at the top, or the leader has left, nobody wins.</p>
       </section>
 
       <section class="who">
         <h2>Who does what</h2>
         <dl>
-          <div><dt>You</dt><dd>Send where you walked and what you shot at, up to about forty times a second. You sign in once, with a passkey or a Stellar wallet. After that a key in your browser signs each call, and it can do nothing but play. There is nothing to pay.</dd></div>
-          <div><dt>The contract</dt><dd>Checks every call and keeps places, health and score. It runs on a Flyby session, which can make a hundred blocks a second.</dd></div>
-          <div><dt>Computer players</dt><dd>Fill up the dock while someone is there, always leave a seat free, and make way as more people come. The score list marks them as bots. They send the same calls as you, and the contract holds them to the same rules.</dd></div>
-          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that somebody won. Computer players can get into it too. A new session, or a new version of the contract, starts a new table.</dd></div>
+          <div><dt>You</dt><dd>Send where you walked and what you shot at, up to about forty times a second. A key that your browser makes signs each call, so you can play at once, and it can do nothing but play. Sign up with a passkey or a Stellar wallet if you like, and this browser keeps your name and wins with that account. If the account has played here before, it goes on with the wins it had, and those you made without it stay in this browser for whoever signs up next. There's nothing to pay.</dd></div>
+          <div><dt>The contract</dt><dd>Checks every call and keeps places, health and score. It runs on a Flyby session, which makes <a href="http://localhost:5172/status/">about a hundred blocks a second</a> while people play.</dd></div>
+          <div><dt>Our bots</dt><dd>Fill up the dock while someone is there, always leave a seat free, and make way as more people come. The score list marks them. They send the same calls as you, and the contract holds them to the same rules.</dd></div>
+          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that somebody won. Bots can get into it too. Each region has a table of its own, and a row in it is a key in a browser, not a Stellar account. A new session, or a new version of the contract, starts a new table.</dd></div>
         </dl>
       </section>
 
       <section class="limits">
-        <h2 id="cannot">What it cannot stop</h2>
+        <h2 id="cannot">What it can't stop</h2>
         <p>Play for fun, not for stakes. Someone who changes their page can still do this:</p>
         <h3>Aim by machine</h3>
         <p>The contract takes any aim for a steady hand. Recoil and spread are your page's work, so a changed page has none. It also sees through walls, because everything on the session is public, and so is everybody's place. Calls bunch up on their way, so a second shot may come right behind the first, and two hits to the head kill.</p>
         <h3>Peek</h3>
-        <p>Step out about two metres, fire, and be back within a hundredth of a second. You cannot hit them out there afterwards. They can also say that they saw you up to half a second ago when they did not, and hit you where you were then.</p>
+        <p>They can step out about two metres, fire and be back within a hundredth of a second. You can't hit them out there afterwards. They can also claim they saw you up to half a second ago, and hit you where you were then.</p>
         <h3>Reload faster</h3>
-        <p>Say that a reload began up to a second and a half before it did, though never before the last shot. The contract allows for that so that a line that stands still for a moment costs nobody a loaded gun.</p>
+        <p>They can say that a reload began up to a second and a half earlier than it did, but not before their last shot. The contract allows that so nobody loses a reload when their connection stalls for a moment.</p>
         <h3>Hang in the air</h3>
-        <p>Stay at the top of a jump for over a second, or beside a container for two and a half, and shoot from there. Nor does the contract check which way someone looks: they can turn their back on you on your screen and still hit you.</p>
+        <p>They can stay at the top of a jump for over a second, or beside a container for two and a half, and shoot from there. The contract doesn't check which way someone looks either. On your screen they can have their back to you and still hit you.</p>
         <h3>Dodge the score</h3>
-        <p>Leave just before you kill them, and come back unhurt 3.5 seconds later. That costs them their score, and you the kill. Or fill the seats with players of their own, shoot those, and get into the table on Stellar that way.</p>
+        <p>They can leave just before you kill them, and come back unhurt 3.5 seconds later. They lose their score, and you don't get the kill. They can also fill the seats with players of their own, shoot those, and get into the table on Stellar that way.</p>
         <h3>And whoever runs the session</h3>
-        <p>One operator puts the calls in order. It could hold yours back, set the session's clock wrong, or close the dock in the middle of a round. It could also write a wrong table of winners, unless a council of others checks the session. <a href="http://localhost:5172/security/">What you trust it with</a>. The contracts have not been audited. No money is involved, so the most you can lose is a round. Clear this site's data and you are a new player, as your key lives only in your browser.</p>
+        <p>One operator runs the session and puts the calls in order. It could hold yours back, set the clock wrong or close the dock in the middle of a round. It could also write a wrong table of winners, as nobody else checks this session. <a href="http://localhost:5172/security/">What you trust it with</a>. This is an unaudited prototype on a test network. No money is involved, so the most you can lose is a round. Clear this site's data and you are a new player, as your key lives only in your browser.</p>
       </section>
 
       <section>

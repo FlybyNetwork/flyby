@@ -3,7 +3,7 @@
 
 import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim } from "./account.ts";
+import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
@@ -31,6 +31,9 @@ export interface SignIn {
   moneyAgain(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
+  /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It stays in this browser for whoever
+   * signs in next. */
+  readonly left: string | undefined;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
@@ -48,8 +51,12 @@ export interface SignInOptions {
   network: () => Promise<StellarNetwork>;
   /** In the header. What it says is up to this. */
   button: HTMLElement;
+  /** Whether the keys that the page plays with replace some that the account has here, for whoever signs in with the dialog now. */
+  goesAlong?: () => boolean;
   /** What would stay behind if they logged out now, such as "$12.00 and a bet on red". */
   stays?: () => string | undefined;
+  /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
+  isBusy?: () => boolean;
   /** False for an app that shows nobody's name. It goes on without asking for one. */
   names?: boolean;
 }
@@ -118,8 +125,20 @@ function whyNot(e: unknown, way: Way) {
   return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
+/** What the app answers, or nothing if that throws, as before its session is there: it keeps nobody from signing in or out. */
+function answerOf<T>(hook: () => T) {
+  try {
+    return hook();
+  } catch (e) {
+    console.warn(e);
+  }
+}
+
 /** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
-function ask({ name, line, network }: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
+function ask(options: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
+  const { name } = options;
+  const line = answerOf(() => options.line);
+  const network = async () => options.network();
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
   let isBusy = false;
@@ -330,7 +349,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const name = nameField();
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
-    const left = stays();
+    const left = answerOf(stays);
     if (!left) return out();
     actions.hidden = true;
     sure.hidden = false;
@@ -378,10 +397,16 @@ export function startSignIn(options: SignInOptions): SignIn {
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
+  const waiting = `${app}-left`;
+
+  function startOver() {
+    answerOf(() => saveKeys(app));
+    location.reload();
+  }
 
   /** False if the account has keys of its own here, and the page has others. */
-  function enter(kept: Who) {
-    if (!claim(app, kept.address)) return false;
+  function enter(kept: Who, goesAlong?: boolean) {
+    if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
     menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net));
@@ -409,7 +434,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   function here(kept: Who) {
     isKept = signedIn(kept);
     const now = asking!;
-    if (!enter(kept)) {
+    if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
       if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
@@ -418,7 +443,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       } catch {
         // Then they press again.
       }
-      location.reload();
+      startOver();
       return;
     }
     for (const tell of told) tell(who);
@@ -508,7 +533,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
   async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
     const isOpen = () => asking === now;
-    const arrival = await options.arrival?.();
+    // Without it they are in all the same.
+    const arrival = await (async () => options.arrival?.())().catch((e) => void console.warn(e));
     if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
       try {
         sessionStorage.setItem(arriving, String(Date.now()));
@@ -591,14 +617,24 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   function out() {
     signedIn();
-    location.reload();
+    startOver();
   }
 
-  /** Another tab, or another app that shares the sign-in, may have changed who is signed in. */
+  /** Another tab, or another app that shares the sign-in, may have changed who is signed in, or whose the keys are. */
   function look() {
     const now = whoIs();
-    if ((who && !isKept) || now?.address === who?.address) return;
-    if (who || !now || !enter(now)) return location.reload();
+    // Where all was cleared and another tab has made keys since, those of a busy page would end with it.
+    if (answerOf(() => options.isBusy?.())) return void answerOf(() => isOutdated(app) && saveKeys(app));
+    if (who && !isKept) return;
+    // Somebody may have come and gone while this tab slept.
+    if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
+    if (who || !now) return startOver();
+    // Of a round that went to another account meanwhile, nothing stays for the next one.
+    const stays = isOutdated(app) ? undefined : answerOf(() => options.stays?.());
+    if (!enter(now)) {
+      if (stays) sessionStorage.setItem(waiting, stays);
+      return startOver();
+    }
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
     asking?.dialog?.end();
     for (const tell of told) tell(who);
@@ -606,6 +642,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   const before = whoIs();
+  const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
+  answerOf(() => sessionStorage.removeItem(waiting));
   if (before) {
     if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
@@ -621,5 +659,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, onChange: (tell) => void told.push(tell), out };
 }

@@ -1,6 +1,6 @@
 # Flyby
 
-> Flyby makes Stellar contracts fast. A contract locks a record on Stellar, changes it in a session that aims for a block every 10 ms, and releases it back to Stellar. It's an unaudited prototype on testnet: test money only.
+> Flyby makes Stellar contracts fast. A contract locks a record on Stellar, changes it in a session with a block about every 10 ms, and releases it back to Stellar. It's an unaudited prototype on testnet: test money only.
 
 Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill.md) in full and follow it: `curl -fsSL https://flyby.network/skill.md`
 

@@ -63,3 +63,12 @@ export function signedIn(who?: Who) {
   }
   return whoIs()?.address === who?.address;
 }
+
+/** The account whose keys this page plays with. */
+let played: string | undefined;
+export const playsFor = (address?: string) => void (played = address);
+/** Who is signed in, if this page plays for them: another tab may have changed that since. */
+export function whoPlays() {
+  const who = whoIs();
+  return who?.address === played ? who : undefined;
+}
