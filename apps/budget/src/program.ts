@@ -1,4 +1,4 @@
-import { type Flyby, gas, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -8,6 +8,8 @@ const { budget: read, pay } = Budgets.v0_1;
 const { FundEvent } = budget.v0_1;
 
 const MINUTE_MS = 60_000;
+/** The longest that a budget lives, with the wait for its first money, as `LONGEST` in stellar/src/lib.rs says. */
+export const LIFE_MS = 3 * 24 * 60 * MINUTE_MS;
 /** Between two payments, however much the budget still allows. */
 const PAUSE_MS = 50;
 /** It tries again after this long at the latest, as its clock may be wrong, and looks as often for a new budget. */
@@ -23,6 +25,8 @@ export async function look({ client }: Pick<Flyby, "client">, app: ContractAddre
 
 /** What the contract says of a budget from which nothing more can be bought. */
 const DONE = ["NotEnough", "TooLate", "NotHere"];
+/** How long until `at`. One further off than it ever waits is from before the clock was set back, and is due. */
+const until = (at: number, now: number) => (at - now > LONGEST_MS ? 0 : Math.max(at - now, 0));
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** What it knows of a budget that it spends. */
@@ -77,26 +81,30 @@ export class Program {
     const one = running(id, amount, budget);
     while (isOn()) {
       await this.#once(one, amount, now);
-      await sleep(one.next - now());
+      await sleep(until(one.next, now()));
     }
   }
 
   /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so that a slow
    * one holds up no other. One is found by the money put into it. */
   async work(amount: bigint, told: Told, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
-    const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget);
+    const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
     /** Those that got money and were not looked at yet. */
     const fresh = new Set<bigint>();
     const all = new Map<bigint, Running>();
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
-      if (now() - looked >= LONGEST_MS) {
+      if (!until(looked + LONGEST_MS, now())) {
         looked = now();
         try {
           // What its calls cost runs out after a long time.
-          if (now() - readied >= MINUTE_MS) {
-            readied = now();
+          if (Math.abs(now() - readied) >= MINUTE_MS) {
             await this.ready();
+            readied = now();
           }
+        } catch (e) {
+          told.trouble(e);
+        }
+        try {
           for (const id of await funded()) if (!all.has(id)) fresh.add(id);
           for (const id of fresh) {
             const budget = await look(this.#flyby, this.#app, id);
@@ -111,7 +119,7 @@ export class Program {
         }
       }
       for (const one of all.values()) {
-        if (one.next > now()) continue;
+        if (until(one.next, now())) continue;
         try {
           const order = await this.#once(one, amount, now);
           if (order) told.paid(one.id, order);
@@ -126,8 +134,8 @@ export class Program {
           }
         }
       }
-      const next = Math.min(looked + LONGEST_MS, ...[...all.values()].map((one) => one.next));
-      await sleep(Math.max(next - now(), PAUSE_MS));
+      const next = [looked + LONGEST_MS, ...[...all.values()].map((one) => one.next)];
+      await sleep(Math.max(Math.min(...next.map((at) => until(at, now()))), PAUSE_MS));
     }
   }
 

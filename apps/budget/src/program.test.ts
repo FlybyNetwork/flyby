@@ -47,6 +47,26 @@ test("a clock that is wrong by an hour neither stalls it nor lets it hurry", asy
   }
 });
 
+test("a clock that is set back stops neither the payments nor the look for new budgets", async () => {
+  const events = [2n], budgets: Record<string, { left: bigint; perMinute: bigint }> = { 2: { left: 10n * TOKEN, perMinute: TOKEN / 10n } };
+  const { at, said, work, paidOf } = elsewhere(budgets, events);
+  const start = at.ms;
+  let back = 0;
+  await work(MINUTE, () => {
+    if (!back && at.ms > start + 20_000) {
+      back = 3_600_000;
+      budgets["3"] = { left: TOKEN, perMinute: TOKEN / 10n };
+      events.push(3n);
+    }
+    return at.ms - back;
+  });
+  assert.deepEqual(said, ["found 2", "found 3"]);
+  assert.ok(paidOf(2n) >= 15, String(paidOf(2n)));
+  const { it, at: one, orders } = program({ perMinute: TOKEN / 10n });
+  await it.spend(1n, TOKEN / 100n, { now: () => (one.ms > start + 20_000 ? one.ms - 3_600_000 : one.ms), isOn: () => one.ms < start + MINUTE });
+  assert.ok(orders.length >= 15, String(orders.length));
+});
+
 test("once the money is spent it says so and stops", async () => {
   const { it, orders, now } = program({ left: TOKEN / 50n });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);
@@ -88,13 +108,13 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number) => {
+  const work = (ms: number, now = () => at.ms) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
       found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now: () => at.ms, isOn: () => at.ms < end });
+    }, { now, isOn: () => at.ms < end });
   };
-  return { at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
+  return { it, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
 
 test("a program elsewhere finds its budget however much happened since, and goes on with it after calls that failed", async () => {
@@ -139,4 +159,14 @@ test("a budget that comes later, or gets more money once it was spent, is spent 
   };
   await work(10_000);
   assert.deepEqual([paidOf(2n), paidOf(3n)], [4, 1]);
+});
+
+test("one that couldn't get what its calls cost asks again at once, and spends what it has meanwhile", async () => {
+  const { it, said, work, paidOf } = elsewhere({ 2: { left: TOKEN / 50n } }, [2n]);
+  let asked = 0;
+  mock.method(it, "ready", async () => { if (++asked < 3) throw new Error("The faucet is empty"); });
+  await work(10_000);
+  assert.equal(asked, 3);
+  assert.deepEqual(said.filter((line) => line !== "The faucet is empty"), ["found 2", "done 2 NotEnough"]);
+  assert.equal(paidOf(2n), 2);
 });

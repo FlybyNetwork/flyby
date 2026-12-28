@@ -7,13 +7,15 @@ import { sendAs } from "../../agree.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { Budgets, budget } from "./budget.ts";
-import { look, Program } from "./program.ts";
+import { LIFE_MS, look, Program } from "./program.ts";
 
 const { fund, close } = Budgets.v0_1;
 const { OverEvent } = budget.v0_1;
 export const START = 100;
 /** Before it asks once more whether the rest has arrived. */
 const AGAIN_MS = 1000;
+/** So often it asks for the end of a budget. The session may have dropped that. */
+const TRIES = 60;
 /** So many of an owner's budgets are asked for at once. */
 const ABREAST = 5;
 
@@ -38,6 +40,8 @@ export class Owner extends Account {
   #contract: string;
   /** Of the next budget's program. Each has its own, or one that was stolen could spend this budget too. */
   #key = fresh();
+  /** How many of an owner's budgets are known to be over, the oldest first. */
+  #past = new Map<string, number>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -53,10 +57,15 @@ export class Owner extends Account {
     return { id: BigInt(id), session: BigInt(session), key: key && Uint8Array.from(key), owner };
   }
 
-  /** The program of this page that spends it. None if that runs elsewhere. */
-  get program() {
-    const key = this.place?.key;
-    return key && new Program(this.flyby, this.app, key);
+  /** The program of this browser that spends this budget. Another tab may have opened a later one, which has its own. */
+  async program(id: bigint) {
+    const agent = (await this.look(id))?.agent;
+    if (!agent) throw new Error("NotHere");
+    for (const key of [this.place?.key, this.#waiting(agent)]) {
+      const it = key && new Program(this.flyby, this.app, Uint8Array.from(key));
+      if (it && toBase58(it.address) === toBase58(agent)) return it;
+    }
+    throw new Error("The budget's program isn't in this browser");
   }
 
   /** The key of the shop that this player's program buys from, which earns only from them. */
@@ -107,41 +116,52 @@ export class Owner extends Account {
   }
 
   /** Looks on Stellar for the last budget of whoever signed in that still runs, and keeps it as the last one here. Another
-   * browser may have opened it, which has what its program signs with. */
+   * browser may have opened it, which has what its program signs with. Says whether one runs: the session may not have it yet. */
   async find(owner: string, home: Pick<Home, "budgets" | "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const before = localStorage.getItem(this.#saved);
-    for (let count = Number((await home.budgets({ owner })).result); count > 0; count -= ABREAST) {
-      const ids = Array.from({ length: Math.min(count, ABREAST) }, (_, i) => BigInt(count - 1 - i));
+    const all = Number((await home.budgets({ owner })).result), past = this.#past.get(owner) ?? 0;
+    for (let count = all; count > past; count -= ABREAST) {
+      const ids = Array.from({ length: Math.min(count - past, ABREAST) }, (_, i) => BigInt(count - 1 - i));
       const newest = await Promise.all(ids.map(async (id) => {
         const one = { id, ...(await home.budget({ owner, id })).result.unwrap() };
+        const isHere = one.operator === this.flyby.status.operator, there = isHere ? await this.look(one.session) : undefined;
         // The session knows first that one is over.
-        const runs = !one.over && one.operator === this.flyby.status.operator && !(await this.look(one.session))?.over;
-        return { ...one, runs, agent: Uint8Array.from(one.agent) as ContractAddress };
+        const runs = !one.over && isHere && !there?.over;
+        return { ...one, runs, ends: there && Number(there.ends / 1_000_000n), agent: Uint8Array.from(one.agent) as ContractAddress };
       }));
       for (const { over, agent } of newest) if (over) localStorage.removeItem(this.#program(agent));
       const one = newest.find(({ runs }) => runs);
-      if (!one) continue;
+      if (!one) {
+        // Those before it were opened before it ended.
+        if (newest.some(({ ends }) => ends && ends + LIFE_MS < Date.now())) break;
+        continue;
+      }
       // Another tab may have opened one meanwhile.
       if (localStorage.getItem(this.#saved) === before) this.#keep(owner, one);
-      return;
+      return true;
     }
+    this.#past.set(owner, all);
+    return false;
   }
 
-  /** Waits until Stellar has paid the owner what was left of one that ended in the block `over_in`, however often it has to ask. */
+  /** Waits until Stellar has paid the owner what was left of one that ended in the block `over_in`, and says whether it saw that. */
   async returned(id: bigint, { over_in }: { over_in: bigint }) {
     const { client } = this.flyby;
     const filters = [OverEvent.filter({ addresses: [this.app], topics: { budget: id } })];
-    for (;; await new Promise((done) => setTimeout(done, AGAIN_MS))) {
+    for (let i = 0; i < TRIES; i++) {
+      if (i) await new Promise((done) => setTimeout(done, AGAIN_MS));
       try {
         const { events: [over] } = await client.getEvents({ filters, limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: over_in } } });
         // The session tells of an event a moment after what it did.
         if (!over) continue;
         const receipt = (await client.getTransactionReceipt({ transactionHash: over.transactionHash }))!;
-        return await this.flyby.paidOut(engineAddress(this.flyby.status.tokens[0]!.engine), receipt);
+        await this.flyby.paidOut(engineAddress(this.flyby.status.tokens[0]!.engine), receipt);
+        return true;
       } catch (e) {
         console.warn("Could not see the rest arrive yet:", e);
       }
     }
+    return false;
   }
 
   /** Sends back what is left, in case the timer did not. */
@@ -159,13 +179,17 @@ export class Owner extends Account {
   /** Keeps the last budget. One that this browser gave a program to has its key, which is never without a place: another tab may
    * do the same at this moment. */
   #keep(owner: string, { id, session, agent }: { id: bigint; session: bigint; agent: ContractAddress }) {
-    const place = this.#program(agent), waiting: number[] | null = JSON.parse(localStorage.getItem(place) ?? "null");
+    const waiting = this.#waiting(agent);
     // After that, as it's there by the time it no longer waits.
     const last = this.place, isSame = last?.owner === owner && last.session === session;
     if (last?.key && !isSame) localStorage.setItem(this.#program(new Program(this.flyby, this.app, last.key).address), JSON.stringify([...last.key]));
     const key = waiting ?? (isSame && last.key ? [...last.key] : undefined);
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), key, owner }));
-    localStorage.removeItem(place);
+    localStorage.removeItem(this.#program(agent));
+  }
+
+  #waiting(agent: ContractAddress): number[] | null {
+    return JSON.parse(localStorage.getItem(this.#program(agent)) ?? "null");
   }
 
   /** Where the key of a program waits until its budget is known, which a reload may come before. */

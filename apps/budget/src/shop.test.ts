@@ -69,7 +69,7 @@ test("what came since is read through every page, and one that fails is asked fo
     return { events: numbers.slice(from, from + 50).map((event) => ({ event })), nextCursor: from + 50 < 131 ? String(from + 50) : null, latestIndexedBlockHeight: BigInt(9 + from) };
   };
   const starts: unknown[] = [];
-  const look = since({ getEvents: async (given: { start?: { anchor: unknown } }) => (given.start && starts.push(given.start.anchor), getEvents(given as never)) } as never, [], (event) => event as unknown as number);
+  const look = since({ getEvents: async (given: { start?: { anchor: unknown } }) => (given.start && starts.push(given.start.anchor), getEvents(given as never)) } as never, [], (event) => event as unknown as number, {});
   assert.deepEqual(await look(), []);
   asked = 0;
   await assert.rejects(look(), /busy/);
@@ -92,4 +92,32 @@ test("what is shown keeps the price it was bought at, however often the page is 
   }
   assert.deepEqual(Object.keys(kept), orders.slice(-16));
   assert.deepEqual([...new Set(Object.values(kept))], ["bought"]);
+});
+
+test("a new page looks back through so many pages at most, and a program through all in which its budget can have come", async () => {
+  /** Its events are one a page, the newest in the last block. */
+  const history = (all: number) => {
+    const asked: string[] = [];
+    const getEvents = async ({ limit, cursor, start }: { limit: number; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } } }) => {
+      if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: BigInt(all) };
+      const way = cursor?.[0] ?? (start!.order === "descending" ? "d" : "a");
+      const at = cursor ? Number(cursor.slice(1)) : way === "d" ? all : Math.max(1, Number(start!.anchor.blockHeight));
+      asked.push(way);
+      const next = way === "d" ? at - 1 : at + 1;
+      return { events: [{ event: at }], nextCursor: next > 0 && next <= all ? way + next : null, latestIndexedBlockHeight: BigInt(all) };
+    };
+    return { asked, client: { getEvents } as never };
+  };
+  const read = (only: (at: number) => boolean) => (event: unknown) => (only(event as number) ? event as number : undefined);
+  // Its last purchase is 21 pages back.
+  const busy = history(100);
+  assert.deepEqual(await since(busy.client, [], read((at) => at === 80), { few: 8, most: 20 })(), []);
+  assert.equal(busy.asked.length, 20);
+  assert.deepEqual(await since(history(100).client, [], read((at) => at === 81), { few: 8, most: 20 })(), [81]);
+  const program = history(100), look = since(program.client, [], read((at) => at % 10 === 0), { blocks: 30n });
+  assert.deepEqual(await look(), [70, 80, 90, 100]);
+  assert.deepEqual([program.asked.length, new Set(program.asked)], [31, new Set(["a"])]);
+  assert.deepEqual(await look(), [100]);
+  // A session younger than that is read from its start.
+  assert.deepEqual(await since(history(5).client, [], read(() => true), { blocks: 30n })(), [1, 2, 3, 4, 5]);
 });

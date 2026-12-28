@@ -28,7 +28,7 @@ export class Shop {
 
   /** Of the payments from before it opened it answers the newest `few`. A new shop has none to find, however far back it looks. */
   constructor(flyby: Pick<Flyby, "client">, app: string, address: ContractAddress, few: number) {
-    this.#paid = since(flyby.client, [PayEvent.filter({ addresses: [engineAddress(app)], topics: { to: address } })], paid, few, 20);
+    this.#paid = since(flyby.client, [PayEvent.filter({ addresses: [engineAddress(app)], topics: { to: address } })], paid, { few, most: 20 });
   }
 
   /** Reads the session's history, so that a payment made while this shop was cut off is answered too. */

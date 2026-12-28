@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { register } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
-import { NotTaken, TOKEN } from "@flyby/sdk";
+import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { address, anything, session, Store } from "../../pretend.ts";
@@ -47,6 +47,8 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
   return url.startsWith(${JSON.stringify(main)}) ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
 }`)}`);
 
+/** How far the clock is ahead until a price tells the time. */
+let ahead = 0;
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
@@ -57,17 +59,19 @@ let watch!: Watch;
 Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
 Object.assign(flyby, { watch: (given: Watch) => ((watch = given), { again: async () => given.show(await given.read()) }) });
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
+Object.assign(flyby, { balance: async () => earned });
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: () => ({ who, need: async () => who, moneyAgain: async () => {}, wanted() {}, onChange() {} }) } });
-modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {} }) } });
-const { PayEvent } = budget.v0_1;
+modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, told: async () => { ahead = 0; } }) } });
+const { FundEvent, PayEvent } = budget.v0_1;
 modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: 7n }, fields: { order: 1n, amount: 1n } }) as never);
+modules.method(FundEvent, "decode", ((e: { funded?: bigint }) => e.funded && { topics: { budget: e.funded } }) as never);
 modules.method(flyby_engine.v0_1.PriceEvent, "decode", () => undefined);
 modules.method(FlybyFeed.v0_1.quote, "view", async () => ({ value: { price: 100_000n * 10n ** 8n } }));
 
 const at = (seconds: number) => BigInt(Date.now() + seconds * 1000) * 1_000_000n;
-const running = () => ({ from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, over: false, returned: 0n, over_in: 0n });
+const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, over: false, returned: 0n, over_in: 0n });
 const waiting = () => ({ ...running(), left: 0n, ends: at(599) });
 const over = () => ({ ...running(), over: true, returned: 4n * TOKEN, left: 0n, spent: TOKEN, over_in: 9n });
 type Place = { id: bigint; session: bigint; key?: Uint8Array };
@@ -75,23 +79,32 @@ type Place = { id: bigint; session: bigint; key?: Uint8Array };
 let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
 let does: Record<"open" | "fund" | "find" | "end", () => Promise<void>>;
+/** Budgets of other browsers and people, by their number, and what the page asked for. */
+let earned = 0n;
+let others: Record<string, typeof now> = {};
+let programs: bigint[] = [];
 const mine = { id: 0n, session: 7n, key: new Uint8Array(32) };
 const { isWaiting } = await import("./owner.ts");
 modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: class {
   address = here;
   get place() { return place; }
   shopKey = new Uint8Array(32);
-  program = new Program(flyby, address(1), address(3));
+  program = async (id: bigint) => (programs.push(id), new Program(flyby, address(1), address(3)));
   balance = async () => 100n * TOKEN;
   approved = async () => true;
   prepare = async () => {};
-  look = async () => now;
+  look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
   open = async () => (await does.open(), 7n);
   fund = () => does.fund();
-  find = () => does.find();
+  find = async () => {
+    await does.find();
+    return !!place && !(await this.look(place.session))?.over;
+  };
   end = () => does.end();
-  returned = async () => {};
+  returned = async () => isSeen;
 } } });
+/** Whether the page can see what Stellar pays back. */
+let isSeen = true;
 let spending = 0;
 /** What the contract says once the budget is done. */
 let refuses = "";
@@ -106,7 +119,7 @@ let visits = 0;
 const again = async () => watch.show(await watch.read());
 /** Opens the page with this budget on the session, kept in this browser or not. */
 async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does> = {}) {
-  [now, place, refuses, elements] = [budget, kept, "", new Map()];
+  [now, place, refuses, elements, others, programs] = [budget, kept, "", new Map(), {}, []];
   const nothing = async () => {};
   does = { open: nothing, fund: nothing, find: nothing, end: nothing, ...more };
   Object.assign(part("amount"), { value: "5" });
@@ -175,6 +188,13 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   now = { ...running(), left: 0n, spent: 5n * TOKEN };
   await again();
   assert.equal(text("pace"), "Your program has spent the budget.");
+  now = { ...running(), left: TOKEN / 200n };
+  await again();
+  assert.equal(text("pace"), "One purchase costs 0.01 XLM. Add to the budget, or your program can't buy anything.");
+  // Its timer was late.
+  now = { ...running(), ends: at(-10) };
+  await again();
+  assert.deepEqual([text("pace"), part("close").hidden], ["The budget's time is up.", false]);
 });
 
 test("one tab spends at a time, and one that was stopped can start again", async () => {
@@ -223,4 +243,136 @@ test("money that is added takes away that the budget is spent", async () => {
   assert.match(text("pace"), /The budget is spent/);
   await part("add").click();
   assert.deepEqual([text("pace"), text("notice")], ["", "The money is in. Start the program to go on."]);
+});
+
+const until = async (is: () => boolean) => { while (!is()) await wait(5); };
+
+test("why the program stopped is said only of the budget that it spent", async () => {
+  await visit(running(), mine);
+  await part("run").click();
+  refuses = "TooLate";
+  await until(() => !!text("pace").match(/time is up/));
+  now = over();
+  await again();
+  assert.match(text("pace"), /^The program stopped\. The budget's time is up\./);
+  await until(() => works("open"));
+  does.open = async () => { [now, place] = [waiting(), { ...mine, session: 8n }]; };
+  does.fund = async () => { throw new NotTaken("Nothing was sent: the session did not answer"); };
+  await part("open").click();
+  assert.deepEqual([part(".live").hidden, text("pace")], [false, ""]);
+});
+
+test("a budget whose answer was lost is found, and no second one is offered meanwhile", async () => {
+  await visit(undefined);
+  let opened = 0, asked = 0;
+  does.open = async () => {
+    opened++;
+    throw new NoAnswer("Stellar may have taken the call");
+  };
+  // The first is the look before it is signed.
+  does.find = async () => { if (++asked === 3) [now, place] = [waiting(), mine]; };
+  const pressed = part("open").click();
+  await until(() => asked === 2);
+  assert.ok(!works("open"));
+  assert.equal(text("notice"), "No answer yet. Looking if your budget is open");
+  await pressed;
+  assert.deepEqual([opened, text("notice"), part("open").hidden, works("add")], [1, "Your budget is open.", true, true]);
+});
+
+test("one that Stellar has and the session not yet is waited for", async () => {
+  let isHere = false;
+  await visit(undefined, undefined, { find: async () => { [now, place] = [isHere ? running() : undefined, mine]; isHere = true; } });
+  await until(() => !!text("state"));
+  assert.deepEqual([text("state"), works("open")], ["Your budget is on its way from Stellar to the session.", false]);
+  await until(() => !text("state"));
+  assert.deepEqual([part("open").hidden, works("end")], [true, true]);
+});
+
+test("a budget that they open in another browser shows here once it gets money, and that of somebody else is left alone", async () => {
+  await visit(undefined);
+  let looks = 0;
+  does.find = async () => { looks++; place = { id: 3n, session: 9n }; };
+  others = { 8: { ...running(), owner: toEngine("GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H") }, 9: running() };
+  watch.take([{ funded: 8n }]);
+  await wait(20);
+  assert.deepEqual([looks, works("open")], [0, true]);
+  watch.take([{ funded: 9n }, { funded: 9n }]);
+  await until(() => works("end"));
+  assert.deepEqual([looks, part("open").hidden], [1, true]);
+});
+
+test("right before a budget is signed it looks for one that was opened elsewhere", async () => {
+  await visit(undefined);
+  let opened = 0;
+  does.open = async () => { opened++; };
+  does.find = async () => { [now, place] = [waiting(), { id: 3n, session: 9n }]; };
+  await part("open").click();
+  assert.deepEqual([opened, text("notice"), part("open").hidden], [0, "You already have an open budget.", true]);
+});
+
+test("a tab's program spends the budget it was opened for, also if another tab opens one meanwhile", async () => {
+  await visit(undefined);
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  does.fund = async () => {
+    others = { 7: running(), 8: waiting() };
+    place = { ...mine, session: 8n };
+  };
+  await part("open").click();
+  await until(() => spending === 1);
+  assert.deepEqual([programs, text("run"), text("pace")], [[7n], "Start the program", ""]);
+  refuses = "NotHere";
+  await until(() => spending === 0);
+  assert.equal(text("pace"), "");
+});
+
+test("after a reload the program goes on, also if the clock here is fast", async () => {
+  sessionStorage.setItem(`budget-running-${app}`, "7");
+  ahead = 300_000;
+  await visit(running(), mine);
+  await until(() => spending === 1);
+  await again();
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("after a while in a busy session the purchases are too far back to find, and it says so", async () => {
+  await visit(over(), mine);
+  assert.match(text("none"), /^Nothing bought yet\./);
+  earned = 5n * TOKEN;
+  await again();
+  assert.deepEqual([text("none"), part("none").hidden], ["You have spent 5 XLM here. The single purchases are too far back to show.", false]);
+  earned = 0n;
+  // Bought in another browser.
+  now = { ...over(), to: address(5) };
+  await again();
+  assert.deepEqual([part("none").hidden, part("there").hidden], [true, false]);
+});
+
+test("however many payments came while it slept, only the last ones are written down", async () => {
+  await visit(running(), mine);
+  let kept = 0;
+  mock.method(Store.prototype as Pick<Storage, "setItem">, "setItem", function (this: Record<string, string>, key: string, value: string) {
+    if (key.startsWith("budget-answers-")) kept++;
+    this[key] = value;
+  });
+  let order = 1n;
+  mock.method(PayEvent, "decode", () => ({ topics: { to: shop, budget: 7n }, fields: { order: order++, amount: TOKEN / 100n } }));
+  mock.method(flyby.client, "getEvents", async () => ({ events: Array(6000).fill({ event: {} }), nextCursor: null, latestIndexedBlockHeight: 1n }));
+  // The first look goes back only to the newest few.
+  await again();
+  await again();
+  const [key] = Object.keys(localStorage).filter((name) => name.startsWith("budget-answers-"));
+  const orders = Object.keys(JSON.parse(localStorage.getItem(key!)!));
+  assert.deepEqual([kept, orders.length, orders.at(-1)], [2, 16, `7/${order - 1n}`]);
+});
+
+test("if the page can't see the rest arrive, it says where to look", async () => {
+  isSeen = false;
+  await visit(running(), { id: 0n, session: 7n });
+  now = over();
+  await again();
+  await wait(5);
+  await again();
+  assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. This page can't see if it's there yet, so look at your account\.$/);
+  isSeen = true;
 });

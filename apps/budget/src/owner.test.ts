@@ -6,6 +6,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { isWaiting, Owner } from "./owner.ts";
+import { Program } from "./program.ts";
 
 const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrKey.encodeContract(new Uint8Array(32).fill(4))];
 const place = `budget-open-${home}-1`;
@@ -15,6 +16,10 @@ const limits = { perMinute: 5n, time: 40, to: address(6) };
 
 /** Budgets that are over on the session, by their number there. */
 let ended: bigint[] = [];
+/** The program of each budget on the session. */
+let agents: Record<string, ContractAddress> = {};
+/** When each ends, in milliseconds. */
+let ends: Record<string, number> = {};
 /** An owner whose calls to Stellar are noted, and go no further. */
 function owner() {
   const { flyby } = session();
@@ -28,7 +33,7 @@ function owner() {
     throw new Error("far enough");
   });
   Object.assign(flyby, { arrived: async () => {} });
-  mock.method(Owner.prototype, "look", async (id: bigint) => ({ over: ended.includes(id) }));
+  mock.method(Owner.prototype, "look", async (id: bigint) => ({ over: ended.includes(id), agent: agents[String(id)] ?? address(7), ends: BigInt(ends[String(id)] ?? Date.now()) * 1_000_000n }));
   return { me: new Owner(flyby, { home, app: toBase58(address(1)) }), asked };
 }
 
@@ -90,22 +95,21 @@ const stellar = (...budgets: { over?: boolean; operator?: number; session?: bigi
 }) as unknown as NonNullable<Parameters<Owner["find"]>[1]>;
 
 test("a budget that another browser opened is found on Stellar while it runs, and never takes the place of its own key", async () => {
-  const { me } = owner();
-  await me.find(passkey, stellar());
-  await me.find(passkey, stellar({ over: true }, { over: true }));
-  await me.find(passkey, stellar({ operator: 2 }));
+  const none = [stellar(), stellar({ over: true }, { over: true }), stellar({ operator: 2 })];
+  for (const home of none) assert.equal(await owner().me.find(passkey, home), false);
   assert.equal(localStorage.getItem(place + mine), null);
+  const { me } = owner();
   // The newest that runs, though a later one is over.
-  await me.find(passkey, stellar({}, {}, { over: true }));
+  assert.equal(await me.find(passkey, stellar({}, {}, { over: true })), true);
   assert.deepEqual(me.place, { id: 1n, session: 71n, key: undefined, owner: passkey });
-  assert.equal(me.program, undefined);
+  await assert.rejects(me.program(71n), /isn't in this browser/);
   localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
   await me.find(passkey, stellar({}, {}));
   assert.ok(me.place!.key);
   // That one is over on the session, which Stellar doesn't know yet, and the one before runs on.
   ended = [71n];
   await me.find(passkey, stellar({}, {}));
-  assert.deepEqual([me.place!.id, me.program], [0n, undefined]);
+  assert.deepEqual([me.place!.id, me.place!.key], [0n, undefined]);
   // However many newer ones are over.
   await me.find(passkey, stellar({}, {}, {}, ...Array(12).fill({ over: true })));
   assert.equal(me.place!.id, 2n);
@@ -114,6 +118,33 @@ test("a budget that another browser opened is found on Stellar while it runs, an
   const another = Keypair.random().publicKey();
   await me.find(another, stellar({}, { session: 80n }));
   assert.deepEqual([me.place!.session, me.place!.owner], [80n, another]);
+});
+
+test("a look before each budget stays short: it asks for none that is known to be over, nor for any too old to run", async () => {
+  const { me } = owner(), budgets: { over?: boolean }[] = Array(30).fill({ over: true }), home = stellar(...budgets), asked: bigint[] = [];
+  const { budget } = home;
+  let fails = true;
+  Object.assign(home, { budgets: async () => ({ result: BigInt(budgets.length) }), budget: async (it: { owner: string; id: bigint }) => {
+    asked.push(it.id);
+    if (it.id === 22n && fails) throw new Error("Stellar is busy");
+    return budget(it);
+  } });
+  const day = 86_400_000;
+  // Those before number 12 can't run any more.
+  ends = { 82: Date.now() - 3 * day - 1000, 83: Date.now() - 3 * day + 60_000 };
+  await assert.rejects(me.find(passkey, home), /busy/);
+  [fails, asked.length] = [false, 0];
+  assert.equal(await me.find(passkey, home), false);
+  assert.deepEqual([asked.length, asked.at(-1)], [20, 10n]);
+  asked.length = 0;
+  assert.equal(await me.find(passkey, home), false);
+  assert.deepEqual(asked, []);
+  budgets.push({});
+  Object.assign(home, { budget });
+  assert.equal(await me.find(passkey, stellar(...budgets)), true);
+  assert.equal(me.place!.id, 30n);
+  ends = {};
+  localStorage.removeItem(place + mine);
 });
 
 test("a budget that another tab opens while this one asks Stellar keeps its key", async () => {
@@ -170,9 +201,13 @@ test("a second tab that finds a budget before the one that opens it has kept it 
   assert.ok(found, "the other tab has the key");
   assert.deepEqual(me.place!.key, found);
   // Another budget in its place leaves its key where it is found again.
-  const { address: agent } = me.program!;
+  const { address: agent } = new Program(session().flyby, address(1), found);
+  agents = { 70: agent };
+  assert.deepEqual((await me.program(70n)).address, agent);
   await me.find(account, stellar({ agent }, {}));
-  assert.deepEqual([me.place!.id, me.program], [1n, undefined]);
+  assert.deepEqual([me.place!.id, me.place!.key], [1n, undefined]);
+  // One tab still spends the first, whichever this browser now has as the last.
+  assert.deepEqual((await me.program(70n)).address, agent);
   ended = [71n];
   await me.find(account, stellar({ agent }, {}));
   assert.deepEqual([me.place!.id, me.place!.key], [0n, found]);
@@ -219,8 +254,25 @@ test("the rest is seen to arrive also if the session tells of the end a moment l
     await new Promise(setImmediate);
     t.mock.timers.tick(1000);
   }
-  await done;
+  assert.equal(await done, true);
   assert.deepEqual(paid, ["end"]);
   // However much came after it.
   assert.deepEqual(asked, Array(3).fill({ order: "ascending", anchor: { kind: "atHeight", blockHeight: 9n } }));
+});
+
+test("if the session no longer tells how it ended, the wait for the rest ends too", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  const { flyby } = session();
+  let seen: boolean | undefined;
+  Object.assign(flyby, { paidOut: async (_: unknown, receipt: object | null) => { if (!receipt) throw new Error("No receipt"); } });
+  Object.assign(flyby.client, { getEvents: async () => ({ events: [{ transactionHash: "end" }] }), getTransactionReceipt: async () => null });
+  void new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }).then((is) => { seen = is; });
+  for (let i = 0; i < 60; i++) {
+    assert.equal(seen, undefined);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  await new Promise(setImmediate);
+  assert.equal(seen, false);
 });
