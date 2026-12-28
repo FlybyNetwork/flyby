@@ -23,9 +23,9 @@ confirmed at once, and everyone sees the others' chips as they land.
 ## Check a number
 
 1. Press one of the latest numbers, then "Copy request, key and proof".
-2. `checkRandom` in `sdk/src/random.ts` checks a proof. `isProven` in `src/proof.ts` also checks that the request was this
+2. `checkRandom` in `sdk/src/random.ts` checks a proof. `src/proof.ts` also checks that the request was this
    table's only one for the round and left no choice, and that the value lands on that number.
-3. `digestOf` in `src/proof.ts` makes the hash of it. It has to be the one that Stellar holds for the round: the newest is in
+3. `digestOf` there makes the hash of it. It has to be the one that Stellar holds for the round: the newest is in
    `last()`, and an older one in the transaction that "Look up its commit" finds.
 
 ## What you have to trust
