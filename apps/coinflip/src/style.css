@@ -1,0 +1,152 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "../../signin.css";
+
+/* Near-black, with lines of one pixel. Blue is what is this player's, yellow what is on its way, red what is lost. */
+:root {
+  color-scheme: dark;
+  --sign-ground: #0f1011;
+  --sign-ink: #f7f8f8;
+  --sign-quiet: #8a8f98;
+  --sign-line: #34363c;
+  --sign-accent: #f7f8f8;
+  --sign-on-accent: #08090a;
+  --sign-radius: 10px;
+  --sign-font: "Geist Variable", system-ui, sans-serif;
+  --sign-title-font: "Geist Variable", system-ui, sans-serif;
+  --bg: #08090a;
+  --panel: #0f1011;
+  --line: #212327;
+  --edge: #34363c;
+  --ink: #f7f8f8;
+  --soft: #8a8f98;
+  --mine: #6fd3ff;
+  --flying: #fdda24;
+  --bad: #ff6b6b;
+  --mono: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+  font: 0.9375rem/1.5 "Geist Variable", system-ui, sans-serif;
+  color: #b4b8c0;
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { display: flex; flex-direction: column; min-height: 100dvh; }
+h1, h2, h3 { font-size: 1rem; font-weight: 500; color: var(--ink); }
+b, dd, #sum { font-family: var(--mono); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
+a { color: inherit; text-underline-offset: 0.25em; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+button {
+  min-height: 2.75rem; padding: 0 1.25rem; font: 500 0.9375rem "Geist Variable", system-ui, sans-serif; color: var(--ink);
+  background: none; border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; touch-action: manipulation;
+}
+button:hover { border-color: var(--soft); }
+.main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
+/* After a while only, or a quick answer makes them flicker. */
+#buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
+.quiet, nav button, #wait { color: var(--soft); border-color: transparent; }
+
+
+header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
+h1 { margin-right: auto; }
+.money { font-size: 0.8125rem; color: var(--soft); white-space: nowrap; }
+.money b { margin-right: 0.2rem; font-size: 1rem; }
+#mute { display: grid; place-items: center; width: 2.75rem; padding: 0; color: var(--soft); border: 0; }
+
+main {
+  flex: 1; overflow-x: clip; display: grid; grid-template: "on coin odds" minmax(0, 1fr) "do do do" auto / 1fr minmax(0, 40rem) 1fr; gap: 0.5rem clamp(1rem, 3vw, 4rem);
+  align-items: center; width: 100%; max-width: 84rem; margin: 0 auto; padding: 1rem 1.5rem;
+}
+h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
+.on { grid-area: on; }
+#sum { margin-left: -0.05em; font-size: clamp(4rem, 9vw, 8rem); font-weight: 300; line-height: 1.1; letter-spacing: -0.06em; white-space: nowrap; }
+[data-state="won"] #sum { color: var(--mine); }
+[data-state="lost"] #sum { color: var(--bad); }
+#last { display: flex; gap: 0.3rem; height: 1.5rem; margin-top: 0.75rem; list-style: none; }
+#last li { display: grid; place-items: center; width: 1.5rem; font: 0.75rem var(--mono); color: var(--soft); border: 1px solid var(--edge); border-radius: 50%; }
+#last .won { color: var(--mine); border-color: var(--mine); }
+#check { margin-top: 0.5rem; }
+#check button { padding: 0; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
+#check:not(.known) { visibility: hidden; }
+/* As large as there is room, and never the reason for more. */
+.table { grid-area: coin; position: relative; align-self: stretch; min-height: 13rem; }
+#coin { position: absolute; inset: 0; width: 100%; height: 100%; }
+.odds { grid-area: odds; justify-self: end; width: 11rem; }
+.odds p { margin-top: 0.5rem; white-space: nowrap; }
+.odds b { display: inline-block; min-width: 4.4rem; font-size: 1.0625rem; }
+
+.do { grid-area: do; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0.75rem; text-align: center; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 22rem; max-width: 100%; }
+.row button { position: relative; min-width: 0; padding: 0; font-family: var(--mono); font-weight: 400; color: var(--soft); border-radius: 0; }
+.row button + button { margin-left: -1px; }
+.row button:first-child { border-radius: 6px 0 0 6px; }
+.row button:last-child { border-radius: 0 6px 6px 0; }
+.row [aria-checked="true"] { z-index: 1; color: var(--ink); background: var(--panel); border-color: var(--soft); }
+/* Somebody waits with this stake. */
+.row .waits::after { content: ""; position: absolute; top: 0.45rem; right: 0.45rem; width: 5px; height: 5px; background: var(--flying); border-radius: 50%; }
+#buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; width: 22rem; max-width: 100%; }
+#buttons button { min-width: 0; padding: 0; }
+#ride:not([aria-disabled="true"]) { color: var(--mine); border-color: var(--mine); }
+#against { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; min-height: 2.75rem; }
+#wait { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
+#notice { max-width: 36rem; min-height: 1.5em; color: var(--ink); text-wrap: balance; }
+#said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
+nav button { padding: 0 1rem; font-size: inherit; font-weight: 400; }
+nav :is(a, button) { white-space: nowrap; }
+nav a { margin-left: auto; padding: 0.75rem 1rem; color: var(--soft); text-decoration: none; }
+#count { color: var(--soft); }
+
+[popover] {
+  inset: 0 0 0 auto; width: min(28rem, 100vw); height: 100dvh; padding: 1.5rem; color: inherit; background: var(--panel);
+  border: 0; border-left: 1px solid var(--edge); overflow-y: auto; overscroll-behavior: contain; transition: translate 0.2s ease-out;
+}
+[popover]:popover-open { @starting-style { translate: 2rem 0; } }
+[popover] h2 { font-size: 1.125rem; line-height: 2.75rem; color: var(--ink); }
+[popover] :is(p, dl, pre, ol) { margin-top: 0.75rem; }
+[popover] h3 { margin-top: 2rem; }
+.close { position: absolute; top: 1.5rem; right: 1.25rem; width: 2.75rem; padding: 0; border-color: transparent; }
+.close::before { content: "×"; font-size: 1.5rem; }
+dt { font-size: 0.8125rem; color: var(--soft); }
+dl div + div { margin-top: 0.75rem; }
+dd { overflow-wrap: anywhere; }
+#about dd { font-family: inherit; color: inherit; }
+.hex {
+  display: grid; place-items: center; width: 1.75rem; aspect-ratio: 0.866; font: 0.8125rem var(--mono); color: var(--ink);
+  background: center / 100% 100% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-45 -52 90 104'><path d='M0-50l43.300 25v50L0 50l-43.300-25v-50z' fill='none' stroke='%2334363c' stroke-width='2.500'/></svg>");
+}
+#verdict { color: var(--ink); }
+[data-state="right"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--mine); }
+[data-state="wrong"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--bad); }
+#proof:not([data-state="right"], [data-state="wrong"]) #shown { visibility: hidden; }
+#value { display: grid; grid-template-columns: repeat(17, 1.125rem); margin-bottom: 1.4rem; }
+#value .hex { grid-column: span 2; width: 2.25rem; margin-bottom: -0.65rem; color: var(--soft); }
+#value .hex:nth-child(16n + 9) { grid-column: 2 / span 2; }
+#value .hex:first-child { color: var(--mine); }
+
+
+@media (max-width: 48rem) {
+  header { gap: 0.25rem; padding: 0 1rem; }
+  .money { text-align: right; line-height: 1.2; }
+  .money b { display: block; margin: 0; }
+  header button { padding: 0 0.75rem; }
+  main { grid-template: "on odds" auto "coin coin" minmax(0, 1fr) "do do" auto / 1fr auto; gap: 0.5rem; padding: 1rem; }
+  .on, .odds { align-self: start; }
+  #sum { font-size: 3.5rem; }
+  .row, #buttons { width: 100%; }
+  .do { justify-items: stretch; }
+  #notice { min-height: 3em; }
+  #count { display: none; }
+  .row button, #buttons button { min-height: 3rem; }
+}
+@media (max-height: 30rem) and (min-width: 40rem) {
+  main { grid-template: "on coin do" 1fr "odds coin do" auto / 9.5rem 1fr 19rem; gap: 0.25rem 1rem; padding: 0.5rem 1rem; }
+  .on, .odds { align-self: start; justify-self: start; }
+  .odds { width: auto; }
+  .odds p { margin: 0; }
+  #sum { font-size: 2.5rem; }
+  #last { margin-top: 0.25rem; }
+  #check { margin: 0; }
+  .do { gap: 0.4rem; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
