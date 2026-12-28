@@ -4,7 +4,7 @@ import { type Flyby, isCrowded, NotTaken } from "@flyby/sdk";
 export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken && e.message.startsWith("Too many calls"));
 
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
-export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : crowdedOut(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
+export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;
 
 /** Whether nobody was there, so that the session's programs sleep. It throws what `silent` can tell. */
 export async function restsNow(url: string) {
@@ -23,13 +23,15 @@ const FULL = "This session is nearly full. For now it only lets money out: cash-
 export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boolean) => {}) {
   let bar: HTMLElement | undefined;
   let missed = 0;
+  let next: ReturnType<typeof setTimeout> | undefined;
   const check = async () => {
     const now = await fetch(`${url}/status`)
       .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
       .catch(() => undefined);
     missed = now ? 0 : missed + 1;
     if (now) heard(!now.closing && !now.full);
-    setTimeout(check, now ? 60_000 : 5000);
+    clearTimeout(next);
+    next = setTimeout(check, now ? 60_000 : 5000);
     // One lost answer is no news.
     if (missed === 1) return;
     const text = now ? [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ") : AWAY;
@@ -45,4 +47,6 @@ export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boole
     document.body.prepend(bar);
   };
   void check();
+  // Not only at the next look, up to a minute later: a press waits without a word meanwhile.
+  addEventListener("offline", () => void check());
 }
