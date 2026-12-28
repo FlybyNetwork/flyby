@@ -1,6 +1,7 @@
 import { type ContractSigner, engineAddress, type Flyby, gas, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "../../account.ts";
+import type { Arrival } from "../../arrival.ts";
 import type { SignedIn } from "../../signin.ts";
 import { WalletError } from "../../wallet.ts";
 import { answers } from "./book.ts";
@@ -62,6 +63,12 @@ export class Trader extends Account {
       if (stateBlockHeight >= this.since) return value;
       if (Date.now() > end) throw new Error("The session does not show the last order yet");
     }
+  }
+
+  /** Not for one who holds dollars or offers alone, or whose own deposit is on its way. */
+  override arrival(beside: HTMLElement): Arrival {
+    const given = super.arrival(beside);
+    return { ...given, isHere: async () => this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()) };
   }
 
   /** Whether a deposit of whoever signed in was approved, and has not been seen on the session yet. */

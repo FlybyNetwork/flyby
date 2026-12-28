@@ -11,6 +11,7 @@
   --sign-accent: #f7f8f8;
   --sign-on-accent: #08090a;
   --sign-radius: 10px;
+  --sign-live: var(--own);
   --sign-font: "Geist Variable", system-ui, sans-serif;
   --sign-title-font: "Geist Variable", system-ui, sans-serif;
   --bg: #08090a;

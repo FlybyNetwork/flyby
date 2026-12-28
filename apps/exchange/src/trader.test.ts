@@ -84,3 +84,35 @@ test("a deposit that was approved before the page closed is finished by the next
   assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
   assert.equal(next.isComing, false);
 });
+
+test("the first test money comes once, and not to one who has dollars or offers, or a deposit of their own on the way", async () => {
+  const { flyby, balances, asked } = session();
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  flyby.faucet = async (_engine, _stellar, _tokens, amount) => {
+    balances[XLM]! += BigInt(amount ?? 0) * TOKEN;
+    return !!amount;
+  };
+  const isHere = () => new Trader(flyby, address(1)).arrival({} as HTMLElement).isHere();
+  assert.equal(await isHere(), false);
+  balances[DOLLAR] = TOKEN;
+  assert.equal(await isHere(), true);
+  balances[DOLLAR] = 0n;
+  offers([{}]);
+  assert.equal(await isHere(), true);
+  offers([]);
+  const open = closing(flyby);
+  await assert.rejects(trader.bring(who, none, none), /gone/);
+  assert.equal(await isHere(), true);
+  open();
+  trader["kept"](first).set();
+  assert.equal(await isHere(), false);
+  await trader.arrival({} as HTMLElement).bring(none);
+  assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
+  balances[XLM] = 0n;
+  assert.equal(await isHere(), true, "what is spent does not come back by itself");
+  balances[XLM] = TOKEN;
+  await assert.rejects(trader.cashOut(second), /only to/);
+  await trader.cashOut(who.address);
+  assert.deepEqual(asked.exits, [first]);
+});
