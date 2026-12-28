@@ -4,6 +4,7 @@ import { setImmediate as turn } from "node:timers/promises";
 import * as real from "./game.ts";
 import type { Held, Kept } from "./life.ts";
 import { STAKE, STILL, type Wish } from "./rules.ts";
+import type { Scene } from "./sight.ts";
 
 let focused: Part | undefined;
 /** As much of an element as the page asks of one. */
@@ -22,23 +23,31 @@ class Part {
   focus() {
     focused = this;
   }
-  append() {}
-  replaceChildren() {}
+  children: unknown[] = [];
+  append(...all: unknown[]) {
+    this.children.push(...all);
+  }
+  replaceChildren(...all: unknown[]) {
+    this.children = all;
+  }
   getBoundingClientRect = () => ({ width: 300, right: 340, top: 200 });
 }
 const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const hears = new Map<string, (e: object) => void>();
 let beat = () => {}, draw = () => {};
+/** The page is opened by somebody who wants no motion. */
+const calm = { matches: true };
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
-const page = { hidden: false, getElementById: part, querySelector: () => null, createElement: () => new Part() };
+const page = { hidden: false, getElementById: part, querySelector: (): object | null => null, createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
   addEventListener: (name: string, does: (e: object) => void) => void hears.set(name, does), requestAnimationFrame: (work: () => void) => ((draw = work), 0), innerWidth: 1440, innerHeight: 900,
   // By hand, and what other parts do now and then not at all.
   setInterval: (work: () => void, ms: number) => void (ms === 2000 && (beat = work)),
-  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: [] }) }),
+  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: ["robot"] }) }),
+  matchMedia: () => calm,
 });
 
 const [ME, BOB] = ["me", "bob"];
@@ -46,8 +55,10 @@ const [ME, BOB] = ["me", "bob"];
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
 let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
+let quiet = 0, haveCome = async () => true;
+let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
-mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: class extends real.Game {
+mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, botsCame: () => haveCome(), Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
     on = watcher;
@@ -55,7 +66,7 @@ mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: 
   }
   override follow = () => () => {};
   override isStopped = () => isStopped;
-  override quiet = () => 0;
+  override quiet = () => quiet;
 } } });
 mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   name = ME;
@@ -74,6 +85,7 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   };
   steer = async ({ seat, life }: Held, call: number, wish: Wish) => { calls.push(`${seat}/${life} ${call} ${wish.splits} ${wish.leaves}`); };
 } } });
+let drawn!: Scene;
 let isHeld = false, isElsewhere = false, answers: Promise<void> | undefined;
 mock.module("../../alone.ts", { namedExports: { Alone: class {
   hold = async () => (await answers, isElsewhere ? false : (isHeld = true));
@@ -81,7 +93,7 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
 } } });
 let signedIn!: { stays(): string | undefined };
 mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
-mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw() {} } } });
+mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
 let moved!: (now: object) => void, reloads = 0;
@@ -89,7 +101,7 @@ Object.assign(globalThis, { location: { reload: () => void reloads++ } });
 let heard!: (isOpen: boolean) => void;
 mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => void (heard = to) } });
 mock.module("../../moved.ts", { namedExports: { whenMoved: (_: string, to: typeof moved) => void (moved = to) } });
-mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: () => new Part() } });
+mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: (name: string) => Object.assign(new Part(), { player: name }) } });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: {} }) } });
 
@@ -120,6 +132,18 @@ const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
 
 await import("./main.ts");
 await settled();
+
+test("whoever wants no motion sees the moment before the catch at once", async () => {
+  draw();
+  const pieces = JSON.stringify(drawn.pieces), of = (seat: number) => drawn.pieces.filter((p) => p.seat === seat);
+  assert.equal(of(0).length, 2, "the biggest has split");
+  assert.ok(of(6).length && Math.min(...of(0).map((p) => Math.hypot(p.at.x - of(6)[0]!.at.x, p.at.y - of(6)[0]!.at.y) - p.radius - of(6)[0]!.radius)) < 400);
+  assert.deepEqual(drawn.swallowed, [], "what is eaten would lie there for ever");
+  await new Promise((done) => setTimeout(done, 120));
+  draw();
+  assert.equal(JSON.stringify(drawn.pieces), pieces);
+  calm.matches = false;
+});
 
 test("whoever was eaten or paid while the page had no connection is told, and can play again", async () => {
   await reconnect([]);
@@ -337,6 +361,87 @@ test("a hidden page still says that its player is there", async () => {
   page.hidden = true;
   on.step!(frame);
   assert.equal(calls.length, 1);
+});
+
+test("the table leaves our bots out, and its names can still change when they are known", async () => {
+  standing = [{ name: "robot", worth: 5 * STAKE }, { name: BOB, worth: 2 * STAKE }, { name: ME, worth: STAKE }];
+  on.round!({ ...game.round, isOver: true });
+  await settled();
+  const rows = part("standings").children as Part[];
+  assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
+  assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
+  assert.equal(part("best").hidden, false);
+  for (const [rows, isHidden] of [[[{ name: "robot", worth: STAKE }], false], [[], true]] as const) {
+    standing = [...rows];
+    on.round!({ ...game.round, isOver: true });
+    await settled();
+    assert.deepEqual([part("standings").children.length, part("best").hidden], [0, isHidden], "the link to the contract stays while that has any");
+  }
+});
+
+test("while nobody is in, the page says that what it shows is an example", async () => {
+  await reconnect([]);
+  draw();
+  assert.equal(part("nobody").hidden, false);
+  // At rest a session is heard less often, but one that is not heard at all may have somebody by now.
+  for (const [ms, isLost] of [[2900, false], [6000, true]] as const) {
+    quiet = ms;
+    draw();
+    assert.deepEqual([part("nobody").hidden, part("phase").textContent], [isLost, isLost ? "Example. No connection. Trying again" : "Example"]);
+  }
+  quiet = 0;
+  game.isRead = false;
+  draw();
+  assert.deepEqual([part("nobody").hidden, part("phase").textContent], [true, "Example. Connecting"]);
+  game.isRead = true;
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  draw();
+  assert.equal(part("nobody").hidden, true);
+  await reconnect([]);
+});
+
+test("that bots join is said only if they lately did", async () => {
+  await reconnect([]);
+  for (const [came, says] of [[true, "Nobody is in right now. This is an example; bots join when you do."], [false, "Nobody is in right now. This is an example."]] as const) {
+    haveCome = async () => came;
+    on.round!({ ...game.round, isOver: true });
+    await settled();
+    draw();
+    assert.equal(part("nobody").textContent, says);
+  }
+});
+
+test("a name card that is open does not stay on the arena, but the account's menu does", async (t) => {
+  let hidden = 0;
+  t.mock.method(page, "querySelector", (of: string) => (assert.equal(of, ".sign-card"), { hidePopover: () => void hidden++ }));
+  await reconnect([]);
+  await press();
+  assert.equal(hidden, 0);
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.ok(part("panel").hidden);
+  assert.equal(hidden, 1);
+  out("left");
+  await settled();
+});
+
+test("for whoever wants no motion the example stands still", async () => {
+  const at = () => JSON.stringify(drawn.pieces);
+  const later = () => new Promise((done) => setTimeout(done, 120));
+  await reconnect([]);
+  calm.matches = false;
+  draw();
+  const before = at();
+  await later();
+  draw();
+  assert.notEqual(at(), before);
+  calm.matches = true;
+  const still = at();
+  await later();
+  draw();
+  assert.equal(at(), still);
+  calm.matches = false;
 });
 
 test("a new arena waits until its player is out, and has what the old one owes", async () => {

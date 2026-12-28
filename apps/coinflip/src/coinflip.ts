@@ -46,7 +46,7 @@ export namespace coinflip {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "saved": bigint; "sent": bigint; }
+    export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "hash": __gh_client_contract.FixedBytes<32>; "saved": bigint; "sent": bigint; }
 
     export interface Flip { "player": __gh_codegen.coinflip$v0_1$Player; "rival": __gh_codegen.coinflip$v0_1$Player | null; "stake": bigint; "heads": boolean; "at": bigint; "tag": bigint; }
 
@@ -55,6 +55,14 @@ export namespace coinflip {
     export interface Player { "address": __gh_protocol.ContractAddress; "seed": __gh_client_contract.FixedBytes<32>; }
 
     export interface Seat { "player": __gh_protocol.ContractAddress; "stake": bigint; "heads": boolean; }
+
+    export interface CountEvent extends __gh_client_contract.DecodedContractEvent<
+      "CountEvent",
+      {  },
+      { "flip": __gh_codegen.coinflip$v0_1$Flip; "number": bigint; "value": __gh_client_contract.FixedBytes<32>; "before": __gh_client_contract.FixedBytes<32> }
+    > {}
+
+    export type CountEventFilter = globalThis.Record<string, never>;
 
     export interface LandEvent extends __gh_client_contract.DecodedContractEvent<
       "LandEvent",
@@ -380,6 +388,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("flips"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("heads"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("staked"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("hash"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           { name: __gh_s("saved"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("sent"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
@@ -457,6 +466,18 @@ export const spec: __gh_client_contract.ContractSpec = {
     },
   ],
   events: [
+    {
+      name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("CountEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("4c589efa1d76f1276f1df7e972f7c9292e2e27f8dede10db6e387c676a18a4aa")),
+      topics: [
+      ],
+      fields: [
+        { name: __gh_s("flip"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("Flip") }, args: [] } } },
+        { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("value"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+        { name: __gh_s("before"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+      ],
+    },
     {
       name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("LandEvent") },
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("5de30af4242c355352a09d6256bb9f39b334d951c3a34558ff10962cdb818f13")),
@@ -911,6 +932,24 @@ export const coinflip = {
       "NobodyWaits": 9n,
       "NotLost": 10n,
     },
+    CountEvent: __gh_client_contract.defineContractEvent<
+      "CountEvent",
+      coinflip.v0_1.CountEvent["topics"],
+      coinflip.v0_1.CountEvent["fields"],
+      coinflip.v0_1.CountEventFilter
+    >({
+      name: "CountEvent",
+      signature: spec.events[0]!.signature,
+      topics: [
+      ],
+      fields: [
+        { name: "flip", type: spec.events[0]!.fields[0]!.ty },
+        { name: "number", type: spec.events[0]!.fields[1]!.ty },
+        { name: "value", type: spec.events[0]!.fields[2]!.ty },
+        { name: "before", type: spec.events[0]!.fields[3]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     LandEvent: __gh_client_contract.defineContractEvent<
       "LandEvent",
       coinflip.v0_1.LandEvent["topics"],
@@ -918,17 +957,17 @@ export const coinflip = {
       coinflip.v0_1.LandEventFilter
     >({
       name: "LandEvent",
-      signature: spec.events[0]!.signature,
+      signature: spec.events[1]!.signature,
       topics: [
         {
           name: "player",
-          type: spec.events[0]!.topics[0]!.ty,
+          type: spec.events[1]!.topics[0]!.ty,
           representation: "address",
         },
       ],
       fields: [
-        { name: "flip", type: spec.events[0]!.fields[0]!.ty },
-        { name: "heads", type: spec.events[0]!.fields[1]!.ty },
+        { name: "flip", type: spec.events[1]!.fields[0]!.ty },
+        { name: "heads", type: spec.events[1]!.fields[1]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -939,18 +978,18 @@ export const coinflip = {
       coinflip.v0_1.SeatEventFilter
     >({
       name: "SeatEvent",
-      signature: spec.events[1]!.signature,
+      signature: spec.events[2]!.signature,
       topics: [
         {
           name: "player",
-          type: spec.events[1]!.topics[0]!.ty,
+          type: spec.events[2]!.topics[0]!.ty,
           representation: "address",
         },
       ],
       fields: [
-        { name: "stake", type: spec.events[1]!.fields[0]!.ty },
-        { name: "heads", type: spec.events[1]!.fields[1]!.ty },
-        { name: "is_taken", type: spec.events[1]!.fields[2]!.ty },
+        { name: "stake", type: spec.events[2]!.fields[0]!.ty },
+        { name: "heads", type: spec.events[2]!.fields[1]!.ty },
+        { name: "is_taken", type: spec.events[2]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -961,26 +1000,26 @@ export const coinflip = {
       coinflip.v0_1.TossEventFilter
     >({
       name: "TossEvent",
-      signature: spec.events[2]!.signature,
+      signature: spec.events[3]!.signature,
       topics: [
         {
           name: "player",
-          type: spec.events[2]!.topics[0]!.ty,
+          type: spec.events[3]!.topics[0]!.ty,
           representation: "address",
         },
       ],
       fields: [
-        { name: "flip", type: spec.events[2]!.fields[0]!.ty },
+        { name: "flip", type: spec.events[3]!.fields[0]!.ty },
       ],
       codecs: __gh_codecs,
     }),
   },
 } as const;
 
-export type CoinflipEvent = coinflip.v0_1.LandEvent | coinflip.v0_1.SeatEvent | coinflip.v0_1.TossEvent;
+export type CoinflipEvent = coinflip.v0_1.CountEvent | coinflip.v0_1.LandEvent | coinflip.v0_1.SeatEvent | coinflip.v0_1.TossEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): CoinflipEvent | null {
-  return coinflip.v0_1.LandEvent.decode(__gh_event) ?? coinflip.v0_1.SeatEvent.decode(__gh_event) ?? coinflip.v0_1.TossEvent.decode(__gh_event);
+  return coinflip.v0_1.CountEvent.decode(__gh_event) ?? coinflip.v0_1.LandEvent.decode(__gh_event) ?? coinflip.v0_1.SeatEvent.decode(__gh_event) ?? coinflip.v0_1.TossEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

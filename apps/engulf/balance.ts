@@ -22,6 +22,8 @@ interface Played {
   /** How often the biggest, with three stakes or more, lost half of it to others within ten seconds. */
   falls: number;
   eaten: number;
+  /** How many of them our bots had promised to leave alone. */
+  broken: number;
   /** What each had half a minute after they first came, in parts of what they came with. */
   grown: number[];
 }
@@ -37,7 +39,7 @@ function play(players: Player[], seed: number): Played {
   const got = players.map(() => 0), put = players.map(() => 0), lives = players.map(() => 0), backAt = players.map((p) => p.comes ?? 0), cameAt = players.map(() => 0);
   const leaders: Played["leaders"] = [], shares: number[] = [];
   const grown = players.map(() => 0);
-  let leaderEaten = 0, eaten = 0, falls = 0;
+  let leaderEaten = 0, eaten = 0, broken = 0, falls = 0;
   /** Of the biggest: what others ate of it, and what it had then. */
   let bites: { at: number; part: number; life: string }[] = [];
   for (let now = 0; now < ROUND_MS; now += BEAT_MS) {
@@ -76,6 +78,7 @@ function play(players: Player[], seed: number): Played {
     if (bites.reduce((sum, b) => (b.life === life ? sum + b.part : sum), 0) > 0.4) (falls++, (bites = []));
     for (const out of outs) {
       if (out.why === "eaten") eaten++;
+      if (out.why === "eaten" && players[out.by]!.isOurs && now - cameAt[out.seat]! < SPARED_MS && !players[out.seat]!.isOurs) broken++;
       if (out.why !== "eaten") got[out.seat]! += out.worth;
       else if (out.seat === top) leaderEaten++;
       backAt[out.seat] = now + 2500;
@@ -86,7 +89,7 @@ function play(players: Player[], seed: number): Played {
     shares.push(most / arena.money());
   }
   for (const out of arena.finish()) got[out.seat]! += out.worth;
-  return { got, put, lives, leaders, shares, leaderEaten, falls, eaten, grown };
+  return { got, put, lives, leaders, shares, leaderEaten, falls, eaten, broken, grown };
 }
 
 const percent = (part: number, all: number) => `${Math.round((100 * part) / all)}%`;
@@ -131,7 +134,7 @@ const questions: Record<string, () => string> = {
     const mind = { good: GOOD, beginner: NEW, careless: CARELESS, random: "random" as const }[name];
     const all = many(() => [{ mind }, ...Array.from({ length: 6 }, (_, i) => ({ mind: Object.values(TEMPERS)[i % 3]!, again: true, isOurs: true }))]);
     const ten = Array.from({ length: Math.floor(N / 10) }, (_, i) => all.slice(10 * i, 10 * i + 10).reduce((sum, r) => sum + (r.got[0]! - r.put[0]!) / STAKE, 0) * 5);
-    return `a newcomer with ${name} play against six bots, over 10 lives of 5 XLM: ${median(ten).toFixed(1)} XLM in the middle, from ${Math.min(...ten).toFixed(0)} to ${Math.max(...ten).toFixed(0)}; got out with more than the stake in ${percent(all.filter(({ got }) => got[0]! > STAKE).length, N)}, was eaten in ${percent(all.filter(({ got }) => !got[0]).length, N)}`;
+    return `a newcomer with ${name} play against six bots, over 10 lives of 5 XLM: ${median(ten).toFixed(1)} XLM in the middle, from ${Math.min(...ten).toFixed(0)} to ${Math.max(...ten).toFixed(0)}; got out with more than the stake in ${percent(all.filter(({ got }) => got[0]! > STAKE).length, N)}, was eaten in ${percent(all.filter(({ got }) => !got[0]).length, N)}, by our bots in the first ${SPARED_MS / 1000} s in ${all.filter((r) => r.broken).length} rounds`;
   }).join("\n"),
 };
 const start = performance.now();
