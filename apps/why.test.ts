@@ -4,7 +4,7 @@ import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/
 import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import { whyNot } from "./why.ts";
+import { isSure, whyNot } from "./why.ts";
 
 mock.method(console, "warn", () => {});
 
@@ -68,4 +68,9 @@ test("a page's own words stay, and a contract's refusal has the page's words for
   assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
   assert.doesNotMatch(whyNot(new Error("Closed")), /Closed/);
   assert.match(whyNot(new Error("you did not approve it")), /didn't approve it, so nothing was sent/);
+});
+
+test("only a refusal says for sure that nothing happened", () => {
+  const refused = Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+  assert.deepEqual([new NotTaken("full"), new Error("SeatTaken", { cause: refused }), new NoAnswer("?"), new Error("?")].map(isSure), [true, true, false, false]);
 });

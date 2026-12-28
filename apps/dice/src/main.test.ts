@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { NoTokens } from "@flyby/sdk";
+import { NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
 
@@ -67,7 +67,9 @@ mock.method(performance, "now", () => clock);
 const later = <T = void>() => Promise.withResolvers<T>();
 let [opens, home] = [later(), later<boolean>()];
 let state: { score: bigint; best: bigint; turns: bigint; round: bigint; pot: bigint; rolling: boolean } | undefined;
-let landed: (face: number, pot: number, lost: number) => void;
+let landed: (face: number, pot: number, lost: number, block?: bigint) => void;
+/** The newest block, that in which this tab's last roll lands, and its seed. */
+let [height, mineAt, seed] = [10n, 0n, ""];
 let next = 4;
 /** Stellar has lent the score to the session. */
 let isAway = false;
@@ -85,7 +87,7 @@ let verdict: string | undefined = "same";
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
-const games: { asked?: { seed: string; slot?: { tag: bigint; count: bigint } }; proof: () => Promise<object | undefined>; isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
+const games: { isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
 const kept = { total: 100n, best: 10n };
 const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
 const left = { turns: 0n, round: 0n, rolling: false };
@@ -93,8 +95,10 @@ const left = { turns: 0n, round: 0n, rolling: false };
 let isLost = false;
 /** The answer to `keep` is lost. */
 let isUnheard = false;
-/** The session takes no roll. */
-let refuses = false;
+/** The session takes no roll, or takes it and its answer is lost. */
+let [refuses, isCutOff] = [false, false];
+/** How many reads of a proof fail. */
+let failing = 0;
 /** What the session says of the last roll, if it has landed. */
 let proven: number | undefined;
 /** No other tab rolled after it. */
@@ -109,7 +113,6 @@ mock.module("./game.ts", { namedExports: {
     constructor() { games.push(this); }
     isFunded = false;
     delegation = 7n;
-    asked?: { seed: string; key: Uint8Array; slot?: { tag: bigint; count: bigint }; face?: number };
     fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
     start = async (step: (what: string) => void) => {
       calls.push("start");
@@ -122,27 +125,32 @@ mock.module("./game.ts", { namedExports: {
       if (isAway) state = lies ?? { ...left, score: 122n, best: 22n, pot: 14n, rolling: inAir };
       return isAway;
     };
-    proof = async (roll = this.asked) => {
-      checked.push(roll?.face);
-      if (isUnsent) throw new Told("Too many others have rolled since.");
-      if (!proven) return;
-      return { face: roll === this.asked ? proven : roll!.face ?? 6, lost: tookAway, isLast, value: "00", first: proven - 1, seed: roll!.seed, key: "05", asked: 1n, answered: 2n, is: verdict };
+    proof = async (roll: Rolled) => {
+      checked.push(roll.face);
+      if (failing && failing--) throw new Error("No answer");
+      if (isUnsent) throw new Told("The session never got it.");
+      if (roll.seed === seed && !proven) return;
+      const face = roll.seed === seed ? proven! : roll.face ?? 6;
+      return { face, lost: tookAway, isLast: isLast && roll.seed === seed, value: "00", first: face - 1, seed: roll.seed, key: "05", asked: 1n, answered: roll.seed === seed ? mineAt : 2n, is: verdict };
     };
-    roll = async (asking: () => void) => {
+    roll = async (asking: (roll: object) => void) => {
       calls.push("roll");
-      this.asked = { seed: "0a", key: new Uint8Array([5]), slot: { tag: 7n, count: 4n } };
-      asking();
+      const last = seed;
+      seed = `0a${calls.length}${height}`;
+      asking({ delegation: this.delegation, seed, key: new Uint8Array([5]), slot: { tag: 7n, count: 4n }, since: height });
       if (refuses) {
-        this.asked = undefined;
-        throw new Error("Refused");
+        seed = last;
+        throw new NotTaken("Refused");
       }
+      mineAt = ++height;
       clock += 240;
       if (state!.turns === 10n) state = { ...state!, ...left };
       if (isLost) return void (state = { ...state!, rolling: true });
       const lost = next === 1 ? state!.pot : 0n;
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
       state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n) };
-      landed(next, Number(pot), Number(lost));
+      if (!isCutOff) landed(next, Number(pot), Number(lost), mineAt);
+      else throw new NoAnswer("It may have run");
     };
     bank = async () => {
       calls.push("bank");
@@ -175,7 +183,7 @@ mock.module("./game.ts", { namedExports: {
       return { mine: { account: holder, best: kept.best }, best, table: table.map((place) => ({ ...place })) };
     };
     watch(guess: { mark: number; isOld(mark: number): boolean }, land: typeof landed, show: (now: typeof state) => void) {
-      landed = land;
+      landed = (face, pot, lost, block = ++height) => land(face, pot, lost, block);
       return { again: async () => {
         const { mark } = guess;
         const now = state;
@@ -185,6 +193,7 @@ mock.module("./game.ts", { namedExports: {
     }
   },
 } });
+type Rolled = { seed: string; face?: number };
 class NotSignedIn extends Error {}
 /** Whether they close the dialog. */
 let closes = false;
@@ -203,7 +212,28 @@ const signIn = {
   onChange(tell: () => void) { changed = tell; },
 };
 /** This tab's rolls from before a reload. */
-const kept7 = (rolls: object[]) => sessionStorage.setItem("dice-rolls", JSON.stringify({ delegation: { bigint: "7" }, rolls }));
+const PLACE = "dice-rolls";
+function kept7(...rolls: object[]) {
+  const all = rolls.map((roll) => ({ delegation: 7n, start: 122n, turn: 0n, since: height, key: { bytes: [5] }, ...roll }));
+  sessionStorage.setItem(PLACE, JSON.stringify(all, (_, it) => (typeof it === "bigint" ? { bigint: String(it) } : it)));
+  [seed, mineAt] = [(all.at(-1) as { seed?: string }).seed!, ++height];
+}
+/** What the page keeps of them. */
+const keeps = () => (JSON.parse(sessionStorage.getItem(PLACE) ?? "[]") as Rolled[]).map(({ face }) => face);
+/** Whether there is a way to the proofs. */
+const isThere = () => part("#check").classList.contains("known");
+const faces = () => part("#rolls").children.map((one) => one.textContent);
+/** Opens the page anew. */
+async function load(name: string) {
+  const page = `./main.ts?${name}`;
+  await import(page);
+  await settled();
+}
+/** The second look at a roll that wasn't there at the first. */
+async function late() {
+  timers.findLast(({ ms }) => ms === 3000)!.then();
+  await settled();
+}
 /** Tells the page that somebody signed in. */
 let changed = () => {};
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
@@ -478,12 +508,13 @@ test("whoever only looks sends nothing, also when a game is open", async () => {
   next = 3;
   for (const id of ["roll", "bank"]) {
     [calls.length, isAway, proven] = [0, true, 3];
+    kept7({ seed: "0a" });
     const again = `./main.ts?${id}`;
     await import(again);
     await settled();
     assert.deepEqual([calls, text("pot"), part("#roll").ariaDisabled], [[], "14", "false"]);
     // The roll before the reload can still be checked.
-    assert.deepEqual([games.at(-1)!.asked!.seed, isUp(3)], ["0a", true]);
+    assert.deepEqual([isThere(), isUp(3)], [true, true]);
     // The first press has the faucet asked, once.
     isAway = false;
     await press(id);
@@ -526,87 +557,149 @@ test("the proof puts nothing back into a game that was ended", async () => {
   await press("roll");
 });
 
-test("after a reload this tab's last roll can be checked if it was sent and no other tab has rolled since", async () => {
-  const load = async (name: string) => {
-    const page = `./main.ts?${name}`;
-    await import(page);
-    await settled();
-    return games.at(-1)!;
-  };
-  /** The die in the air lands. */
+test("after a reload this tab's rolls can be checked, also if another tab has rolled since", async () => {
+  /** This tab's die in the air lands. */
   const lands = async (face: number) => {
-    [state, inAir, proven] = [{ ...state!, rolling: false }, false, proven ?? face];
-    landed(face, 20, 0);
-    await settled();
+    [state, inAir, proven] = [{ ...state!, rolling: false }, false, face];
+    landed(face, 20, 0, mineAt);
+    await look();
   };
   [isAway, inAir, proven] = [true, true, undefined];
-  const mine = await load("air");
+  kept7({ seed: "0a" });
+  await load("air");
+  assert.equal(isThere(), false, "it's in the air");
   await lands(6);
-  assert.deepEqual([mine.asked?.seed, mine.asked?.slot?.count, isUp(6)], ["0a", 4n, true]);
+  assert.deepEqual([keeps(), isThere(), isUp(6)], [[6], true, true]);
   // It lands before the page knows of its game again.
-  [onResume, proven] = [() => landed(2, 22, 0), 2];
-  assert.equal((await load("early")).asked?.seed, "0a");
+  kept7({ seed: "0b" });
+  [onResume, proven] = [() => landed(2, 22, 0, mineAt), 2];
+  await load("early");
+  assert.deepEqual([keeps(), isUp(2)], [[2], true]);
   onResume = undefined;
-  // Another tab's is in the air, after this one's has landed.
-  [inAir, proven] = [true, 3];
-  const both = await load("other");
-  assert.equal(both.asked?.seed, "0a", "not known yet");
-  isLast = false;
+  // Another tab's lands after this one's, which has its true proof still.
+  [proven, isLast] = [3, false];
+  kept7({ seed: "0c" });
+  await load("other");
+  landed(5, 20, 0);
+  await settled();
   await open();
-  assert.match(text("verdict"), /^Another tab has rolled since/);
-  await lands(5);
-  assert.deepEqual([both.asked, isUp(5)], [undefined, true]);
-  [isLast, isUnsent] = [true, true];
-  kept7([{ seed: "0b", key: { bytes: [5] } }]);
-  const unsent = await load("unsent");
-  assert.deepEqual([unsent.asked?.seed, unsent.asked?.slot?.count], ["0b", undefined], "it may be on its way");
-  const late = async () => {
-    timers.findLast(({ ms }) => ms === 3000)!.then();
-    await settled();
-  };
-  await late();
-  assert.equal(unsent.asked, undefined);
-  assert.equal(sessionStorage.getItem("dice-rolls"), null);
-  // It gets there after the first look.
-  kept7([{ seed: "0c", key: { bytes: [5] } }]);
-  const slow = await load("slow");
-  [isUnsent, proven] = [false, undefined];
-  await lands(6);
-  await late();
-  assert.deepEqual([slow.asked?.seed, isUp(6)], ["0c", true]);
+  assert.match(text("verdict"), /^This 3 checks out/);
+  assert.deepEqual([keeps(), isThere(), isUp(5)], [[3], true, true]);
+  // It gets there after the first look, or never does.
+  for (const [name, came, says] of [["slow", true, /^This 6 checks out/], ["never", false, /^The session never got it/]] as const) {
+    [isLast, isUnsent, proven] = [true, true, 6];
+    kept7({ seed: name });
+    await load(name);
+    isUnsent = !came;
+    await late();
+    await open();
+    assert.match(text("verdict"), says);
+    assert.deepEqual([keeps(), isThere()], [[came ? 6 : undefined], true]);
+  }
   // It was sent before the page had the operator's key.
-  kept7([{ seed: "0d" }]);
-  [inAir, verdict, isLast] = [false, undefined, true];
-  const blind = await load("blind");
-  await late();
+  [isUnsent, verdict] = [false, undefined];
+  kept7({ seed: "0d", key: undefined });
+  await load("blind");
   await open();
-  assert.deepEqual([blind.asked?.seed, text("verdict")], ["0d", "Your browser hadn't got the operator's key before this roll, so it can't check it."]);
-  verdict = "same";
-  isAway = false;
+  assert.equal(text("verdict"), "Your browser hadn't got the operator's key before this roll, so it can't check it.");
+  [verdict, isAway, proven] = ["same", false, undefined];
 });
 
-test("a one that took the pot during a reload is told, and once", async () => {
-  const [before, { innerHTML }] = [sessionStorage.getItem("dice-rolls"), part(".run")];
-  const load = async (name: string, pot: bigint) => {
-    const page = `./main.ts?${name}`;
-    lies = { ...left, score: 122n, best: 22n, turns: 2n, pot };
-    await import(page);
-    await settled();
-    return [text("notice"), (part("#game").dataset as { state?: string }).state, sides[0]!.textContent];
-  };
-  [isAway, inAir, proven, tookAway] = [true, false, 1, 21];
-  kept7([{ seed: "0b", key: { bytes: [5] } }]);
-  assert.deepEqual(await load("lost", 0n), ["Your last roll was a one. The 21 is gone. 8 turns left.", "lost", "−21"]);
-  assert.equal(isUp(1), true);
-  assert.equal((await load("lost-again", 0n))[0], "Your game is still open.", "it was told");
-  // Nothing was lost.
-  proven = 4;
-  kept7([{ seed: "0b", key: { bytes: [5] } }]);
-  assert.equal((await load("won", 25n))[0], "Your game is still open.");
-  [isAway, lies, proven, tookAway] = [false, undefined, undefined, 0];
+/** The loss while the page was away, and what is shown then. */
+const LOSS = "Your last roll was a one. The 21 is gone. 8 turns left.";
+/** After `check`, all is as it was before. */
+async function withLoss(check: () => Promise<void>) {
+  const [before, was, { innerHTML }] = [sessionStorage.getItem(PLACE), state, part(".run")];
+  [isAway, proven, tookAway] = [true, 1, 21];
+  lies = { ...left, score: 122n, best: 22n, turns: 2n, pot: 0n };
+  await check();
+  [isAway, lies, proven, tookAway, isLast, failing, state] = [false, undefined, undefined, 0, true, 0, was];
   part(".run").innerHTML = innerHTML;
-  if (before) sessionStorage.setItem("dice-rolls", before);
-});
+  if (before) sessionStorage.setItem(PLACE, before);
+}
+
+test("a one that took the pot during a reload is told, and once", () => withLoss(async () => {
+  kept7({ seed: "0b" });
+  await load("lost");
+  assert.deepEqual([text("notice"), (part("#game").dataset as { state?: string }).state, sides[0]!.textContent, isUp(1)], [LOSS, "lost", "−21", true]);
+  await load("lost-again");
+  assert.equal(text("notice"), "Your game is still open.", "it was told");
+  // A read that fails is tried again.
+  kept7({ seed: "0c" });
+  failing = 1;
+  await load("lost-late");
+  assert.equal(text("notice"), "Your game is still open.");
+  await late();
+  assert.equal(text("notice"), LOSS);
+  // It lands after the page has read the game.
+  [proven, lies] = [undefined, { ...lies!, turns: 1n, pot: 21n, rolling: true }];
+  kept7({ seed: "0e" });
+  await load("lost-in-air");
+  [proven, state] = [1, { ...lies, turns: 2n, pot: 0n, rolling: false }];
+  await late();
+  assert.equal(text("notice"), LOSS);
+  // Nothing was lost.
+  [proven, lies] = [4, { ...lies!, pot: 25n }];
+  kept7({ seed: "0d" });
+  await load("won");
+  assert.equal(text("notice"), "Your game is still open.");
+}));
+
+test("a loss is told beside another notice too", () => withLoss(async () => {
+  signIn.left = "A round of 9";
+  kept7({ seed: "0b" });
+  part("#more").textContent = "";
+  await load("beside");
+  signIn.left = undefined;
+  assert.match(text("notice"), /^You logged in on another tab/);
+  assert.deepEqual([text("more"), text("said")], [LOSS, LOSS]);
+}));
+
+test("a press right after a reload tells the loss before it rolls, and keeps the list", () => withLoss(async () => {
+  // It is pressed before the page has found its game, or while it looks for the roll.
+  for (const name of ["before", "while"]) {
+    [calls.length, state, next] = [0, name === "before" ? { ...lies! } : undefined, 5];
+    isAway = name === "while";
+    kept7({ seed: "0a", face: 4, isTold: true }, { seed: `0b${name}` });
+    const page = `./main.ts?press-${name}`;
+    await import(page);
+    if (name === "before") await settled();
+    part("#roll").click();
+    await settled();
+    assert.deepEqual([calls.includes("roll"), text("notice"), keeps(), isThere()], [false, LOSS, [4, 1], true], name);
+    assert.notEqual(text("more"), LOSS, "once");
+    proven = 5;
+    await press("roll");
+    assert.deepEqual([calls.includes("roll"), keeps()], [true, [4, 1, 5]], name);
+    proven = 1;
+  }
+  // The first press finds the game, and is refused.
+  [state, isAway, proven, refuses] = [{ ...lies! }, false, 4, true];
+  kept7({ seed: "0a", face: 6, isTold: true }, { seed: "0b" });
+  await load("press-refused");
+  await press("roll");
+  refuses = false;
+  assert.deepEqual([keeps(), isThere()], [[6, 4], true]);
+}));
+
+test("a one whose answer is lost is told as well", () => withLoss(async () => {
+  lies = { ...lies!, pot: 21n };
+  await load("cut-off");
+  [isCutOff, next] = [true, 1];
+  await press("roll");
+  isCutOff = false;
+  assert.match(text("notice"), /^No answer yet\. It may still have gone through/);
+  assert.equal(text("more"), LOSS.replace("8 turns", "7 turns"));
+  assert.deepEqual([keeps().at(-1), isThere(), sides[0]!.textContent], [1, true, "−21"]);
+  // It is told once if the page sees it land after all.
+  [isCutOff, proven, state] = [true, undefined, { ...lies!, pot: 21n }];
+  await press("roll");
+  [isCutOff, proven] = [false, 1];
+  part("#more").textContent = "";
+  landed(1, 0, 21, mineAt);
+  await settled();
+  assert.deepEqual([text("notice"), text("more")], [LOSS.replace("Your last roll was a", "A").replace("8 turns", "7 turns"), ""]);
+}));
 
 test("each roll of the round can be checked, and a new round begins a new list", async () => {
   [home, opens] = [later<boolean>(), later()];
@@ -616,7 +709,6 @@ test("each roll of the round can be checked, and a new round begins a new list",
   await settled();
   Object.assign(games.at(-1)!, { delegation: 8n });
   for (const face of [4, 5, 6]) await roll(face);
-  const faces = () => part("#rolls").children.map((one) => one.textContent);
   const pressed = () => part("#rolls").children.findIndex((one) => (one as { ariaPressed?: string }).ariaPressed === "true");
   proven = 6;
   await open();
@@ -627,33 +719,58 @@ test("each roll of the round can be checked, and a new round begins a new list",
   await settled();
   assert.deepEqual([checked, pressed(), isUp(6)], [[4], 0, true], "the die stays as it is");
   assert.match(text("verdict"), /^This 4 checks out/);
-  // A refused roll leaves the list as it was.
+  // A refused roll leaves the list as it was, and the way to it.
   refuses = true;
   await press("roll");
   refuses = false;
+  assert.equal(isThere(), true);
   await open();
   assert.deepEqual(faces(), ["4", "5", "6"]);
-  state = { ...state!, turns: 10n };
+  // One whose answer is lost may have landed, so it stays with its seed.
+  [isCutOff, next, proven] = [true, 3, 3];
+  await press("roll");
+  isCutOff = false;
+  assert.deepEqual([keeps(), isThere(), isUp(3)], [[4, 5, 6, 3], true, true]);
+  // A landing that comes late, after the next roll is out, is of the one before.
+  [isLost, proven] = [true, undefined];
+  await press("roll");
+  const [first, had] = [mineAt, keeps()];
+  state = { ...state!, rolling: false };
   await look();
   polls().then();
+  await press("roll");
+  landed(2, 30, 0, first);
+  assert.deepEqual([had, keeps()], [[4, 5, 6, 3, undefined], [4, 5, 6, 3, 2, undefined]]);
+  landed(5, 35, 0, mineAt);
+  assert.deepEqual(keeps(), [4, 5, 6, 3, 2, 5]);
+  [isLost, state] = [false, { ...state!, rolling: false }];
+  // Another tab plays a round to its end.
+  state = { ...state!, turns: 10n };
   landed(2, 0, 0);
-  await settled();
+  await look();
   await roll(3);
   proven = 3;
   await open();
   assert.deepEqual([part("#list").hidden, faces()], [true, ["3"]]);
+  // Or begins the next one, in which this tab goes on.
+  state = { ...state!, score: state!.score + 40n, turns: 1n, round: 9n, pot: 0n };
+  landed(2, 2, 0);
+  await look();
+  await roll(4);
+  assert.deepEqual(keeps(), [4]);
   proven = undefined;
 });
 
-test("a roll that was refused leaves nothing for one of another tab", async () => {
-  const before = sessionStorage.getItem("dice-rolls");
+test("another tab's roll is not taken for one that was refused", async () => {
+  const before = sessionStorage.getItem(PLACE);
   refuses = true;
   await press("roll");
   refuses = false;
-  assert.equal(sessionStorage.getItem("dice-rolls"), before);
+  assert.equal(sessionStorage.getItem(PLACE), before);
   part("#more").textContent = "";
   landed(2, 22, 0);
-  assert.deepEqual([text("more"), games.at(-1)!.asked], ["", undefined]);
+  await settled();
+  assert.deepEqual([text("more"), sessionStorage.getItem(PLACE)], ["", before]);
 });
 
 test("a best round that is not in the table can be kept as well, and is asked for once", async () => {

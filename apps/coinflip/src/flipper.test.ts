@@ -6,7 +6,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { sayDraw } from "../../draws.ts";
 import { landing } from "./coin.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
-import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, link, seedOf } from "./flipper.ts";
+import { type Flip, Flipper, hex, isHeads, LandEvent, link, seedOf } from "./flipper.ts";
 import { notes } from "./sounds.ts";
 import { fromLink, linkTo } from "./stakes.ts";
 
@@ -298,11 +298,6 @@ test("a flip that is known is found by itself, not by its seed", async (t) => {
   const flip = { player: { address: bytes(11), seed: bytes(1) }, rival: null, heads: true, stake: TOKEN, at: 2_000_000_000_000n, tag: 0n };
   assert.equal((await me.landed(flip))?.flip.at, flip.at);
   assert.equal(await me.landed({ ...flip, at: 2_500_000_000_000n }), undefined);
-});
-
-test("only a refusal says for sure that nothing happened", () => {
-  const refused = Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
-  assert.deepEqual([new NotTaken("full"), new Error("SeatTaken", { cause: refused }), new NoAnswer("?"), new Error("?")].map(isSure), [true, true, false, false]);
 });
 
 test("whoever has run out of session tokens gets more, and the call goes again only if it was not taken", async (t) => {

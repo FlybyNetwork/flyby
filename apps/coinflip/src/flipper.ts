@@ -1,6 +1,6 @@
 // Flips on the session, by whoever signed in.
 
-import { engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -67,9 +67,6 @@ export interface Waiting {
 
 /** A coin that has just landed may not be among the past events yet. */
 export const GONE_MS = 4000;
-
-/** Whether a call that failed changed nothing for sure. */
-export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
 
 export const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 const unhex = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (byte) => parseInt(byte, 16));

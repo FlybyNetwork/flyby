@@ -10,8 +10,9 @@ import { Told, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
+import { isSure } from "../../why.ts";
 import { startCoin } from "./coin.ts";
-import { began, type Done, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
+import { began, type Done, type Flip, Flipper, GONE_MS, idOf, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
 import { startSounds } from "./sounds.ts";
 import { fromLink, linkTo } from "./stakes.ts";
 

@@ -63,4 +63,17 @@ test("a coin is down at once if the page is left while it falls", async () => {
   page.hidden = false;
   pass(1000);
   assert.equal(side, "TAILS");
+  // The next one falls instead.
+  coin.toss();
+  pass(300);
+  let isFirst = false;
+  void coin.land(false, "lost").then(() => { isFirst = true; });
+  void coin.land(true, "won");
+  pass(2000);
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  page.hidden = false;
+  pass(1000);
+  await null;
+  assert.deepEqual([side, isFirst], ["HEADS", false]);
 });
