@@ -2,10 +2,10 @@
 // right, with 20 if something differs, and with 21 if it couldn't be checked.
 // Without --to it goes on with each new block. Stopped with Ctrl-C, it goes on from there the next time.
 // Usage: npm run witness -- --session https://… [--to 100000] [--network testnet|local]
-//   [--rpc https://…] [--dir data/witness] [--port 8792]
+//   [--rpc https://…] [--dir data/witness] [--port 8770]
 
 import { parseArgs } from "node:util";
-import { type Compared, ENDS, verdict } from "./verdict.ts";
+import { type Compared, ENDS, verdict, words } from "./verdict.ts";
 
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
 let compared: Compared | undefined;
@@ -38,7 +38,7 @@ try {
       /** A Stellar server of its own choice, or it would see what the operator sees. */
       rpc: { type: "string" },
       dir: { type: "string", default: "data/witness" },
-      port: { type: "string", default: "8792" },
+      port: { type: "string", default: "8770" },
     },
   });
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
@@ -55,6 +55,6 @@ try {
     onCompared: (now) => (compared = now),
   }, stop.signal);
 } catch (e) {
-  end(e);
+  end(/EADDRINUSE|^Port \d+ is taken/.test(words(e)) ? `${words(e)}. Name another one with --port, whose next one is free too` : e);
 }
 end();

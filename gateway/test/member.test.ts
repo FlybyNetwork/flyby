@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -242,6 +243,24 @@ test("a block that was seen cannot come back as another one", (t) => {
   }
   seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
   assert.throws(() => seen.keep([block(5)], seen.past(4)), { message: /was another one before/, doubt: "garbled" });
+});
+
+test("a folder from before all totals were kept can't tell when something was said", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-older-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db");
+  const out = { token: "T", player: Buffer.alloc(32), to: "G", total: 5n, amount: 5n };
+  const older = new Seen(file);
+  older.add(2, { bundles: [], exits: [out as never] });
+  older.close();
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE made");
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  seen.add(3, { bundles: [], exits: [{ ...out, total: 9n } as never] });
+  assert(seen.supports({ out } as never));
+  assert.throws(() => seen.saidIn({ out } as never), /older version/);
 });
 
 test("a member that begins again far behind can be stopped on the way", (t) => {

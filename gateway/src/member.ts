@@ -56,6 +56,8 @@ export interface MemberOptions {
   stellar: StellarNetwork;
   /** Nobody waits for what it signs. So it asks less often, and asks for a block again before it says that it's a wrong one. */
   isWitness?: boolean;
+  /** The session's newest block when a witness last looked. */
+  tip?: () => number;
   report: (event: object) => void;
   /** It cannot go on, through no fault of the operator. Starting again carries on. */
   onExit: (why: string) => void;
@@ -290,8 +292,9 @@ export async function startMember(options: MemberOptions) {
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
-      const isBehind = blocks.length >= (options.isWitness ? MOST_BLOCKS : 1);
-      coming = after(blocks.at(-1)?.height ?? height, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
+      const upTo = blocks.at(-1)?.height ?? height;
+      const isBehind = blocks.length >= (options.isWitness && upTo >= (options.tip?.() ?? 0) - MOST_BLOCKS ? MOST_BLOCKS : 1);
+      coming = after(upTo, isBehind ? 0 : options.isWitness ? WITNESS_LOOK_MS : LOOK_MS);
       if (blocks.length) {
         checkOrder(blocks, height, at?.time);
         await untilTime(blocks);
@@ -666,11 +669,12 @@ export class Seen {
 
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
+    const hasMade = !!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'made'").get();
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS made (what TEXT, height INTEGER, total TEXT, PRIMARY KEY (what, height)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS made (what TEXT, height INTEGER, total TEXT, PRIMARY KEY (what, height, total)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS taken (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS came (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -678,6 +682,8 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
     this.height = Number(this.#note("height") ?? 1);
+    // What an older version said before is not in `made`.
+    if (!hasMade && this.height > 1) this.#write("unmade", "yes");
   }
 
   #note(name: string) {
@@ -804,7 +810,7 @@ export class Seen {
       // In the order they were made, so the last total is the largest.
       for (const out of exits) put.run(exitId(out), String(out.total));
       const make = this.#db.prepare("INSERT OR REPLACE INTO made VALUES (?, ?, ?)");
-      for (const [what] of bundles.flatMap(claims)) make.run(what, height, null);
+      for (const [what] of bundles.flatMap(claims)) make.run(what, height, "");
       for (const out of exits) make.run(exitId(out), height, String(out.total));
       this.#write("height", String(height));
     });
@@ -825,15 +831,15 @@ export class Seen {
     return all.length > 0;
   }
 
-  /** The first block by which our own engine had said all of it. */
+  /** The first block by which our own engine had said all of it. A cash-out has to be one of the totals it said, as an honest
+   * gateway sends no other. A member signs any up to the last, which takes nothing from anybody else. */
   saidIn(claim: Claim) {
     if (!this.supports(claim)) return;
-    const made = (what: string) => this.#db.prepare("SELECT height, total FROM made WHERE what = ? ORDER BY height").all(what);
-    const heights = "out" in claim
-      ? [made(exitId(claim.out)).find((m) => BigInt(m.total as string) >= claim.out.total)?.height]
-      : claims(claim.bundle).map(([what]) => made(what)[0]?.height);
-    if (heights.includes(undefined)) throw new Error("This folder is from an older version, which did not keep all that is needed");
-    return Math.max(...(heights as number[]));
+    if (this.#note("unmade")) throw new Error("This folder is from an older version, which did not keep all that is needed. Name an empty one with --dir");
+    const first = (what: string, total = "") =>
+      this.#db.prepare("SELECT MIN(height) AS height FROM made WHERE what = ? AND total = ?").get(what, total)!.height as number | null;
+    if ("out" in claim) return first(exitId(claim.out), String(claim.out.total)) ?? undefined;
+    return Math.max(...claims(claim.bundle).map(([what]) => first(what)!));
   }
 
   /** Whether our own engine had said anything by then. */

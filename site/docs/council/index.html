@@ -134,7 +134,8 @@
         If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
         once it has compared something.</li>
       <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
-        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more.</li>
+        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more. If a session is
+        nearly that old, a slow check can run out of events halfway, and ends with 21.</li>
     </ul>
   </section>
   <section id="what-it-does-not-do">

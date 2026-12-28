@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { text } from "node:stream/consumers";
 import timers, { setTimeout as sleep } from "node:timers/promises";
-import { Account, Address, Contract, Keypair, nativeToScVal, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Contract, Keypair, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { type Claim, MOST_BODY } from "../src/council.ts";
 import { Seen, type startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
+import { registered } from "./registered.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
 const [HUB, APP, TOKEN, FRIEND] = [contract(1), contract(2), contract(3), Keypair.random().publicKey()];
@@ -135,6 +136,16 @@ test("a witness names a state, a commit and a cash-out that no block says", asyn
   }
 });
 
+test("a cash-out on Stellar has to be exactly a total that the engine said", async (t) => {
+  const { seen, say } = engineSaid(t, [], [20n]);
+  // Two in one block, of which a gateway sends the last.
+  say([], [30n, 50n]);
+  for (const total of [20n, 30n, 50n]) assert.equal((await compare(reader(shows([{ hash: "a", at: FROM + MINUTE, out: total }])), seen, FROM + 7 * MINUTE)).cashOuts, 1);
+  for (const total of [7n, 25n, 40n, 51n]) {
+    await assert.rejects(compare(reader(shows([{ hash: "false", at: FROM + MINUTE, out: total }])), seen, FROM + 7 * MINUTE), differs(/Transaction false took a cash-out to/));
+  }
+});
+
 test("an action needs the commit it rests on, with it or before it, and counts if it ran", async (t) => {
   const { seen } = engineSaid(t, [{ commits: [commit(3n)], actions: [pays(1n)] }, { commits: [commit(4n), commit(2n)] }]);
   const on = (...txs: [tx: Transaction, runs?: bigint][]) => compare(reader(shows(txs.flatMap(([tx, runs], i) => {
@@ -209,7 +220,7 @@ test("the answer doesn't depend on how far the engine is by then, and names a bl
   say([{ commits: [commit(1n)] }], [20n]);
   say([], [30n]);
   const said = await timeOf(12);
-  for (const claim of [{ tx: sent([commit(1n)]) }, { out: 20n }, { out: 15n }]) {
+  for (const claim of [{ tx: sent([commit(1n)]) }, { out: 20n }]) {
     for (const time of [said, said + 60 * MINUTE]) {
       const at = (before: number) => compare(reader(shows([{ hash: "a", at: said - before, ...claim }], { latest: time })), seen, time);
       assert.deepEqual((await at(MINUTE)).early, []);
@@ -612,19 +623,14 @@ test("the command says what it couldn't do with a code of its own", async () => 
 test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps them", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-stop-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { url, status } = await session(t);
-  const spec = (name: string, value: xdr.ScVal) => [xdr.ScVal.scvSymbol(name), value] as const;
-  const event = {
-    type: "contract", ledger: 20, ledgerClosedAt: "2026-12-28T11:55:00Z", contractId: HUB, id: "0000000085899350016-0000000000", txHash: "00".repeat(32),
-    operationIndex: 0, transactionIndex: 1, inSuccessfulContractCall: true,
-    topic: spec("operator_registered", nativeToScVal(1, { type: "u32" })).map((v) => v.toXDR("base64")),
-    value: nativeToScVal({ owner: new Address(FRIEND) }).toXDR("base64"),
-  };
-  const stellar = await answers(t, async (request) => {
-    const { id, method } = JSON.parse(await text(request));
-    const page = { events: [event], cursor: event.id, latestLedger: 30, oldestLedger: 1, latestLedgerCloseTime: "0", oldestLedgerCloseTime: "0", ledgerRetentionWindow: 30 };
-    return { jsonrpc: "2.0", id, result: method === "getHealth" ? { status: "healthy", latestLedger: 30, oldestLedger: 1, ledgerRetentionWindow: 30 } : page };
+  const { status } = await session(t);
+  // On a line that is a little slow, the last look takes longer than the engine to end.
+  let lagMs = 0;
+  const url = await answers(t, async () => {
+    await sleep(lagMs);
+    return status;
   });
+  const stellar = await answers(t, async (request) => registered(HUB)(await text(request)));
   // An engine that never gets there.
   const [engine, dir, launches] = [join(root, "engine-bin"), join(root, "data"), join(root, "launches")];
   mkdirSync(engine);
@@ -643,6 +649,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   child.stdout.setEncoding("utf8").on("data", (more) => (said += more));
   const code = new Promise((done) => child.once("close", done));
   await until(() => existsSync(launches));
+  lagMs = 1000;
   // A terminal tells all of them, and npm once more.
   process.kill(-child.pid!, "SIGINT");
   await sleep(100);
@@ -653,4 +660,8 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   assert.match(said, /stopped before block 4,000/);
   assert.equal(readFileSync(launches, "utf8"), "x\n");
   assert(existsSync(kept));
+
+  // Its port may be somebody else's.
+  const busy = spawn(process.execPath, [MAIN, "--session", url, "--dir", dir, "--port", new URL(url).port, "--rpc", stellar], { stdio: ["ignore", "pipe", "ignore"] });
+  assert.match(await text(busy.stdout), /COULDN'T CHECK: .*EADDRINUSE.* Name another one with --port/);
 });

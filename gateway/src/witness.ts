@@ -197,7 +197,7 @@ export class OnStellar {
     const contractId = this.#hub.options.contractId;
     const cursor = this.#cursor;
     const busy = (e: unknown) => {
-      throw new Busy(words(e));
+      throw new Busy(`${words(e)}${/within the ledger range/.test(words(e)) ? ". Stellar's servers forget events after about seven days, so this check may have been too slow for a session that old" : ""}`);
     };
     const topics = ["OperatorRegistered", "Committed", "ActionRan", "CashedOut"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
     const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
@@ -347,11 +347,13 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   const landed = onStellar ?? new OnStellar(hubOf(stellar, hub), operator, openRpc(stellar));
   await landed.begin(stop, say);
 
+  /** The session's newest block as it was at the last look, and at the one before. */
+  let [tip, passed] = [block, block];
   let ended: Error | undefined;
   /** Why no block comes, and why Stellar's server shows nothing. */
   let [trouble, busy] = ["", ""];
   const member = await start({
-    session, dir, port, stellar, host: "127.0.0.1", isWitness: true,
+    session, dir, port, stellar, host: "127.0.0.1", isWitness: true, tip: () => tip,
     report: (event) => {
       const { kind, what, why, doubt } = event as { kind: string; what?: string; why?: string; doubt?: Doubt };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
@@ -368,15 +370,17 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   const missing = () => (member.missing === undefined ? "" : `The next block takes in arrival ${member.missing}, and Stellar does not show it`);
   let stopping: Promise<void> | undefined;
   const end = () => (stopping ??= member.stop());
-  // At once, whatever is being waited for: the engine hears of a Ctrl-C too, and must not be started again.
+  // At once, whatever is being waited for: the engine hears of a Ctrl-C too, and is neither broken then nor started again.
   const stopped = new Promise<void>((done) => {
-    if (stop.aborted) done();
-    stop.addEventListener("abort", () => done(), { once: true });
+    const now = () => {
+      end().catch(() => {});
+      done();
+    };
+    if (stop.aborted) now();
+    stop.addEventListener("abort", now, { once: true });
   });
 
   async function follow() {
-    /** The session's newest block as it was at the last look, and at the one before. */
-    let [tip, passed] = [block, block];
     const time = awake();
     let [now, ranAt, readAt, spokeAt, lookedAt] = [0, 0, 0, 0, 0];
     let ran = 0;

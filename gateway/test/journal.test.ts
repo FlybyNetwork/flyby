@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -7,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { StrKey } from "@stellar/stellar-sdk";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -18,6 +20,7 @@ import { runAgain, startMember, whole } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { OnStellar, witness } from "../src/witness.ts";
+import { registered } from "./registered.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
 async function engines(t: TestContext) {
@@ -179,6 +182,36 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   await runAgain(await connect(second.url), second.url, read);
 });
 
+test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], hub, is, options: { session, dir, port } } = await address(t);
+  await first!.make(Date.now() - 3_600_000, 400, 1000);
+  const answer = registered(hub);
+  const stellar = createServer(async (request, response) => void response.end(JSON.stringify(answer(await text(request))))).listen(0, "127.0.0.1");
+  await once(stellar, "listening");
+  t.after(() => void stellar.close());
+  /** Runs it until it asks for blocks from `from` on or later, and stops it as a terminal does. */
+  const run = async (from: number) => {
+    [is.asked, is.from] = [0, 0];
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../src/witness-main.ts"), "--session", session, "--to", "4000", "--dir", dir,
+      "--port", String(port), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`], { detached: true, stdio: "ignore" });
+    const ended = once(child, "exit");
+    for (let i = 0; !is.asked || is.from < from; i++) {
+      assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
+      await sleep(50);
+    }
+    const { from: asked } = is;
+    process.kill(-child.pid!, "SIGINT");
+    assert.deepEqual(await ended, [ENDS.unchecked, null]);
+    return asked;
+  };
+  await run(390);
+  [is.lagMs, is.statusLagMs] = [10_000, 500];
+  const had = await run(2);
+  assert(had > 300, `it goes on from ${had}`);
+  [is.lagMs, is.statusLagMs] = [0, 0];
+  assert.equal(await run(2), had);
+});
+
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */
 async function address(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "flyby-address-"));
@@ -194,12 +227,16 @@ async function address(t: TestContext) {
     return { engine, journal, make };
   }));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
-  const is = { shown: 0, asked: 0, given: 0, lagMs: 0 };
+  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0 };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
-    if (url.pathname === "/status") return void response.end(JSON.stringify({ hub, operator: 1 + is.shown, block: 5000 }));
+    if (url.pathname === "/status") {
+      await sleep(is.statusLagMs);
+      return void response.end(JSON.stringify({ hub, operator: 1 + is.shown, block: 5000 }));
+    }
     const blocks = await chains[is.shown]!.journal.blocks(Number(url.searchParams.get("from")), 100);
     is.asked++;
+    is.from = Number(url.searchParams.get("from"));
     is.given += blocks.length;
     await sleep(is.lagMs);
     response.end(JSON.stringify(blocks));
@@ -259,8 +296,9 @@ test("a witness asks a session in use for its blocks about once a second, and a 
       await sleep(100);
     }
   })();
-  for (const isWitness of [true, false]) {
-    const member = await startMember({ ...options, host: "127.0.0.1", isWitness, report: () => {}, onExit: (why) => assert.fail(why) });
+  // One that is far behind gets few blocks at a time too if they are large.
+  for (const [isWitness, tip] of [[true, () => made], [true, () => 1_000_000], [false]] as const) {
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness, tip, report: () => {}, onExit: (why) => assert.fail(why) });
     for (const since = Date.now(); (member.at?.block ?? 0) < made - 20; await sleep(50)) assert(Date.now() - since < 30_000, "it doesn't catch up");
     [is.asked, is.given] = [0, 0];
     const { block } = member.at!;
@@ -268,7 +306,7 @@ test("a witness asks a session in use for its blocks about once a second, and a 
     const { asked, given } = is;
     await member.stop();
     assert(member.at!.block > block && given > asked, `${asked} times for ${given} blocks`);
-    assert(isWitness ? asked <= 7 : asked > 15, `${asked} times`);
+    assert(tip?.() === made ? asked <= 7 : asked > 15, `${asked} times`);
   }
   isOver = true;
   await goesOn;
