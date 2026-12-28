@@ -20,6 +20,7 @@ import { check } from "../../apps/tapline/src/proof.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { readTotals } from "../../apps/tapline/src/totals.ts";
 import { engineCode } from "../src/artifacts.ts";
+import { PRICE as UNIT, postPrices, type PriceSource } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
 import { whole } from "./whole.ts";
 
@@ -68,19 +69,16 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   }
   await run(owner, fill.invocation(app, gas(), { amount: POOL }), fill);
 
-  // Prices from now on: up and down by a row, until the test says otherwise.
-  let price = PRICE;
-  let isOver = false;
   const spent: Record<string, bigint> = {};
-  const feeding = (async () => {
-    for (let i = 0; !isOver; i++) {
-      const next = price + (i % 14 < 7 ? ROW : 0n);
-      const { receipt } = await run(wallet, FlybyFeed.v0_1.push.invocation(feed, gas(), { price: next, seen: 0n, until: 2n ** 64n - 1n }));
-      spent.price = receipt.gasUsed;
-      await sleep(100);
-    }
-  })();
-  t.after(async () => { isOver = true; await feeding; });
+  let price = PRICE;
+  const push = FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: 0n, until: 2n ** 64n - 1n });
+  spent.price = (await run(wallet, push)).receipt.gasUsed;
+  // Prices from now on, sent as the gateway sends real ones: up and down by a row, until the test says otherwise.
+  const source: PriceSource = {
+    latest: () => ({ price: Number(price + (Date.now() % 1400 < 700 ? ROW : 0n)) / UNIT, at: Date.now() }),
+    stop() {},
+  };
+  t.after(postPrices(wallet, feed, source, { blockMs: () => 100 }, (e) => console.warn("a price", e)));
 
   const keeper = Keypair.random();
   await friendbot(net, keeper.publicKey());
