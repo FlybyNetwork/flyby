@@ -20,6 +20,7 @@ const NOTICES: [title: string, licence: string, text: string][] = [
   ["libm", "MIT", kept("libm")],
   ["musl libc", "MIT", mit("2005-2020 Rich Felker, et al.")],
   ["fdlibm", "Sun Microsystems notice", `${sun(1993, "\nDeveloped at SunSoft, a Sun Microsystems, Inc. business.")}\n\n${sun(2004, "")}`],
+  ["Saltline", "free to reuse", "Surface shaders and container builder adapted from Saltline, free to reuse."],
 ];
 
 export const notices = NOTICES.map(([title, licence, text]) => ({

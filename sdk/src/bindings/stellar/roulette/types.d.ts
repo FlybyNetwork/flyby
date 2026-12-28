@@ -11,6 +11,10 @@ export declare const Error: {
  */
 export interface Table {
     /**
+     * What the bank had after the last ball, as the session says. Of a table that came home, when it left the session.
+     */
+    bank: bigint;
+    /**
      * The SHA-256 of the request and the answer behind the newest round, as `digest` in the session's contract makes it.
      */
     digest: Uint8Array;
@@ -18,6 +22,10 @@ export interface Table {
      * The latest numbers, newest first.
      */
     numbers: Array<number>;
+    /**
+     * What players had won until then and not collected yet.
+     */
+    owed: bigint;
     paid: bigint;
     /**
      * The last of them: its round, what was bet on it, and what it paid.

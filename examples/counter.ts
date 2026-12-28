@@ -122,7 +122,9 @@ const total = await here(delegation);
 console.log("\nSettle on Stellar");
 await step(`  Commit ${total} to Stellar`, async () => {
   await run(player, commit.invocation(app, gas(), { delegation }));
-  await until("the commit", async () => (await there()) === total);
+  const why = "the commit. If the session has a council, its members may have to catch up first";
+  const slow = setTimeout(() => console.log(`  Still waiting for ${why}`), 20_000);
+  await until(why, async () => (await there()) === total, 180).finally(() => clearTimeout(slow));
 });
 await step("  Hand the counter back", async () => {
   await (await onStellar.request_undelegation({ user: user.publicKey() })).signAndSend();

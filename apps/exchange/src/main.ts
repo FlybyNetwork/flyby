@@ -100,6 +100,7 @@ const signIn = startSignIn({
   },
   network: async () => (await session).status.network,
   button: $("account"),
+  keeps: "Your money and your offers are kept by this browser. Cancel the offers and cash out before you clear its data.",
   stays: () => {
     const parts = [
       money.xlm >= TOKEN ? `${count(units(money.xlm), 2)} XLM` : "",

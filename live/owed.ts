@@ -20,10 +20,10 @@ import { tapline, Tapline } from "../apps/tapline/src/tapline.ts";
 import { ERC20, thruput_erc20_if } from "../sdk/src/bindings/flyby_token.ts";
 
 /** One thing a contract is asked, and what it owes by the answer, by token. */
-type Part = { ask: ContractViewRequest; owes: (answer: any) => Record<string, bigint>; stays?: boolean };
+type Part = { ask: ContractViewRequest; owes: (answer: any) => Record<string, bigint>; stays?: boolean; /** Whether `says` counts it. */ isDue?: boolean };
 type Kind = { decode: (event: any) => { topics: any; fields: any } | null; filter: (options: any) => any };
 /** `loose` says whether more than it owes is no more than rounding, or what a game sets aside. */
-type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined };
+type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined; /** What the contract itself says that the parts with `isDue` come to. */ says?: ContractViewRequest };
 
 const { VITE_GATEWAY } = process.env;
 assert(VITE_GATEWAY, "VITE_GATEWAY is not set");
@@ -123,14 +123,20 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
     const landed = await each(rounds.map((round) => Roulette.v0_1.ball.viewRequest({ address, args: { round } })));
     const balls = new Map(rounds.map((round, i) => [round, landed[i]]));
     const open = [...balls.values()].filter((ball) => ball && Number(ball.stage) < 2).length;
+    const says = Roulette.v0_1.owed.viewRequest({ address, args: undefined });
+    const counts: any = (await client.readViews({ calls: [says] })).results[0];
     return {
       parts: [
         { ask: Roulette.v0_1.bank.viewRequest({ address, args: undefined }), owes: dollars, stays: true },
         ...bets.map(({ round, player }) => ({
           ask: Roulette.v0_1.betsOf.viewRequest({ address, args: { round, player } }),
           owes: (mine: bigint[]) => dollars(Number(balls.get(round)?.stage) === 2 ? paidOf(mine, Number(balls.get(round).number)) : total(mine)),
+          // Landed or void.
+          isDue: Number(balls.get(round)?.stage) >= 2,
         })),
       ],
+      // A table from before it counted that itself has no such call.
+      says: counts.kind === "abort" && counts.exception.kind === "unknown" ? undefined : says,
       // The bank sets whole seats aside for a round, 20 at the most, and no call says how many.
       loose: (more) => (open && more % SEAT === 0n && more <= 20n * SEAT * BigInt(open) ? `set aside for ${open} open round${open > 1 ? "s" : ""}` : undefined),
     };
@@ -219,12 +225,12 @@ async function check(name: string, address: ContractAddress) {
   const tokens = status.tokens.map(({ symbol, engine }) => ({ symbol, engine: engineAddress(engine) }));
   const holds = tokens.map(({ engine }) => ERC20.v0_1.getBalanceOf.viewRequest({ address: engine, args: { addr: address } }));
   for (let tries = 1; ; tries++) {
-    const { parts, loose } = await kinds[name]!(address);
+    const { parts, loose, says } = await kinds[name]!(address);
     // A contract gets its storage from the faucet, which gives dollars with it. They are nobody's.
     const gifts = await Promise.all(tokens.map(async ({ engine }) => total((await all(engine, "gifts", thruput_erc20_if.v0_1.events.TransferEvent, { from: faucet })).filter((e) => toBase58(e.to) === toBase58(address)).map((e) => e.amount))));
     const first = await each(parts.map(({ ask }) => ask));
     const live = parts.filter(({ owes, stays }, i) => stays || Object.values(owes(first[i])).some((amount) => amount > 0n));
-    const now = await each([...holds, ...live.map(({ ask }) => ask)]);
+    const now = await each([...holds, ...live.map(({ ask }) => ask), ...(says ? [says] : [])]);
     const owed = live.map(({ owes }, i) => owes(now[tokens.length + i]));
     const rows = tokens.map(({ symbol }, i) => {
       const [held, gift] = [now[i] as bigint, gifts[i]!];
@@ -232,8 +238,10 @@ async function check(name: string, address: ContractAddress) {
       const more = held - owes - gift;
       return { symbol, held, owes, gift, more, why: more ? loose?.(more) : "" };
     });
-    if (tries < 20 && rows.some(({ why }) => why === undefined)) continue;
-    return { rows, looked: parts.length, live: live.length };
+    const due = total(owed.flatMap((one, i) => (live[i]!.isDue ? Object.values(one) : [])));
+    const off = says && now.at(-1) !== due ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
+    if (tries < 20 && (off || rows.some(({ why }) => why === undefined))) continue;
+    return { rows, off, looked: parts.length, live: live.length };
   }
 }
 
@@ -253,7 +261,7 @@ if (!asked.length) {
 }
 
 const money = (amount: bigint) => (Number(amount) / 1e7).toLocaleString("en", { minimumFractionDigits: 7 });
-let [short, unread] = [0, 0];
+let [short, unread, wrong] = [0, 0, 0];
 for (const [name, app] of asked) {
   assert(kinds[name], `There is no ${name} that holds money`);
   // One that is laid out in another way than this code expects must not keep the others from being checked.
@@ -262,15 +270,19 @@ for (const [name, app] of asked) {
     console.log("UNREAD", name, app.slice(0, 8), e.code === "contractDecodeFailed" ? "is from other code than this. Run live/owed.ts from the commit it was deployed from" : e.message);
   });
   if (!found) continue;
-  const { rows, looked, live } = found;
+  const { rows, off, looked, live } = found;
   for (const { symbol, held, owes, gift, more, why } of rows) {
     if (!held && !owes) continue;
     if (more < 0n) short++;
     const rest = [gift && `${money(gift)} from the faucet`, more > 0n && `${money(more)} ${why ?? "more, which anyone may have sent it"}`, more < 0n && `${money(-more)} MISSING`];
     console.log(more < 0n ? "SHORT" : "ok", name, app.slice(0, 8), `holds ${money(held)} ${symbol}, owes ${money(owes)}`, ...rest.filter(Boolean).map((one) => `+ ${one}`));
   }
+  if (off) {
+    wrong++;
+    console.log("OFF", name, app.slice(0, 8), off);
+  }
   console.log("  ", `${looked} looked at, ${live} open`);
 }
-if (short || unread) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`].filter(Boolean).join(", "));
+if (short || unread || wrong) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`, wrong && `${wrong} count wrongly what they owe`].filter(Boolean).join(", "));
 console.log("Every contract holds what it owes");
 process.exit(0);

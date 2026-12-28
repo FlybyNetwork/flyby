@@ -43,6 +43,11 @@
       "use": "The text of the game's screens."
     },
     {
+      "title": "Saltline",
+      "licence": "Free to reuse",
+      "use": "Surface shaders and container builder adapted from Saltline, free to reuse."
+    },
+    {
       "title": "three.js",
       "author": "three.js authors",
       "link": "https://github.com/mrdoob/three.js",

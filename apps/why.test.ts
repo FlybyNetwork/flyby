@@ -4,7 +4,7 @@ import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/
 import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import { whyNot } from "./why.ts";
+import { isSure, whyNot } from "./why.ts";
 
 mock.method(console, "warn", () => {});
 
@@ -33,6 +33,8 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("Transaction failed! Cannot parse result."), /failed, so nothing changed\. Try again/],
     [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
     [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    // Of dollars as well as of XLM.
+    [new Error("The hub refused: OverCap"), /^The session holds as much of this token as it may, so it can't take more/],
     [new Error("StillRolling"), /look at what you have/],
     [new TooLittle(), /too little XLM.*try again/],
   ] as const;
@@ -68,4 +70,9 @@ test("a page's own words stay, and a contract's refusal has the page's words for
   assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
   assert.doesNotMatch(whyNot(new Error("Closed")), /Closed/);
   assert.match(whyNot(new Error("you did not approve it")), /didn't approve it, so nothing was sent/);
+});
+
+test("only a refusal says for sure that nothing happened", () => {
+  const refused = Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+  assert.deepEqual([new NotTaken("full"), new Error("SeatTaken", { cause: refused }), new NoAnswer("?"), new Error("?")].map(isSure), [true, true, false, false]);
 });

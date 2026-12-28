@@ -53,4 +53,8 @@ footer > .flyby { margin-left: 0; }
   figure svg { margin: 0; }
   dl div { grid-template-columns: minmax(0, 1fr); }
   footer span { margin-left: 0; }
+  /* So that all the money is in view: when it ended, and how many entered. */
+  :is(th, td):is(:nth-child(2), :nth-child(3)), .entries { display: none; }
+  table, th { font-size: 0.75rem; }
+  :is(th, td) { padding-left: 0.6rem; }
 }

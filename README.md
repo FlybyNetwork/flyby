@@ -69,7 +69,7 @@ The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays fo
 - Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Ports 5172, 8787 and 8788 [have to be free](https://flyby.network/docs/local/). The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184, and one whose port is taken is left out.
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 ### Check our session
@@ -190,7 +190,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 |  | [e9969b00…](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f) | The same record is committed, and a call of a Stellar contract runs in that transaction |
 |  | [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for its release |
 |  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It's released, two ledgers later |
-| Dice | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
+| [Dice](https://dice.flyby.network), also [the example to copy](https://flyby.network/docs/templates/dice/) for random values | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
 | Sealed bids | [002f8d5d…](https://testnet.steexp.com/tx/002f8d5d12a68eea64adf0db6e58160cce84506724c392d34cc5e968c2a750c2) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
 | Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
 | Stream | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
@@ -327,7 +327,9 @@ The main limits are here, and more are on the [security page](https://flyby.netw
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
   wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
-  (`npm start -- --council 2`). It only helps if different people run it. Members have no stakes. The public session has none yet.
+  (`npm start -- --council 2`). [One with four members](evidence/council.txt) on testnet signed a counter's commits and refused a wrong
+  count, with links to the transactions, and `node evidence/council.ts` does it again. We ran all four ourselves, so that shows the
+  check works, not that anybody independent does it. A council only helps if different people run it. Members have no stakes. The public session has none yet.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
@@ -377,7 +379,8 @@ They're the core, about 1,700 lines.
   are what the apps share. Start with `signin.ts` (signing in), `account.ts` (deposits and cash-outs), `wallet.ts` (wallets) and
   `launch.ts` (puts an app on both chains).
 - `apps/holdfast/`: a big game, and more than half of the code here. The parts to read are its contract, `contract/src/`, and its link to the
-  session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`.
+  session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`. A few tables in its code are numbers that we measured on the
+  soldier we bought: how it stands, aims, swims, turns and strides.
 - `site/`: flyby.network and its docs. `live/`: how we serve the public session.
 - `contracts/`: the built contracts, so running Flyby needs no contract build. `fast-engine/`: our engine patches.
 

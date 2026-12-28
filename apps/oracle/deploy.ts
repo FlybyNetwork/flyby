@@ -15,6 +15,7 @@ import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
 import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { REFLECTOR } from "../../gateway/src/reflector.ts";
+import { reasonOf } from "../reason.ts";
 import { load, save, topUp } from "../saved.ts";
 
 const built = (path: string) => readFileSync(new URL(`../../contracts/${path}`, import.meta.url));
@@ -79,6 +80,8 @@ const LATELY_S = 600;
 /** How far a session's clock can be ahead of this one. */
 const LEEWAY_S = 60;
 const LEDGER_S = 5;
+/** How long to wait for the first price. A new oracle has it after a few ledgers, or minutes with a council, and another may be stale for longer. */
+const PRICE_MS = 180_000;
 /** How long requests may go on failing once the wait is over. */
 const FAILING_MS = 10_000;
 
@@ -197,7 +200,7 @@ async function wakeUp(app: ReturnType<typeof engineAddress>, delegation: bigint)
   await topUp(flyby, app);
   const { wake } = Oracle.v0_1;
   // Not here yet is fine too.
-  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch(console.warn);
+  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch((e) => console.warn(`Oracle: it could not be woken. The next run tries again. The reason: ${reasonOf(e)}`));
 }
 
 /** Whether the prices are on this session in the end. */
@@ -275,7 +278,7 @@ function onStellar() {
 }
 
 /** Has the example read the price once, for a transaction to look at. */
-async function readOnce(tries: number) {
+async function readOnce(wait: number) {
   let { guard, worth } = onStellar();
   if (!guard) {
     const wasmHash = await uploadCode(network, owner, guardWasm);
@@ -291,17 +294,22 @@ async function readOnce(tries: number) {
   }
   if (worth.tx) return;
   const example = new Worth({ ...options, contractId: worth.home });
-  // A new oracle has its first price after a few ledgers, and another may be stale for longer.
-  for (; ; tries--) {
+  let isTold = false;
+  for (const end = Date.now() + wait; ; ) {
     const asked = await example.worth({ asset: "XLM", amount: 1000n * TOKEN });
     if (asked.result.isErr()) {
-      if (tries > 1) {
-        await sleep(3000);
-        continue;
+      const isOver = Date.now() >= end;
+      // After a quick run the next one waits, and says so.
+      if (isOver ? !values.quick : !isTold) {
+        const { answers } = (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).result;
+        const states = answers.map((a) => `${a.source.kind.tag} ${a.state.tag.toLowerCase()}`).join(", ");
+        console.log(isOver ? `Oracle: the guard has no price for XLM now: ${states}. The next run asks again.`
+          : `Oracle: waiting up to ${wait / 60_000} minutes for the guard to have a price for XLM. Ours comes with the session's commit to Stellar, which a council has to sign. Now: ${states}`);
+        isTold = true;
       }
-      const { answers } = (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).result;
-      console.log(`Oracle: the guard has no price for XLM now: ${answers.map((a) => `${a.source.kind.tag} ${a.state.tag.toLowerCase()}`).join(", ")}. The next run asks again.`);
-      return;
+      if (isOver) return;
+      await sleep(3000);
+      continue;
     }
     // It changes nothing, so it would not be sent unless forced.
     const sent = await asked.signAndSend({ force: true });
@@ -314,13 +322,13 @@ async function readOnce(tries: number) {
 
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
-const later = (e: unknown) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e);
-await readOnce(isOn ? 20 : 1).catch(later);
+const later = (e: unknown) => console.warn(`Oracle: the guard or its example is not done. The next run tries again. The reason: ${reasonOf(e)}`);
+await readOnce(isOn && !values.quick ? PRICE_MS : 0).catch(later);
 await renew().catch(later);
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.
-const said = JSON.stringify({ home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
+const said = JSON.stringify({ hub, home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
 writeFileSync(values.out, said);
 if (values.served && existsSync(values.served)) writeFileSync(join(values.served, "oracle.json"), said);
 console.log(`Oracle: ${home} on Stellar, ${isOn ? `${here.app} on the session` : "not on this session"}`);

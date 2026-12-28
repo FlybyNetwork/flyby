@@ -13,6 +13,8 @@ import * as real from "../src/game.ts";
 import * as minds from "../src/minds.ts";
 import { STILL } from "../src/rules.ts";
 
+/** How the host has its contract begin. */
+let begins!: Parameters<typeof room.openRoom>[4]["start"];
 /** What the session is told, by the name of the call, and what it answers. */
 const calls: string[] = [];
 let status: object = {}, fails: Error | undefined, isStopped = false, game: real.Game;
@@ -22,7 +24,7 @@ mock.module("@flyby/sdk", { namedExports: { ...sdk, clientOptions: () => ({}), l
   if (fails) throw fails;
 } } });
 mock.module("../src/engulf.ts", { namedExports: { ...made, Engulf: { v0_1: Object.assign(v0_1, { books: { view: async () => ({ value: { arena: 0n, dots: 0n } }) } }) } } });
-mock.module("../../room.ts", { namedExports: { ...room, openRoom: async () => ({ app: "1".repeat(32), home: "C1" }), closeRoom: async () => calls.push("close") } });
+mock.module("../../room.ts", { namedExports: { ...room, openRoom: async (...all: Parameters<typeof room.openRoom>) => ((begins = all[4].start), { app: "1".repeat(32), home: "C1" }), closeRoom: async () => calls.push("close") } });
 /** Whom the bots leave alone, as of their last look. */
 let spared: ReadonlySet<number> | undefined;
 mock.module("../src/minds.ts", { namedExports: { ...minds, think: (_seat: number, sight: minds.Sight) => ((spared = sight.spared), STILL) } });
@@ -187,6 +189,17 @@ test("the bots leave each newcomer alone for 90 seconds", async () => {
     await at.after(1000);
     assert.ok(spared!.has(2), "also in another seat");
   }, ["22".repeat(32)]);
+});
+
+test("the contract hears which players are the host's bots", async (t) => {
+  const { invocation } = v0_1.initialize;
+  t.mock.method(v0_1.initialize, "invocation", (...[at, limit, args]: Parameters<typeof invocation>) => ({ ...invocation(at, limit, args), args }));
+  const rounds = "CD5X5YJSUQU4SIIJINZH55NZOVQUZCOOSYVROQW5LV3QT77TKNVACC57";
+  await withPurse(480, undefined, async () => {
+    const { args } = (await begins(sdk.toEngine(rounds)))(new Uint8Array(32) as ContractAddress) as unknown as { args: { config: { bots: Uint8Array[]; house: Uint8Array } } };
+    assert.deepEqual(args.config.bots.map((bot) => bot[0]), [0x22, 0x33]);
+    assert.equal(args.config.house[0], 0x11);
+  }, ["22".repeat(32), "33".repeat(32)], rounds);
 });
 
 test("what the arena may take is renewed before it runs out", async () => {

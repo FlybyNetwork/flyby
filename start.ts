@@ -7,11 +7,11 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringFirst, bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
+import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -73,16 +73,41 @@ const show = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: "inherit", cwd: root });
 
 const children: ChildProcess[] = [];
+/** Which app each of them is a part of. */
+const partOf = new WeakMap<ChildProcess, string>();
+/** By name, the gateway and the members as they run now, and the folder of the engine that each runs. Only one that was ready is sure to have it to itself. */
+const sessions = new Map<string, { child: ChildProcess; chain: string; isReady?: boolean }>();
 let stopping = false;
 async function stop(code: number) {
   if (stopping) return;
   stopping = true;
+  if (children.length) say("Stopping. This can take half a minute");
+  // Looked for now, as what tells an engine of ours from another's may be gone later.
+  const engines = live ? [] : [...sessions.values()].map(({ child, chain, isReady }) => ({
+    pids: child.pid ? ranBy(child.pid, isReady ? chain : undefined) : [],
+    // It may have ended without a word to its engine.
+    isAlone: child.exitCode !== null || child.signalCode !== null,
+  }));
   // In reverse, so nothing loses what it depends on.
   for (const child of children.reverse()) {
     if (child.exitCode !== null || child.signalCode !== null) continue;
     const gone = new Promise((done) => child.once("exit", done));
     child.kill("SIGTERM");
     await Promise.race([gone, sleep(25_000)]);
+  }
+  // An engine ends some seconds after the program that ran it. A server starts again sooner without the wait.
+  if (children.length && !live) {
+    const left = (await Promise.all(engines.map(async ({ pids, isAlone }) => {
+      if (!isAlone) return ended(pids);
+      const still = await ended(pids, 10_000);
+      for (const pid of still) {
+        try {
+          process.kill(pid, "SIGINT");
+        } catch {}
+      }
+      return ended(still);
+    }))).flat();
+    say(left.length ? `The engine is still ending, as process ${left.join(" and ")}. The next start ends it` : "Stopped");
   }
   process.exit(code);
 }
@@ -94,44 +119,106 @@ process.on("SIGHUP", () => void stop(0));
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
 
+/** Only the session and the site are needed by the rest. Another part that cannot start is left out, and says why in one line. A server keeps all it says. */
+const isNeeded = (part: string) => live || /^(flyby|member|site)\b/.test(part);
+/** What could not be started. */
+const missing = new Set<string>();
+/** Apps with a part that stopped after it was ready. */
+const lost = new Set<string>();
+const appOf = (part: string) => part.split(" ")[0]!;
+/** The oracle is tried again by itself. */
+const isOver = (part: string) => stopping || (appOf(part) !== "oracle" && missing.has(appOf(part)));
+/** How a part is started that may be left out: it says in a line of its own why it failed. */
+const NAMED = ["--import", new URL("apps/failed.ts", import.meta.url).href];
+/** How long such a part may take, or the list of the pages would not come. */
+const LIMIT_MS = 600_000;
+const untilOver = (part: string) => ({
+  limit: isNeeded(part) ? undefined : LIMIT_MS, isStopping: () => isOver(part), stop: isNeeded(part) ? () => void stop(1) : undefined,
+});
+/** Says how to see the whole error of an app that is left out. Not for the oracle, as two setups at once could make two. */
+const orLeftOut = <T>(part: Promise<T>, name: string, cwd: string, args: string[]) => part.catch((e: Error): never => {
+  throw appOf(name) === "oracle" ? e : new Error(`${e.message}. To see the whole error, run this while the session is up: (cd ${cwd} && node ${args.join(" ")})`);
+});
+
 /** Runs a part until it prints a line that has `ready` in it. Gives whether it said that its contracts are older than this code. */
-const start = (name: string, cwd: string, args: string[], ready: string, again = false, old = false) => untilReady(name, {
+const start = (name: string, cwd: string, args: string[], ready: string, again = false, old = false, engine?: string) => orLeftOut(untilReady(name, {
   spawn: () => {
-    const child = spawn(process.execPath, ["--import", ORPHANED, ...args], { cwd: join(root, cwd), stdio: ["pipe", "pipe", "inherit"], detached: true });
+    const quiet = isNeeded(name) ? [] : NAMED;
+    const child = spawn(process.execPath, ["--import", ORPHANED, ...quiet, ...args], { cwd: join(root, cwd), stdio: ["pipe", "pipe", quiet.length ? "pipe" : "inherit"], detached: true });
     children.push(child);
+    partOf.set(child, appOf(name));
+    if (engine) {
+      const session = { child, chain: join(root, "gateway", engine, "chain"), isReady: false };
+      sessions.set(name, session);
+      child.stdout!.on("data", (chunk) => (session.isReady ||= String(chunk).includes(ready)));
+    }
     return child;
   },
   // A session that cannot open says why, and would say the same again.
   tries: name === "flyby" ? 1 : undefined,
-  ready, again, old, isStopping: () => stopping, stop: () => void stop(1),
-});
+  ready, again, old, lost: () => void (up ? drop(appOf(name)) : lost.add(appOf(name))), ...untilOver(name),
+}), name, cwd, args);
 
+/** What the last run of the oracle's setup said is wrong. There is no end of them, so the same is not said twice. */
+let ofOracle = "";
+const tellOnce = (text: string) => {
+  if (text && text !== ofOracle) console.error(text);
+  ofOracle = text;
+};
 /** Once all is up, a part that fails stops nothing. */
 let up = false;
-/** Runs a part that finishes by itself. If it fails a few times, everything stops, unless it is `live`, `aside` or all is up. */
-const finish = (name: string, cwd: string, args: string[], aside = false) => untilDone(name, {
+/** Runs a part that finishes by itself. If it fails a few times, that is the end of it, unless it is `live`, `aside` or all is up. The list
+ * does not wait for the oracle's first setup, whose tries count all the same. */
+const finish = (name: string, cwd: string, args: string[], aside = false) => orLeftOut(untilDone(name, {
   spawn: () => {
-    const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
+    const quiet = isNeeded(name) ? [] : NAMED;
+    const child = spawn(process.execPath, [...quiet, ...args], { cwd: join(root, cwd), stdio: ["inherit", "inherit", quiet.length ? "pipe" : "inherit"] });
     children.push(child);
+    partOf.set(child, appOf(name));
     const hangs = setTimeout(() => child.kill("SIGKILL"), 900_000);
     return child.once("exit", () => {
       clearTimeout(hangs);
       if (!stopping) children.splice(children.indexOf(child), 1);
     });
   },
-  again: () => live || up || aside, isStopping: () => stopping, stop: () => void stop(1),
-});
+  again: () => live || aside || (up && appOf(name) !== "oracle"), tell: !live && appOf(name) === "oracle" ? tellOnce : undefined, ...untilOver(name),
+}), name, cwd, args);
 
-const isFree = (port: number) => new Promise<boolean>((done) => {
-  const probe = createServer().once("error", (e: NodeJS.ErrnoException) => done(e.code !== "EADDRINUSE")).listen(port, host, () => probe.close(() => done(true)));
+const isFreeAt = (port: number, at: string) => new Promise<boolean>((done) => {
+  const probe = createServer().once("error", (e: NodeJS.ErrnoException) => done(e.code !== "EADDRINUSE")).listen(port, at, () => probe.close(() => done(true)));
 });
-// Before anything starts, as one page without its port would end all of it.
-// Not the engine's 8788: one that a killed gateway left behind holds it, and the next gateway stops that.
+/** Whether anything answers there. A visitor's browser would open that. */
+const isAnswered = (port: number, at: string) => new Promise<boolean>((done) => {
+  const visit = connect({ port, host: at, timeout: 2000 });
+  const end = (is: boolean) => (visit.destroy(), done(is));
+  visit.once("connect", () => end(true)).once("error", () => end(false)).once("timeout", () => end(false));
+});
+/** Apps whose port is taken, which are left out. */
+const taken: string[] = [];
+// Before anything starts. Not the engine's 8788: one that a killed gateway left behind holds it, and the next gateway stops that.
 if (!live) {
-  const needs: [string, number][] = [["the session", 8787], ...wanted.map((name): [string, number] => [name, Number(ports[name as keyof typeof ports])])];
-  for (const [name, port] of needs) {
-    if (await isFree(port)) continue;
-    console.error(`Port ${port} is in use, and ${name} needs it. Stop what uses it${name in ports && wanted.length > 1 ? `, or start without ${name}: npm start -- --apps ${wanted.filter((w) => w !== name).join()}` : ""}.`);
+  // Asked first, as macOS calls a port free that is taken at another address.
+  const runs = await holder("http://127.0.0.1:8787");
+  if (runs) {
+    console.error(`Flyby runs already, with ${runs}. Stop it first: Ctrl-C where \`npm start\` runs, or \`docker compose down\` in its folder.`);
+    process.exit(1);
+  }
+  // A session answers only once it is open. Its folder is held from the start, as gateway/src/node.ts has it.
+  const HOLD = 'new (require("node:sqlite").DatabaseSync)(process.argv[1]).exec("BEGIN EXCLUSIVE")';
+  const held = [`data/${network}`, ...members.map(folderOf)].map((folder) => join(root, "gateway", folder, "lock.db"));
+  if (held.some((lock) => existsSync(lock) && !works(process.execPath, "--disable-warning=ExperimentalWarning", "-e", HOLD, lock))) {
+    console.error(`A session on ${network} is opening or ending in this folder already. Wait for it, or stop it first: Ctrl-C where \`npm start\` runs.`);
+    process.exit(1);
+  }
+  for (const [name, port] of [["the session", 8787], ...wanted.map((name) => [name, Number(ports[name as keyof typeof ports])])] as [string, number][]) {
+    // The pages are opened at localhost, which is ::1 too. macOS lets one address of a port be taken beside all of them, so a port is asked first.
+    const isPage = name in ports;
+    if (!(await isAnswered(port, isPage ? "localhost" : "127.0.0.1")) && await isFreeAt(port, host) && (!isPage || await isFreeAt(port, "::1"))) continue;
+    if (name in ports && name !== "site") {
+      taken.push(name);
+      continue;
+    }
+    console.error(`Port ${port} is in use, and ${name} needs it. Stop what uses it, and start again.`);
     process.exit(1);
   }
 }
@@ -180,14 +267,26 @@ const node = ["--disable-warning=ExperimentalWarning"];
 if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
 for (const i of members) {
   const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
-  await start(`member ${portOf(i)}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true);
+  await start(`member ${portOf(i)}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`);
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : [])];
 if (council) gateway.push("--council", members.map((i) => (saved[i] && ours(saved[i], i) ? saved[i].url : memberAt(i))).join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
-await start("flyby", "gateway", gateway, '"kind":"ready"');
+await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
+if (!live) {
+  // The site would give out the oracle of an earlier session until this one's is set up, and an open page keeps it. A hub's address is of one network.
+  const file = join(root, "site/public/oracle.json");
+  const hubIn = (path: string) => {
+    try {
+      return (JSON.parse(readFileSync(path, "utf8")) as { hub?: string }).hub;
+    } catch {
+      return undefined;
+    }
+  };
+  if (hubIn(file) !== (hubIn(session) ?? null)) rmSync(file, { force: true });
+}
 const vite = join(root, "node_modules/vite/bin/vite.js");
 /** Builds beside the pages being served, which stay up until the new ones take their place. */
 async function build(name: string, cwd: string) {
@@ -227,14 +326,30 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
 /** Whether a setup left contracts in use that are older than this code. */
 const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
+// Only here, as it needs the packages, which this may have had to install.
+const titles = new Map(live ? [] : (await import("./apps/preview.ts")).APPS.map(([name, title]) => [name, title]));
+const titleOf = (name: string) => titles.get(name) ?? (name === "oracle" ? "The oracle" : "Flyby");
+/** Ends what runs of an app, which would go on for nothing. */
+function drop(name: string) {
+  missing.add(name);
+  for (const child of children) if (partOf.get(child) === name) child.kill();
+}
+function leaveOut(name: string, { message }: Error, next: string) {
+  if (name === "oracle") missing.add(name);
+  else drop(name);
+  console.error(`${titleOf(name)} is left out, and everything else goes on: ${message}. ${next}`);
+}
 const setUpSite = () => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]);
 const setUpOracle = (quick: boolean) =>
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...(quick ? ["--quick"] : []), ...at], !quick);
 /** Asks for the prices, which may take minutes, and gets them whatever becomes of the rest. One setup at a time, or two would undo each other's work. */
 function keepOracle() {
-  const asked = setUpOracle(true);
+  const asked = setUpOracle(true).catch((e: Error) => leaveOut("oracle", e, "It is tried again until it works"));
   void asked.then(async () => {
-    for (;; await sleep(1_200_000)) await setUpOracle(false);
+    for (;; await sleep(1_200_000)) {
+      await setUpOracle(false);
+      if (missing.delete("oracle")) say("The oracle is set up now");
+    }
   });
   return asked;
 }
@@ -258,7 +373,7 @@ let auctionRuns = () => {};
 const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => Promise.all([setUpSite(), keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
+  site: () => Promise.all([setUpSite(), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
@@ -278,13 +393,19 @@ const parts = {
 };
 // A local network's friendbot pays from ten accounts, and hangs when more ask at once. Each app asks it, by itself or through the session.
 const inTurn = few(network === "local" ? 5 : Infinity);
-const bring = (names: string[]) => names.map((name) => () => inTurn(parts[name as keyof typeof parts]));
+for (const name of taken) leaveOut(name, new Error(`port ${ports[name as keyof typeof ports]} is in use`), "Stop what uses it, then stop this and start again");
+const comes = wanted.filter((name) => !missing.has(name));
+const bring = (names: string[]) => names.map((name) => () => inTurn(parts[name as keyof typeof parts]).catch((e: Error) => {
+  if (live || name === "site") throw e;
+  leaveOut(name, e, "To try it again, stop this and start again");
+}));
 // Bids on a lot that ended can be opened for 15 seconds, and beside all others its program took 12 to start on a small server.
-if (wanted.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionUp, bring(wanted.filter((name) => name !== "auction")));
-else await Promise.all(bring(wanted).map((one) => one()));
+if (comes.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionUp, bring(comes.filter((name) => name !== "auction")));
+else await Promise.all(bring(comes).map((one) => one()));
+for (const name of comes) if (lost.has(name)) drop(name);
 say(live ? "Live: the pages are in dist/" : `
-${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
-Gateway   http://127.0.0.1:8787
+${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787${
+  missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
 up = true;
 // Run again, a setup pays for more storage.
@@ -295,7 +416,7 @@ const often = async (step: () => Promise<unknown>) => {
   }
 };
 // Each by itself, so that one that fails keeps no other waiting.
-for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name)).map((name) => () => setUp(name))]) void often(step);
+for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name) && !missing.has(name)).map((name) => () => setUp(name))]) void often(step);
 if (live) {
   // A session that hangs does not exit, so nothing would start it again.
   let [last, still] = [0, 0];

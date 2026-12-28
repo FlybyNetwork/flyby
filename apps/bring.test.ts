@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, few, publish, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, publish, ranBy, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -158,6 +160,90 @@ test("an app with older contracts keeps the ways out that were listed for them",
   assert.deepEqual(waysOf({ a: ["had"] }, its, false), ["new"]);
   assert.deepEqual(waysOf({ b: ["had"] }, its, true), ["new"]);
   assert.deepEqual(waysOf({}, { app: "a" }, false), []);
+});
+
+test("an oracle or an app that fails three times is left out, with its reason in one line", { timeout: 20_000 }, async (t) => {
+  const loud = (times: number, line = "") => {
+    const part = failing(t, times, line);
+    const errors = `throw new TypeError("fetch failed", { cause: new Error("no such host") })`;
+    let runs = 0;
+    return { ...part, spawn: () => {
+      const child = spawn(process.execPath, ["--import", new URL("failed.ts", import.meta.url).href, "-e", ++runs > times ? line : errors], { stdio: ["ignore", "pipe", "pipe"] });
+      children.push(child);
+      return child;
+    } };
+  };
+  const out = t.mock.method(process.stderr, "write", () => true);
+  const reason = "(1): fetch failed (no such host)";
+  const setUp = loud(9);
+  await assert.rejects(untilDone("dice setup", { ...setUp, again: () => false }), { message: `dice setup failed ${reason}` });
+  assert.deepEqual(setUp.said(), Array(2).fill(`dice setup failed ${reason}. Trying again`));
+  const house = loud(9);
+  await assert.rejects(untilReady("auction", { ...house, ready: '"kind":"ready"', again: false }), { message: `auction stopped ${reason}` });
+  assert.equal(out.mock.callCount(), 0, "a trace was printed");
+  // What one that works says is not lost.
+  await untilDone("dice setup", { ...loud(0, 'console.error("careful")'), again: () => false });
+  assert.equal(out.mock.calls.map(({ arguments: [text] }) => text).join(""), "careful\n");
+  // Later it is only told of.
+  const later = loud(0, `${READY} process.exitCode = 1`);
+  assert.equal(await untilReady("auction", { ...later, ready: '"kind":"ready"', again: false }), false);
+  while (!later.said().length) await new Promise((next) => setTimeout(next, 20));
+  assert.deepEqual(later.said(), ["auction stopped (1). Everything else goes on. Start again to have it back"]);
+});
+
+test("one that takes too long is ended and left out, with what it said last", { timeout: 40_000 }, async (t) => {
+  const quiet = (line: string) => ({ ...failing(t, 0), limit: 3000, spawn: () => {
+    const child = spawn(process.execPath, ["-e", `${line} setTimeout(() => {}, 60_000)`], { stdio: ["ignore", "pipe", "pipe"] });
+    children.push(child);
+    return child;
+  } });
+  const waits = quiet('console.error("Stellar does not answer");');
+  await assert.rejects(untilReady("auction", { ...waits, ready: '"kind":"ready"', again: false }), { message: "auction was not ready after 0.05 minutes: Stellar does not answer" });
+  await assert.rejects(untilDone("dice setup", { ...quiet(""), again: () => false }), { message: "dice setup was not ready after 0.05 minutes" });
+  assert.deepEqual(waits.said(), [], "it was tried again");
+  assert.ok(children.slice(-2).every((child) => child.signalCode === "SIGKILL"));
+  // One that was ready in time stays.
+  await untilReady("auction", { ...quiet(READY), ready: '"kind":"ready"', again: false });
+  await new Promise((done) => setTimeout(done, 3300));
+  assert.equal(children.at(-1)!.signalCode, null);
+});
+
+test("a stop knows the engines that it ran, waits for them, and names one that does not end", { timeout: 20_000 }, async () => {
+  // As the engine has it: a program in the group of its gateway runs it in a group of its own.
+  const run = (code: string, detached: boolean) => `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { detached: ${detached}, stdio: "ignore" }); setTimeout(() => {}, 60_000);`;
+  const gateway = spawn(process.execPath, ["-e", run(run("setTimeout(() => {}, 60_000)", true), false)], { detached: true, stdio: "ignore" });
+  children.push(gateway);
+  let its: number[] = [];
+  while (its.length < 2) its = ranBy(gateway.pid!);
+  try {
+    assert.ok(!its.includes(gateway.pid!) && !its.includes(process.pid));
+    const gone = new Promise((done) => gateway.once("exit", done));
+    gateway.kill("SIGKILL");
+    await gone;
+    assert.deepEqual(ranBy(gateway.pid!).sort(), its.sort(), "one that was killed");
+    assert.deepEqual(await ended(its, 300), its);
+    setTimeout(() => its.forEach((pid) => process.kill(pid)), 300);
+    assert.deepEqual(await ended(its, 10_000), []);
+    assert.deepEqual(ranBy(gateway.pid!), []);
+    // One whose runner is gone too is known by its folder, and no other is.
+    const alone = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", "--data-dir", "/tmp/a b/chain"], { stdio: "ignore" });
+    children.push(alone);
+    assert.deepEqual([ranBy(gateway.pid!, "/tmp/a b/chain"), ranBy(gateway.pid!, "/tmp/a b/ch"), ranBy(gateway.pid!)], [[alone.pid], [], []]);
+  } finally {
+    for (const pid of ranBy(gateway.pid!)) process.kill(pid, "SIGKILL");
+  }
+});
+
+test("a start beside another says which session runs there, and nothing about a program that is not one", async () => {
+  let answer = JSON.stringify({ hub: "CHUB", network: { passphrase: "Test SDF Network ; September 2015" } });
+  const server = createServer((_, res) => res.end(answer)).listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.equal(await holder(at), "a session on testnet whose hub is CHUB");
+  answer = "hello";
+  assert.equal(await holder(at), undefined);
+  await new Promise((done) => server.close(done));
+  assert.equal(await holder(at), undefined);
 });
 
 test("the others wait for the program of the first, but not for its page, nor for long", async () => {
