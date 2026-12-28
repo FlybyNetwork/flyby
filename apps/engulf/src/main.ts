@@ -2,6 +2,7 @@ import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
+import { CELL } from "../../cell.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, whenMoved } from "../../moved.ts";
@@ -37,7 +38,7 @@ let me: Player | undefined, balance = 0n, owed = 0n;
 let bots: string[] = [];
 
 const signIn = startSignIn({
-  app: "engulf", name: "Engulf", line: `You get ${START} test XLM to play with.`,
+  app: "engulf", name: CELL, line: `You get ${START} test XLM to play with.`,
   arrival: async () => {
     await joined;
     return me!.arrival($("purse"));
