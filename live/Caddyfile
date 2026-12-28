@@ -46,6 +46,12 @@ import region.Caddyfile
 	import page
 }
 
+{$VITE_ENGULF} {
+	import door
+	root {$DIST:/dist}/engulf
+	import page
+}
+
 {$VITE_EXCHANGE} {
 	import door
 	root {$DIST:/dist}/exchange

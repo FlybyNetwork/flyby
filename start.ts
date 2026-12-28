@@ -36,7 +36,7 @@ const { network, host, hub, live } = values;
 /** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in two of them. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182" };
 /** Where each page is while it is not `live`. */
-const ports = { site: "5172", tapline: "5173", overgrow: "5174", exchange: "5175", ...templates, holdfast: "5181" };
+const ports = { site: "5172", tapline: "5173", overgrow: "5174", engulf: "5183", exchange: "5175", ...templates, holdfast: "5181" };
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
@@ -270,6 +270,8 @@ const parts = {
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`)), page("tapline", "apps/tapline", ports.tapline, old))),
   overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("overgrow", "apps/overgrow", ports.overgrow, old)),
+  engulf: () => start("engulf", "apps/engulf", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => page("engulf", "apps/engulf", ports.engulf, old)),
   exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)

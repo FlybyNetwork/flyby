@@ -39,8 +39,8 @@ for name in $engine; do
   cp "engine/target/thruput/flyby_$name.ts" sdk/src/bindings/
 done
 for app in $apps; do
-  # Half of the memory a contract gets holds Holdfast's dock, so its stack has less than the usual 30K.
-  case $app in holdfast) stack="--stack-size 12K" ;; *) stack="" ;; esac
+  # Half of the memory a contract gets holds Holdfast's dock, and most of it an arena of Engulf's, so their stacks have less than the usual 30K.
+  case $app in holdfast | engulf) stack="--stack-size 12K" ;; *) stack="" ;; esac
   (cd engine && thruput build --package "$app" --bindings ts $stack)
   cp "engine/target/thruput/$app.rv32a" contracts/engine/
   cp "engine/target/thruput/$app.ts" "apps/$app/src/"

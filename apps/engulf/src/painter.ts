@@ -285,7 +285,7 @@ export class Painter {
       g.setLineDash([]);
     }
     const size = Math.max(11 * px, p.radius * 0.42);
-    if (p.radius > 13 * px) {
+    if (p.radius > (isHot ? 18 : 13) * px) {
       const text = isHot ? worth(p) : letter(p.seat), more = !isHot && p.radius > 34 * px ? worth(p) : "";
       g.textAlign = "center";
       g.textBaseline = "middle";

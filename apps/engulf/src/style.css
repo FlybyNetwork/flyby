@@ -103,7 +103,7 @@ li b { font: 500 0.875rem var(--mono); color: var(--ink); }
 #best h3 { font-size: 0.875rem; }
 #best p, footer { font-size: 0.8125rem; color: var(--soft); }
 #standings { max-height: 8.75rem; margin-top: 0.5rem; overflow: auto; }
-footer { margin-top: 1rem; }
+footer { display: flex; gap: 1.25rem; margin-top: 1rem; }
 
 #hand { position: fixed; inset: auto var(--edge) var(--foot); display: flex; align-items: flex-end; gap: 0.6rem; pointer-events: none; }
 #worth { flex: 1; font-size: 0.875rem; color: var(--hot); }
