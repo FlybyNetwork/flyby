@@ -1,5 +1,5 @@
 /**
-* The first three are the guard's.
+* The first four are the guard's.
 */
 export declare const Error: {
     /**
@@ -21,9 +21,15 @@ export declare const Error: {
         message: string;
     };
     /**
-     * The amount times the price does not fit.
+     * The guard could not ask one of its oracles.
      */
     4: {
+        message: string;
+    };
+    /**
+     * The amount times the price does not fit.
+     */
+    5: {
         message: string;
     };
 };

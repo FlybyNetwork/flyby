@@ -63,12 +63,14 @@ let sources: { kind: { tag: string }; address: string }[] = [];
 let isRefused = false;
 /** What fails when it is sent. */
 let breaks = "";
+/** For how many ledgers Stellar keeps the guard. */
+let kept = 0;
 class Guard {
   static deploy = async (args: { sources: typeof sources }) => {
     sources = args.sources;
     return does("deploy guard", { options: { contractId: contract(10) } })();
   };
-  look = async () => ({ result: { answers: sources.map(({ kind }) => ({ source: { kind }, state: { tag: kind.tag === "Flyby" ? "Counted" : "Stale" } })) } });
+  look = async () => ({ ...(await does("renew guard")()), result: { answers: sources.map(({ kind }) => ({ source: { kind }, state: { tag: kind.tag === "Flyby" ? "Counted" : "Stale" } })) } });
 }
 class Worth {
   static deploy = async ({ guard }: { guard: string }) => {
@@ -89,10 +91,13 @@ mock.module("@flyby/sdk", { namedExports: {
   ...sdk,
   openFlyby: async () => flyby,
   openHub: () => hub,
-  openRpc: () => ({ getLatestLedger: async () => {
-    if (fails(++asked)) throw new Error("Too many requests");
-    return { sequence: ledger };
-  } }),
+  openRpc: () => ({
+    getLatestLedger: async () => {
+      if (fails(++asked)) throw new Error("Too many requests");
+      return { sequence: ledger };
+    },
+    getLedgerEntries: async () => ({ entries: [{ liveUntilLedgerSeq: ledger + kept }], latestLedger: ledger }),
+  }),
   uploadCode: async () => new Uint8Array(32),
   friendbot: async () => {},
   lasting: async () => {},
@@ -147,7 +152,7 @@ beforeEach(() => {
   savedAt = 0;
   [did, sessions, record, later] = [[], {}, undefined, () => {}];
   [asked, fails] = [0, () => false];
-  [sources, isRefused, breaks] = [[], false, ""];
+  [sources, isRefused, breaks, kept] = [[], false, "", 500_000];
 });
 
 test("a newer session that runs keeps the prices", async () => {
@@ -413,4 +418,23 @@ test("an oracle that moved gets a new guard, and a change of the example alone d
   const { page } = await onTestnet({ home: { ...home, guard: { home: contract(11), hash: hashWith("stellar/flyby_guard.wasm", moved) } } });
   assert.deepEqual(did, ["wake", "deploy guard", "deploy worth"]);
   assert.equal(page.guard, contract(10));
+});
+
+test("a guard before goes on while a new one cannot be made", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  breaks = "deploy guard";
+  const { page } = await onTestnet({ home: { ...home, guard: { home: contract(11), hash: "of another build" } } });
+  // Without the example's transaction, which was with another guard.
+  assert.deepEqual(page, { home: HOME, guard: contract(11) });
+});
+
+test("the guard is renewed before Stellar archives it, also while it refuses", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  for (const [left, refused, files, done] of [[172_801, false, home, []], [172_800, false, home, ["renew guard"]], [172_800, true, { ...home, worth: { ...home.worth, tx: undefined } }, ["renew guard"]]] as const) {
+    [did, kept, isRefused] = [[], left, refused];
+    await onTestnet({ home: files });
+    assert.deepEqual(did, ["wake", ...done]);
+  }
 });

@@ -17,7 +17,7 @@ pub trait Guard {
     fn decimals(env: Env) -> u32;
 }
 
-/// The first three are the guard's.
+/// The first four are the guard's.
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -27,8 +27,10 @@ pub enum Error {
     Apart = 2,
     /// The guard does not have the asset.
     Unknown = 3,
+    /// The guard could not ask one of its oracles.
+    Failed = 4,
     /// The amount times the price does not fit.
-    TooLarge = 4,
+    TooLarge = 5,
 }
 
 #[contracttype]

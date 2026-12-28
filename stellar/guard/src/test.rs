@@ -6,6 +6,13 @@ use soroban_sdk::{testutils::Ledger as _, vec, Val};
 #[contract]
 struct Told;
 
+/// Fails with an error of its own, if it was told so.
+fn may_refuse(env: &Env) {
+    if env.storage().instance().has(&symbol_short!("refuses")) {
+        soroban_sdk::panic_with_error!(env, soroban_sdk::Error::from_contract_error(7));
+    }
+}
+
 #[contractimpl]
 impl Told {
     pub fn tell(env: Env, what: Symbol, answer: Val) {
@@ -13,6 +20,7 @@ impl Told {
     }
 
     pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        may_refuse(&env);
         let Asset::Other(name) = asset else {
             return None;
         };
@@ -25,6 +33,7 @@ impl Told {
     }
 
     pub fn read_price_data_for_feed(env: Env, feed_id: String) -> RedStonePrice {
+        may_refuse(&env);
         let is = |name| feed_id == String::from_str(&env, name);
         let name = ["BTC", "XLM"].into_iter().find(|name| is(name)).unwrap();
         let told = env.storage().instance().get(&Symbol::new(&env, name));
@@ -32,6 +41,7 @@ impl Told {
     }
 
     pub fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> Round {
+        may_refuse(&env);
         assert_eq!(decimals, 14);
         // On testnet these describe themselves as BTC/USD and XLM/USD.
         let hex = data_id.to_array().map(|byte| std::format!("{byte:02x}"));
@@ -199,7 +209,7 @@ fn each_oracle_is_understood_with_its_own_decimals_and_clock() {
 fn each_oracle_is_asked_for_the_lumen_by_its_own_name() {
     let mut w = world();
     w.asset = symbol_short!("XLM");
-    assert_eq!(w.states(), [Missing, Missing, Missing, Missing]);
+    assert_eq!(w.states(), [Missing, Missing, Failed, Failed]);
     let cents = [11, 12, 12, 12].map(|n| n * D / 100);
     for (i, price) in cents.into_iter().enumerate() {
         w.say(i, price, NOW);
@@ -496,17 +506,37 @@ fn takes_ours_and_three_others_at_most() {
 }
 
 #[test]
-fn one_that_fails_or_is_not_there_stops_no_other() {
+fn one_without_a_price_stops_no_other() {
     for i in 0..4 {
         let w = world();
         let mut states = [Counted, Counted, Counted, Counted];
         states[i] = Missing;
-        // Not what the guard asks for, which is an error in the call.
-        w.tell(i, symbol_short!("broken"));
-        assert_eq!(w.states(), states);
         w.say(i, 0, NOW);
         assert_eq!(w.states(), states);
         assert_eq!(w.median(), Ok(50_000 * D));
+        // An error of its own says the same.
+        w.sources[i].tell(&symbol_short!("refuses"), &true.into_val(&w.env));
+        assert_eq!(w.states(), states);
+        assert_eq!(w.median(), Ok(50_000 * D));
+    }
+}
+
+#[test]
+fn a_call_that_fails_stops_the_guard_unless_it_is_ours() {
+    for i in 0..4 {
+        let w = world();
+        let mut states = [Counted, Counted, Counted, Counted];
+        states[i] = Failed;
+        // The oracle breaks on it.
+        w.tell(i, symbol_short!("broken"));
+        assert_eq!(w.states(), states);
+        let ours = i == 0;
+        let expected = if ours {
+            Ok(50_000 * D)
+        } else {
+            Err(Error::Failed)
+        };
+        assert_eq!(w.median(), expected);
     }
     let w = world();
     let nobody = <Address as soroban_sdk::testutils::Address>::generate(&w.env);
@@ -519,8 +549,75 @@ fn one_that_fails_or_is_not_there_stops_no_other() {
     ];
     let guard = GuardClient::new(&w.env, &w.env.register(Guard, (list,)));
     let look = guard.look(&symbol_short!("BTC"));
-    assert_eq!(look.answers.get(0).unwrap().state, Missing);
+    assert_eq!(look.answers.get(0).unwrap().state, Failed);
     assert_eq!(look.median, None);
+}
+
+/// Has another contract answer, as Chainlink does on testnet.
+#[contract]
+struct Proxy;
+
+#[contractimpl]
+impl Proxy {
+    pub fn __constructor(env: Env, behind: Address) {
+        env.storage().instance().set(&0, &behind);
+    }
+
+    pub fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> Round {
+        let behind: Address = env.storage().instance().get(&0).unwrap();
+        ChainlinkClient::new(&env, &behind).latest_round(&data_id, &decimals)
+    }
+}
+
+/// Calls the next of these contracts, and the last one asks the guard.
+#[contract]
+struct Hop;
+
+#[contractimpl]
+impl Hop {
+    pub fn go(env: Env, mut rest: Vec<Address>, guard: Address) -> Look {
+        match rest.pop_front() {
+            Some(next) => HopClient::new(&env, &next).go(&rest, &guard),
+            None => GuardClient::new(&env, &guard).look(&symbol_short!("BTC")),
+        }
+    }
+}
+
+#[test]
+fn no_depth_of_calls_gets_another_price() {
+    let sweep = || {
+        let w = world();
+        w.env.cost_estimate().budget().reset_unlimited();
+        for (i, price) in [101_000, 100_000, 102_000, 101_900].into_iter().enumerate() {
+            w.say(i, price * D, NOW);
+        }
+        let mut list: Vec<Source> = Vec::new(&w.env);
+        for answer in w.guard.look(&w.asset).answers {
+            list.push_back(answer.source);
+        }
+        let mut chainlink = list.pop_back().unwrap();
+        chainlink.address = w.env.register(Proxy, (chainlink.address,));
+        list.push_back(chainlink);
+        let guard = w.env.register(Guard, (list,));
+        let mut seen = std::vec::Vec::new();
+        for hops in 90..=100 {
+            let mut rest = Vec::new(&w.env);
+            for _ in 1..hops {
+                rest.push_back(w.env.register(Hop, ()));
+            }
+            let first = HopClient::new(&w.env, &w.env.register(Hop, ()));
+            let look = first.try_go(&rest, &guard).map(|look| look.unwrap());
+            seen.push(look.ok().map(|look| look.median.map(|price| price / D)));
+        }
+        seen
+    };
+    // Each of the calls takes some of the stack here.
+    let thread = std::thread::Builder::new().stack_size(1 << 30);
+    let seen = thread.spawn(sweep).unwrap().join().unwrap();
+    // One hop before the guard cannot call anybody, only Chainlink fails.
+    let mut expected = [Some(Some(101_900)); 11];
+    expected[8..].copy_from_slice(&[Some(None), Some(None), None]);
+    assert_eq!(seen, expected);
 }
 
 #[test]

@@ -12,7 +12,7 @@ import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { REFLECTOR } from "../../gateway/src/reflector.ts";
 import { load, save, topUp } from "../saved.ts";
@@ -257,6 +257,16 @@ const others = (Object.entries(OTHERS) as [keyof typeof OTHERS, string][]).map((
 const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
 const sources = isGuarded ? [ours, ...others] : [ours, standIn, standIn];
 const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
+/** In ledgers, 10 days: with less left before Stellar archives the guard, the setup sends it a transaction, which gives it 30. */
+const RENEW = 172_800;
+async function renew() {
+  const { guard } = onStellar();
+  if (!guard) return;
+  const { entries, latestLedger } = await openRpc(network).getLedgerEntries(new Contract(guard.home).getFootprint());
+  if ((entries[0]?.liveUntilLedgerSeq ?? 0) - latestLedger > RENEW) return;
+  await (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).signAndSend({ force: true });
+}
+
 /** The guard and the example of this version, if they are on Stellar. The file may have those of an earlier one. */
 function onStellar() {
   const guard = saved.guard?.hash === hashWith(guardWasm, sources) ? saved.guard : undefined;
@@ -304,11 +314,11 @@ async function readOnce(tries: number) {
 
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
-await readOnce(isOn ? 20 : 1).catch((e) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e));
+await readOnce(isOn ? 20 : 1).then(renew).catch((e) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e));
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
-const { guard, worth } = onStellar();
-const said = JSON.stringify({ home, guard: isGuarded ? guard?.home : undefined, worth: worth?.tx });
+// The guard before still answers when a new one could not be made.
+const said = JSON.stringify({ home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
 writeFileSync(values.out, said);
 if (values.served && existsSync(values.served)) writeFileSync(join(values.served, "oracle.json"), said);
 console.log(`Oracle: ${home} on Stellar, ${isOn ? `${here.app} on the session` : "not on this session"}`);

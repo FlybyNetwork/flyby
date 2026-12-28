@@ -44,7 +44,7 @@ async function findGuard() {
 
 const table = $("guard-table");
 /** The cells with a time, and when the guard was heard last. */
-let times: { cell: HTMLElement; second: number; isOurs: boolean }[] = [];
+let times: { cell: HTMLElement; second: number; ours?: number }[] = [];
 let heard = 0;
 /** What the guard is asked for now, and the number of that turn: the loop of an earlier one ends. */
 let asked = "";
@@ -61,8 +61,8 @@ function ageGuard() {
     return say("Asking the guard");
   }
   for (const time of times) {
-    // Ours comes with the start of its minute, and the tile above has the second.
-    if (time.isOurs && posted && posted.seconds - (posted.seconds % 60) === time.second) time.second = posted.seconds;
+    // Ours comes with the start of its minute, and the tile above has the second, once it has the same price.
+    if (time.ours === posted?.price && posted && posted.seconds - (posted.seconds % 60) === time.second) time.second = posted.seconds;
     if (time.cell.textContent !== when(time.second)) time.cell.textContent = when(time.second);
   }
 }
@@ -100,7 +100,7 @@ async function askGuard(base: string, quote: string, isAlone = false) {
         name.append(Object.assign(document.createElement("a"), { href: `${EXPLORER}/contract/${row.address}`, title: row.address, textContent: row.name }));
         cost.textContent = row.price === undefined ? "–" : dollars(row.price);
         if (row.seconds === undefined) from.textContent = "–";
-        else times.push({ cell: from, second: row.seconds, isOurs: row.name === "Ours" });
+        else times.push({ cell: from, second: row.seconds, ours: row.name === "Ours" ? row.price : undefined });
         state.textContent = row.note;
         return line;
       }));

@@ -147,9 +147,9 @@ From before:
 
 - **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
   commit stands ([test](stellar/hub/src/test.rs#L312)).
-- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L182)
+- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186)
   gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it,
-  and ours can be the third. [An example](stellar/worth/src/lib.rs#L59) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
+  and ours can be the third. [An example](stellar/worth/src/lib.rs#L61) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
 - **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 

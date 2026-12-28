@@ -1,5 +1,5 @@
 /**
-* The first three are the guard's.
+* The first four are the guard's.
 */
 export const Error = {
     /**
@@ -15,7 +15,11 @@ export const Error = {
      */
     3: { message: "Unknown" },
     /**
+     * The guard could not ask one of its oracles.
+     */
+    4: { message: "Failed" },
+    /**
      * The amount times the price does not fit.
      */
-    4: { message: "TooLarge" }
+    5: { message: "TooLarge" }
 };

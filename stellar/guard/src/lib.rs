@@ -4,7 +4,7 @@
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, Address,
-    BytesN, Env, String, Symbol, Vec, I256, U256,
+    BytesN, Env, InvokeError, String, Symbol, Vec, I256, U256,
 };
 
 #[cfg(test)]
@@ -74,8 +74,10 @@ pub struct PriceData {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum State {
     Counted,
-    /// It did not answer, or has no price above zero.
+    /// It says that it has no price, or gives none above zero.
     Missing,
+    /// The call to it failed.
+    Failed,
     /// Its price is from the future, so its clock is wrong.
     Ahead,
     /// Since this second.
@@ -88,7 +90,7 @@ pub enum State {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Answer {
     pub source: Source,
-    /// All zero if it is missing.
+    /// All zero if it is missing or failed.
     pub last: PriceData,
     pub state: State,
 }
@@ -111,6 +113,8 @@ pub enum Error {
     Apart = 2,
     /// The guard has BTC and XLM.
     Unknown = 3,
+    /// The call to one of the other oracles failed.
+    Failed = 4,
 }
 
 #[contracttype]
@@ -185,6 +189,8 @@ impl Guard {
         let fresh = answers.iter().filter(is_fresh).count();
         median.ok_or(if answers.is_empty() {
             Error::Unknown
+        } else if one_failed(&answers) {
+            Error::Failed
         } else if fresh < FEWEST {
             Error::TooFew
         } else {
@@ -208,9 +214,9 @@ impl Guard {
         for source in sources {
             let last = ask(&env, &source, &asset, names);
             let state = match &last {
-                None => State::Missing,
-                Some(last) if last.timestamp > env.ledger().timestamp() + AHEAD => State::Ahead,
-                Some(last) => {
+                Err(why) => why.clone(),
+                Ok(last) if last.timestamp > env.ledger().timestamp() + AHEAD => State::Ahead,
+                Ok(last) => {
                     let until = last.timestamp + oldest(&source.kind);
                     if until < env.ledger().timestamp() {
                         State::Stale(until)
@@ -245,14 +251,22 @@ fn judge(env: &Env, mut answers: Vec<Answer>) -> Look {
         leave_out(&mut answers, price, |_| true);
     }
     let agreed = answers.iter().filter(|a| a.state == State::Counted).count();
+    let is_sure = agreed >= FEWEST && !one_failed(&answers);
     Look {
         answers,
-        median: price.filter(|_| agreed >= FEWEST),
+        median: price.filter(|_| is_sure),
     }
 }
 
 fn is_other(answer: &Answer) -> bool {
     answer.source.kind != Kind::Flyby
+}
+
+/// A caller can make a call fail, by nesting its own too deep or by coming from that oracle. So the
+/// guard gives no price then, or the caller would choose whose prices count.
+fn one_failed(answers: &Vec<Answer>) -> bool {
+    let failed = |a: Answer| is_other(&a) && a.state == State::Failed;
+    answers.iter().any(failed)
 }
 
 /// Leaves out those of the counted prices that are too far from this one.
@@ -283,31 +297,30 @@ fn median(env: &Env, answers: &Vec<Answer>) -> Option<i128> {
     Some(low + (high - low) / 2)
 }
 
-/// A source's price in our decimals. None if it has none above zero, fails or does not exist, as
-/// one that is broken must not stop the others.
+/// A source's price in our decimals, or why it has none.
 fn ask(
     env: &Env,
     source: &Source,
     asset: &Symbol,
     (redstone, chainlink): (&str, u128),
-) -> Option<PriceData> {
+) -> Result<PriceData, State> {
     let at = &source.address;
     let (price, decimals, timestamp) = match source.kind {
         Kind::Flyby | Kind::Reflector => {
             let oracle = Sep40Client::new(env, at);
             let asset = Asset::Other(asset.clone());
-            let last = oracle.try_lastprice(&asset).ok()?.ok()??;
+            let last = said(oracle.try_lastprice(&asset))?.ok_or(State::Missing)?;
             (
-                last.price,
-                oracle.try_decimals().ok()?.ok()?,
+                Some(last.price),
+                said(oracle.try_decimals())?,
                 last.timestamp,
             )
         }
         Kind::RedStone => {
             let name = String::from_str(env, redstone);
             let oracle = RedStoneClient::new(env, at);
-            let last = oracle.try_read_price_data_for_feed(&name).ok()?.ok()?;
-            let price = last.price.to_u128()?.try_into().ok()?;
+            let last = said(oracle.try_read_price_data_for_feed(&name))?;
+            let price = last.price.to_u128().and_then(|p| p.try_into().ok());
             // When it was measured, which is before it was written.
             (price, 8, last.package_timestamp / 1000)
         }
@@ -316,15 +329,29 @@ fn ask(
             id[..16].copy_from_slice(&chainlink.to_be_bytes());
             let oracle = ChainlinkClient::new(env, at);
             let id = BytesN::from_array(env, &id);
-            let last = oracle.try_latest_round(&id, &DECIMALS).ok()?.ok()?;
-            (last.answer.to_i128()?, DECIMALS, last.timestamp)
+            let last = said(oracle.try_latest_round(&id, &DECIMALS))?;
+            (last.answer.to_i128(), DECIMALS, last.timestamp)
         }
     };
-    let by = 10i128.checked_pow(decimals.abs_diff(DECIMALS))?;
-    let price = if decimals > DECIMALS {
-        price / by
-    } else {
-        price.checked_mul(by)?
-    };
-    (price > 0).then_some(PriceData { price, timestamp })
+    let by = 10i128.checked_pow(decimals.abs_diff(DECIMALS));
+    let price = price.zip(by).and_then(|(price, by)| {
+        if decimals > DECIMALS {
+            Some(price / by)
+        } else {
+            price.checked_mul(by)
+        }
+    });
+    let price = price.filter(|p| *p > 0).ok_or(State::Missing)?;
+    Ok(PriceData { price, timestamp })
+}
+
+/// What an oracle answered. An error of its own, or something else than a price, is an answer too.
+fn said<T, E>(
+    asked: Result<Result<T, E>, Result<soroban_sdk::Error, InvokeError>>,
+) -> Result<T, State> {
+    match asked.map_err(|e| e.map_or_else(|e| e, InvokeError::from)) {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(_)) | Err(InvokeError::Contract(_)) => Err(State::Missing),
+        Err(InvokeError::Abort) => Err(State::Failed),
+    }
 }

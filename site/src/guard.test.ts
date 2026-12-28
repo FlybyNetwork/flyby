@@ -12,6 +12,7 @@ type State = Look["answers"][number]["state"];
 const counted = { tag: "Counted", values: undefined } as State;
 const apart = { tag: "Apart", values: undefined } as State;
 const ahead = { tag: "Ahead", values: undefined } as State;
+const failed = { tag: "Failed", values: undefined } as State;
 const missing = { tag: "Missing", values: undefined } as State;
 const stale = (since: number) => ({ tag: "Stale", values: [BigInt(since)] }) as State;
 const at = (hours: number, minutes: number) => new Date(2026, 11, 28, hours, minutes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -38,7 +39,7 @@ test("too few have a fresh price: says which is too old since when, and which is
   assert.equal(price, undefined);
   assert.equal(note, "No price now. Only 1 of 4 oracles have a fresh one, and it takes 3. A contract that asks is told so, and gets no price.");
   assert.deepEqual(rows.map((r) => r.note), ["Left out. Its clock is ahead", `Left out. Too old since ${at(9, 15)}`, "Left out. It gave no price", "Fresh"]);
-  assert.deepEqual([rows[2]!.price, rows[2]!.seconds], [undefined, undefined]);
+  assert.deepEqual([rows[2]!.price, rows[2]!.seconds, rows[0]!.seconds], [undefined, undefined, undefined]);
 });
 
 test("one that is too far off: says how far", () => {
@@ -49,6 +50,13 @@ test("one that is too far off: says how far", () => {
 
 test("one just over the limit does not read as one within it", () => {
   assert.equal(read(look(50_000, [51_001, apart], [50_000, counted], [50_000, counted], [50_000, counted])).rows[0]!.note, "Left out. 2.01% above the price");
+});
+
+test("a call that failed stops the guard, unless it was ours", () => {
+  const { price, note, rows } = read(look(undefined, [100, counted], [100, counted], [100, counted], [0, failed]));
+  assert.equal(note, "No price now. The call to Chainlink failed, and the guard has to reach all three independent oracles. A contract that asks is told so, and gets no price.");
+  assert.deepEqual([price, rows[3]!.price, rows[3]!.note], [undefined, undefined, "Left out. The call to it failed"]);
+  assert.equal(read(look(100, [0, failed], [100, counted], [100, counted], [100, counted])).note, "3 of 4 oracles are within 2% of the price.");
 });
 
 test("no three agree", () => {
@@ -64,5 +72,5 @@ test("an asset the guard does not have", () => {
 
 test("ages", () => {
   const said = (seconds: number) => when(START / 1000 - seconds);
-  assert.deepEqual([0, 1, 99, 100, 5999, 7200, -5, -61, -300].map(said), ["0 seconds ago", "1 second ago", "99 seconds ago", "2 minutes ago", "100 minutes ago", "2 hours ago", "0 seconds ago", "61 seconds ahead", "5 minutes ahead"]);
+  assert.deepEqual([0, 1, 99, 100, 5999, 7200, -5, -61, -300].map(said), ["0 seconds ago", "1 second ago", "99 seconds ago", "2 minutes ago", "100 minutes ago", "2 hours ago", "0 seconds ago", "0 seconds ago", "0 seconds ago"]);
 });

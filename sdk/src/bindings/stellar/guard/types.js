@@ -13,5 +13,9 @@ export const Error = {
     /**
      * The guard has BTC and XLM.
      */
-    3: { message: "Unknown" }
+    3: { message: "Unknown" },
+    /**
+     * The call to one of the other oracles failed.
+     */
+    4: { message: "Failed" }
 };

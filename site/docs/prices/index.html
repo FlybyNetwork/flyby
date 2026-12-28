@@ -61,7 +61,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <p>Don't read it from an action or <code>flyby_undelegate</code>, as Stellar would refuse the call. <a href="/docs/commits/#good-to-know">Send the price along in the data</a> instead.</p>
 <p id="oracle" hidden></p>
 <ul>
-<li>Check the time, as here. The last price stays when the session stops.</li>
+<li>Compare its <code>timestamp</code> with the ledger's time. The last price stays when the session stops.</li>
 <li>These prices are the operator's word. Don't rely on them alone for anything of value.</li>
 <li>They're committed when either has moved 0.1%, or after 45 seconds.</li>
 <li>A <code>timestamp</code> is the start of the price's minute. <code>last_save</code> has the exact second.</li>
@@ -98,9 +98,10 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <li>Ours has no part in the price. It can only be the third oracle that agrees, when one of the others is missing or off.</li>
 <li>It takes three with a fresh price within 2% of the answer. Otherwise there's no price.</li>
 <li>A price is fresh for 3 minutes if it's ours, 15 if it's Reflector's, and 25 hours for the other two. Those write once a day, or when the price moves 0.5%.</li>
-<li>Without a price <code>median</code> gives an error: <code>TooFew</code> have a fresh one, they're too far <code>Apart</code>, or the asset is <code>Unknown</code>. Pass that on, and let people take out money without a price.</li>
+<li>Without a price <code>median</code> gives an error: <code>TooFew</code> have a fresh one, they're too far <code>Apart</code>, the asset is <code>Unknown</code>, or the call to an independent oracle <code>Failed</code>. Pass that on, and let people take out money without a price.</li>
 <li><code>look</code> gives each oracle's price, its time and whether it agrees, or why it was left out. <a href="/prices/#guard">See it live</a></li>
 <li>Nobody can change its oracles or its code. If one of them moves, we deploy a new guard at a new address.</li>
+<li>If the call to an independent oracle fails, there's no price, however many agree. A caller can cause that, by nesting its calls too deep, and mustn't get to choose whose prices count. If an oracle breaks for good, the guard stops until we deploy a new one.</li>
 <li>An oracle whose code uses up the call's whole budget makes the call fail. Ours could be changed to do that.</li>
 <li>A local network has one source, ours, and no guard. The example runs there, with our price in every place.</li>
 </ul>

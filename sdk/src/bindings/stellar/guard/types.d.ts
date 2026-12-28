@@ -49,6 +49,12 @@ export declare const Error: {
     3: {
         message: string;
     };
+    /**
+     * The call to one of the other oracles failed.
+     */
+    4: {
+        message: string;
+    };
 };
 /**
  * What became of a source's price.
@@ -58,10 +64,17 @@ export type State = {
     values: void;
 } | 
 /**
- * It did not answer, or has no price above zero.
+ * It says that it has no price, or gives none above zero.
  */
 {
     tag: "Missing";
+    values: void;
+} | 
+/**
+ * The call to it failed.
+ */
+{
+    tag: "Failed";
     values: void;
 } | 
 /**
@@ -90,7 +103,7 @@ export type State = {
  */
 export interface Answer {
     /**
-     * All zero if it is missing.
+     * All zero if it is missing or failed.
      */
     last: PriceData;
     source: Source;
