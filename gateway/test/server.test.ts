@@ -740,13 +740,14 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
 });
 
 test("a stream tells twice a second that the session goes on, and no more once it makes no blocks", async (t) => {
-  let [height, stands, hangs] = [5n, false, false];
+  let [height, stands, hangs, refusals] = [5n, false, false, 3];
   const made = new Map<bigint, number>();
   const makes = () => void made.set(++height, performance.now());
   const client = {
     getChainTip: async () => ({ blockHeight: height }),
     getEvents: async () => {
       await sleep(2);
+      if (refusals-- > 0) throw new Error("It has only just begun");
       if (hangs) {
         hangs = false;
         makes();
@@ -772,6 +773,7 @@ test("a stream tells twice a second that the session goes on, and no more once i
     await sleep(50);
   }
   assert.match(text, /^: ready \d+\n\n/);
+  assert.doesNotMatch(text, /Infinity|NaN/, "nothing was read yet, so nobody knew how old the block was");
   const most = Math.floor((performance.now() - opened) / 500) + 1;
   assert(beats() <= most, `more than ${most}: ${text}`);
   hangs = true;

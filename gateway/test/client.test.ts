@@ -219,7 +219,8 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
   const flyby = await openFlyby(url);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let now = 0, tries: number[] = [];
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (at: string) => {
+    if (!String(at).includes("/events")) throw new TypeError("Failed to fetch");
     tries.push(now);
     // Neither takes it for another beginning.
     if (now === 13) throw new TypeError("Failed to fetch");
@@ -600,11 +601,16 @@ test("a page with a quiet stream takes no trip to ask for the newest block eithe
     };
     return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]!() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
   });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(globalThis, { document: page });
+  t.after(() => void Reflect.deleteProperty(globalThis, "document"));
   const flyby = await openFlyby(url);
-  const now = Date.now.bind(Date);
-  t.mock.method(Date, "now", () => now() + rested);
+  const [now, runs] = [Date.now.bind(Date), performance.now.bind(performance)];
+  let setBack = 0;
+  t.mock.method(Date, "now", () => now() + rested - setBack);
+  t.mock.method(performance, "now", () => runs() + rested);
   let hears = () => {};
-  const opened = Date.now();
+  const opened = performance.now();
   const ready = new Promise<void>((done) => (hears = done));
   t.after(flyby.follow({ contracts: [contract], take() {}, heard: () => hears() }));
   await ready;
@@ -614,7 +620,7 @@ test("a page with a quiet stream takes no trip to ask for the newest block eithe
     rested += 11_000;
     tip += 1100;
     const heard = new Promise<void>((done) => (hears = done));
-    line.write(`${says(tip, Date.now() - opened)}\n\n`);
+    line.write(`${says(tip, Math.floor(performance.now() - opened))}\n\n`);
     await heard;
     asked = [];
     await run(wallet, push);
@@ -628,6 +634,12 @@ test("a page with a quiet stream takes no trip to ask for the newest block eithe
   assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000}`), true, "five seconds late");
   assert.equal(await asks((block) => `: at ${block - 500}`), true, "a gateway that doesn't say when");
   assert.equal(await asks((block) => event.replace('"block":7', `"block":${block - 500}`).trim()), true, "an event doesn't say either");
+  setBack = 5000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false, "a clock that was set back since the stream began");
+  setBack = 10_000;
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000}`), true, "and a line held up for as long");
+  assert.equal(await asks((block, after) => `: at ${block} ${after + 700}`), false, "a gateway's clock that runs faster");
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000 + 700}`), true, "and a line held up");
   slow = 5000;
   assert.equal(await asks((block, after) => `: at ${block} ${after}`), false);
   slow = 0;
@@ -636,6 +648,21 @@ test("a page with a quiet stream takes no trip to ask for the newest block eithe
   await run(wallet, push);
   assert(asked.includes("getChainTip"), "the receipt was held up");
   assert(expiry >= tip + 250, `${expiry} at block ${tip}`);
+  const comesBack = async () => {
+    for (page.hidden of [true, false]) page.dispatchEvent(new Event("visibilitychange"));
+    await sleep(100);
+  };
+  asked = [];
+  await comesBack();
+  assert.deepEqual(asked, [], "gone for a moment");
+  rested += 60_000;
+  tip += 6000;
+  await comesBack();
+  assert.deepEqual(asked, ["getChainTip"], "a minute later it asks before there is a tap");
+  asked = [];
+  await run(wallet, push);
+  assert(!asked.includes("getChainTip"), asked.join());
+  assert(expiry >= tip + 250 && expiry < tip + 400, `${expiry} at block ${tip}`);
 });
 
 test("a session that took long to open has its newest block asked for before the first call", async (t) => {

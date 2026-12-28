@@ -220,7 +220,8 @@ export async function startServer(options: ServerOptions) {
    * tell a line that was held up. */
   function goesOn(block: bigint, age: number) {
     const at = performance.now();
-    if (block <= beaten.block || at < beaten.at + BEAT_MS) return;
+    // Until a read has worked, nobody knows the age.
+    if (!Number.isFinite(age) || block <= beaten.block || at < beaten.at + BEAT_MS) return;
     beaten = { at, block };
     for (const stream of streams) if (stream.since !== undefined) write(stream.response, `: at ${block} ${Math.floor(at - age - stream.opened)}\n\n`);
   }
