@@ -16,6 +16,8 @@ class WalletError extends Error {}
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => false } });
+// It would ask for names for as long as the test runs.
+modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
 modules.module("../../passkey.ts", { namedExports: {
   createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {},
 } });
