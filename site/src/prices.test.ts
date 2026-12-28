@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { afterEach, mock, test } from "node:test";
 import { setImmediate as settled } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
@@ -15,16 +16,22 @@ class Part {
   setAttribute(name: string, value: string) { this.made[name] = value; }
   removeAttribute(name: string) { delete this.made[name]; }
   append(...children: Part[]) { this.children.push(...children); }
-  click() { this.onclick!({ isTrusted: false }); }
+  /** By a script, or by a visitor. */
+  click(isTrusted = false) { this.onclick!({ isTrusted }); }
 }
+/** What the page wrote to its address. */
+let written: string[] = [];
+const atHome = async () => Response.json({ home: "HOME" });
+let found: () => Promise<Response> = atHome;
 let parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const text = (id: string) => part(id).textContent;
 Object.assign(globalThis, {
-  document: { hidden: false, getElementById: part, createElement: () => new Part() },
+  document: { hidden: false, getElementById: part, createElement: () => new Part(), addEventListener() {} },
+  matchMedia: () => ({}),
   location: { search: "", hash: "" },
-  history: { replaceState() {} },
-  fetch: async () => Response.json({ home: "HOME" }),
+  history: { replaceState: (_state: unknown, _title: string, url: string) => void written.push(url) },
+  fetch: () => found(),
 });
 
 const START = 1_800_000_000_000;
@@ -40,7 +47,7 @@ async function pass(ms: number) {
 
 let isDown = false;
 let follows: { address: string; connected: () => Promise<void> }[] = [];
-const status = { network: {}, feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ name, engine: name })) };
+const status = { network: { passphrase: "Test" }, feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ name, engine: name })) };
 const follow = ({ contracts: [address], connected }: { contracts: string[]; connected: () => Promise<void> }) => {
   follows.push({ address: address!, connected });
   void connected();
@@ -71,7 +78,11 @@ mock.module("@flyby/sdk/bindings/stellar/oracle/index.js", { namedExports: { Cli
 const beside = (name: string, namedExports: object) => mock.module(new URL(name, import.meta.url).href, { namedExports });
 beside("./entries.ts", { ownContracts: async () => ({}), short: (name: string) => name });
 beside("./guard-table.ts", { EXPLORER: "", tell: (last: unknown) => void (told = last), askGuard: async (base: string, quote: string) => void guarded.push(`${base}/${quote}`) });
-beside("./pulse.ts", { GATEWAY: "", isTestnet: () => true, soon: (answer: Promise<unknown>) => answer });
+// The page's own limit on an answer counts here. Only Vite fills in `import.meta.env`.
+registerHooks({ load(url, context, next) {
+  const file = next(url, context);
+  return url.endsWith("/src/pulse.ts") ? { ...file, source: Buffer.from(file.source as Uint8Array).toString().replace("import.meta.env", "({})") } : file;
+} });
 
 let opened = 0;
 /** Opens the page at an address. It is ready once the session answers. */
@@ -90,7 +101,9 @@ afterEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: START });
   [parts, follows, reads, guarded] = [new Map(), [], [], []];
-  [isDown, isRefused, saved] = [false, () => false, async () => ({ result: save })];
+  [isDown, isRefused, saved, found, written] = [false, () => false, async () => ({ result: save }), atHome, []];
+  Object.assign(document, { hidden: false });
+  location.hash = "";
 });
 
 test("the guard is asked for the linked feed at once, also while the session is down", async () => {
@@ -205,4 +218,53 @@ test("an error of the oracle's is not told as Stellar's silence", async () => {
   saved = async () => ({ get result() { throw new Error("Contract, #1"); } });
   await pass(20_000);
   assert.match(text("slow-note"), /^The oracle's call failed\. Price from \d+ seconds ago$/);
+});
+
+test("a visitor's choice of feed goes into the address, and the page's own does not", async () => {
+  location.hash = "#guard";
+  await open();
+  assert.deepEqual([picked(), written], ["BTC/USD", []]);
+  part("feeds").children[1]!.click(true);
+  assert.deepEqual([picked(), written], ["XLM/USD", ["?feed=XLM/USD#guard"]]);
+});
+
+test("a read of Stellar that is never answered ends after ten seconds, and the next one counts", async () => {
+  await open();
+  await pass(1000);
+  let asks = 0;
+  saved = () => (asks++, new Promise(() => {}));
+  await pass(11_000);
+  assert.equal(asks, 1);
+  await pass(5000);
+  assert.equal(asks, 2);
+  saved = async () => ({ result: { ...save, price: 12_500_000n } });
+  await pass(13_000);
+  assert.equal(text("slow"), "$0.12500");
+  assert.match(text("slow-note"), /^From /);
+});
+
+test("a request for the oracle's address that is never answered ends too", async () => {
+  found = () => new Promise(() => {});
+  await open();
+  await pass(9000);
+  assert.equal(text("slow"), "–");
+  found = atHome;
+  await pass(1500);
+  assert.equal(text("slow-note"), "The oracle's address didn't load. Trying again");
+  await pass(3000);
+  assert.equal(text("slow"), "$0.12000");
+});
+
+test("time in the background is not Stellar's silence", async () => {
+  await open();
+  await pass(1000);
+  // The last call before the tab goes away fails, and the first one after takes its time.
+  saved = async () => { throw new Error("Nobody answers"); };
+  await pass(3000);
+  Object.assign(document, { hidden: true });
+  await pass(60_000);
+  saved = () => new Promise(() => {});
+  Object.assign(document, { hidden: false });
+  await pass(5000);
+  assert.match(text("slow-note"), /^From \d+ seconds ago$/);
 });

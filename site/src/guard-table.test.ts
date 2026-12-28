@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { mock, test } from "node:test";
 import { setImmediate as settled } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
@@ -18,10 +19,12 @@ class Part {
 const page = new Part();
 const part = (id: string) => page.querySelector(id);
 let isShownAgain = () => {};
+let found = async () => Response.json({ guard: "GUARD", worth: "TX" });
 Object.assign(globalThis, {
   document: { hidden: false, getElementById: part, createElement: () => new Part(), addEventListener: (_: string, heard: () => void) => (isShownAgain = heard) },
+  matchMedia: () => ({}),
   setInterval() {},
-  fetch: async () => Response.json({ guard: "GUARD", worth: "TX" }),
+  fetch: () => found(),
 });
 /** Half a minute into a minute. */
 const NOW = 1_800_000_030;
@@ -36,7 +39,11 @@ class Guard {
 }
 mock.module("@flyby/sdk", { namedExports: { ...sdk } });
 mock.module("@flyby/sdk/bindings/stellar/guard/index.js", { namedExports: { Client: Guard } });
-mock.module(new URL("./pulse.ts", import.meta.url).href, { namedExports: { soon: (answer: Promise<unknown>) => answer } });
+// The page's own limit on an answer counts here. Only Vite fills in `import.meta.env`.
+registerHooks({ load(url, context, next) {
+  const file = next(url, context);
+  return url.endsWith("/src/pulse.ts") ? { ...file, source: Buffer.from(file.source as Uint8Array).toString().replace("import.meta.env", "({})") } : file;
+} });
 const PRICE = 6512345678904n;
 const { askGuard, tell } = await import("./guard-table.ts");
 
@@ -100,4 +107,24 @@ test("ours has the second of the same price on Stellar, whatever its digits", as
   (await again()).answer(() => ({ median: last, answers: [ours] }));
   await settled();
   assert.equal(from(), "2 seconds ago");
+});
+
+test("a call that is never answered ends after ten seconds, and the next one is shown", async () => {
+  await again();
+  mock.timers.tick(9900);
+  await settled();
+  assert.doesNotMatch(shown(), /isn't answering/);
+  mock.timers.tick(100);
+  await settled();
+  assert.match(shown(), /^Stellar isn't answering/);
+  // Nor is the guard's address answered, and the known one goes on.
+  found = () => new Promise(() => {});
+  isShownAgain();
+  await settled();
+  assert.equal(asks.length, 0);
+  mock.timers.tick(10_000);
+  await settled();
+  asks.pop()!.answer(says(50_000));
+  await settled();
+  assert.equal(shown(), "BTC price $50,000.00");
 });
