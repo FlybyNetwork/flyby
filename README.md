@@ -84,8 +84,7 @@ To build contracts you also need:
 
 ## Who it's for
 
-Teams with a contract on Stellar, or a plan for one, whose users can't wait for a ledger between two actions. Nobody outside has built on
-Flyby yet.
+Teams with a contract on Stellar, or a plan for one, whose users can't wait for a ledger between two actions.
 
 | You make | Start from | What it gives you | Don't use it if |
 |---|---|---|---|
@@ -111,7 +110,7 @@ Flyby yet.
 | Part | Real | Stand-in |
 |---|---|---|
 | Stellar | The hub, every app's contract and every transaction, on testnet | Nothing is on mainnet |
-| Money | Test XLM moves through Stellar's own token contract | XLM from testnet's faucet, and test dollars that we issue. Neither is worth anything |
+| Money | Test XLM moves through Stellar's own token contract | XLM from testnet's faucet, and test dollars that we issue |
 | The session | Thruput's engine runs every contract call | One node and one operator, us. No other validators, and no council on the public session |
 | Prices | Bitcoin's from Binance, XLM's from five exchanges, checked against two other sources | |
 | Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
