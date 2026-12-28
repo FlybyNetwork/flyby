@@ -676,6 +676,16 @@ describe("the winners", () => {
       expect(best.stopped).toBe(1);
     }
   });
+  it("are not asked for again by pressing Play", async () => {
+    Object.assign(best, { watched: [], stopped: 0 });
+    const d = drawn("?door", up);
+    d.door.hold();
+    d.door.ready();
+    await vi.waitFor(() => expect(best.watched).toEqual([""]));
+    d.press();
+    await settle();
+    expect([best.watched, best.stopped]).toEqual([[""], 1]);
+  });
   it("are read at once on a phone, which loads no game", async () => {
     pointer.fine = false;
     best.watched = [];

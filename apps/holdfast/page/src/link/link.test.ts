@@ -185,6 +185,7 @@ async function rig() {
     round: { number: 1, starts: 0, ends: 1e9 },
     fighters,
     here: () => [...fighters.values()],
+    isKept: async () => true,
     placed: (f, then) => (f.trail.filter((m) => m.time <= then).at(-1) ?? f.trail[0]!).at,
     tell: (t) => {
       told = t;
@@ -871,11 +872,22 @@ it("a win is told with the way to the winners on Stellar, and one's own is noted
   wins.own = [];
   said.length = 0;
   told().round(fighters.get(1)!.name);
-  expect([said[0]![1], wins.own]).toEqual([{ href: "https://explorer.example/C", text: "See it on Stellar" }, []]);
+  await vi.waitFor(() => expect(said).toHaveLength(1));
+  expect([said[0], wins.own]).toEqual([[expect.stringContaining("The win goes to Stellar."), { href: "https://explorer.example/C", text: "See it on Stellar" }], []]);
   told().round(fighters.get(0)!.name);
   expect(wins.own).toEqual([fighters.get(0)!.name]);
+  await vi.waitFor(() => expect(said).toHaveLength(2));
   told().round(undefined);
-  expect([said.length, wins.own.length]).toEqual([2, 1]);
+  // The table is full, and the winner has no more wins than its last.
+  field.isKept = async () => false;
+  told().round(fighters.get(1)!.name);
+  await vi.waitFor(() => expect(said).toHaveLength(3));
+  expect(said[2]).toEqual([expect.stringContaining("wins the round. Stellar keeps the 20 players with the most wins."), undefined]);
+  field.isKept = () => Promise.reject(new Error("Failed to fetch"));
+  told().round(fighters.get(1)!.name);
+  await vi.waitFor(() => expect(said).toHaveLength(4));
+  expect(said[3]).toEqual([expect.stringMatching(/wins the round\.$/), undefined]);
+  expect(wins.own).toHaveLength(1);
   link.close();
 });
 

@@ -1,5 +1,5 @@
 // The best players of a region on the front door, as its contract on Stellar has them.
-import { openFlyby, openRpc } from "@flyby/sdk";
+import { openFlyby, readOptions } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { nameTag } from "../../../../names.ts";
@@ -30,10 +30,7 @@ async function read(arena: Arena) {
   const { network } = (await openFlyby(arena.gateway, { background: true, expect: game })).status;
   const table = new Standings({
     contractId: game.home,
-    networkPassphrase: network.passphrase,
-    rpcUrl: network.rpcUrl,
-    server: openRpc(network),
-    allowHttp: network.rpcUrl.startsWith("http:"),
+    ...readOptions(network),
   });
   const link = network.passphrase.startsWith("Test") ? pageOf(game.home) : undefined;
   const best = (await table.standings()).result.unwrap().slice(0, MOST);

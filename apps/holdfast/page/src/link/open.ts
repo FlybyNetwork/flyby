@@ -32,8 +32,9 @@ const KEPT_OUT: Record<string, string> = {
 
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
-  /** For a win in a round that ended while the line was down, of which no news comes. */
-  const look = () => void player.hasWon().then((has) => has && wonRound(player.name), () => {});
+  /** For a win in a round that ended while the line was down, of which no news comes. One that a full table leaves out stays unknown,
+   *  as the contract tells of no others. */
+  const look = () => void player.isKept().then((has) => has && wonRound(player.name), () => {});
   signing();
   playing();
   const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
@@ -61,6 +62,7 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   const field = {
     region,
     winners: home && pageOf(home),
+    isKept: (name: string) => player.isKept(name),
     now: () => match.now(),
     quiet: () => match.quiet(),
     get round() {

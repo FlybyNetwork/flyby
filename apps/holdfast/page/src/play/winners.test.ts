@@ -6,7 +6,7 @@ const key = (n: number) => new Uint8Array(32).fill(n);
 const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
 vi.mock("@flyby/sdk", () => ({
   openFlyby: async () => ({ status: { network: { passphrase: stellar.passphrase, rpcUrl: "https://rpc.example" } } }),
-  openRpc: () => ({}),
+  readOptions: () => ({}),
 }));
 vi.mock("@flyby/sdk/bindings/stellar/standings/index.js", () => ({
   Client: class {

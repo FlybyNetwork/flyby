@@ -284,6 +284,7 @@ export function frontDoor(
   const one: Arena | undefined =
     arenas.length > 1 ? undefined : (arenas[0] ?? { name: "", site: "", gateway: import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787" });
   const show = () => {
+    if (left) return;
     view?.watch(regions ? (regions.people() ? regions.region() : undefined) : one);
     winners?.watch(regions ? regions.region() : one);
   };

@@ -4,7 +4,11 @@ const KEY = "holdfast-first-win",
 
 /** `player` won, with an account or without. */
 export function wonRound(player: string) {
-  if (localStorage.getItem(KEY) !== ASKED) localStorage.setItem(KEY, player);
+  try {
+    if (localStorage.getItem(KEY) !== ASKED) localStorage.setItem(KEY, player);
+  } catch (e) {
+    console.warn("The win is not noted here:", e);
+  }
 }
 
 /** True once for a player without an account who won. */
