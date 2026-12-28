@@ -22,15 +22,16 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
 }
 
 /** The rows on the page, from top to bottom. */
-export const rowsOf = ({ played, ups, downs, held, owed }: Market) => [
-  `${played.toLocaleString("en")}, ${ups.toLocaleString("en")} up and ${downs.toLocaleString("en")} down`,
+export const rowsOf = ({ bets, won, lost, held, owed }: Market) => [
+  `${bets.toLocaleString("en")}, ${won.toLocaleString("en")} won and ${lost.toLocaleString("en")} lost`,
   `${xlm(held)} / ${xlm(owed)} XLM`,
 ];
 
-/** The rounds that Stellar keeps, newest first, with both prices of each. */
-export function roundsOf({ rounds }: Market, named: (round: bigint) => string) {
+/** The bets that Stellar keeps, newest first, with both prices of each. */
+export function betsOf({ latest }: Market) {
   const dollars = (price: bigint) => (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  return rounds.map(({ number, start, end, outcome }) => `${named(number)}: ${["up", "down", "returned"][outcome]}${start && end ? `, ${dollars(start)} to ${dollars(end)}` : ""}`);
+  return latest.map(({ ends, up, stake, start, end, paid }) =>
+    `${new Date(Number(ends)).toLocaleTimeString("en-GB")}: ${xlm(stake)} on ${up ? "up" : "down"}, ${dollars(start)}${end ? ` to ${dollars(end)}` : ""}, ${paid > stake ? "won" : paid ? "returned" : "lost"}`);
 }
 
 export function ago(ms: number) {

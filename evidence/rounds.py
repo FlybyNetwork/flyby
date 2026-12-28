@@ -1,9 +1,9 @@
-"""How many rounds of Up or down end at the price they started from, on Binance's Bitcoin prices of 91 days.
+"""How many bets in Up or down end at the price they started from, on Binance's Bitcoin prices of 91 days.
 
 python3 evidence/rounds.py FOLDER    needs numpy, and fetches the days that FOLDER doesn't have yet
 
-A second's price is halfway between its lowest and highest, as in the contract, with the last price of the second before among them. The
-session's feed takes the middle of the best bid and ask instead of trades, so its rounds can differ a little.
+A second's price is halfway between its lowest and highest, with the last price of the second before among them. The contract takes the
+price of a moment, and the session's feed the middle of the best bid and ask instead of trades, so its bets can differ a little.
 """
 
 import datetime

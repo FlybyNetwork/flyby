@@ -1,64 +1,59 @@
 # Up or down
 
-Will Bitcoin be higher or lower in 12 seconds? Bets in test XLM, and the side that is right wins from the other as much as it put up
-itself.
+Will Bitcoin be higher or lower in 10 seconds? A press starts a bet in test XLM at the price of that moment. Whoever is right gets the
+stake twice, from a bank that takes the other side in the same call.
 
 ## What the session adds
 
-- A bet is in within a moment, and our bot's answer on the other side mostly within a second, so
-  bets can stay open for 8 seconds of every 12.
-- The contract reads the price of any second from the session's feed, and a timer ends each round.
+- A bet is in within a moment, so it starts near the price that the player saw.
+- The contract reads the price from the session's feed at the start and at the end.
+- A timer ends each bet and pays it, mostly within a few hundredths of a second.
 
-Stellar alone is enough for longer rounds, from about half a minute on. A contract there could hold the stakes itself,
-and nobody would have to trust an operator with them. Whoever sends the price would still have to be trusted.
+On Stellar alone, a bet would start some seconds after the press. That's fine for longer bets. A contract there could hold the stakes
+itself, and nobody would have to trust an operator with them. Whoever sends the price would still have to be trusted.
 
-## Why 12 seconds
+## The same price
 
-| Seconds of a round | What happens |
-| --- | --- |
-| 0 to 8 | Bets on the next round are open. The last round's result shows after about 1.2 |
-| 7 to 8 | A bet still counts, but our bot may be too late to cover it, and the button says so |
-| 8 to 12 | Bets are closed, so nobody bets on a price they have seen: one can be up to 2.5 seconds old |
-
-With 10 seconds, somebody who has just seen a result would have under 4 seconds left for a bet that our bot surely covers.
-
-Shorter rounds also end where they started more often, and then every bet comes back. On Binance's prices from 25 September to 24
-December 2026 that was 11 rounds in 100 at 10 seconds, 10 at 12 and 5 at 30. On the quietest day it was 45 in 100 at 12 seconds.
+A bet that ends at the price it started at gives the stake back. On Binance's prices from 25 September to 24 December 2026 that was
+11 times in 100 for 10 seconds, and 47 in 100 on the quietest day ([how we counted](../../evidence/rounds.py)). Longer bets do it less: 5 in 100 at 30 seconds.
 
 ## Where things are
 
 | Folder | What it is |
 | --- | --- |
-| `contract/` | The market, on a session: bets, rounds, results, payouts |
-| `stellar/` | Its record on Stellar: counts, what the market holds and owes, and the last ten rounds with bets |
-| `house/` | Our bot, which bets on the smaller side until both are equal, up to 200 XLM a round, rarely twice that if an answer comes late |
+| `contract/` | The market, on a session: bets, the bank, results, payouts |
+| `stellar/` | Its record on Stellar: counts, what the market holds and has set aside, and the last ten bets |
+| `house/` | A program that fills the bank when it runs low |
 | `src/` | The page |
 
 The [guide](../../site/docs/templates/predict/index.html) explains the contract, and `npm run new -- mygame --from predict` copies the app.
 
 ## Limits
 
-- **The operator** brings the price, orders the calls, holds the money and runs the bot that bets against players. With real money that
-  would be a conflict of interest. Some rounds are decided by a few cents, so a small change to the price can change who wins.
-- **Stellar** keeps what the operator signs, and doesn't check it. No player or bet is in that record, and no other contract uses it yet.
+- **The operator** brings the price, orders the calls, holds the money and owns the bank that bets against players. With real money that
+  would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
+- **The end price** is the newest one when the timer comes. On the live session on 28 December 2026 that was 25 ms after the end in the
+  middle of 1,035 cases, over 41 ms in one of 100, and 51 ms at worst. Anyone can run a timer once it is due, so it reads the newest
+  price for 200 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and highest price
+  counts. If there was none for 5 seconds, the stake goes back.
+- **Whoever sees the price first** has an edge: an exchange's price is known there before the session's feed brings it. So bets are small,
+  and it's test money.
+- **The bank** puts at most a tenth of what is free on one bet, and a quarter of all it has on the open bets of one side. A bet over
+  that isn't taken. What was put into the bank stays there.
+- **Stellar** keeps what the operator signs, and doesn't check it. No player is in that record, and no other contract uses it yet.
 - **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
-- **Storage.** The result of a round with bets stays on the session for good and takes 0.00125 storage tokens, about 1.25 KB of the
-  engine's memory. With bets in every round that's 9 MB a day. `npm start` adds tokens every 20 minutes while there are fewer than 400. If
-  nothing does, the 210 of a new market last for about 23 days. Then new bets fail, but rounds still end and pay.
-- **Commits.** A round with bets is one commit, so up to five a minute. The operator pays for them, 0.00065 XLM for one on testnet on 27
-  December 2026, with a smaller record.
-- **Bets can't be changed.** Nobody can sell one or take it back, and betting on the other side only evens it out.
-- **When bets go back:** a round with only one side, without a price for 30 seconds or with an unchanged price gives them back. So does one
-  that nobody ends for almost a week, and one that isn't over when the market leaves the session.
+- **Bets can't be changed.** Nobody can sell one or take it back.
+- **Stellar hears of ended bets** every 10 seconds at most. If the market leaves the session, open bets still end and are paid there, but
+  Stellar doesn't hear of those.
 
 It's an unaudited prototype for test money.
 
 ## Run it
 
 ```sh
-npm start -- --apps site,predict       # a session on Stellar testnet, the site, the page and the bot
-npm test -w @flyby/predict             # the page and the bot
+npm start -- --apps site,predict       # a session on Stellar testnet, the site, the page and the bank
+npm test -w @flyby/predict             # the page and the bank
 cd engine && cargo test -p predict     # the session contract
 cd stellar && cargo test -p flyby-predict
 node --test gateway/test/predict.test.ts   # all of it, on a local Stellar
