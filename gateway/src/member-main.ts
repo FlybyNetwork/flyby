@@ -3,10 +3,15 @@
 //   [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790]
 
 import { parseArgs } from "node:util";
-import { NETWORKS } from "@flyby/sdk";
 import { endAfter } from "../../apps/ending.ts";
-import { installUntil } from "./install.ts";
-import { startMember } from "./member.ts";
+import { importFailed, installUntil } from "./install.ts";
+
+const [{ NETWORKS }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
+  const why = importFailed(e);
+  if (why === e) throw e;
+  console.error((why as Error).message);
+  process.exit(1);
+});
 
 const { values } = parseArgs({
   options: {
@@ -38,4 +43,7 @@ const member = await startMember({
   },
 });
 report({ kind: "ready", url: member.url, key: member.key });
-endAfter(member.stop, "its engine may still be running, and the next start ends that");
+endAfter(async () => {
+  await member.stop();
+  report({ kind: "stopped" });
+}, "its engine may still be running, and the next start ends that");

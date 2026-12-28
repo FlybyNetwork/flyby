@@ -5,7 +5,7 @@
 //   [--rpc https://…] [--dir data/witness] [--port 8770]
 
 import { parseArgs } from "node:util";
-import { installUntil } from "./install.ts";
+import { importFailed, installUntil } from "./install.ts";
 import { type Compared, ENDS, verdict, words } from "./verdict.ts";
 
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
@@ -45,7 +45,9 @@ try {
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   if (!session) throw new Error("Name the session with --session");
   // Here, so that without `npm install` it ends as it says above.
-  const [{ NETWORKS }, { witness }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./witness.ts"), import("./member.ts")]);
+  const [{ NETWORKS }, { witness }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./witness.ts"), import("./member.ts")]).catch((e) => {
+    throw importFailed(e);
+  });
   await witness({
     session: session.replace(/\/*$/, "/"),
     dir,
@@ -56,7 +58,6 @@ try {
     onCompared: (now) => (compared = now),
   }, stop.signal, (options) => startMember({ ...options, install: (signal) => installUntil(signal, say) }));
 } catch (e) {
-  if ((e as { code?: string }).code === "ERR_MODULE_NOT_FOUND") end("Its packages are missing. Run `npm ci` in the root folder first");
   end(/EADDRINUSE|^Port \d+ is taken/.test(words(e)) ? `${words(e)}. Name another one with --port, whose next one is free too` : e);
 }
 end();

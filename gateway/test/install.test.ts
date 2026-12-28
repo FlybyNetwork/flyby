@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { NETWORKS } from "@flyby/sdk";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { StrKey } from "@stellar/stellar-sdk";
 import { THRUPUT } from "../src/version.ts";
 import { registered } from "./registered.ts";
 
@@ -45,32 +46,79 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
   assert.equal(run(), "");
 });
 
-/** A cargo that never gets there, and gives the pid that it runs as. */
-function endlessCargo(dir: string, bin: string) {
-  const pid = join(dir, "pid");
-  writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\necho $$ > "${pid}"\nexec /bin/sleep 60\n`, { mode: 0o755 });
+/** A cargo that never gets there, with a compiler that only SIGKILL ends if it's `stubborn`. Gives the pids of both once they run. */
+function endlessCargo(dir: string, bin: string, stubborn = false) {
+  const file = join(dir, "pids");
+  writeFileSync(join(bin, "cargo"), `#!/bin/sh
+[ "$1" = --version ] && exit
+/bin/sh -c '${stubborn ? 'trap "" TERM; ' : ""}echo $$ >> "${file}"; while :; do /bin/sleep 0.1; done' &
+echo $$ >> "${file}"
+wait
+`, { mode: 0o755 });
   return async () => {
-    for (let i = 0; !existsSync(pid) || !readFileSync(pid, "utf8"); i++) {
+    let pids: number[] = [];
+    for (let i = 0; pids.length < 2; i++) {
       assert(i < 400, "it was never asked");
       await sleep(50);
+      if (existsSync(file)) pids = readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number);
     }
-    const is = Number(readFileSync(pid, "utf8"));
-    rmSync(pid);
-    return is;
+    rmSync(file);
+    return pids;
   };
 }
 
-test("an install isn't begun after a stop", async (t) => {
+/** The first of two that nobody has, for a program and its engine. Below those the system hands out, which other tests get. */
+async function freePorts(): Promise<number> {
+  const isFree = (port: number) => new Promise<boolean>((done) => {
+    const probe = createSocketServer().once("error", () => done(false)).listen(port, "127.0.0.1", () => probe.close(() => done(true)));
+  });
+  const port = randomInt(10_000, 30_000);
+  return await isFree(port) && await isFree(port + 1) ? port : freePorts();
+}
+
+async function areGone(pids: number[]) {
+  const isThere = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; pids.some(isThere); i++) {
+    assert(i < 40, "something of the install still runs");
+    await sleep(50);
+  }
+}
+
+test("an install that nobody waits for any more leaves nothing behind, and one that fails says so", async (t) => {
   const { dir, bin } = folder(t);
-  writeFileSync(join(bin, "cargo"), "#!/bin/sh\n", { mode: 0o755 });
-  writeFileSync(join(dir, "run.ts"), 'import { installUntil } from "./gateway/src/install.ts"; await installUntil(AbortSignal.abort(), console.log).catch((e) => console.log(e.name));');
-  assert.equal(spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin } }).stdout, "AbortError\n");
+  const asked = endlessCargo(dir, bin, true);
+  writeFileSync(join(dir, "run.ts"), `import { installUntil } from "./gateway/src/install.ts";
+const stop = new AbortController();
+process.on("SIGTERM", () => stop.abort()).on("SIGINT", () => process.exit(3));
+await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.log).then(() => console.log("installed"), (e) => console.log(e.message));`);
+  const run = (...args: string[]) => spawnSync(process.execPath, ["run.ts", ...args], { cwd: dir, encoding: "utf8", env: { PATH: bin } }).stdout.split("\n").slice(0, -1);
+  assert.deepEqual(run("stopped"), ["This operation was aborted"]);
+  // A stop, and an end that waits for nothing.
+  for (const [signal, code] of [["SIGTERM", 0], ["SIGINT", 3]] as const) {
+    const child = spawn(process.execPath, ["run.ts"], { cwd: dir, stdio: "ignore", env: { PATH: bin } });
+    const pids = await asked();
+    child.kill(signal);
+    assert.deepEqual(await once(child, "exit"), [code, null]);
+    await areGone(pids);
+  }
+  const begins = `Installing Thruput ${THRUPUT}. This takes a few minutes, once.`;
+  const stopped = `The install of Thruput ${THRUPUT} was stopped. The same command begins it again`;
+  for (const [how, end] of [["exit 101", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], ["kill -INT $$", stopped], ["kill -HUP $$", stopped], ["exit 0", "installed"]] as const) {
+    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || ${how}\n`, { mode: 0o755 });
+    assert.deepEqual(run(), [begins, end]);
+  }
 });
 
-test("a witness that is stopped during the install says so, and leaves nothing behind", async (t) => {
+test("a witness or a member that is stopped during the install says so, and leaves nothing behind", async (t) => {
   const { dir, bin } = folder(t);
   const root = join(import.meta.dirname, "../..");
-  cpSync(join(root, "gateway/src"), join(dir, "gateway/src"), { recursive: true });
+  for (const path of ["gateway/src", "apps/ending.ts"]) cpSync(join(root, path), join(dir, path), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
   const none = "11111111111111111111111111111111";
@@ -85,37 +133,31 @@ test("a witness that is stopped during the install says so, and leaves nothing b
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   };
   const [session, stellar] = await Promise.all([answers(() => status), answers(registered(hub))]);
-  mkdirSync(join(dir, "data"));
-  writeFileSync(join(dir, "data/session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
   const asked = endlessCargo(dir, bin);
-  for (const [signal, isAll] of [["SIGTERM", false], ["SIGINT", true]] as const) {
-    const child = spawn(process.execPath, ["gateway/src/witness-main.ts", "--session", session, "--to", "4000", "--dir", "data", "--port", "9776", "--rpc", stellar],
+  const witness = [["gateway/src/witness-main.ts", "--to", "4000"], 21, /Installing Thruput .*\n(.*\n)*.*COULDN'T CHECK: It was stopped before block 4,000 was done\. The same command goes on from here\n$/] as const;
+  const member = [["gateway/src/member-main.ts", "--network", "testnet"], 0, /"kind":"ready"(.*\n)*.*"kind":"installing".*\n.*"kind":"stopped"}\n$/] as const;
+  for (const [[args, ends, says], signal, isAll] of [witness, member].flatMap((one) => [[one, "SIGTERM", false], [one, "SIGINT", true], [one, "SIGHUP", true]] as const)) {
+    const child = spawn(process.execPath, [...args, "--session", session, "--dir", "data", "--port", String(await freePorts()), "--rpc", stellar],
       { cwd: dir, detached: true, stdio: ["ignore", "pipe", "ignore"], env: { PATH: `${bin}:/usr/bin:/bin`, FLYBY_ENGINE: "" } });
     t.after(() => child.kill("SIGKILL"));
     const said = text(child.stdout);
     const code = once(child, "exit").then(([code]) => code);
-    const cargo = await asked();
+    const pids = await asked();
     // A terminal tells all of them.
     process.kill(isAll ? -child.pid! : child.pid!, signal);
-    assert.equal(await Promise.race([code, sleep(10_000, "still running", { ref: false })]), 21);
-    assert.match(await said, /Installing Thruput .*\n(.*\n)*.*COULDN'T CHECK: It was stopped before block 4,000 was done\. The same command goes on from here\n$/);
-    const isThere = () => {
-      try {
-        return process.kill(cargo, 0);
-      } catch {
-        return false;
-      }
-    };
-    for (let i = 0; isThere(); i++) {
-      assert(i < 100, "cargo still runs");
-      await sleep(50);
-    }
+    assert.equal(await Promise.race([code, sleep(10_000, "still running", { ref: false })]), ends);
+    assert.match(await said, says);
+    await areGone(pids);
   }
 });
 
-test("a witness without the packages says what to do", (t) => {
-  const { dir } = folder(t, "witness-main.ts", "verdict.ts");
+test("without the packages a witness and a member say what to do", (t) => {
+  const { dir } = folder(t, "witness-main.ts", "verdict.ts", "member-main.ts");
+  mkdirSync(join(dir, "apps"));
+  cpSync(new URL("../../apps/ending.ts", import.meta.url), join(dir, "apps/ending.ts"));
   const { status, stdout } = spawnSync(process.execPath, ["gateway/src/witness-main.ts", "--session", "http://127.0.0.1:1"], { cwd: dir, encoding: "utf8" });
   assert.equal(status, 21);
   assert.match(stdout, /COULDN'T CHECK: Its packages are missing\. Run `npm ci`/);
+  const member = spawnSync(process.execPath, ["gateway/src/member-main.ts", "--session", "http://127.0.0.1:1"], { cwd: dir, encoding: "utf8" });
+  assert.deepEqual([member.status, member.stderr], [1, "Its packages are missing. Run `npm ci` in the root folder first\n"]);
 });

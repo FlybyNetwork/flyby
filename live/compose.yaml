@@ -66,7 +66,7 @@ services:
     image: caddy:2
     logging: { driver: local }
     restart: unless-stopped
-    ports: ["80:80", "443:443", "443:443/udp"]
+    ports: ["80:80", "443:443"]
     environment:
       <<: *names
       ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}

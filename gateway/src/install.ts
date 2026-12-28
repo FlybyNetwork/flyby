@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { delimiter, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -36,6 +37,35 @@ export async function installUntil(signal: AbortSignal, say: (text: string) => v
   const how = installing(say);
   if (!how) return;
   const [command, args, options] = how;
-  const [code] = await once(spawn(command, args, { ...options, signal }), "close");
-  if (code !== 0) throw new Error(`Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`);
+  // A group of its own: a Ctrl-C reaches only this program, which then ends cargo's compilers too.
+  const cargo = spawn(command, args, { ...options, detached: true });
+  const tell = (what: NodeJS.Signals | 0) => {
+    try {
+      return process.kill(-cargo.pid!, what);
+    } catch {
+      return false;
+    }
+  };
+  const atOnce = () => void tell("SIGKILL");
+  let ending: Promise<void> | undefined;
+  const end = () => void (ending = (async () => {
+    tell("SIGTERM");
+    for (let i = 0; i < 30 && tell(0); i++) await sleep(100);
+    atOnce();
+  })());
+  process.once("exit", atOnce);
+  signal.addEventListener("abort", end, { once: true });
+  try {
+    const [code, by] = await once(cargo, "close");
+    await ending;
+    signal.throwIfAborted();
+    if (by) throw new Error(`The install of Thruput ${THRUPUT} was stopped. The same command begins it again`);
+    if (code !== 0) throw new Error(`Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`);
+  } finally {
+    process.off("exit", atOnce);
+    signal.removeEventListener("abort", end);
+  }
 }
+
+/** What to say of an import that failed, as it does in a clone without its packages. */
+export const importFailed = (e: unknown) => (e as { code?: string }).code === "ERR_MODULE_NOT_FOUND" ? new Error("Its packages are missing. Run `npm ci` in the root folder first") : e;

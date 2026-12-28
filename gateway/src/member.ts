@@ -154,7 +154,7 @@ export async function startMember(options: MemberOptions) {
   let at: { block: number; time: number } | undefined;
   /** When a block was made, by the block itself, if our engine has run it. */
   let timeOf = async (_block: number): Promise<number | undefined> => undefined;
-  /** Its engine reads back its own blocks, which can take long. */
+  /** Its engine is installed or reads back its own blocks, which can take long. */
   let isStarting = false;
   const sessionFile = join(dir, "session.json");
   let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
@@ -215,6 +215,12 @@ export async function startMember(options: MemberOptions) {
   }
 
   async function follow() {
+    if (options.install) {
+      isStarting = true;
+      await clearPort(join(dir, "engine"), options.port + 1, signal);
+      await options.install(signal);
+      isStarting = false;
+    }
     const session = await firstLook();
     const hub = openHub(options.stellar, session.hub);
     if (!session.signer) {
@@ -364,10 +370,6 @@ export async function startMember(options: MemberOptions) {
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
       seen.forget();
-    }
-    if (options.install) {
-      await clearPort(own, options.port + 1);
-      await options.install(signal);
     }
     const start = async () => {
       mkdirSync(own, { recursive: true });
