@@ -48,6 +48,7 @@ const signIn = startSignIn({
   app: NAME,
   name: "Sealed bids",
   line: "What you win, sell or cash out goes to this account.",
+  arrival: async () => (await joined, me.arrival(part(".money"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => {
