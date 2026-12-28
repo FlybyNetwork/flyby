@@ -189,6 +189,30 @@ test("a late answer from the session just left names nobody in the one shown now
   }
 });
 
+test("a name that the session just left refuses late still goes to the one shown now", async () => {
+  signedIn({ ...who, name: "Ash" });
+  const { playAs, nameOf } = await open();
+  await pass();
+  const own = wallet();
+  let refuse: (() => void) | undefined;
+  const names: Record<string, string> = {};
+  answers = async (url, body) => {
+    if (!body) return Response.json({ names: url.host === "shown" ? names : {}, at: Date.now() });
+    if (url.host === "shown") return Response.json({ name: (names[accountOf(own)] = JSON.parse(body).name) });
+    await new Promise<void>((done) => (refuse = done));
+    return new Response("Too many", { status: 429 });
+  };
+  playAs({ url: "http://left" }, own);
+  mock.timers.tick(30);
+  while (!refuse) await wait(5);
+  playAs({ url: "http://shown" }, own);
+  refuse();
+  // The refusal is in before the next look.
+  await pass(0);
+  for (let i = 0; i < 3; i++) await pass(10_000);
+  assert.deepEqual([names, nameOf(accountOf(own))], [{ [accountOf(own)]: "Ash" }, "Ash"]);
+});
+
 test("a page that plays for a guest, or for another account, takes no name from whoever signed in elsewhere", async () => {
   const other = Keypair.random().publicKey();
   for (const played of [undefined, other]) {

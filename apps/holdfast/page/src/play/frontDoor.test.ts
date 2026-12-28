@@ -17,6 +17,7 @@ import {
 } from "./frontDoor.ts";
 import type { Arena, Look } from "../../../src/arenas.ts";
 import { DEFAULT_BINDS, SettingsStore } from "../core/settings.ts";
+import { playsFor } from "../../../../who.ts";
 import { wonRound } from "../link/firstWin.ts";
 
 // The settings page itself needs a real page: here it only notes the store it was opened on.
@@ -141,6 +142,7 @@ function drawn(
     getElementById: () => null,
   });
   const at = {
+    hostname: "localhost",
     search,
     reloads: 0,
     reload() {
@@ -651,13 +653,24 @@ describe("who plays", () => {
     wonRound("guest");
     expect(isOffered(await at(signIn(), kept))).toBe(false);
   });
-  it("is offered none with an account, nor after logging out for what the account won", async () => {
-    const kept = {};
+  it("is offered none with an account, nor for what the account won, and still what they won before as a guest", async () => {
+    const address = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
+      kept: Record<string, string> = {};
+    const play = (account?: string) => {
+      if (account) kept["flyby-signed-in"] = JSON.stringify({ address: account, how: "wallet", id: "xbull" });
+      else delete kept["flyby-signed-in"];
+      playsFor(account);
+    };
     await at(signIn({}), kept);
+    play(address);
     wonRound("the account's");
     expect(isOffered(await at(signIn({}), kept))).toBe(false);
+    play();
     expect(isOffered(await at(signIn(), kept))).toBe(false);
     wonRound("guest");
+    play(address);
+    wonRound("the account's");
+    play();
     expect(isOffered(await at(signIn(), kept))).toBe(true);
   });
 });

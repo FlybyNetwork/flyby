@@ -369,6 +369,16 @@ test("nothing that another tab does changes a page that is busy, until it loads 
   assert.deepEqual([next.signIn.who?.address, next.keys], [address, "theirs"]);
 });
 
+test("a busy page has its keys outlast it, where all was cleared and another tab has made others since", async () => {
+  const { keys } = await open(undefined, undefined, { isBusy: () => true });
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  await look("focus");
+  assert.deepEqual(stored(), {}, "none are put aside while nobody has others");
+  localStorage.setItem("app-test-keys", "of another tab");
+  for (let i = 0; i < 2; i++) await look();
+  assert.deepEqual([page.reloads, stored()], [0, { "app-test-keys": "of another tab", "app-older-guest-0": keys }]);
+});
+
 test("a guest whose account is another's game here hears after the page started over what waits for them, and once", async () => {
   localStorage.setItem(`app-keys-${address}`, "theirs");
   const stays = () => "A pot of 30";

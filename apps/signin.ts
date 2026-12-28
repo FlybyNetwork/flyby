@@ -621,7 +621,9 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in, or whose the keys are. */
   function look() {
     const now = whoIs();
-    if (answerOf(() => options.isBusy?.()) || (who && !isKept)) return;
+    // Where all was cleared and another tab has made keys since, those of a busy page would end with it.
+    if (answerOf(() => options.isBusy?.())) return void answerOf(() => isOutdated(app) && saveKeys(app));
+    if (who && !isKept) return;
     // Somebody may have come and gone while this tab slept.
     if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
     if (who || !now) return startOver();

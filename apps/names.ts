@@ -165,7 +165,10 @@ async function agree() {
   if (who.name === undefined && here && here !== usual) return void signedIn({ ...who, name: here });
   const name = who.name || usual;
   if (name === here || name === refused) return;
+  const { url } = mine!;
   const { code } = await send(name);
+  // Another region is shown by now, and has yet to hear the name.
+  if (mine!.url !== url) return;
   if (code >= 400 && code < 500) refused = name;
   const now = whoPlays();
   // It was taken away.
@@ -186,7 +189,7 @@ async function send(name: string) {
   });
   const said = await answer.text();
   if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
-  known.set(account, JSON.parse(said).name);
+  if (mine!.url === url) known.set(account, JSON.parse(said).name);
   draw();
   return { code: 200 };
 }
