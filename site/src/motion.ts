@@ -2,6 +2,7 @@
 // is on its way.
 
 import { clamp, ease, HOT, INK } from "./passage.ts";
+import { still } from "./still.ts";
 
 interface Paper { c: CanvasRenderingContext2D; w: number; h: number; /** The session's height, and Stellar's. */ up: number; low: number; /** Where now is, from the left. */ head: number }
 export interface Mark { at: number; price: number }
@@ -246,7 +247,6 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
 
 /** The moment that says most, for who wants no motion. */
 const STILL: Record<string, number> = { tokens: 7.7, timers: 60.08, random: 5.4, actions: 7.6, out: 10.8 };
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((canvas, i) => {
   const c = canvas.getContext("2d")!;
   const box = { isSeen: false, isDone: false, paint: (_t: number) => {} };

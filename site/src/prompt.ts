@@ -1,4 +1,5 @@
 // The sentence for a coding agent: type what you want, or take one of the ideas it types by itself.
+import { still } from "./still.ts";
 
 const IDEAS = [
   "an order book for XLM and test dollars",
@@ -8,7 +9,6 @@ const IDEAS = [
   "a live poll with instant results",
   "a multiplayer snake game",
 ];
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const sentence = (what: string, origin = location.origin) =>

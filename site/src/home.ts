@@ -6,6 +6,7 @@ import { lately } from "../../engine/apps/lately.ts";
 import { line, SPAN } from "./motion.ts";
 import { Passage } from "./passage.ts";
 import { GATEWAY } from "./pulse.ts";
+import { still } from "./still.ts";
 
 // The way to the page that this one held before.
 if (location.hash === "#flight") location.replace("/fly/");
@@ -13,7 +14,6 @@ if (location.hash === "#flight") location.replace("/fly/");
 const box = document.querySelector<HTMLElement>(".passage")!;
 // The names stand closer in on a low screen, where the horizon is higher, so that both are in sight.
 const view = new Passage(box, () => Math.max(parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft), (innerWidth - 1040) / 2, innerWidth > 832 && innerHeight <= 800 ? innerWidth * 0.19 : 0));
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 let seen = true;
 new ResizeObserver(() => view.fit()).observe(box);
 new IntersectionObserver(([e]) => (seen = e!.isIntersecting)).observe(box);
@@ -22,6 +22,12 @@ requestAnimationFrame(function loop(now) {
   if (seen) view.draw(still.matches ? 128 : now / 1000 + 100);
   requestAnimationFrame(loop);
 });
+
+const pause = document.getElementById("pause")!;
+pause.onclick = () => {
+  still.isPaused = !still.isPaused;
+  pause.textContent = still.isPaused ? "Play" : "Pause";
+};
 
 const price = document.getElementById("price")!;
 
