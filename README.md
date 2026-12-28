@@ -108,6 +108,8 @@ To build contracts you also need:
 
   It says that the folder isn't in your `PATH`. You can ignore that, as the build adds it.
 
+  The files in `contracts/stellar` were built with version 30.0.1 and Rust 1.99.1. Others give other bytes.
+
 ## Who it's for
 
 Teams with a contract on Stellar, or a plan for one, whose users can't wait for a ledger between two actions.
@@ -149,7 +151,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 
 New in 2026:
 
-- **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
+- **Protocol 30.** All 17 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
   `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol. The clients use
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
 - **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8)
@@ -161,8 +163,9 @@ From before:
 
 - **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
   commit stands ([test](stellar/hub/src/test.rs#L312)).
-- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [An example](stellar/worth/src/lib.rs#L76) reads it and Reflector,
-  and refuses a price that's old or over 10% from the other. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
+- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186)
+  gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it,
+  and ours can be the third. [An example](stellar/worth/src/lib.rs#L61) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
 - **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 
@@ -194,7 +197,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
-| Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | `stellar/worth` reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
+| Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | An earlier `stellar/worth`, from before the price guard, reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
 |  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same player cashes it out, 15 seconds later |
@@ -320,8 +323,9 @@ The main limits are here, and more are on the [security page](https://flyby.netw
   and the auction's records can't leave.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
-  bets close and could refuse a winning one. In Coin flip it could let whoever joins a waiting player win, or not
-  answer when its own bot would lose. The player then gets their stake back.
+  bets close and could refuse a winning one. In Coin flip it could be the person you flip against and pick
+  a seed that wins, let whoever joins a waiting player win, or not answer when its own bot would lose. The player then gets their
+  stake back.
 - **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
@@ -351,7 +355,7 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 **Flyby is these four folders.** Read `stellar/hub/src/lib.rs`, `engine/port/src/lib.rs` and `gateway/src/bridge.ts` first.
 They're the core, about 1,700 lines.
 
-- `stellar/`: the hub, `hub/src/lib.rs`, with the SDK for contracts on Stellar and an example that reads prices.
+- `stellar/`: the hub, `hub/src/lib.rs`, with the SDK for contracts on Stellar, the price guard and an example that asks it.
 - `engine/`: the session's side. The port, `port/src/lib.rs`, with tokens, timers, random values and the SDK for contracts there.
 - `gateway/`: the program between the two. Commits go through `src/bridge.ts`, and a council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.

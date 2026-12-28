@@ -147,8 +147,9 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
 
 #verdict { color: var(--ink); }
 [data-state="right"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--mine); }
+[data-state="part"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--flying); }
 [data-state="wrong"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--bad); }
-#proof:not([data-state="right"], [data-state="wrong"]) #shown { visibility: hidden; }
+#proof:not([data-state="right"], [data-state="part"], [data-state="wrong"]) #shown { visibility: hidden; }
 #value { display: grid; grid-template-columns: repeat(17, 1.125rem); margin-bottom: 1.4rem; }
 #value .hex { grid-column: span 2; width: 2.25rem; margin-bottom: -0.65rem; color: var(--soft); }
 #value .hex:nth-child(16n + 9) { grid-column: 2 / span 2; }

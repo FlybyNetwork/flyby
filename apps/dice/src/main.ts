@@ -2,6 +2,7 @@ import { FaucetEmpty, needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
+import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
@@ -268,7 +269,7 @@ function topUp(e: unknown) {
 const PROOF = "dice-last-roll";
 function remember() {
   const roll = game.asked;
-  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: [...roll.key] }));
+  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: roll.key && [...roll.key], count: roll.count === undefined ? undefined : String(roll.count) }));
   else sessionStorage.removeItem(PROOF);
 }
 /** The open game. It can end in another tab while this page waits for something. */
@@ -301,9 +302,9 @@ async function goOn() {
   try {
     if (!(await game.resume())) return;
     await again();
-    const { delegation, seed, key } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
+    const { delegation, seed, key, count } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
     if (now && !game.asked && delegation === String(game.delegation)) {
-      game.asked = { seed, key: Uint8Array.from(key) };
+      game.asked = { seed, key: key && Uint8Array.from(key), count: count === undefined ? undefined : BigInt(count) };
       void recall();
     }
     if (now && $("notice").textContent === HELLO) say(heard(STILL));
@@ -553,20 +554,20 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     const proof = await game.proof();
     if (game.asked !== roll) return tell(game.asked ? "You have rolled again. Open the proof of the new roll." : "That game has ended.", "");
     if (!proof) return tell("This roll hasn't landed.", "");
-    const { face: side, isLast, value, first, seed, key, asked, answered, isRight } = proof;
+    const { face: side, isLast, value, first, seed, key, asked, answered, is } = proof;
     if (!isLast) return tell("Another tab has rolled since. The proof of that roll is there.", "");
     // The page can miss how it landed, as while it is hidden. What lands after the game is not shown.
     if (side !== face && !rolling && now) {
       put(side, 0);
       draw();
     }
+    if (!is) return tell("Your browser hadn't got the operator's key before this roll, so it can't check it.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("sum").innerHTML = `The first eight digits, <b>${value.slice(0, 8)}</b>, are the number ${first.toLocaleString("en")}. Divided by 6, that leaves ${first % 6}. Add one for the roll: <b>${1 + first % 6}</b>.`;
     $("seed").textContent = seed;
-    $("key").textContent = key;
+    $("key").textContent = key!;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}`;
-    if (isRight) tell(`This ${side} checks out. Your seed and the operator's key could give no other number. Your browser worked it out just now.`, "right");
-    else tell("This roll does not check out. Your seed and the operator's key do not give this number.", "wrong");
+    tell(...sayDraw(is, `This ${side}`, "rolls"));
   } catch (why) {
     console.warn(why);
     tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
