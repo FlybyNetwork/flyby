@@ -78,8 +78,8 @@
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
           <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
-          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> refuse it, so their record could be stranded.</li>
-          <li>%CELL%, Holdfast and the oracle store it unread, so it would replace what they show.</li>
+          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
+          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
       </section>
@@ -89,6 +89,7 @@
         <dl class="terms">
           <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing. Members are fixed when the operator registers.</dd></div>
           <div><dt>Keys can't be changed</dt><dd>An operator's and its members' keys can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit. If they're lost, deposits stay in the hub.</dd></div>
+          <div id="one-key"><dt>One key on two sessions</dt><dd>A signed call names the last block it may run in, but not its session. So anyone can copy yours to another of our sessions that hasn't reached that block. If you have native tokens there under the same key, the call can move or spend them. They only pay for storage. Our pages keep one key per browser and app. Test XLM, TESTUSD and our apps have other addresses on each session, so your balances of those, deposits, cash-outs and anything on Stellar aren't affected. A new session could have a network hash of its own, which the engine allows, but our start command doesn't offer that yet.</dd></div>
           <div><dt>Late actions</dt><dd>An action that Stellar keeps refusing, first with its commit and then alone, <a href="/docs/commits/#dropped">is dropped</a>. If Stellar refuses one of several records changed together, the others still land. If a contract refuses its record back, we retry at most ten minutes apart. The record's actions wait, and are dropped if a later one runs first.</dd></div>
           <div><dt>One transaction a ledger</dt><dd>An operator's apps take turns, and newer state replaces older that's still waiting. If more than about 350 records are released at once, yours may still wait after an hour. Your contract can then take it back at its last commit.</dd></div>
           <div><dt>Very busy apps</dt><dd>With over 200 of an app's transactions waiting, records it changed together may reach Stellar apart. With over 1,000 that have actions, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>

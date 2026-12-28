@@ -7,6 +7,7 @@ import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
+import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
@@ -108,9 +109,4 @@ const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e)
 fill();
 setInterval(fill, 600_000);
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    await Promise.all([...keepers, ...ending].map((keeper) => keeper.stop()));
-    process.exit(0);
-  });
-}
+endAfter(() => Promise.all([...keepers, ...ending].map((keeper) => keeper.stop())));

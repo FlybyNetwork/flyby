@@ -442,7 +442,7 @@ async function press(order: NewOrder, cost?: number) {
   await supply(signIn.moneyAgain);
 }
 
-const sayReady = () => say("Ready to trade", $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
+const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some((o) => o.buy) ? "You have no TESTUSD yet. Sell some XLM to get it." : $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
@@ -450,7 +450,7 @@ async function supply(money: typeof signIn.money) {
   // `finish` has said what it's at, and says when it's done.
   if (!ready && settingUp) return;
   if (!ready) {
-    say("One moment", "Your test XLM is on its way.");
+    say("One moment", "Your test money is on its way.");
     try {
       await money((text) => say("One moment", `${text}.`));
       await look();
@@ -487,7 +487,12 @@ async function pressedBefore() {
 /** `cost` is what the order trades for at the prices on screen. */
 async function place(order: NewOrder, cost = order.price * order.lots) {
   // A double click means one order, and so does a second click while the first has no answer.
-  if (placing || performance.now() - placedAt < 400) return;
+  const since = performance.now() - placedAt;
+  if (placing || since < 400) {
+    early = true;
+    return sayEarly();
+  }
+  early = false;
   const short = order.buy
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
@@ -546,10 +551,16 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     // Without an answer it may have landed: the next read says.
     undo();
   } finally {
-    placing = false;
     guess.end();
+    sayEarly();
   }
   showMine();
+}
+
+/** Whether a press since the last one that was sent sent nothing, as it came too soon. */
+let early = false;
+function sayEarly() {
+  if (early) $("detail").textContent = "Next press not sent: wait for the answer and 0.4 s";
 }
 
 function why(e: unknown): [head: string, text: string] {
@@ -706,7 +717,8 @@ function drawMine() {
     if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
       // The next offer moves up once this one is gone, and the second half of a double click would land on it.
-      if (performance.now() - cancelledAt < 400) return;
+      early = performance.now() - cancelledAt < 400;
+      if (early) return sayEarly();
       cancelledAt = performance.now();
       play("cancelled");
       const leaving = { ...order, leaves: true };
@@ -720,6 +732,7 @@ function drawMine() {
         back();
       });
       guess.end();
+      sayEarly();
       void showMine();
     };
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(priceOf(order.price)), cancel);

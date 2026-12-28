@@ -35,6 +35,8 @@ const member = await startMember({
   },
 });
 report({ kind: "ready", url: member.url, key: member.key });
+// npm passes on a Ctrl-C that the terminal has sent already, and the second must not cut the stop short.
+let ending: Promise<never> | undefined;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => void member.stop().then(() => process.exit(0)));
+  process.on(signal, () => void (ending ??= member.stop().then(() => process.exit(0))));
 }

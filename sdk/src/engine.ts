@@ -28,8 +28,6 @@ const RESEND_MS = 20;
 /** A contract's code takes long to send, so it is not sent again as soon. */
 const LARGE = 10_000;
 const LARGE_RESEND_MS = 2000;
-/** How long the engine is taken to be the same one before each wait for a call. */
-const NETWORK_MS = 10_000;
 const OVERTAKEN = -32050;
 const TRIES = 5;
 /** The gateway refused it before the engine saw it, as this address asked for too much. */
@@ -67,7 +65,7 @@ const OPENING = ["getVersionInfo", "getNetworkInfo", "getServerLimits"];
  * one trip there and back instead of seven, which is most of the wait for someone far away. */
 class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
-  #network?: { answer: unknown; until: number };
+  #network?: unknown;
   readonly #opening = new Map<string, Promise<unknown>>();
 
   /** Asks for all of `OPENING` at once, each for whoever wants it first. */
@@ -110,9 +108,11 @@ class Transport extends HttpTransport {
       this.#receipts.delete(hash);
       return receipt as T;
     }
-    if (method === "getNetworkInfo" && this.#network && performance.now() < this.#network.until) return this.#network.answer as T;
+    // The client library asks this for each receipt, and a session's answer never changes. All our sessions give the same one, so it
+    // keeps no call off another session: only its last block does, or that its contract or the account's tokens aren't there.
+    if (method === "getNetworkInfo" && this.#network) return this.#network as T;
     const answer = await this.#ask<T>(method, params, options);
-    if (method === "getNetworkInfo") this.#network = { answer, until: performance.now() + NETWORK_MS };
+    if (method === "getNetworkInfo") this.#network = answer;
     if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
     const { receipt, ...sent } = answer as { transactionHash: string; receipt: unknown };
     this.#receipts.set(sent.transactionHash, receipt);
@@ -290,7 +290,9 @@ export async function run(
   timeoutMs?: number,
 ) {
   try {
-    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n }, patience(timeoutMs));
+    // In blocks of 10 ms, and no call is given up before its caller does who said for how long.
+    const expiryBlocks = BigInt(Math.max(300, Math.ceil((timeoutMs ?? 0) / 10)));
+    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks }, patience(timeoutMs));
   } catch (e) {
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });

@@ -1,7 +1,7 @@
 import { engineAddress, type Flyby, gas, openRpc, refill, run, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, toDeposit } from "../../account.ts";
-import type { Arrival } from "../../arrival.ts";
+import type { Arrival, Places } from "../../arrival.ts";
 import { bringMore, silent, type Steps } from "../../deposit.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund } from "../../storage.ts";
@@ -9,6 +9,12 @@ import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
+
+/** The faucet sends test dollars with what pays for storage, while it has any. */
+const withDollars = (places: Places): Places => places.map(([name, about], i) =>
+  [name, i < places.length - 1 ? about : about ? `${about}, with up to 1,000 TESTUSD` : "With up to 1,000 TESTUSD"]);
+/** The same list each time it asks the faucet, as whoever shows the places knows them by their list. */
+const LISTS = new WeakMap<Places, Places>();
 
 export interface NewOrder {
   buy: boolean;
@@ -61,6 +67,10 @@ export class Trader extends Account {
         this.had();
         return true;
       },
+      bring: (at, ...how) => given.bring((place, places) => {
+        if (!LISTS.has(places)) LISTS.set(places, withDollars(places));
+        at(place, LISTS.get(places)!);
+      }, ...how),
     };
   }
 

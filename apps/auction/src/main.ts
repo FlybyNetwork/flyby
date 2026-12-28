@@ -1,16 +1,17 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { $, buttons, guesses } from "../../buttons.ts";
+import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
-import { typed, xlm } from "../../money.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { ended, unsure } from "../../send.ts";
-import { startSignIn } from "../../signin.ts";
+import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Bidder, LEAST, NAME, type Owner } from "./bidder.ts";
+import { Bidder, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
@@ -27,12 +28,14 @@ let listed = false;
 /** The lot in the page's address, which a seller can send to bidders. */
 const linked = /^#\d+$/.test(location.hash) ? BigInt(location.hash.slice(1)) : undefined;
 let chosen: bigint | undefined;
+/** Whether the linked lot was looked for in vain. */
+let isLost = false;
 type Seen = Awaited<ReturnType<Bidder["look"]>> & {
   bids: Awaited<ReturnType<Bidder["bids"]>>;
   /** What this browser sealed. */
   secret: Awaited<ReturnType<Bidder["secret"]>>;
 };
-const NOTHING: Seen = { sale: undefined, bid: undefined, secret: undefined, bids: [] };
+const NOTHING: Seen = { sale: undefined, bid: undefined, reader: undefined, secret: undefined, bids: [] };
 let seen = NOTHING;
 /** Whether `seen` is of the chosen auction yet. */
 let looked = false;
@@ -57,10 +60,15 @@ const signIn = startSignIn({
   },
 });
 const { flyby, contracts } = await joined;
-/** Our own program that keeps something for sale, and its computers that bid, if it runs. */
+/** Our own program that keeps something for sale, and its bots, if it runs. */
 const house = await fetch("/house.json", { cache: "no-store" }).then((answer) => answer.json())
   .then((of: { app: string; seller: string; bots: string[] }) => (of.app === contracts.app ? of : undefined), () => undefined);
 const me = new Bidder(flyby, contracts);
+
+/** Where Stellar shows the contract with every lot and who bought it, if this is the testnet. */
+const record = flyby.status.network.passphrase.startsWith("Test") ? pageOf(contracts.home) : "";
+for (const id of ["contract", "record"]) $<HTMLAnchorElement>(id).href = record;
+$("contract").hidden = !record;
 
 const lot = () => lots.find((l) => l.id === chosen);
 /** Whether it went to a session before this one, where its number now is another sale's. */
@@ -71,9 +79,11 @@ let selling = false;
 /** Another one to bid on, once the chosen one is over. */
 let next: { id: bigint; auction: bigint; title: string; top: bigint; ends: bigint } | undefined;
 /** What was typed for a lot that closed before the bid was in. The next lot can have it. */
-let missed: string | undefined;
+let missed: bigint | undefined;
 /** Whether there is nothing more for this player to do with the chosen one. */
 const isDone = () => listed && (!lot() || ["over", "gone", "elsewhere"].includes(phase()));
+/** Whether a lot takes no bid of this player's any more, though bidding is open. */
+const isFull = ({ sale, bid, bids }: Seen) => !!sale && !sale.over && !bid && bids.length >= MOST_BIDS;
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
@@ -102,7 +112,7 @@ const { on, say, draw } = buttons(() => {
     "sell",
     ...(balance >= TOKEN ? ["out"] : []),
     ...(more ? ["older"] : []),
-    ...(now === "bidding" && !seen.bid ? ["bid"] : []),
+    ...(now === "bidding" && !seen.bid && !isFull(seen) ? ["bid"] : []),
     ...(next ? ["next"] : []),
     ...(now === "bidding" && me.isSeller(lot()!) ? ["cancel"] : []),
   ];
@@ -115,7 +125,8 @@ const { on, say, draw } = buttons(() => {
   $("out").hidden = balance < TOKEN;
   const open = lot();
   const now = open && phase();
-  $("terms").hidden = $("bid").hidden = now !== "bidding" || !!seen.bid;
+  if (now === "over" && !document.hidden) me.see(open!.id);
+  $("terms").hidden = $("bid").hidden = now !== "bidding" || !!seen.bid || isFull(seen);
   $("cancel").hidden = !open || !me.isSeller(open) || now !== "bidding";
   // Without our program there may be nothing else to bid on for long.
   const offers = selling || (isDone() && !next && !house);
@@ -137,6 +148,8 @@ const { on, say, draw } = buttons(() => {
   $("top").textContent = $("aside").textContent = xlm(open.top);
   $("phase").textContent = told();
   $("mine").textContent = mine();
+  // Stellar has it some seconds after the session.
+  $("record").hidden = !record || !open.over || !["over", "elsewhere"].includes(now!);
   document.body.dataset.phase = now;
   for (const step of document.querySelectorAll<HTMLElement>(".steps li")) {
     if (step.dataset.phase === now) step.setAttribute("aria-current", "step");
@@ -176,28 +189,29 @@ function tick() {
   $("clock").classList.toggle("soon", now === "bidding" && tenths < 100);
   $("clock").classList.toggle("won", now === "over" && isBest());
 }
-/** What was typed for the lot before, or the most this one takes. */
-const least = ({ top }: { top: bigint }) => (typed(missed!) < top ? typed(missed!) : top);
+/** What was typed for the lot before, or the most this one takes, to the last place that is shown. */
+const least = ({ top }: { top: bigint }) => (missed! < top ? missed! : top - (top % (TOKEN / 100n)));
 
 /** The most columns there is room for. */
 const COLUMNS = 10;
 /** A column for each bid, all alike while they are sealed. An opened one drops to its amount. */
 function columns() {
   const { bids, bid, secret, sale } = seen;
-  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { address: "", name: "You", isMine: true, amount: undefined }] : bids;
+  const all: Pick<typeof bids[number], "address" | "name" | "isMine" | "amount">[] = bids.filter((b) => b.isMine || !b.isBack);
+  if (bid && !all.some((b) => b.isMine)) all.push({ address: "", name: "You", isMine: true, amount: undefined });
   const [turns, count] = [opened(), turned()];
-  const best = phase() === "over" ? sale?.best?.amount : undefined;
+  const best = sale?.best && toBase58(sale.best.bidder);
   /** Of two alike, the first to be sealed counts as the higher. */
   const rank = (amount: bigint) => turns.lastIndexOf(amount);
-  const some = all.length <= COLUMNS ? all : all.filter((b) => b.isMine || (b.amount !== undefined && b.amount === sale?.best?.amount))
-    .concat(all.filter((b) => !b.isMine && (b.amount === undefined || b.amount !== sale?.best?.amount))).slice(0, COLUMNS);
+  const some = all.length <= COLUMNS ? all : all.filter((b) => b.isMine || (!!best && b.address === best))
+    .concat(all.filter((b) => !b.isMine && (!best || b.address !== best))).slice(0, COLUMNS);
   while ($("bids").children.length > some.length) $("bids").lastChild!.remove();
   while ($("bids").children.length < some.length) $("bids").append(document.createElement("li"));
   some.forEach(({ address, name, isMine, amount }, i) => {
     const column = $("bids").children[i] as HTMLElement;
     const isShown = amount !== undefined && rank(amount) < count;
     const inside = isShown ? amount : isMine ? secret?.amount : undefined;
-    column.className = [isMine && "mine", isShown && "shown", isShown && amount === best && "best"].filter(Boolean).join(" ");
+    column.className = [isMine && "mine", isShown && "shown", isShown && phase() === "over" && address === best && "best"].filter(Boolean).join(" ");
     column.style.setProperty("--amount", inside === undefined ? "1" : String(Number(inside) / Number(lot()!.top)));
     if (!column.firstChild) column.innerHTML = "<i><b></b></i><span></span>";
     column.querySelector("b")!.textContent = inside === undefined ? "?" : xlm(inside);
@@ -210,17 +224,23 @@ function columns() {
 const isBest = () => String(seen.sale?.best?.bidder) === String(me.address);
 /** What this player has in it. */
 function mine() {
-  const { sale, bid, secret, bids } = seen;
+  const { bid, secret, bids, reader } = seen;
   const own = bids.find(({ isMine }) => isMine);
   if (!bid && !own) return "";
   const top = xlm(lot()!.top);
   if (phase() === "over") {
     if (isBest()) return "";
-    if (own?.amount !== undefined) return `You bid ${xlm(own.amount)} XLM. The ${top} set aside are back.`;
-    return sale?.best ? `Your bid was not opened in time. The ${top} XLM set aside come back.` : `The ${top} XLM set aside come back.`;
+    if (own?.amount !== undefined) return `You bid ${xlm(own.amount)} XLM. The ${top} XLM you set aside is back.`;
+    // Of a sale from long ago, what became of it may be too far back to look up.
+    return `${own?.isBack ? "Your bid wasn't opened. " : ""}The ${top} XLM you set aside is back.`;
   }
-  if (phase() !== "bidding") return "";
-  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${house ? "It opens by itself, also if you leave." : "Keep this page open, as it opens your bid."}`;
+  // Once it is open the session has it no more.
+  if (!bid || !["bidding", "opening"].includes(phase()) || (phase() === "opening" && opensAlone(reader, secret, time()))) return "";
+  // The session does not have it yet.
+  if (bid.at === 0n) return "Sealing your bid. Stay a moment.";
+  if (opensAlone(reader, secret, time())) return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. It opens by itself, even if you leave.`;
+  return secret ? `You sealed ${xlm(secret.amount)} XLM. Keep this page open and in front: it has to open your bid.`
+    : "You sealed a bid in another browser, and only that one can open it now. Open this page there and keep it in front.";
 }
 
 function told() {
@@ -230,16 +250,17 @@ function told() {
     case "looking": return "Looking it up.";
     case "elsewhere": {
       const { over, buyer } = lot()!;
-      if (!over) return "It was put up on an earlier session, and cannot be bid on here.";
+      if (!over) return "This sale was on an earlier session, so you can't bid on it here.";
       return buyer ? "Sold on an earlier session." : "Nobody bought it.";
     }
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
-    case "bidding": return "Nobody sees a bid until the clock runs out. Then all of them open, and the highest buys.";
+    case "bidding": return isFull(seen) ? "It has as many bids as it can take." : `Other bidders can't see your bid until the clock runs out. ${seen.reader ? "Our program can. " : ""}Then all bids open, and the highest buys.`;
     case "opening":
-      return time() < sale!.ends + 3_000_000_000n || sale!.over ? "The bids open, the lowest first."
+      return time() < sale!.ends + 7_000_000_000n || sale!.over ? "The bids open, the lowest first."
         : `${opened().length} of ${bids.length} bids are open. The others have ${seconds(sale!.closes)} s left.`;
     default:
+      if (sale?.is_off) return "It was called off.";
       if (!sale?.best) return bids.length ? "No bid was opened." : "Nobody bid on it.";
       return !isBest() ? "Sold to the highest bid." : `${lot()!.title} is yours. You pay ${xlm(best)} XLM${back ? `, and ${xlm(back)} came back` : ""}.`;
   }
@@ -253,7 +274,7 @@ function announce() {
   announced = now;
   $("said").textContent = `${told()} ${phase() === "over" ? mine() : ""}`;
   // What to do next is of no use any more.
-  if (phase() === "over" && !missed) say("");
+  if (phase() === "over" && !missed && !isLost) say("");
 }
 
 function list() {
@@ -289,20 +310,23 @@ function choose(id: bigint, isTyping = false) {
 async function another() {
   for (const { id, title, auction, top } of lots.filter((l) => isOpen(l) && l.id !== chosen).slice(0, 5)) {
     const { sale, bid } = await me.look(auction);
-    if (sale && !sale.over && !bid && seconds(sale.ends) > 2) return { id, auction, top, title: title.toString(), ends: sale.ends };
+    if (sale && !sale.over && !bid && seconds(sale.ends) > 2 && !(await me.isFull(auction))) return { id, auction, top, title: title.toString(), ends: sale.ends };
   }
 }
 
-/** The newest one this player is still in, or that ended while they were away. */
+/** The newest one this player is still in, or that ended lately, or whose end they have not seen. */
 async function unfinished() {
   for (const lot of lots.filter((l) => me.has(l.id) && l.operator === flyby.status.operator).slice(0, 5)) {
     const { sale, bid } = await me.look(lot.auction);
-    if (bid || (sale && time() < sale.ends + 600_000_000_000n)) return lot;
+    if (bid || (sale && (!me.hasSeen(lot.id) || time() < sale.ends + 600_000_000_000n))) return lot;
   }
 }
 
 async function look(auction: bigint): Promise<Seen> {
-  const [found, bids] = await Promise.all([me.look(auction), me.bids(auction, house?.bots)]);
+  const sale = me.look(auction);
+  // The bids of a sale that is known to be over are read once and kept.
+  if (lot()?.over) await sale;
+  const [found, bids] = await Promise.all([sale, me.bids(auction, house?.bots)]);
   return { ...found, bids, secret: await me.secret(auction, found.bid?.seal ?? bids.find(({ isMine }) => isMine)?.seal) };
 }
 
@@ -310,8 +334,15 @@ async function look(auction: bigint): Promise<Seen> {
 async function read() {
   const id = chosen, auction = elsewhere() ? undefined : lot()?.auction, { mark } = guess;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : look(auction)]);
-  next = isDone() || missed ? await another() : undefined;
+  next = isDone() || missed || (found && isFull(found)) ? await another() : undefined;
   return { mark, id, held, approved, found };
+}
+
+let suggested = "";
+/** Fills in a bid, unless the player typed one. */
+function suggest(amount: bigint) {
+  const field = $<HTMLInputElement>("amount");
+  if (!field.value || field.value === suggested) field.value = suggested = xlm(amount).replaceAll(",", "");
 }
 
 function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof read>>) {
@@ -323,7 +354,7 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
   if (found && id === chosen) {
     // Whoever comes later sees what came of it at once.
     if (looked && !seen.sale?.over && !opened().length && found.bids.some(({ amount }) => amount !== undefined)) opening = { id: id!, at: performance.now() };
-    else if (!looked) $<HTMLInputElement>("amount").value ||= xlm(lot()!.top / 2n);
+    else if (!looked) suggest(lot()!.top / 2n);
     [seen, looked] = [found, true];
   }
   draw();
@@ -332,6 +363,11 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
 /** Reads what Stellar says. */
 async function stellar() {
   const read = await me.lots(pages, chosen ?? linked);
+  const isFound = read.lots.some((l) => l.id === linked);
+  const isThere = linked === undefined || chosen !== undefined || isFound;
+  // One that was just put up can take a moment to be there.
+  if (!isThere && !isLost) return void (isLost = true);
+  if (isFound) isLost = false;
   const changed = JSON.stringify(read.lots, plain) !== JSON.stringify(lots, plain);
   ({ lots, more } = read);
   listed = true;
@@ -339,7 +375,9 @@ async function stellar() {
   if (chosen !== undefined) return;
   const first = lots.find((l) => l.id === linked) ?? await unfinished() ?? lots.find(isOpen) ?? lots.find(({ id }) => me.has(id));
   // The one it waited for can come while something to sell is typed in.
-  if (chosen === undefined && first) choose(first.id, $("offer").contains(document.activeElement));
+  if (chosen !== undefined) return;
+  if (!isThere) say(`There's no lot ${linked}.${first && isOpen(first) ? " This one is open now." : ""}`);
+  if (first) choose(first.id, $("offer").contains(document.activeElement));
 }
 const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
 const value = (id: string) => $<HTMLInputElement>(id).value;
@@ -357,15 +395,41 @@ const here = async (money: Promise<void>) => {
 };
 
 const FORM = ["amount", "what", "price", "time"];
-/** Offers what was typed for a lot that takes it no more to the next one. */
-function miss(amount: string, title: string) {
+/** Offers what was typed for a lot that takes it no more to the next one, if it is an amount. */
+function miss(amount: bigint | undefined, title: string, why = `Bidding on ${title} closed before your bid was in.`) {
   missed = amount;
   again().catch(console.warn);
-  return `Bidding on ${title} closed before your bid was in.`;
+  return why;
 }
-const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(value("amount"), lot()!.title.toString()));
+/** What was typed as a bid on a lot, if it can be one. */
+function bidOn({ top }: Pick<Lot, "top">) {
+  const amount = amountIn("amount");
+  if (amount > top) throw new Told(`Bids here go up to ${xlm(top)} XLM.`);
+  return amount;
+}
+/** What was typed to sell, if it can be sold. */
+function offer() {
+  const [title, length] = [value("what").trim(), Number(value("time"))];
+  if (!title) throw new Told("Say what it is first.");
+  if (new TextEncoder().encode(title).length > 80) throw new Told("That name is too long.");
+  const top = amountIn("price");
+  if (top < LEAST) throw new Told("The top price has to be 1 XLM or more.");
+  return { title, top, length };
+}
+/** Says what is wrong with what was typed. */
+function isRight(id: string) {
+  try {
+    if (id === "bid" && lot()) bidOn(lot()!);
+    if (id === "sell") offer();
+    return true;
+  } catch (e) {
+    say(whyNot(e));
+    return false;
+  }
+}
+const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(offered(), lot()!.title.toString()));
 signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
-  ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off);
+  ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off, isRight);
 /** Whoever is signed in finds the money there before the first bid. */
 const prepare = () => signIn.who && again().then(() => (ready ? undefined : here(signIn.money(say)))).catch(console.warn);
 signIn.onChange(prepare);
@@ -404,17 +468,16 @@ on("out", "Cashing out", async () => {
   say("Cashing out");
   return cashOut(me, flyby, again);
 });
-/** An amount somebody typed, or nothing if it is none. */
-function amountIn(text: string) {
+/** An amount somebody typed. */
+const amountIn = (id: string) => typed(value(id), 2);
+/** The same, or nothing if it is none. */
+function offered() {
   try {
-    return typed(text);
+    return amountIn("amount");
   } catch {}
 }
 on("sell", "Putting it up for sale on Stellar", async () => {
-  const [title, top, length] = [value("what").trim(), amountIn(value("price")), Number(value("time"))];
-  if (!title) return "Say what it is first.";
-  if (new TextEncoder().encode(title).length > 80) return "That name is too long.";
-  if (!top || top < LEAST) return "The top price has to be 1 XLM or more.";
+  const { title, top, length } = offer();
   const id = await asSeller((seller) => me.sell(seller, title, top, length));
   await stellar().catch(unsure);
   choose(id);
@@ -427,23 +490,22 @@ on("older", "Looking further back", async () => {
   return "";
 });
 /** Seals a bid on a lot, whichever is chosen by the time that the money is there. */
-async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, typedIn: string) {
-  const amount = amountIn(typedIn);
-  if (!amount) return "Enter an amount above zero.";
-  if (amount > top) return `Bids here go up to ${xlm(top)} XLM.`;
+async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
   if (!ready) {
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");
   }
   const { sale } = await me.look(auction);
-  if (!sale || sale.over || time() >= sale.ends) return miss(typedIn, title.toString());
+  if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;
   const call = () => me.bid({ id, auction }, amount);
   try {
     if (chosen === id && looked) {
       // Shown at once, and put back if the session refuses.
       const [was, had] = [seen, balance];
-      const hope = seen = { ...seen, bid: { at: 0n }, secret: { amount } } as unknown as Seen, left = balance -= top;
+      const hope = seen = { ...seen, bid: { at: 0n }, secret: { amount, key: seen.reader?.key ?? new Uint8Array() } } as unknown as Seen, left = balance -= top;
+      // The line about the bid says it now.
+      say("");
       draw();
       await guess.until(call, () => {
         if (seen === hope) seen = was;
@@ -452,15 +514,16 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
     } else await call().then(again);
   } catch (e) {
     // By the session's clock, which can be a little ahead of this one.
-    if (/WrongTime|NotHere/.test((e as Error).message)) return miss(typedIn, title.toString());
+    if (/WrongTime|NotHere/.test((e as Error).message)) return miss(amount, title.toString());
+    if (/Full/.test((e as Error).message)) return miss(amount, title.toString(), `${title} has as many bids as it can take.`);
     throw e;
   }
   missed = undefined;
   return chosen === id ? heard("Your bid is sealed.") : `Your bid on ${title} is sealed.`;
 }
-on("bid", "Sealing your bid", () => place(lot()!, value("amount")));
+on("bid", "Sealing your bid", () => place(lot()!, bidOn(lot()!)));
 on("next", "", async () => {
-  const [to, amount] = [next!, missed && xlm(least(next!))];
+  const [to, amount] = [next!, missed && least(next!)];
   choose(to.id);
   if (!amount) return "";
   say("Sealing your bid");
@@ -471,9 +534,10 @@ on("cancel", "Asking Stellar to call it off", async () => {
   await asSeller((seller) => me.cancel(seller, id));
   say("Stellar has your request. Waiting for the session to act on it.");
   const sale = await ended(async () => (await me.look(auction)).sale);
-  if (!sale) return "Stellar has your request, but the session has not acted on it. Until it does, the sale goes on.";
+  if (!sale) return "Stellar has your request, but the session hasn't acted on it. Until it does, the sale goes on.";
   await again();
-  return sale.best ? `Too late to call it off: it was sold for ${xlm(sale.best.amount)} XLM first.` : "It is called off, and every bidder gets everything back.";
+  if (sale.is_off) return "It's called off, and every bidder gets everything back.";
+  return `Too late to call it off: ${sale.best ? `it was sold for ${xlm(sale.best.amount)} XLM` : "bidding ended"} first.`;
 });
 
 const { again } = flyby.watch({
@@ -487,23 +551,29 @@ const { again } = flyby.watch({
       if (price) clock.heard(price.fields.at);
       else ours = true;
     }
+    // Also while the page is hidden, where a browser holds up its timers.
+    tend();
     return ours;
   },
 });
 
-/** When this player's lots need another look, by the session's clock. */
+/** When this player's lots need another look, by the session's clock, or nothing if they need none now. */
 const looks = new Map<bigint, bigint | undefined>();
-let isTending = false;
-/** Opens this player's bids and takes back what was set aside, if nobody else does. */
-async function tend() {
-  if (!signIn.who || isTending) return;
-  isTending = true;
-  for (const { id, auction } of lots.filter((l) => me.has(l.id) && l.operator === flyby.status.operator)) {
+const TICK_MS = 250;
+/** Opens this player's bids and ends their sales, if nobody else does. No lot waits for another. */
+function tend() {
+  if (!signIn.who) return;
+  for (const { id, auction } of lots.filter((l) => me.has(l.id) && isOpen(l))) {
     if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
-    looks.set(id, await me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)));
+    // Nothing until it is done.
+    looks.set(id, undefined);
+    void me.tend(auction).catch((e) => (console.warn(e), time() + 1_000_000_000n)).then((next) => {
+      looks.set(id, next);
+      if (next !== undefined) setTimeout(tend, Math.max(TICK_MS, Number(next - time()) / 1e6));
+    });
   }
-  isTending = false;
 }
+document.addEventListener("visibilitychange", tend);
 
 part(".offer").onclick = () => {
   selling = true;
@@ -518,7 +588,7 @@ part(".back").onclick = () => {
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);
-setInterval(tend, 1000);
+setInterval(tend, TICK_MS);
 setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
 often();
