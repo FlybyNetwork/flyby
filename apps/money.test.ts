@@ -12,6 +12,13 @@ test("what is typed is what is meant, to the last place, or refused", () => {
   }
 });
 
+test("a page can take no more places than it shows", () => {
+  assert.equal(typed("4,99", 2), 49_900_000n);
+  assert.equal(typed("5", 2), 50_000_000n);
+  for (const text of ["1.2345678", "0.005", "0,005", "4.999"]) assert.throws(() => typed(text, 2), /two decimal places|without a comma/, text);
+  assert.throws(() => typed("4.999", 2), /two decimal places/);
+});
+
 test("a comma is a point, unless it may be part of a thousand", () => {
   assert.equal(typed("3,5"), 35_000_000n);
   assert.equal(typed("0,25"), 2_500_000n);
