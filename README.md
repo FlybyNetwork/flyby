@@ -90,7 +90,7 @@ wallet prompt:
 
 | App | What it is | What the session adds |
 |---|---|---|
-| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [66 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
+| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A tap lands in a fraction of a second, so a square stays open until one second before its time starts |
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
@@ -151,7 +151,7 @@ exchanges, checked against two other sources. These are stand-ins:
 ## On testnet
 
 A counter's trip on 28 December 2026. [Every app has such a transaction](evidence/README.md#transactions), and
-[their hub](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X) runs `contracts/stellar/flyby_hub.wasm`
+[our session's hub](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X) runs `contracts/stellar/flyby_hub.wasm`
 byte for byte.
 
 | Transaction | What it shows |

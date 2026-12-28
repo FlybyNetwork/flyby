@@ -21,8 +21,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | A lock cost 0.018 to 0.043 XLM on testnet, a commit 0.0006 to 0.0075 and a release 0.0011 to 0.0025 | [fees.txt](fees.txt), with the command | It's in the file | Single transactions of 26 to 28 December 2026, read on the 28th |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
-| From a home a turn in Outgrow came back in a step of the contract after 95 ms at the median, 198 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 118 ms |
-| Placing an offer took 66 ms at the median on Exchange and 4.1 s in Stellar's own order book, cancelling it 65 ms and 3.5 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a Mac at a home, on Stellar testnet, 28 December 2026 |
+| From a home a turn in Outgrow came back in a step of the contract after 97 ms at the median, 226 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 119 ms |
+| Placing an offer took 65 ms at the median on Exchange and 3.2 s in Stellar's own order book, cancelling it 68 ms and 3.2 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a busy Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
 | On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC, played again on 28 December |
@@ -45,9 +45,9 @@ For the players behind one address, Holdfast's bots have to run too: `node host/
 
 ## Transactions
 
-These succeeded on Stellar testnet on 28 December 2026, on [our public session's hub in Europe](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X). A new session
-can have a new hub, which the [explorer](https://flyby.network/explorer/) names. This one runs `contracts/stellar/flyby_hub.wasm` byte
-for byte, so the last two lines print the same hash:
+These succeeded on Stellar testnet on 28 December 2026, on [our public session's hub in Europe](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X)
+unless a row says otherwise. A new session can have a new hub, which the [explorer](https://flyby.network/explorer/) names. This one runs
+`contracts/stellar/flyby_hub.wasm` byte for byte, so the last two lines print the same hash:
 
 ```sh
 hub=$(curl -s https://session.flyby.network/status | grep -o '"hub":"[^"]*' | cut -d'"' -f4)
@@ -73,7 +73,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Up or down | [46fd3f40…](https://testnet.steexp.com/tx/46fd3f40bf37adf72f5e8d1a9c959d90831c814951427e5fb845f14290c64033) | The last ten rounds are committed, and the record stays on the session |
 | Oracle | [dd63fd15…](https://testnet.steexp.com/tx/dd63fd15d2f662d7ae76714a9e7643e1510dfb7acbffebba1875264ad156cee3) | Both prices are committed, for any contract to read |
 | Price check | [8cc30ff8…](https://testnet.steexp.com/tx/8cc30ff88e40beb58ca13e8bb4a9c89fd52e8ca8193f15c3d1690708ccac861e) | `stellar/worth` asks the price guard, and says what 1,000 XLM are worth: 110.22 dollars |
-| Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, in Europe (28 December), also on Roulette's hub |
+| Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, in Europe. It's on [an earlier session's hub](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), which ran the file of commit 4f2a6e8c |
 | Outgrow | [e3efaeda…](https://testnet.steexp.com/tx/e3efaedae34f5c3f42e7117bb34011308a86aa6ecc957d90381aae6ffdb968eb) | The table of its best players is committed after a cash-out |
 |  | [fa51164f…](https://testnet.steexp.com/tx/fa51164f223fc152cfdce69fef12be17cd3684658edc32779e500a4d002e3912) | A round's numbers are committed to [the arena's contract](https://testnet.steexp.com/contract/CDOCVUILFM7FHZG5AF6OWTKRA4PFQTNXLY2Y2K622KH46H7YYWTORK3K), which keeps the last ten and refuses one whose money doesn't add up |
 | Roulette | [de6ebb0b…](https://testnet.steexp.com/tx/de6ebb0b160e1192075331a989d844b795d7b31178bc4edfe8b239f30919f0e2) | The latest numbers are committed after a ball |
@@ -129,7 +129,7 @@ On the server that runs our apps, with our patches to the engine:
 
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](taps.txt)). Of 40 clicks 38 were
   confirmed, and the page said why of the other two. The page shows how long your own last tap took.
-- An offer on Exchange took 66 ms to place and 65 ms to cancel. In Stellar's own order book the same offer took 4.1 and 3.5 seconds, sent
+- An offer on Exchange took 65 ms to place and 68 ms to cancel. In Stellar's own order book both took 3.2 seconds, sent
   at random moments between two ledgers (medians of 20, [28 December](offers.txt)).
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](one-player.txt)).
@@ -197,8 +197,7 @@ check works, and not that somebody independent did it. It uses ports 9861 to 986
   unanswered in one round, so its figures there are the mean of the other two. Our live session ran on the same server meanwhile. With 200 users the slowest
   call took up to 2.6 seconds with the patches and up to 5.1 with the release.
 - **The offers.** Both times run from before the call is signed until its result is known, so on Stellar they hold the wait for the next
-  ledger. Each transaction there was sent at random, 0 to 5 seconds after the step before it, so it took from 0.9 to 5.9 seconds, and
-  which of the two medians is higher is chance. The file's links to the session show these calls only while that session runs.
+  ledger. Each transaction there was sent at random, 0 to 5 seconds after the step before it, so it took from 0.9 to 6.4 seconds. The file's links to the session show these calls only while that session runs.
   On Exchange the script waits half a second before it cancels: right behind another call
   Node opens a new connection, which takes longer than the call. A browser sends both over one. The script asks Stellar every 100 ms,
   and it listens to the session as Exchange's page does. Every transaction is in the file. On the session `/blocks` shows the call as it
