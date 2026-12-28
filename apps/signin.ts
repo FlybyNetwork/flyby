@@ -350,7 +350,14 @@ const WIDE = 288;
 
 /** The address, and the way out. Gives what opens it at the name. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
-  const name = nameField(draw);
+  const name = nameField(() => {
+    // It was opened for the name before the session had told any.
+    if (toName && name.form.hidden) {
+      name.show();
+      if (!name.form.hidden) atName();
+    }
+    draw();
+  });
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = answerOf(stays);
@@ -368,6 +375,11 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
   menu.popover = "auto";
   let toName = false;
+  const atName = () => {
+    toName = false;
+    offered();
+    name.form.querySelector("input")!.focus();
+  };
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
@@ -384,12 +396,14 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   menu.ontoggle = (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     button.ariaExpanded = String(isOpen);
-    if (!isOpen) return;
-    const isHere = !name.form.hidden, isWanted = toName || asksName();
-    toName = false;
-    if (isHere) offered();
+    if (!isOpen) return void (toName = false);
+    const isHere = !name.form.hidden;
+    if (isHere && (toName || asksName())) atName();
+    else {
+      if (isHere) offered();
+      copy.focus();
+    }
     draw();
-    (isHere && isWanted ? name.form.querySelector("input")! : copy).focus();
   };
   // A keyboard on the screen may take some of the height, for the name.
   let width = innerWidth;
@@ -665,6 +679,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     greet();
   }
 
+  // Also while nobody is signed in: it's for the browser.
+  if (wasOffered()) offered();
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));
@@ -672,7 +688,6 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
     signedIn(before);
-    if (wasOffered()) offered();
     if (isArriving()) {
       const now = begin();
       now.answer.catch(() => {});
