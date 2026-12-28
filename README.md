@@ -6,7 +6,7 @@ Stellar closes a ledger about every five seconds, which is too slow for a game o
 contract locks a record for a *session*, a fast chain with a block about every 10 ms ([measured](evidence/pace.txt)), and gets
 it back when it's released.
 
-- Try it at <https://flyby.network>. Send a counter to our public session and back, or open an app:
+- Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app:
   [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped.
 - If the operator goes silent, your contract can take its record back about an hour after asking. We
   [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
@@ -195,6 +195,9 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 
 ### Unfinished
 
+- We plan a way out for deposits: every five minutes the operator says on Stellar what each player holds, and if it then stays silent
+  for about a day, players take out what they held, with a proof from the last such record. It won't cover tokens that a session
+  contract holds, such as a game's pool or an open bet.
 - Private sessions, one session across several regions, and disputes aren't built.
 - An operator sends one transaction of commits a ledger, for one app at a time, and one cash-out. Past
   [the limits](https://flyby.network/docs/reference/limits/), new actions, timers and random requests are dropped.
@@ -213,7 +216,13 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 
 ## Repository
 
-- `stellar/`: the hub, the SDK, the counter and an example that reads prices. Start with `stellar/hub/src/lib.rs`.
+- **Read first:** `stellar/hub/src/lib.rs`, `engine/port/src/lib.rs` and `gateway/src/bridge.ts`. They're the core, about 1,700 lines.
+- **Holdfast is a big game**, and more than half of all lines here. The parts to read are its contract, `apps/holdfast/contract/src/`,
+  and its link to the session, `apps/holdfast/page/src/link/link.ts`.
+
+What each folder has:
+
+- `stellar/`: the hub, the SDK, the counter and an example that reads prices.
 - `engine/`: the session's side, with tokens, timers and random values.
 - `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.
