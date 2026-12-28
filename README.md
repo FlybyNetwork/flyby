@@ -13,6 +13,7 @@ it back when it's released.
 - It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust). You can
   [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
+- Others do something like it: see [Related work](#related-work).
 
 ## Project Thruput
 
@@ -278,6 +279,26 @@ on a small machine:
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine
 ```
+
+## Related work
+
+Moving a contract's state to a faster chain and back isn't our idea. These do that, or something close:
+
+- [MagicBlock's Ephemeral Rollups](https://docs.magicblock.gg/pages/ephemeral-rollups-ers/introduction/ephemeral-rollup), Solana: an account is delegated to a fast validator, committed and given back.
+- [NorthStar](https://docs.northstar.sonicsvm.org/), Solana, on a devnet: accounts are locked for a session, and the owner can take them back after a time limit.
+- [Hydra](https://hydra.family/head-protocol/docs/protocol-overview), Cardano: a small group locks funds and transacts off the chain. Every member signs each new state.
+- [Caravel](https://github.com/wmendes/caravel), Stellar testnet: app chains that run Soroban code. Validators run every block again and sign checkpoints for Stellar.
+- [SoroDOOM](https://github.com/kalepail/sorodoom), Stellar testnet: a game whose Soroban contract runs off the ledger. The replay and a hash of the final state are stored on Stellar.
+
+We found no other project that borrows a record from a contract on Stellar and gives it back. Two things had to be different from MagicBlock:
+
+- **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine can't run a Soroban contract, as it
+  [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/): [contracts on a session](contracts/engine) are RISC-V programs, and
+  [those on Stellar](contracts/stellar) are Wasm. So an app has one of each, and [the hub](stellar/hub/src/lib.rs#L310) and
+  [the port](engine/port/src/lib.rs#L137) carry the record between them.
+- **The lock.** On Solana the account gets another owner for that time. A Soroban contract's storage
+  [can't change owner](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub
+  keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L406).
 
 ## Trust
 
