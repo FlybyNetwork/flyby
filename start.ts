@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringUp, untilReady } from "./apps/bring.ts";
+import { bringUp, tell, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -214,7 +214,10 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
       stays ? "So the page that is up stays too, and is not made again" : "The page is made for the new ones, so it may not work"
     }.`);
   }
-  if (stays) return;
+  if (stays) {
+    const file = join(root, cwd, "public/app.json");
+    return existsSync(file) ? tell(join(root, "dist", basename(cwd)), file) : undefined;
+  }
   if (live) return build(`${name} page`, cwd);
   await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 }
@@ -226,14 +229,14 @@ const setUpSite = () => Promise.all([
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
 ]);
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
-function letOut(file: string) {
+function letOut(file: string, old: boolean) {
   // A market that could not be made.
   if (!existsSync(join(root, file))) return;
-  const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
+  const its = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
   const list = join(root, "gateway/data", network, "ways-out.json");
   try {
     const listed = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
-    writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [app]: waysOut ?? [] }, null, 2), { flush: true });
+    writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [its.app]: waysOf(listed, its, old) }, null, 2), { flush: true });
     renameSync(`${list}.new`, list);
   } catch (e) {
     // An operator edits it by hand. The session goes on with the last list that could be read.
@@ -245,15 +248,15 @@ const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy
 const parts = {
   site: () => setUpSite().then(() => page("flyby", "site", ports.site, ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`)), page("tapline", "apps/tapline", ports.tapline, old))),
+    .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("overgrow", "apps/overgrow", ports.overgrow, old)),
   exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", ports.exchange, old))),
+    .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
-    setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`)),
+    setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: ["auction", "predict", "roulette", "coinflip"].includes(name)
       ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old) : undefined,

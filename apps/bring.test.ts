@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringUp, untilReady } from "./bring.ts";
+import { bringUp, tell, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -58,4 +61,25 @@ test("a program that stops ends everything, unless it said that its contracts ar
   assert.equal(await ran(`${old} process.exitCode = 1`), "goes on, old");
   assert.equal(await ran(`${old} process.exitCode = 1`, true), "goes on, old");
   assert.equal(await ran(`${old} setTimeout(() => {}, 60_000)`), "goes on, old");
+});
+
+test("a page that stays up is told that its contracts are old, and one without the file gets none", (t) => {
+  const [dir, served] = [0, 1].map(() => mkdtempSync(join(tmpdir(), "bring-"))) as [string, string];
+  t.after(() => [dir, served].forEach((folder) => rmSync(folder, { recursive: true })));
+  const file = join(dir, "app.json");
+  writeFileSync(file, '{"app":"a","old":true}');
+  tell(served, file);
+  assert.deepEqual(readdirSync(served), []);
+  writeFileSync(join(served, "app.json"), '{"app":"a"}');
+  tell(served, file);
+  assert.deepEqual(readdirSync(served), ["app.json"]);
+  assert.equal(readFileSync(join(served, "app.json"), "utf8"), '{"app":"a","old":true}');
+});
+
+test("an app with older contracts keeps the ways out that were listed for them", () => {
+  const its = { app: "a", waysOut: ["new"] };
+  assert.deepEqual(waysOf({ a: ["had"] }, its, true), ["had"]);
+  assert.deepEqual(waysOf({ a: ["had"] }, its, false), ["new"]);
+  assert.deepEqual(waysOf({ b: ["had"] }, its, true), ["new"]);
+  assert.deepEqual(waysOf({}, { app: "a" }, false), []);
 });

@@ -1,6 +1,8 @@
 // How start.ts brings the apps up. One whose contracts are older than this code must not hold up the others.
 
 import type { ChildProcess } from "node:child_process";
+import { copyFileSync, existsSync, renameSync } from "node:fs";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -52,6 +54,19 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
     };
     run();
   });
+}
+
+/** What the operator's list of ways out has for an app: the calls of its contract that bring players' money out. A contract that is
+ * older than this code keeps those it had, as they are the ones it knows. */
+export const waysOf = (listed: Record<string, string[]>, { app, waysOut }: { app: string; waysOut?: string[] }, old: boolean) =>
+  (old && listed[app]) || waysOut || [];
+
+/** Gives a page that is not made again what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. */
+export function tell(served: string, file: string) {
+  const to = join(served, basename(file));
+  if (!existsSync(to)) return;
+  copyFileSync(file, `${to}.new`);
+  renameSync(`${to}.new`, to);
 }
 
 export interface Template {
