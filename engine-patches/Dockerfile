@@ -1,5 +1,5 @@
-# Builds the engine that Flyby is quickest on: Thruput's, with the patches beside this file. From the root folder:
-#   docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
+# Builds Thruput's engine with the patches beside this file, which are for how a Flyby session uses it. From the root folder:
+#   docker build --platform linux/amd64 --output type=local,dest=.engine engine-patches
 # With --build-arg JOBS=1 it took 50 minutes on 4 threads, 3.7 GB of memory and 7.1 GB of disk (evidence/engine-build.txt). More jobs need more memory.
 FROM ubuntu:26.04 AS tools
 ENV DEBIAN_FRONTEND=noninteractive
