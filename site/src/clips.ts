@@ -6,7 +6,7 @@ const saves = (navigator as { connection?: { saveData?: boolean } }).connection?
 /** A film starts with the very picture it covers, so nothing is seen to change. */
 function filmed(clip: HTMLElement) {
   const film = clip.querySelector("video");
-  const src = films[`./clips/${clip.closest<HTMLElement>("[data-app]")?.dataset.app}.mp4`];
+  const src = films[`./clips/${clip.dataset.film ?? clip.closest<HTMLElement>("[data-app]")?.dataset.app}.mp4`];
   if (film || !src) return film;
   const made = Object.assign(document.createElement("video"), { src, muted: true, loop: true, playsInline: true, disableRemotePlayback: true });
   made.setAttribute("aria-hidden", "true");
