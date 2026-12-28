@@ -21,6 +21,8 @@ const __gh_entrypoints = {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("07d984c9b1873b53")),
       leave: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2c39d2d267a89f47")),
       look: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("b7249e8ddd1a59c1")),
+      meet: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e38c75269c3a427e")),
+      save: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("17b937d205a1f14e")),
     },
   },
   FlybyApp: {
@@ -44,7 +46,7 @@ export namespace coinflip {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "saved": bigint; }
+    export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "saved": bigint; "sent": bigint; }
 
     export interface Flip { "player": __gh_codegen.coinflip$v0_1$Player; "rival": __gh_codegen.coinflip$v0_1$Player | null; "stake": bigint; "heads": boolean; "at": bigint; }
 
@@ -140,6 +142,14 @@ export namespace Coinflip {
       stakes: bigint[];
     }
     export type LookResult = __gh_codegen.coinflip$v0_1$Look;
+
+    export interface MeetArgs {
+      stake: bigint;
+    }
+    export type MeetResult = void;
+
+    export type SaveArgs = void;
+    export type SaveResult = void;
 
     export type DeclaredException =
       {
@@ -266,6 +276,21 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("Look") }, args: [] } },
           effect: null,
         },
+        {
+          name: __gh_s("meet"),
+          args: [
+            { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("save"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
       ],
     },
     {
@@ -356,6 +381,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("heads"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("staked"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("saved"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("sent"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -700,6 +726,57 @@ export const Coinflip = {
         },
       ],
       returnType: spec.interfaces[0]!.methods[7]!.return_type,
+      throws: [
+        {
+          selector: 0x9f90bdf8c1b9eb8dn,
+          name: "CoinflipError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    meet: __gh_client_contract.defineContractMethod<
+      Coinflip.v0_1.MeetArgs,
+      Coinflip.v0_1.MeetResult,
+      Coinflip.v0_1.DeclaredException
+    >({
+      interfaceName: "Coinflip",
+      interfaceVersion: "0.1.0",
+      abiName: "meet",
+      publicName: "meet",
+      entrypoint: __gh_entrypoints.Coinflip.v0_1.meet,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
+      args: [
+        {
+          abiName: "stake",
+          publicName: "stake",
+          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      throws: [
+        {
+          selector: 0x9f90bdf8c1b9eb8dn,
+          name: "CoinflipError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    save: __gh_client_contract.defineContractMethod<
+      Coinflip.v0_1.SaveArgs,
+      Coinflip.v0_1.SaveResult,
+      Coinflip.v0_1.DeclaredException
+    >({
+      interfaceName: "Coinflip",
+      interfaceVersion: "0.1.0",
+      abiName: "save",
+      publicName: "save",
+      entrypoint: __gh_entrypoints.Coinflip.v0_1.save,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,

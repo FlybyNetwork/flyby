@@ -5,14 +5,27 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { type Flyby, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Coinflip } from "../src/coinflip.ts";
+import { Coinflip, coinflip } from "../src/coinflip.ts";
+import { LOST_MS } from "../src/stakes.ts";
 import { LOW, PURSE, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7));
 
+const { TossEvent } = coinflip.v0_1;
+interface World {
+  banked: bigint;
+  held: bigint;
+  seats?: { player: Uint8Array; heads: boolean; stake: bigint }[];
+  /** The coins that went up, by when, newest first. Those in `up` are still there. */
+  tossed?: { player: { address: Uint8Array }; at: bigint }[];
+  up?: number[];
+  isOpen?: boolean;
+  count?: { flips: bigint; sent: bigint; saved: bigint };
+}
+
 /** A house on a pretended session, with what an earlier run left in its file. */
-async function house(t: TestContext, left: object, world: { banked: bigint; held: bigint }) {
+async function house(t: TestContext, left: object, world: World) {
   const dir = mkdtempSync(join(tmpdir(), "house-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "house.json");
@@ -21,8 +34,24 @@ async function house(t: TestContext, left: object, world: { banked: bigint; held
   let tip = 0n;
   t.mock.method(Coinflip.v0_1.bank, "view", async () => ({ value: world.banked }));
   t.mock.method(Coinflip.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => calls.push(`fund ${amount / TOKEN}`));
+  const { look, meet, giveBack, count, save } = Coinflip.v0_1;
+  t.mock.method(look, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: {
+    is_open: world.isOpen ?? true, most: 0n, seats: world.seats ?? [],
+    flip: world.tossed?.find((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!)) ?? null,
+  } }));
+  t.mock.method(count, "view", async () => ({ value: world.count ?? null }));
+  t.mock.method(meet, "invocation", (_at: unknown, _gas: unknown, { stake }: { stake: bigint }) => calls.push(`meet ${stake / TOKEN}`));
+  t.mock.method(giveBack, "invocation", (_at: unknown, _gas: unknown, { player }: { player: Uint8Array }) => calls.push(`give back ${player[0]}`));
+  t.mock.method(save, "invocation", () => calls.push("save"));
+  t.mock.method(TossEvent, "filter", () => ({}) as never);
+  t.mock.method(TossEvent, "decode", ((flip: object) => ({ fields: { flip } })) as never);
   const flyby = {
-    client: { getChainTip: async () => ({ blockHeight: ++tip }) },
+    client: {
+      getChainTip: async () => ({ blockHeight: ++tip }),
+      getBalance: async () => ({ rawBalance: 100n * TOKEN }),
+      // The newest page has nothing of this coin's, and is not the last.
+      getEvents: async ({ cursor }: { cursor?: string }) => (cursor ? { events: (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null } : { events: [], nextCursor: "1" }),
+    },
     status: { tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
     wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => { throw new Error("sent"); } }),
@@ -50,4 +79,29 @@ test("a deposit that was under way when it stopped is ended, not made again", as
 test("a coin that was put there anew is allowed its tokens first", async (t) => {
   const { calls, saved } = await house(t, { app: toBase58(address(6)) }, { banked: 0n, held: PURSE });
   assert.deepEqual([calls, saved().app], [["faucet", "approve", "fund 2000"], APP]);
+});
+
+const calm = { banked: LOW, held: PURSE };
+const ago = (ms: number) => BigInt(Date.now() - ms) * 1_000_000n;
+
+test("two who came in the same block are matched, and nobody with themselves", async (t) => {
+  const seat = (player: number, heads: boolean, stake: bigint) => ({ player: address(player), heads, stake: stake * TOKEN });
+  const seats = [seat(1, true, 5n), seat(2, false, 5n), seat(3, true, 10n), seat(3, false, 10n), seat(4, true, 25n), seat(5, false, 25n)];
+  assert.deepEqual((await house(t, {}, { ...calm, seats })).calls, ["meet 5", "meet 25"]);
+  assert.deepEqual((await house(t, {}, { ...calm, seats, isOpen: false })).calls, []);
+});
+
+test("a coin that never landed gives its stakes back, also if the players are gone", async (t) => {
+  const toss = (player: number, ms: number) => ({ player: { address: address(player) }, at: ago(ms) });
+  // One is new, one has landed, and one is stuck.
+  const tossed = [toss(1, 1000), toss(2, LOST_MS + 5000), toss(3, LOST_MS + 9000)];
+  assert.deepEqual((await house(t, {}, { ...calm, tossed, up: [1, 3] })).calls, ["give back 3"]);
+});
+
+test("Stellar gets the last flips once nobody plays", async (t) => {
+  const count = { flips: 5n, sent: 3n, saved: BigInt(Date.now() - 70_000) };
+  assert.deepEqual((await house(t, {}, { ...calm, count })).calls, ["save"]);
+  assert.deepEqual((await house(t, {}, { ...calm, count: { ...count, sent: 5n } })).calls, []);
+  assert.deepEqual((await house(t, {}, { ...calm, count: { ...count, saved: BigInt(Date.now()) } })).calls, []);
+  assert.deepEqual((await house(t, {}, { ...calm, count, isOpen: false })).calls, []);
 });

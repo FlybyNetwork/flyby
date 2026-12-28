@@ -1,17 +1,26 @@
-// Keeps the bank that takes the other side when nobody waits.
+// Keeps the bank that takes the other side when nobody waits. What it does beside that, anyone may do.
 
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
-import { Coinflip } from "../src/coinflip.ts";
+import { toBase58 } from "@thruputchain/client";
+import { past } from "../../past.ts";
+import { fund as supply } from "../../storage.ts";
+import { Coinflip, coinflip } from "../src/coinflip.ts";
+import { LOST_MS, STAKES } from "../src/stakes.ts";
 
-const { bank, fund } = Coinflip.v0_1;
+const { bank, fund, look, meet, giveBack, count, save: send } = Coinflip.v0_1;
+const { TossEvent } = coinflip.v0_1;
 /** It gets this much when it has less than `LOW`. The contract puts a tenth of the bank on one flip at most. */
 export const PURSE = 2000n * TOKEN;
 export const LOW = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
-const LOOK_MS = 30_000;
+const LOOK_MS = 5000;
+/** As in contract/src/lib.rs. */
+const SAVE_MS = 60_000;
+/** The session's clock and ours may differ by this. */
+const SPARE_MS = 2000;
 
 interface Saved {
   stellar: string;
@@ -75,9 +84,51 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     report({ kind: "stocked", symbol: "XLM" });
   }
 
+  /** Two who sat down on opposite sides in the same block have not seen each other. */
+  async function match() {
+    const { seats, is_open } = (await look.view({ ...at, args: { player: me, stakes: STAKES } })).value;
+    let failed: unknown;
+    for (const stake of is_open ? STAKES : []) {
+      const [one, other] = seats.filter((seat) => seat.stake === stake);
+      if (one && other && toBase58(one.player) !== toBase58(other.player)) await run(wallet, meet.invocation(at.address, gas(), { stake }), meet).catch((e) => { failed = e; });
+    }
+    if (failed) throw failed;
+  }
+
+  /** Every coin that went up before this has come down, in the session's time. */
+  let down = 0;
+  /** Gives the stakes back of coins that never landed, as the players may be gone. */
+  async function giveUp() {
+    const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
+    const late = Date.now() - LOST_MS - SPARE_MS;
+    const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down);
+    const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
+    let next = late, failed: unknown;
+    for (const player of players.values()) {
+      const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
+      if (!flip || began(flip) >= late) continue;
+      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => {
+        next = Math.min(next, began(flip));
+        failed = e;
+      });
+    }
+    down = next;
+    if (failed) throw failed;
+  }
+
+  /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. */
+  async function tell() {
+    const now = (await count.view({ ...at, args: undefined })).value;
+    if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return;
+    if ((await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open) await run(wallet, send.invocation(at.address, gas()), send);
+  }
+
+  const jobs = { bank: act, calls: () => supply(flyby, me), match, lost: giveUp, count: tell };
   let timer: NodeJS.Timeout | undefined, stopped = false;
   async function keep() {
-    await act().catch((e) => report({ kind: "retrying", job: "bank", why: e instanceof Error ? e.message : String(e) }));
+    for (const [job, work] of Object.entries(jobs)) {
+      await work().catch((e) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) }));
+    }
     if (!stopped) timer = setTimeout(keep, LOOK_MS);
   }
   const opened = keep();

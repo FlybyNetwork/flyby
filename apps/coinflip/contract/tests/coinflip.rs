@@ -175,6 +175,21 @@ impl World {
         result
     }
 
+    /// Two flips in one block, neither of which sees the other.
+    fn both_wait(&self, stake: i128) {
+        for (name, heads) in [("alice", true), ("bob", false)] {
+            let wait = move || game().flip(heads, stake * ONE, seed(name), true);
+            self.run(name, wait).assert_success();
+        }
+        self.wait(1);
+    }
+
+    fn meet(&self, stake: i128) -> TransactResult {
+        let result = self.run("carol", move || game().meet(stake * ONE));
+        self.wait(1);
+        result
+    }
+
     fn give_back(&self, name: &'static str) -> TransactResult {
         let result = self.run("carol", move || game().give_back(&who(name)));
         self.wait(1);
@@ -362,6 +377,83 @@ fn a_coin_that_never_lands_gives_everything_back() {
 }
 
 #[test]
+fn who_waited_sees_their_coin_until_it_is_over() {
+    let w = World::new();
+    w.flip("bob", false, 10, true).assert_success();
+    assert_eq!(w.look("bob").flip, None);
+    w.flip("alice", true, 10, false).assert_success();
+    let flip = w.look("alice").flip;
+    assert!(flip.is_some());
+    assert_eq!((w.look("bob").flip, w.look("carol").flip), (flip, None));
+    // Of two, the later one. That the earlier one lands does not hide it.
+    w.flip("bob", false, 5, true).assert_success();
+    w.flip("carol", true, 5, false).assert_success();
+    w.answer("alice", Some("bob")).0.assert_success();
+    assert_eq!(w.look("bob").flip, w.look("carol").flip);
+    assert!(w.look("bob").flip.is_some());
+    w.answer("carol", Some("bob")).0.assert_success();
+    assert_eq!(w.look("bob").flip, None);
+}
+
+#[test]
+fn two_who_came_in_one_block_are_matched_by_anyone() {
+    let w = World::new();
+    fails(w.meet(10), CoinflipError::NobodyWaits);
+    w.both_wait(10);
+    assert_eq!(w.look("carol").seats.len(), 2);
+    w.meet(10).assert_success();
+    assert!(w.look("carol").seats.is_empty());
+    let flip = w.look("alice").flip.unwrap();
+    assert_eq!((w.look("bob").flip, flip.heads), (Some(flip), true));
+    fails(w.meet(10), CoinflipError::NobodyWaits);
+    let (landed, heads) = w.answer("alice", Some("bob"));
+    landed.assert_success();
+    let won = if heads { 10 } else { -10 };
+    assert_eq!(w.balances(), [PURSE + won, PURSE - won, PURSE]);
+    assert_eq!(w.balance("coinflip"), BANK);
+}
+
+#[test]
+fn whoever_has_a_coin_in_the_air_does_not_toss_another() {
+    let w = World::new();
+    w.both_wait(10);
+    w.flip("alice", true, 5, false).assert_success();
+    w.meet(10).assert_success();
+    let flip = w.look("bob").flip.unwrap();
+    assert_eq!((flip.player.address, flip.heads), (who("bob"), false));
+    let (landed, heads) = w.answer("bob", Some("alice"));
+    landed.assert_success();
+    let won = if heads { 10 } else { -10 };
+    assert_eq!(w.balance("bob"), PURSE - won);
+    w.land("alice");
+    w.both_wait(10);
+    for name in ["alice", "bob"] {
+        w.flip(name, true, 5, false).assert_success();
+    }
+    fails(w.meet(10), CoinflipError::InTheAir);
+    // On both sides at once it is one person.
+    w.flip("carol", true, 1, true).assert_success();
+    w.flip("carol", false, 1, true).assert_success();
+    fails(w.meet(1), CoinflipError::NobodyWaits);
+}
+
+/// `flip` in src/flipper.ts reads this refusal, which is not the coin's own.
+#[test]
+fn the_next_coin_waits_until_the_lost_one_is_answered() {
+    let w = World::new();
+    w.flip("alice", true, 10, false).assert_success();
+    w.wait(LOST_MS);
+    w.give_back("alice").assert_success();
+    let refused = w.flip("alice", true, 10, false);
+    assert_eq!(
+        refused.assert_abort_as::<RandomError>(),
+        RandomError::AlreadyAsked
+    );
+    w.answer("alice", None).0.assert_success();
+    w.flip("alice", true, 10, false).assert_success();
+}
+
+#[test]
 fn only_the_random_contract_lands_a_coin() {
     let w = World::new();
     w.flip("alice", true, 10, false).assert_success();
@@ -383,6 +475,18 @@ fn stellar_gets_the_count_once_a_minute_and_at_the_end() {
         let (landed, _) = w.answer("alice", None);
         assert_eq!(commits(&landed), sent, "{wait}");
     }
+    // What came after the last time goes when it is asked for, once.
+    let save = |sent: usize| {
+        let saved = w.run("carol", || game().save());
+        saved.assert_success();
+        assert_eq!(commits(&saved), sent);
+        w.wait(1);
+    };
+    save(0);
+    w.wait(SAVE_MS);
+    save(1);
+    w.wait(SAVE_MS);
+    save(0);
     w.flip("bob", false, 10, true).assert_success();
     w.flip("alice", true, 1, false).assert_success();
     let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);

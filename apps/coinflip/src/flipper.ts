@@ -1,20 +1,20 @@
 // Flips on the session, by whoever signed in.
 
-import { checkRandom, engineAddress, type Flyby, gas, randomSeed, TOKEN } from "@flyby/sdk";
+import { checkRandom, engineAddress, type Flyby, gas, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
+import { past } from "../../past.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
+import { LOST_MS, STAKES } from "./stakes.ts";
 
 const { flip, leave, giveBack, look, count } = Coinflip.v0_1;
 const { LandEvent, TossEvent } = coinflip.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
+const { request } = FlybyRandom.v0_1;
 export const START = 100;
-export const STAKES = [1n, 5n, 10n, 25n].map((xlm) => xlm * TOKEN);
-/** As in contract/src/lib.rs. */
-export const LOST_MS = 60_000;
 
 export type Flip = coinflip.v0_1.Flip;
 export interface Landed {
@@ -23,8 +23,8 @@ export interface Landed {
   heads: boolean | null;
 }
 
-/** A stake that waits for a person. */
-export interface Seat {
+/** A stake that this browser sent. */
+export interface Sent {
   heads: boolean;
   stake: bigint;
   /** What tells its flip from others. */
@@ -32,13 +32,21 @@ export interface Seat {
   since: number;
 }
 
+/** Whether a call that failed changed nothing for sure. */
+export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
+
 export const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 const same = (a: Uint8Array, b: Uint8Array) => hex(a) === hex(b);
+/** When a flip began, by the session's clock. */
+export const began = ({ at }: Flip) => Number(at / 1_000_000n);
 /** As `is_heads`, `tag` and `both` in contract/src/lib.rs. */
 export const isHeads = (value: Uint8Array) => value[0]! < 128;
 export const tagOf = (player: Uint8Array) => new DataView(player.buffer, player.byteOffset).getBigUint64(0);
 export const seedOf = ({ player, rival }: Pick<Flip, "player" | "rival">) =>
   rival ? sha256(new Uint8Array([...rival.seed, ...player.seed])) : player.seed;
+
+type Asked = NonNullable<ReturnType<typeof RandomRequestEvent.decode>> & { blockHeight: bigint };
+type Answered = NonNullable<ReturnType<typeof RandomEvent.decode>> & { blockHeight: bigint };
 
 export class Flipper extends Account {
   #random;
@@ -51,13 +59,13 @@ export class Flipper extends Account {
   }
 
   #seat = () => this.mine("coinflip-seat");
-  /** What this player left for a person. Somebody may come while this page is closed. */
-  get waits(): Seat | undefined {
+  /** The last stake whose end this player has not seen. It may come while this page is closed. */
+  get sent(): Sent | undefined {
     const kept = localStorage.getItem(this.#seat());
     return kept ? JSON.parse(kept, (key, value) => (key === "stake" ? BigInt(value) : value)) : undefined;
   }
-  set waits(seat) {
-    if (seat) localStorage.setItem(this.#seat(), JSON.stringify({ ...seat, stake: String(seat.stake) }));
+  set sent(one) {
+    if (one) localStorage.setItem(this.#seat(), JSON.stringify({ ...one, stake: String(one.stake) }));
     else localStorage.removeItem(this.#seat());
   }
 
@@ -78,7 +86,13 @@ export class Flipper extends Account {
   async flip(heads: boolean, stake: bigint, seed: ReturnType<typeof randomSeed>, waits = false) {
     // Read before the first flip: a key that was read after it proves less.
     this.#key ??= await this.#readKey();
-    await this.call(flip.invocation(this.app, gas(), { heads, stake, seed, waits }), flip);
+    await this.call(flip.invocation(this.app, gas(), { heads, stake, seed, waits }), {
+      // What the random contract refuses comes through as it is.
+      decodeException: (data) => {
+        const own = flip.decodeException(data);
+        return own.kind === "unknown" ? request.decodeException(data) : own;
+      },
+    });
   }
 
   async leave(heads: boolean, stake: bigint) {
@@ -106,27 +120,30 @@ export class Flipper extends Account {
 
   #readKey = async () => (await FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined })).value;
 
-  /** How the flip ended that this player gave this seed, for a page that did not hear of it. */
-  async landed(seed: string): Promise<Landed | undefined> {
-    const { events } = await this.flyby.client.getContractEvents({
-      event: LandEvent, addresses: [this.app], start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 200,
-    });
-    return events.find(({ fields: { flip } }) => [flip.player, flip.rival].some((one) => one && hex(one.seed) === seed))?.fields;
+  /** How the flip ended that this player gave this seed, sent at `since`, for a page that did not hear of it. */
+  async landed(seed: string, since: number): Promise<Landed | undefined> {
+    const is = ({ flip: { player, rival } }: Landed) => [player, rival].some((one) => one && hex(one.seed) === seed);
+    // One that began long before it did not land after it.
+    const all = await past(this.flyby.client, [LandEvent.filter({ addresses: [this.app] })], (e) => LandEvent.decode(e)?.fields,
+      (seen) => seen.some(is) || began(seen.at(-1)!.flip) < since - 2 * LOST_MS);
+    return all.find(is);
   }
 
   /** The number behind a flip, and whether it is the only one there could be, with the seed that this browser `sent`, and
    * lands on this side. */
   async proof({ flip, heads }: Landed, sent: string) {
-    const about = {
-      addresses: [this.#random], topics: { app: this.app }, start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50,
-    } as const;
-    const [asks, answers] = await Promise.all([
-      this.flyby.client.getContractEvents({ event: RandomRequestEvent, ...about }),
-      this.flyby.client.getContractEvents({ event: RandomEvent, ...about }),
-    ]);
     const [seed, tag] = [seedOf(flip), tagOf(flip.player.address)];
-    const asked = asks.events.find(({ fields }) => fields.tag === tag && same(fields.seed, seed));
-    const answered = answers.events.find(({ fields }) => fields.tag === tag && fields.count === asked?.fields.count);
+    const about = { addresses: [this.#random], topics: { app: this.app } };
+    const asks: Asked[] = [], answers: Answered[] = [];
+    // The newest first, so each answer comes before what asked for it.
+    await past(this.flyby.client, [RandomRequestEvent.filter(about), RandomEvent.filter(about)], (e, blockHeight) => {
+      const [ask, answer] = [RandomRequestEvent.decode(e), RandomEvent.decode(e)];
+      if (answer?.fields.tag === tag) answers.push({ ...answer, blockHeight });
+      if (ask?.fields.tag === tag && same(ask.fields.seed, seed)) asks.push({ ...ask, blockHeight });
+      return true;
+    }, () => asks.length > 0);
+    const [asked] = asks;
+    const answered = answers.find(({ fields }) => fields.count === asked?.fields.count);
     if (!asked || !answered) throw new Told("Too many others have flipped since, so it can't be checked any more.");
     const key = this.#key ?? await this.#readKey();
     const { value } = answered.fields;
@@ -137,4 +154,4 @@ export class Flipper extends Account {
   }
 }
 
-export { LandEvent, TossEvent };
+export { LandEvent, LOST_MS, STAKES, TossEvent };

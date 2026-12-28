@@ -38,12 +38,17 @@ Object.assign(globalThis, {
 const X = 10_000_000n;
 const bytes = (n: number) => new Uint8Array(32).fill(n);
 const [ME, RIVAL] = [bytes(7), bytes(9)];
-type Flip = { player: { address: Uint8Array; seed: Uint8Array }; rival: { address: Uint8Array; seed: Uint8Array } | null; heads: boolean; stake: bigint };
+type Flip = { player: { address: Uint8Array; seed: Uint8Array }; rival: { address: Uint8Array; seed: Uint8Array } | null; heads: boolean; stake: bigint; at: bigint };
 /** The session. */
 let held = 100n * X, most = 200n * X;
 let seats: { player: Uint8Array; heads: boolean; stake: bigint }[] = [];
 let flying: Flip | undefined;
 let refuse: string | undefined;
+/** The call runs, but its answer gets lost. */
+let isLost = false;
+/** The coin is down before anyone can see it. */
+let isInstant = false;
+let isOpen = true;
 let landed: object | undefined;
 const calls: string[] = [];
 const words: string[] = [];
@@ -52,14 +57,14 @@ let page: { read(): Promise<object>; show(now: object): void; take(events: objec
 
 const hex = (seed: Uint8Array) => Buffer.from(seed).toString("hex");
 mock.module("./flipper.ts", { namedExports: {
-  STAKES: [1n, 5n, 10n, 25n].map((one) => one * X), LOST_MS: 60_000, hex,
+  STAKES: [1n, 5n, 10n, 25n].map((one) => one * X), LOST_MS: 60_000, hex, began: ({ at }: { at: bigint }) => Number(at / 1_000_000n), isSure: (e: Error) => e.message !== "NoAnswer",
   TossEvent: { decode: (e: { toss?: object }) => e.toss && { fields: { flip: e.toss } } },
   LandEvent: { decode: (e: { land?: object }) => e.land && { fields: e.land } },
   Flipper: class {
     address = ME;
-    get waits() { return kept; }
-    set waits(seat) { kept = seat; }
-    look = async () => ({ is_open: true, most, seats: [...seats], flip: flying });
+    get sent() { return kept; }
+    set sent(one) { kept = one; }
+    look = async () => ({ is_open: isOpen, most, seats: [...seats], flip: flying });
     count = async () => undefined;
     balance = async () => held;
     approved = async () => true;
@@ -68,13 +73,19 @@ mock.module("./flipper.ts", { namedExports: {
     seedIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.seed : flip.rival!.seed);
     other = (flip: Flip) => (flip.rival ? "GBrival" : undefined);
     landed = async (seed: string) => { calls.push("ask"); return seed ? landed : undefined; };
-    giveBack = async () => {};
+    giveBack = async () => { calls.push("give back"); };
+    proof = async (_: object, seed: string) => { calls.push(`proof ${seed}`); throw new Error("enough"); };
     flip = async (heads: boolean, stake: bigint, seed: Uint8Array, waits = false) => {
       calls.push(`${waits ? "wait" : "flip"} ${heads ? "heads" : "tails"} ${stake / X}`);
       if (refuse) throw new Error(refuse);
       held -= stake;
       if (waits) seats.push({ player: ME, heads, stake });
-      else flying = { player: { address: ME, seed }, rival: null, heads, stake };
+      else flying = { player: { address: ME, seed }, rival: null, heads, stake, at: 0n };
+      if (isInstant) {
+        [landed, flying] = [{ flip: flying, heads }, undefined];
+        held += 2n * stake;
+      }
+      if (isLost) throw new Error("NoAnswer");
     };
     leave = async (heads: boolean, stake: bigint) => {
       calls.push("leave");
@@ -199,7 +210,7 @@ test("whoever waits for a person is told who came, and can leave before", async 
   await press("wait");
   const seed = Buffer.from((kept as { seed: string }).seed, "hex");
   seats = [];
-  flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X };
+  flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: 0n };
   page.take([{ toss: flying }]);
   assert.match(part("#against span").textContent, /Against GBrival/);
   await fall(true);
@@ -215,4 +226,130 @@ test("with somebody on the same side, the link takes the other one", async () =>
   assert.deepEqual(calls, []);
   await press("flip");
   assert.deepEqual(calls, ["flip tails 5"]);
+});
+
+/** Nobody waits, nothing is in the air, and the player is on heads. */
+const calm = async () => {
+  [seats, flying, landed, kept, refuse, isLost, isInstant, isOpen] = [[], undefined, undefined, undefined, undefined, false, false, true];
+  pick.side!(true as never);
+  await page.read().then(page.show);
+  [calls.length, coin.length] = [0, 0];
+};
+
+test("whoever waits can leave also once the coin has gone home", async () => {
+  await fall(true);
+  await calm();
+  await press("wait");
+  isOpen = false;
+  await page.read().then(page.show);
+  assert.deepEqual([isOn("leave"), isOn("flip"), isOn("wait")], [true, false, false]);
+  assert.match(part("#against span").textContent, /Stop waiting to get your 5 XLM back/);
+  await press("leave");
+  assert.deepEqual([calls, seats, kept, isOn("leave")], [["wait heads 5", "leave"], [], undefined, false]);
+});
+
+test("a stake whose answer got lost is still there to take back, and only a refusal forgets it", async () => {
+  await calm();
+  isLost = true;
+  await press("wait");
+  const sent = kept;
+  assert.ok(sent);
+  every();
+  await settled();
+  assert.deepEqual([isOn("leave"), isOn("flip"), kept], [true, false, sent]);
+  await press("leave");
+  assert.deepEqual([seats, kept], [[], undefined]);
+  await calm();
+  refuse = "SeatTaken";
+  await press("wait");
+  assert.deepEqual([kept, isOn("leave")], [undefined, false]);
+  assert.match(text("notice"), /Somebody else waits/);
+});
+
+test("a second try that finds the player's own seat does not call it somebody else's", async () => {
+  await calm();
+  // The first try got through after the page looked.
+  kept = { heads: true, stake: 5n * X, seed: "first", since: Date.now() };
+  seats = [{ player: ME, heads: true, stake: 5n * X }];
+  refuse = "SeatTaken";
+  await press("wait");
+  assert.deepEqual([text("notice"), isOn("leave"), (kept as { seed: string }).seed], ["", true, "first"]);
+});
+
+test("a seat that was taken on another device is shown, and gone once it is left there", async () => {
+  await calm();
+  seats = [{ player: ME, heads: false, stake: 25n * X }];
+  await page.read().then(page.show);
+  assert.deepEqual([text("what"), text("sum"), isOn("leave"), isOn("flip")], ["On tails", "25", true, false]);
+  seats = [];
+  await page.read().then(page.show);
+  assert.deepEqual([isOn("leave"), isOn("flip")], [false, true]);
+});
+
+test("a flip is over also if the page heard neither of its toss nor of its landing", async () => {
+  await calm();
+  isInstant = true;
+  await press("flip");
+  assert.deepEqual([text("what"), isOn("flip"), kept], ["Won", true, undefined]);
+  assert.equal(text("balance"), String(held / X));
+});
+
+test("a flip whose answer got lost can still be checked", async () => {
+  await calm();
+  isLost = true;
+  await press("flip");
+  const { seed } = kept as { seed: string };
+  await fall(true);
+  await part("#proof").heard.beforetoggle!({ newState: "open" });
+  assert.deepEqual([text("what"), calls.at(-1)], ["Won", `proof ${seed}`]);
+});
+
+test("the landing of another coin leaves alone what is known of the last stake", async () => {
+  await calm();
+  kept = { heads: true, stake: 5n * X, seed: "mine", since: Date.now() };
+  page.take([{ land: { flip: { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: X, at: 0n }, heads: true } }]);
+  await settled();
+  assert.equal((kept as { seed: string }).seed, "mine");
+});
+
+test("a flip after one that was given back says what it waits for", async () => {
+  await calm();
+  refuse = "AlreadyAsked";
+  await press("flip");
+  assert.match(text("notice"), /You have your last stake back/);
+});
+
+test("a page that cannot find how a flip ended says so, once", async (t) => {
+  await calm();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  kept = { heads: true, stake: 5n * X, seed: "old", since: now - 3_600_000 };
+  // The landing may not be among the events yet.
+  await page.read().then(page.show);
+  await page.read().then(page.show);
+  assert.ok(kept);
+  now += 5000;
+  await page.read().then(page.show);
+  assert.equal(kept, undefined);
+  assert.match(text("notice"), /can't find how your last flip ended/);
+});
+
+test("whoever was met while away has their coin after a reload, with their balance and a way to a refund", async (t) => {
+  await calm();
+  await press("wait");
+  const seed = Buffer.from((kept as { seed: string }).seed, "hex");
+  seats = [];
+  flying = { player: { address: RIVAL, seed: bytes(4) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: 0n };
+  part("#balance").textContent = "";
+  const again = "./main.ts?reload";
+  await import(again);
+  await settled();
+  assert.deepEqual([text("what"), text("balance")], ["On heads", String(held / X)]);
+  assert.match(part("#against span").textContent, /Against GBrival/);
+  calls.length = 0;
+  const later = performance.now() + 62_000;
+  t.mock.method(performance, "now", () => later);
+  every();
+  await settled();
+  assert.deepEqual(calls, ["give back"]);
 });

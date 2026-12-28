@@ -105,7 +105,7 @@ const { on, say, draw } = buttons(
     if (!now) return ["roll", ...(loan.away && !opening && !ending ? ["home"] : []), ...back];
     // The operator may never answer. The score can still go home.
     if (now.rolling) return ["home", ...back];
-    return [...(signIn.who && !game.isFunded ? [] : now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...back];
+    return [...(now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...back];
   },
   () => {
     $("home").style.visibility = now || (loan.away && !opening && !ending) ? "" : "hidden";
@@ -181,15 +181,7 @@ function funded() {
   });
 }
 
-/** For an open game of somebody who is signed in. Others are asked to sign in first. */
-async function refill() {
-  if (!signIn.who || !now || game.isFunded) return;
-  say("Getting your game ready");
-  await funded();
-  if (now) say(heard("Your game is still open."));
-}
-
-/** Opens a game, or finds the one that is open. Begun as soon as somebody is signed in, so that a press has less to wait for. */
+/** Opens a game, or finds the one that is open. */
 function open() {
   return opening ??= (async () => {
     await ending;
@@ -201,12 +193,12 @@ function open() {
     draw();
   });
 }
-function openSoon() {
-  if (!signIn.who || now) return;
-  open().then(() => {
-    if (!rolling && !rolls.length) say(now?.pot ? heard("Your game is still open.") : HELLO);
-  }).catch(console.warn);
-  draw();
+/** Before a press that plays on in an open game. Whoever only looks asks the faucet for nothing. */
+async function getReady() {
+  if (game.isFunded) return;
+  say("Getting your game ready");
+  await funded();
+  say("");
 }
 
 let goingOn = false;
@@ -218,7 +210,6 @@ async function goOn() {
     if (!(await game.resume())) return;
     await again();
     if (now && $("notice").textContent === HELLO) say(heard("Your game is still open."));
-    await refill();
   } finally {
     goingOn = false;
   }
@@ -246,7 +237,6 @@ async function stellar() {
 
 // An account that has a game of its own here gets no roll that was meant for another one.
 signInFirst(signIn, $("buttons"), "button", (id) => (id === "roll" && !now ? id : undefined), () => {});
-signIn.onChange(() => (now ? refill().catch(console.warn) : openSoon()));
 
 on("roll", "Rolling", async () => {
   // The die tumbles from the press on.
@@ -270,6 +260,7 @@ on("roll", "Rolling", async () => {
       }
       say("Rolling");
     }
+    await getReady();
     await game.roll();
     await again();
   } catch (e) {
@@ -287,6 +278,7 @@ on("roll", "Rolling", async () => {
   return "";
 });
 on("bank", "", async () => {
+  await getReady();
   // Shown at once, and put back if the session refuses.
   const [was, had] = [now!, rolls];
   const banked = now = { ...was, score: was.score + was.pot, pot: 0n, best: was.pot > was.best ? was.pot : was.best };
@@ -307,7 +299,7 @@ on("home", "", async () => {
   ending = (async () => {
     let said = "";
     try {
-      if (await game.bringHome()) heard("Your score is home on Stellar.");
+      if (await game.bringHome()) said = "Your score is home on Stellar.";
       else {
         said = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
       }
@@ -323,7 +315,7 @@ on("home", "", async () => {
     leaving = undefined;
     draw();
   })();
-  return "Game over. Your score is on its way to Stellar.";
+  return "Your score is on its way to Stellar.";
 });
 on("back", "Taking back the last score that reached Stellar", async () => {
   await game.takeBack();
@@ -376,4 +368,3 @@ often();
 say(HELLO);
 draw();
 if (signIn.wanted()) pressAgain($("roll"), () => {});
-else openSoon();
