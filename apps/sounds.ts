@@ -20,7 +20,7 @@ const VOICES = 12;
 const SPARE = 2;
 
 const icon = (muted: boolean) =>
-  `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
     <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="${muted ? "M16 9l6 6M22 9l-6 6" : "M16 9q2 3 0 6M19 6q4 6 0 12"}"/>
   </svg>`;
 
