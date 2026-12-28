@@ -1176,8 +1176,8 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     engine.close();
   });
   t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749" }));
-  // Each lets one address do five things a second, and ten at once.
-  const limits = { callsPerSecond: 5, faucetPerHour: 1 };
+  // Each lets one address do two things a second, and four at once.
+  const limits = { callsPerSecond: 2, faucetPerHour: 1 };
   t.after(await startServer({ ...options, port: 9753, node: "http://127.0.0.1:9749", limits }));
   t.after(await startServer({ ...options, port: 9754, limits }));
   const near = await openFlyby("http://127.0.0.1:9748");
@@ -1213,7 +1213,11 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     const one = (await openFlyby(`http://127.0.0.1:${port}`)).wallet(randomBytes(32));
     await fund(operator, one.account.address, 100n * TOKEN);
     // Not the feed's keeper, which costs a call all the same.
-    for (let i = 0; i < 9; i++) await run(one, push(feed, BigInt(i)), FlybyFeed.v0_1.push).catch(() => {});
+    const send = (i: number) => run(one, push(feed, BigInt(i)), FlybyFeed.v0_1.push).catch(() => {});
+    await Promise.all([1, 2, 3].map(send));
+    // Time for one more, and not for the six that asking for three receipts costs.
+    await sleep(700);
+    await send(4);
     return refused - before;
   };
   assert.equal(await refusedAt(9753), 0);
