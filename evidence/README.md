@@ -169,8 +169,8 @@ can use a little more than the file says.
 ## What to know when you read them
 
 - **The table.** `pub3` is the engine with our patches, before patch 21 in `engine-patches/hogd`, which came later that day. The two builds took turns, three rounds each, with 1,000, 5,000 and 12,000 calls:
-  108,000 in all. The table above has the middle round. With 200 users the release left six calls unanswered in one round, so
-  that row is the mean of its other two. Our live session ran on the same server meanwhile. With 200 users the slowest
+  108,000 in all. The table above has the median of each column over the three rounds. With 200 users the release left six calls
+  unanswered in one round, so its figures there are the mean of the other two. Our live session ran on the same server meanwhile. With 200 users the slowest
   call took up to 2.6 seconds with the patches and up to 5.1 with the release.
 - **The offers.** Both times run from before the call is signed until its result is known, so on Stellar they hold the wait for the next
   ledger. Each transaction there was sent at random, 0 to 5 seconds after the step before it, so it took from 0.9 to 5.9 seconds, and
