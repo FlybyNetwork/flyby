@@ -11,7 +11,7 @@ import timers, { setTimeout as sleep } from "node:timers/promises";
 import { Account, Contract, Keypair, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { type Claim, MOST_BODY } from "../src/council.ts";
-import { Seen, type startMember } from "../src/member.ts";
+import { Seen, startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
@@ -463,7 +463,7 @@ test("a witness gives up after five minutes without an answer, and not while its
   const time = stopTime(t);
   const waits = await run(t, is, { upTo: 4000 });
   await time.pass(20 * MINUTE);
-  assert(waits.lines.some((l) => /reading back/.test(l)));
+  assert(waits.lines.some((l) => /reads back/.test(l)));
   // The hub is asked for next, and nobody answers.
   is.isStarting = false;
   await time.pass(2000);
@@ -697,6 +697,8 @@ test("it ends without an answer if another session answers at the address by the
   assert.match(end!.text, /^COULDN'T CHECK: Another session answers/);
 });
 
+// So that no program that a test starts can install a real engine, or run one that is there.
+process.env.FLYBY_ENGINE = "/no-engine";
 const MAIN = join(import.meta.dirname, "../src/witness-main.ts");
 test("the command says what it couldn't do with a code of its own", async (t) => {
   const { url } = await session(t);
@@ -731,7 +733,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   mkdirSync(join(dir, "engine/chain"), { recursive: true });
   writeFileSync(kept, "");
   writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
-  const port = 9756;
+  const port = 9770;
   const child = spawn(process.execPath, [MAIN, "--session", url, "--to", "4000", "--dir", dir, "--port", String(port), "--rpc", stellar],
     { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FLYBY_ENGINE: engine } });
   let said = "";
@@ -750,7 +752,45 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   assert.equal(readFileSync(launches, "utf8"), "x\n");
   assert(existsSync(kept));
 
-  // Its port may be somebody else's.
-  const busy = spawn(process.execPath, [MAIN, "--session", url, "--dir", dir, "--port", new URL(url).port, "--rpc", stellar], { stdio: ["ignore", "pipe", "ignore"] });
-  assert.match(await text(busy.stdout), /COULDN'T CHECK: .*EADDRINUSE.* Name another one with --port/);
+  // Both programs look for the engine, and only once they have their ports.
+  const old = join(root, "old");
+  mkdirSync(old);
+  writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (none)'\n", { mode: 0o755 });
+  const other = createServer((_, response) => void response.end());
+  await new Promise<void>((done) => other.listen(9771, "127.0.0.1", done));
+  t.after(() => other.close());
+  lagMs = 0;
+  for (const main of [MAIN, join(import.meta.dirname, "../src/member-main.ts")]) {
+    for (const [port, what] of [[9771, /EADDRINUSE/], [9770, /Port 9771 is taken/], [9772, /FLYBY_ENGINE names .*old, which has no thruput .* Build it again/]] as const) {
+      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", "testnet", "--port", String(port), "--rpc", stellar],
+        { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: old } });
+      const all = (await Promise.all([text(stdout), text(stderr)])).join("");
+      assert.match(all, what);
+      if (main === MAIN && port !== 9772) assert.match(all, /COULDN'T CHECK: .* Name another one with --port/);
+    }
+  }
+});
+
+test("a stop ends the install of the engine, which begins once the ports are free", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-stop-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { url, status } = await session(t);
+  const dir = join(root, "data");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  const events: string[] = [];
+  let begins!: () => void;
+  const begun = new Promise<void>((done) => (begins = done));
+  const member = await startMember({
+    session: url, dir, host: "127.0.0.1", port: 9774, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" }, isWitness: true,
+    install: (signal) => new Promise((_, failed) => {
+      begins();
+      signal.addEventListener("abort", () => failed(signal.reason));
+    }),
+    report: ({ kind }: { kind?: string }) => events.push(kind!), onExit: (why) => events.push(why),
+  });
+  await begun;
+  assert(member.isStarting);
+  await member.stop();
+  assert.deepEqual(events, []);
 });

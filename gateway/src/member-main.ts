@@ -5,6 +5,7 @@
 import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
 import { endAfter } from "../../apps/ending.ts";
+import { installUntil } from "./install.ts";
 import { startMember } from "./member.ts";
 
 const { values } = parseArgs({
@@ -29,6 +30,7 @@ const member = await startMember({
   host: values.host,
   port: Number(values.port),
   stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
+  install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what })),
   report,
   onExit: (why) => {
     report({ kind: "error", why });

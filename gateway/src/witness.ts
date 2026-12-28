@@ -475,7 +475,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         spokeAt = now;
         const rate = began && (ran - began.block) / (now - began.at) * 1000;
         const left = upTo && rate && upTo > ran ? `, about ${number(Math.ceil((upTo - ran) / rate / 60))} min to go` : "";
-        say(member.isStarting ? "The engine is still reading back its own blocks" : `${done ? `It came to ${describe(done)}` : "Nothing is compared yet"}. ${rate ? `The engine is at block ${number(ran)}, ${rate.toFixed(0)} a second${left}` : ""}`);
+        say(member.isStarting ? "The engine isn't ready yet. It is being installed, or reads back its own blocks" : `${done ? `It came to ${describe(done)}` : "Nothing is compared yet"}. ${rate ? `The engine is at block ${number(ran)}, ${rate.toFixed(0)} a second${left}` : ""}`);
       }
       if (now - lookedAt > SAY_MS) {
         lookedAt = now;

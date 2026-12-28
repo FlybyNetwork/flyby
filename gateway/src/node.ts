@@ -231,11 +231,16 @@ function watchBlocks(url: string, stuckMs: number, stuck: () => void) {
   return () => clearInterval(timer);
 }
 
+/** Ends an engine that a kill left in the folder, and throws if somebody else has the port. */
+export async function clearPort(dir: string, port: number) {
+  await stopLeftover(join(dir, "chain"));
+  if (await answers(`http://127.0.0.1:${port}`)) throw new Error(`Port ${port} is taken`);
+}
+
 async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
-  await stopLeftover(join(dir, "chain"));
-  if (await answers(url)) throw new Error(`Port ${port} is taken`);
+  await clearPort(dir, port);
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
