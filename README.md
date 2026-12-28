@@ -26,10 +26,12 @@ foundation asks developers to "show us what you'd build if compute stopped being
 Flyby is our answer. Thruput has only a development network so far, and how it will relate to Stellar's network
 [isn't decided](https://www.thruput.network/docs/architecture/). With Flyby, contracts on Stellar's testnet can use its engine today.
 
-- **Thruput's:** the engine that runs the calls and makes the blocks, the Rust SDK for session contracts, and the command-line tool.
+- **Thruput's:** the engine that runs the calls and makes the blocks, the Rust SDK for session contracts, the TypeScript client that our SDK for
+  pages is built on, and the command-line tool.
 - **Ours:** [the hub](stellar/hub/src/lib.rs) on Stellar and [the port](engine/port/src/lib.rs) on the session, [the gateway](gateway) between them, the
   SDKs for [Stellar contracts](stellar/sdk), [session contracts](engine/sdk) and [pages](sdk), [the council](gateway/src/member.ts), and [28 patches](fast-engine) to
-  the engine. With one player, a change was confirmed in about 12 ms with the patches and 20 ms without ([measured](evidence/engines.txt)).
+  the engine. With one player on the session's own server, a change was confirmed in about 12 ms with 27 of the patches and 20 ms without
+  ([measured](evidence/engines.txt)). The 28th came later that day.
 
 ## How to run
 
@@ -61,8 +63,9 @@ for them. Two are optional: `FLYBY_ENGINE` names [an engine you built](#our-engi
 The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays for what you do there.
 
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
-- It runs Thruput's released engine, which is slower than [ours](#our-engine) on the public session. With every app up on a busy PC, it made
-  14 to 23 blocks a second, against about 104. A tap on the counter took about 150 ms.
+- It runs Thruput's released engine, and the public session runs [ours](#our-engine). On the same server and with one player, the release
+  made 97 to 99 blocks a second and ours 105 to 110. With 50 players it was 57 to 66 and 118 to 122 ([measured](evidence/engines.txt)).
+  To count your own, run `node evidence/pace.mjs http://127.0.0.1:8787 1`.
 - Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
@@ -187,7 +190,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Stream | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
 | Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball |
-| Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. This one is on the same hub as Roulette's |
+| Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. It's on the same hub as Roulette's (28 December) |
 | Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
@@ -348,7 +351,8 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 
 ## Repository
 
-**Flyby is these four folders.** Read the three files named here first. They're the core, about 1,700 lines.
+**Flyby is these four folders.** Read `stellar/hub/src/lib.rs`, `engine/port/src/lib.rs` and `gateway/src/bridge.ts` first.
+They're the core, about 1,700 lines.
 
 - `stellar/`: the hub, `hub/src/lib.rs`, with the SDK for contracts on Stellar and an example that reads prices.
 - `engine/`: the session's side. The port, `port/src/lib.rs`, with tokens, timers, random values and the SDK for contracts there.
@@ -360,7 +364,7 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 - `apps/`: a folder for each of [our apps](https://flyby.network/apps/), the templates and the price oracle. The files beside those folders
   are what the apps share. Start with `signin.ts` (signing in), `account.ts` (deposits and cash-outs), `wallet.ts` (wallets) and
   `launch.ts` (puts an app on both chains).
-- `apps/holdfast/`: a big game, and more than half of all lines here. The parts to read are its contract, `contract/src/`, and its link to the
+- `apps/holdfast/`: a big game, and more than half of the code here. The parts to read are its contract, `contract/src/`, and its link to the
   session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`.
 - `site/`: flyby.network and its docs. `live/`: how we serve the public session.
 - `contracts/`: the built contracts, so running Flyby needs no contract build. `fast-engine/`: our engine patches.
@@ -372,10 +376,10 @@ private one uses the same ports.
 
 ```sh
 npm start -- --network local   # once, until every page is up, then Ctrl-C. Port 8400 has to be free
-npm test                       # the gateway, the SDK and the apps
-(cd stellar && cargo test)     # the hub and the apps' Stellar contracts: under a minute
-(cd engine && cargo test)      # session contracts, the apps' rules: about 12 minutes
-npm run check:templates        # makes, builds and tests an app from every template: about 4 minutes
+npm test                       # all tests in TypeScript: what the apps share, each app, the gateway
+(cd stellar && cargo test)     # the hub and the apps' Stellar contracts
+(cd engine && cargo test)      # session contracts, the apps' rules
+npm run check:templates        # makes, builds and tests an app from every template
 ```
 
 `gateway/test/crash.test.ts` kills the gateway five times during play, then counts every token. In `gateway/test/council.test.ts` the
