@@ -8,6 +8,9 @@ export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1
 const GAPS = 12;
 /** Whoever takes longer than this to answer counts as down. */
 export const ANSWER_MS = 4000;
+/** Fails when the answer takes as long as a server that is down. */
+export const soon = <T>(answer: Promise<T>) =>
+  Promise.race([answer, new Promise<never>((_, fail) => setTimeout(fail, ANSWER_MS, new Error("No answer")))]);
 /** Stellar closes a ledger every few seconds, so after this long without one it has stopped. */
 const STOPPED_MS = 30_000;
 

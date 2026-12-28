@@ -5,7 +5,9 @@ import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
-import { ANSWER_MS, GATEWAY, isTestnet } from "./pulse.ts";
+import { dollars } from "./guard.ts";
+import { askGuard, EXPLORER, tell } from "./guard-table.ts";
+import { GATEWAY, isTestnet, soon } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
@@ -20,15 +22,8 @@ const QUIET_MS = 5000;
 
 interface Mark { at: number; price: number }
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-/** With as many digits as a price of the size `like` has. */
-const dollars = (price: number, like = price) => {
-  const digits = like < 10 ? 5 : 2;
-  return `$${price.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-};
-
-/** Fails when it takes as long as a server that is down. */
-const soon = <T>(answer: Promise<T>) =>
-  Promise.race([answer, new Promise<never>((_, fail) => setTimeout(fail, ANSWER_MS, new Error("No answer")))]);
+// The guard needs Stellar alone, so it doesn't wait for the session.
+void askGuard("BTC", "USD");
 
 const flyby = await (async () => {
   for (;;) {
@@ -46,18 +41,13 @@ let oracle: Oracle | undefined;
 /** Asks for the oracle's address until it is there. */
 async function findOracle() {
   if (oracle) return oracle;
-  const { home, worth } = (await (await fetch("/oracle.json")).json()) as { home: string; worth?: string };
+  const { home } = (await (await fetch("/oracle.json")).json()) as { home: string };
   oracle = new Oracle({ contractId: home, ...readOptions(network) });
   $<HTMLAnchorElement>("commits").href = `/explorer/?contract=${home}`;
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
-    const explorer = "https://testnet.steexp.com";
     const address = $<HTMLAnchorElement>("home");
-    Object.assign(address, { href: `${explorer}/contract/${home}`, textContent: short(home), title: home, hidden: false });
-    if (worth) {
-      $("used").querySelector("a")!.href = `${explorer}/tx/${worth}`;
-      $("used").hidden = false;
-    }
+    Object.assign(address, { href: `${EXPLORER}/contract/${home}`, textContent: short(home), title: home, hidden: false });
   }
   return oracle;
 }
@@ -66,8 +56,9 @@ async function findOracle() {
 function show(feed: (typeof feeds)[number]) {
   let run: Mark[] = [];
   let stair: Mark[] = [];
-  let posted: { price: number; seconds: number } | undefined;
   let open = true;
+  let posted: { price: number; seconds: number } | undefined;
+  tell(undefined);
   $("fast").textContent = $("slow").textContent = "–";
   $("fast-note").textContent = "Waiting for a price";
   $("slow-note").textContent = "Asking the contract";
@@ -120,6 +111,7 @@ function show(feed: (typeof feeds)[number]) {
   });
 
   const [base, quote] = feed.name.split("/") as [string, string];
+  void askGuard(base, quote, !isTestnet(flyby.status));
   let fails = 0;
   async function ask() {
     while (open) {
@@ -133,7 +125,8 @@ function show(feed: (typeof feeds)[number]) {
           fails = 0;
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
-            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8, posted!.price));
+            tell(posted);
+            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8, Number(last.price) / 1e8));
             const span = Number(last.second - last.since) + 1;
             $("slow-range").textContent = `Between ${low} and ${high} in the ${span === 1 ? "second" : `${span} seconds`} before`;
             const before = stair.at(-1);

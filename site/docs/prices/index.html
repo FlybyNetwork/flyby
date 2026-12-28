@@ -57,41 +57,11 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 </section>
 <section id="from-a-contract-on-stellar">
 <h2>Prices on Stellar</h2>
-<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too. This one reads both, and refuses if they're over 10% apart or either is old:</p>
-<pre data-src="stellar/worth/src/lib.rs, on Stellar"><code>pub fn worth(env: Env, asset: Asset, amount: i128) -> Result&lt;i128, Error> {
-    let (price, dollar) = read(&amp;env, Key::Oracle, &amp;asset, OLDEST)?;
-    let (other, other_dollar) = read(&amp;env, Key::Second, &amp;asset, SECOND_OLDEST)?;
-    // The two may have different decimals.
-    let (ours, theirs) = (price * other_dollar, other * dollar);
-    if (ours - theirs).abs() > theirs / 10 {
-        return Err(Error::Disagree);
-    }
-    let dollars = amount * price / dollar;
-    Worth {
-        asset,
-        amount,
-        dollars,
-    }
-    .publish(&amp;env);
-    Ok(dollars)
-}
-
-fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt;(i128, i128), Error> {
-    let oracle: Address = env.storage().instance().get(&amp;oracle).unwrap();
-    let oracle = OracleClient::new(env, &amp;oracle);
-    let last = oracle.lastprice(asset).ok_or(Error::NoPrice)?;
-    if last.price &lt;= 0 {
-        return Err(Error::NoPrice);
-    }
-    if last.timestamp.abs_diff(env.ledger().timestamp()) > oldest {
-        return Err(Error::TooOld);
-    }
-    Ok((last.price, 10i128.pow(oracle.decimals())))
-}</code></pre>
+<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too. If value depends on it, <a href="#guard">ask the guard</a> instead.</p>
 <p>Don't read it from an action or <code>flyby_undelegate</code>, as Stellar would refuse the call. <a href="/docs/commits/#good-to-know">Send the price along in the data</a> instead.</p>
 <p id="oracle" hidden></p>
 <ul>
-<li>Check the time, as here. The last price stays when the session stops.</li>
+<li>Compare its <code>timestamp</code> with the ledger's time. The last price stays when the session stops.</li>
 <li>These prices are the operator's word. Don't rely on them alone for anything of value.</li>
 <li>They're committed when either has moved 0.1%, or after 45 seconds.</li>
 <li>A <code>timestamp</code> is the start of the price's minute. <code>last_save</code> has the exact second.</li>
@@ -108,5 +78,40 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
 <pre data-name="In the repository"><code>npm run contracts -- oracle
 npm run dev -w apps/oracle -- --gateway http://127.0.0.1:8787</code></pre>
 <p>It prints the oracle's address on Stellar. Run both again after a change, and the address stays. Your local prices page shows this oracle until <code>npm start</code> puts its own back, within 20 minutes. If you change how many numbers the record has for an asset, you need a new oracle.</p>
+</section>
+<section id="guard">
+<h2>Price guard</h2>
+<p>A contract on testnet that asks <a href="https://reflector.network">Reflector</a>, <a href="https://www.redstone.finance">RedStone</a> and <a href="https://chain.link">Chainlink</a> for a price, and checks it against ours. Our operator can stop it, but never set or move its price. This one asks it what an amount is worth:</p>
+<pre data-src="stellar/worth/src/lib.rs, on Stellar"><code>pub fn worth(env: Env, asset: Symbol, amount: i128) -> Result&lt;i128, Error> {
+    let guard: Address = env.storage().instance().get(&amp;Key::Guard).unwrap();
+    let guard = GuardClient::new(&amp;env, &amp;guard);
+    let price = match guard.try_median(&amp;asset) {
+        Ok(price) => price.unwrap(),
+        // It says why there is none. Don't go on with an older one instead.
+        Err(why) => return Err(why.unwrap()),
+    };
+    let dollar = 10i128.pow(guard.decimals());
+    let dollars = amount.checked_mul(price).ok_or(Error::TooLarge)? / dollar;
+    Worth {
+        asset,
+        amount,
+        dollars,
+    }
+    .publish(&amp;env);
+    Ok(dollars)
+}</code></pre>
+<ul>
+<li>It has BTC and XLM, with 14 decimals.<span id="guard-home"></span></li>
+<li>The price is the median of the independent oracles that agree, so those within 2% of each other's middle. With two it's halfway between them.</li>
+<li>Ours has no part in the price. It can only be the third oracle that agrees, when one of the others is missing or off.</li>
+<li>It takes three with a fresh price within 2% of the answer. Otherwise there's no price.</li>
+<li>A price is fresh for 3 minutes if it's ours, 15 if it's Reflector's, and 25 hours for the other two. Those write once a day, or when the price moves 0.5%.</li>
+<li>Without a price <code>median</code> gives an error: <code>TooFew</code> have a fresh one, they're too far <code>Apart</code>, the asset is <code>Unknown</code>, or the call to an independent oracle <code>Failed</code>. Pass that on, and let people take out money without a price.</li>
+<li><code>look</code> gives each oracle's price, its time and whether it agrees, or why it was left out. <a href="/prices/#guard">See it live</a> When there's no price, it can show ours as <code>Counted</code> without having compared it. So let your contract go by <code>median</code> alone.</li>
+<li>Nobody can change its oracles or its code. If one of them moves, we deploy a new guard at a new address.</li>
+<li>If the call to an independent oracle fails, there's no price, however many agree. A caller can cause that, by nesting its calls too deep, and mustn't get to choose whose prices count. If an oracle breaks for good, the guard stops until we deploy a new one.</li>
+<li>An oracle whose code uses up the call's whole budget makes the call fail, and so does an answer the guard can't read. Ours could be changed to do either.</li>
+<li>A local network has one source, ours, and no guard. The example runs there, with our price in every place.</li>
+</ul>
 </section>
 </article>

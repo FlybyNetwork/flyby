@@ -8,7 +8,8 @@ import * as sdk from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
-const hashOf = (path: string) => createHash("sha256").update(readFileSync(new URL(`../contracts/${path}`, import.meta.url))).digest("hex");
+const hashWith = (path: string, made?: unknown) => createHash("sha256").update(readFileSync(new URL(`../contracts/${path}`, import.meta.url))).update(made ? JSON.stringify(made) : "").digest("hex");
+const hashOf = (path: string) => hashWith(path);
 const contract = (n: number) => sdk.fromEngine({ case: "Contract", value: [address(n)] });
 const [HUB, HOME] = [contract(1), contract(2)];
 const APP = toBase58(address(3));
@@ -39,6 +40,7 @@ const hub = {
 };
 const does = (what: string, result: unknown = undefined, then = () => {}) => async () => ({
   signAndSend: async () => {
+    if (what === breaks) throw new Error("Stellar is busy");
     did.push(what);
     then();
     return { result };
@@ -56,10 +58,27 @@ class Stellar {
     does("open", { unwrap: () => 1n }, () => (record = { operator, engine_app, delegation: 1n }))();
   last_save = async () => ({ result: { second: BigInt(savedAt) } });
 }
+/** What the guard was made to ask, and whether it has a price. */
+let sources: { kind: { tag: string }; address: string }[] = [];
+let isRefused = false;
+/** What fails when it is sent. */
+let breaks = "";
+/** For how many ledgers Stellar keeps the guard. */
+let kept = 0;
+class Guard {
+  static deploy = async (args: { sources: typeof sources }) => {
+    sources = args.sources;
+    return does("deploy guard", { options: { contractId: contract(10) } })();
+  };
+  look = async () => ({ ...(await does("renew guard")()), result: { answers: sources.map(({ kind }) => ({ source: { kind }, state: { tag: kind.tag === "Flyby" ? "Counted" : "Stale" } })) } });
+}
 class Worth {
-  static deploy = does("deploy worth", { options: { contractId: contract(9) } });
+  static deploy = async ({ guard }: { guard: string }) => {
+    assert.equal(guard, contract(10));
+    return does("deploy worth", { options: { contractId: contract(9) } })();
+  };
   worth = async () => ({
-    result: { isErr: () => false, unwrap: () => 1n },
+    result: { isErr: () => isRefused, unwrap: () => 1n },
     signAndSend: async () => ({ result: { unwrap: () => 1n }, sendTransactionResponse: { hash: "worth-tx" } }),
   });
 }
@@ -72,10 +91,13 @@ mock.module("@flyby/sdk", { namedExports: {
   ...sdk,
   openFlyby: async () => flyby,
   openHub: () => hub,
-  openRpc: () => ({ getLatestLedger: async () => {
-    if (fails(++asked)) throw new Error("Too many requests");
-    return { sequence: ledger };
-  } }),
+  openRpc: () => ({
+    getLatestLedger: async () => {
+      if (fails(++asked)) throw new Error("Too many requests");
+      return { sequence: ledger };
+    },
+    getLedgerEntries: async () => ({ entries: [{ liveUntilLedgerSeq: ledger + kept }], latestLedger: ledger }),
+  }),
   uploadCode: async () => new Uint8Array(32),
   friendbot: async () => {},
   lasting: async () => {},
@@ -83,6 +105,7 @@ mock.module("@flyby/sdk", { namedExports: {
   run: async () => void did.push("wake"),
 } });
 mock.module("@flyby/sdk/bindings/stellar/oracle/index.js", { namedExports: { Client: Stellar } });
+mock.module("@flyby/sdk/bindings/stellar/guard/index.js", { namedExports: { Client: Guard } });
 mock.module("@flyby/sdk/bindings/stellar/worth/index.js", { namedExports: { Client: Worth } });
 mock.method(Date, "now", () => now);
 mock.method(globalThis, "fetch", async (url: string) => {
@@ -92,9 +115,11 @@ mock.method(globalThis, "fetch", async (url: string) => {
 });
 
 const rust = (half: string) => readFileSync(new URL(`oracle/${half}/src/lib.rs`, import.meta.url), "utf8");
+/** What the guard asks where there is no other oracle. */
+const LOCAL = ["Flyby", "Reflector", "Reflector"].map((tag) => ({ kind: { tag }, address: HOME }));
 /** Of an asset in the record, as both contracts say. */
 const BYTES = 200;
-const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "worth-tx" } };
+const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], guard: { home: contract(10), hash: hashWith("stellar/flyby_guard.wasm", LOCAL) }, worth: { home: contract(9), hash: hashWith("stellar/flyby_worth.wasm", contract(10)), tx: "worth-tx" } };
 const running = { app: APP, hash: hashOf("engine/oracle.rv32a"), madeFor: HOME, funded: true };
 let runs = 0;
 /** Runs the setup with these files, and returns what it left in them, what it said and what it wrote for the page. */
@@ -127,6 +152,7 @@ beforeEach(() => {
   savedAt = 0;
   [did, sessions, record, later] = [[], {}, undefined, () => {}];
   [asked, fails] = [0, () => false];
+  [sources, isRefused, breaks, kept] = [[], false, "", 500_000];
 });
 
 test("a newer session that runs keeps the prices", async () => {
@@ -176,7 +202,7 @@ test("the prices are waited for while the session before still runs", async () =
 test("a contract on the session made for another one on Stellar is made again", async () => {
   // The file of the half on Stellar was moved away.
   const { here } = await setUp({ home: {}, here: { ...running, madeFor: contract(5) } });
-  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy worth"]);
+  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy guard", "deploy worth"]);
   assert.equal(here.madeFor, HOME);
   did = [];
   heldBy(1);
@@ -313,4 +339,106 @@ test("a new oracle takes as many feeds as its contract does", async () => {
   flyby.status.feeds = ["A", "B", "C", "D", "E"].map((name) => ({ name: `${name}/USD`, engine: feeds[0]!.engine }));
   const { home } = await setUp({ home: {}, here: {} }).finally(() => (flyby.status.feeds = feeds));
   assert.equal(home.assets.length, Number(rust("contract").match(/MOST: usize = (\d+);/)?.[1]));
+});
+
+/** Runs the setup as if this network was testnet. */
+const onTestnet = async (options: Parameters<typeof setUp>[0]) => {
+  const { passphrase } = flyby.status.network;
+  flyby.status.network.passphrase = sdk.NETWORKS.testnet.passphrase;
+  return setUp(options).finally(() => (flyby.status.network.passphrase = passphrase));
+};
+const { guard: _guard, worth: _worth, ...unguarded } = upToDate;
+/** What the version before the guard left: its example compared ours with one other. */
+const before = { ...unguarded, worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "old-tx" } };
+
+test("on testnet the guard asks three other oracles, and the page hears of it", async () => {
+  heldBy(1);
+  const { page, said, home } = await onTestnet({ home: unguarded });
+  assert.deepEqual(did, ["wake", "deploy guard", "deploy worth"]);
+  assert.deepEqual(sources.map((s) => s.kind.tag), ["Flyby", "Reflector", "RedStone", "Chainlink"]);
+  assert.equal(new Set(sources.map((s) => s.address)).size, 4);
+  assert.equal(sources[0]!.address, HOME);
+  assert.deepEqual(page, { home: HOME, guard: contract(10), worth: "worth-tx" });
+  assert.doesNotMatch(said, /one source/);
+  did = [];
+  assert.deepEqual((await onTestnet({ home })).page, page);
+  assert.deepEqual(did, ["wake"]);
+});
+
+test("where there is no other oracle, the page has no guard to show", async () => {
+  const { page, said } = await setUp({ home: unguarded });
+  assert.deepEqual(sources.map((s) => [s.kind.tag, s.address]), [["Flyby", HOME], ["Reflector", HOME], ["Reflector", HOME]]);
+  assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
+  assert.match(said, /one source here, ours/);
+});
+
+test("when the guard refuses, the setup says which oracle is to blame", async () => {
+  heldBy(1);
+  isRefused = true;
+  const { page, said } = await onTestnet({ home: unguarded });
+  assert.match(said, /no price for XLM now: Flyby counted, Reflector stale, RedStone stale, Chainlink stale/);
+  assert.deepEqual(page, { home: HOME, guard: contract(10) });
+});
+
+test("the guard does not wait for the prices to be here", async () => {
+  heldBy(2);
+  sessions["http://session-2"] = 2;
+  isRefused = true;
+  const start = now;
+  const { page } = await onTestnet({ home: before, flags: ["--quick"] });
+  assert.deepEqual(did, ["deploy guard", "deploy worth"]);
+  assert.equal(now, start);
+  // Not the transaction of the example before.
+  assert.deepEqual(page, { home: HOME, guard: contract(10) });
+});
+
+test("a transaction of an earlier example is never told as one of this", async () => {
+  heldBy(1);
+  for (const [what, done, left] of [["guard", [], {}], ["worth", ["deploy guard"], { guard: contract(10) }]] as const) {
+    did = [];
+    breaks = `deploy ${what}`;
+    const { page, home } = await onTestnet({ home: before });
+    assert.deepEqual(did, ["wake", ...done]);
+    assert.deepEqual(page, { home: HOME, ...left });
+    // The next run goes on from there.
+    [did, breaks] = [[], ""];
+    assert.deepEqual((await onTestnet({ home })).page, { home: HOME, guard: contract(10), worth: "worth-tx" });
+    assert.deepEqual(did, ["wake", ...(what === "guard" ? ["deploy guard"] : []), "deploy worth"]);
+  }
+});
+
+test("an oracle that moved gets a new guard, and a change of the example alone does not", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  did = [];
+  await onTestnet({ home: { ...home, worth: { ...home.worth, hash: "of another build" } } });
+  assert.deepEqual(did, ["wake", "deploy worth"]);
+  did = [];
+  const moved = sources.map((s) => (s.kind.tag === "RedStone" ? { ...s, address: contract(12) } : s));
+  const { page } = await onTestnet({ home: { ...home, guard: { home: contract(11), hash: hashWith("stellar/flyby_guard.wasm", moved) } } });
+  assert.deepEqual(did, ["wake", "deploy guard", "deploy worth"]);
+  assert.equal(page.guard, contract(10));
+});
+
+test("a guard before goes on while a new one cannot be made", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  breaks = "deploy guard";
+  const { page } = await onTestnet({ home: { ...home, guard: { home: contract(11), hash: "of another build" } } });
+  // Without the example's transaction, which was with another guard.
+  assert.deepEqual(page, { home: HOME, guard: contract(11) });
+});
+
+test("the guard is renewed before Stellar archives it, also while it refuses", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  for (const [left, refused, files, done] of [[172_801, false, home, []], [172_800, false, home, ["renew guard"]], [172_800, true, { ...home, worth: { ...home.worth, tx: undefined } }, ["renew guard"]]] as const) {
+    [did, kept, isRefused] = [[], left, refused];
+    await onTestnet({ home: files });
+    assert.deepEqual(did, ["wake", ...done]);
+  }
+  // Nor does it need the example.
+  [did, breaks] = [[], "deploy worth"];
+  await onTestnet({ home: { ...home, worth: undefined } });
+  assert.deepEqual(did, ["wake", "renew guard"]);
 });
