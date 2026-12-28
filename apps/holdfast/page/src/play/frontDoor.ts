@@ -70,8 +70,8 @@ const CSS = `
 @media (max-height:760px){.hf-door h1{font-size:36px}.hf-door .hf-lead{margin-top:8px}.hf-door .hf-where{margin-top:14px}}
 @media (max-height:800px){.hf-door .hf-list li:nth-child(n+5){display:none}}
 @media (max-width:1100px){.hf-door .hf-list{display:none}}
-/* what a phone gets, and a narrow window */
-@media (max-width:760px),(pointer:coarse){
+/* what a phone gets, and a small window */
+@media (max-width:760px),(pointer:coarse),(orientation:landscape) and (max-height:560px){
 .hf-door{grid-template-rows:56px auto auto}
 .hf-door header,.hf-door footer{padding-inline:16px}
 .hf-door .hf-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:auto;padding:0 16px 24px}
@@ -82,11 +82,15 @@ const CSS = `
 .hf-door h1{font-size:30px}
 .hf-door .hf-warn{position:static;width:auto}
 .hf-door :is(nav,footer) :is(a,button),.hf-door .hf-where button,.hf-door [data-sign][data-sign][data-sign][data-sign]{min-height:44px}
+.hf-door nav button{padding:0 7px;white-space:nowrap}
 }
-@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){
+@media (orientation:landscape) and (max-height:560px){
 .hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
 .hf-door .hf-stage{height:calc(100dvh - 80px);grid-row:1/3}
 .hf-door .hf-list{margin-top:20px}
+.hf-door h1{font-size:clamp(24px,3.6vw,30px)}
+.hf-door .hf-where{margin-top:4px}
+.hf-door .hf-big{min-height:48px;margin-top:12px}
 }
 `;
 
@@ -143,8 +147,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
-/** Whether there is nothing here to aim with: the door says so, and has no Play. */
-export const isHandheld = () => !matchMedia("(any-pointer: fine)").matches;
+/** Whether there is nothing here to play with: the door says so, and has no Play. A phone with a pen calls that a fine pointer. */
+export const isHandheld = () =>
+  !matchMedia("(any-pointer: fine)").matches || /iPhone|Android.+Mobile/.test(navigator.userAgent);
 
 /** Whether an address opens the front door: ?door anywhere, and any address but play's. */
 export function doorAsked(search: string): boolean {

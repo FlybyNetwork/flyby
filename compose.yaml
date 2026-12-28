@@ -1,4 +1,4 @@
-# Flyby on Stellar testnet with its ten apps on top: `docker compose up`.
+# Flyby on Stellar testnet with its eleven apps on top: `docker compose up`.
 services:
   flyby:
     build: .

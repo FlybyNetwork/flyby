@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Coin flip: double or nothing</title>
-    <meta name="description" content="Pick a side and an amount. The coin lands in well under a second, and you can check that nobody could have chosen how." />
+    <meta name="description" content="Pick a side and an amount. The coin lands in well under a second, and anybody can check the random value it landed by." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Coin flip" />
     <meta property="og:title" content="Coin flip: double or nothing" />
-    <meta property="og:description" content="Pick a side and an amount. The coin lands in well under a second, and you can check that nobody could have chosen how." />
+    <meta property="og:description" content="Pick a side and an amount. The coin lands in well under a second, and anybody can check the random value it landed by." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -52,7 +52,7 @@
           <button id="ride" disabled>Leave it on</button>
           <button id="leave" disabled hidden>Stop waiting</button>
         </div>
-        <p id="against"><span></span> <button id="wait" type="button" disabled></button></p>
+        <p id="against"><span></span> <button id="take" type="button" disabled hidden></button><button id="wait" type="button" disabled hidden>Wait for a person</button></p>
         <p id="notice" role="status">Looking for the session</p>
         <p id="said" role="status"></p>
       </div>
