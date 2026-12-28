@@ -148,16 +148,14 @@ dd.up { color: var(--hot); }
 }
 .chip.others { left: -0.1rem; top: -0.15rem; }
 .chip.computers { right: 0; top: -0.15rem; }
-.chip.computers:has(+ .mine:not([hidden])) { right: 1.5rem; }
 .others { border: 1px solid var(--text); }
 .computers { border: 1px dashed var(--soft); }
 .chip.mine {
-  right: -0.2rem; bottom: 0.1rem; z-index: 2; min-width: 1.65rem; height: 1.65rem; padding: 0 0.3rem; font-size: 0.6875rem; font-weight: 600;
+  right: -0.35rem; bottom: -0.35rem; z-index: 2; min-width: 1.35rem; height: 1.35rem; padding: 0 0.25rem; font-size: 0.625rem; font-weight: 600;
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
 .chip.mine.asked { opacity: 0.6; }
 #bet p { white-space: nowrap; }
-#took { font-variant-numeric: tabular-nums; }
 #whose i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.15rem; vertical-align: -0.05rem; border-radius: 50%; }
 #whose .computers { margin-left: 0.5rem; }
 
@@ -237,7 +235,8 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #bet { grid-area: bet; justify-content: space-between; }
   #chips button { width: 2.9rem; height: 2.9rem; font-size: 0.75rem; }
   #bet p { font-size: 0.75rem; }
-  #grid { grid-area: grid; grid-template: repeat(14, 2.75rem) / 1fr 0.8fr repeat(3, 1.15fr); }
+  /* All rows are on a screen of 844, and as high as a finger wants where there is room. */
+  #grid { grid-area: grid; grid-template: repeat(14, clamp(2.15rem, calc((100dvh - 22.8rem) / 14 - 1px), 44px)) / 1fr 0.8fr repeat(3, 1.15fr); }
   #grid button { grid-area: var(--tall); }
   #notice, #keys { grid-area: notice; }
   /* The table is longer than the screen, so what is told lies at the bottom of that. */
@@ -279,6 +278,7 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
 }
 /* The name is in the tab, too. */
 @media (max-width: 24rem) {
+  #bet { flex-wrap: wrap; }
   .money:not([hidden]) { flex: 1; }
   h1:has(+ .money:not([hidden])) { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
 }
