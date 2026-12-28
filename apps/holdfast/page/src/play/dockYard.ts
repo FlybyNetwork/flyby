@@ -1225,30 +1225,84 @@ function hatch(parts: Parts, x0: number, z0: number, x1: number, z1: number, s: 
       k % 2 ? "mark1" : "mark2",
     );
 }
-/** Seven-stroke digits painted on the ground, read from +z, each 0.5 wide and 0.9 long. */
-const STROKES = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"];
-export function number(parts: Parts, n: number, x: number, z: number, s: number): void {
-  const t = 0.09,
-    w = 0.5,
-    h = 0.9;
-  [...String(n)].forEach((ch, i) => {
-    // A bar stops short of an upright it meets, so no two strokes of a digit lie on each other; the middle bar's lower
-    // half (g) meets the upper uprights, its upper half (G) the lower ones.
-    const has = (...ks: string[]) => (ks.some((k) => STROKES[+ch].includes(k)) ? t : 0),
-      ox = x + i * (w + 0.2);
-    const seg: Record<string, [number, number, number, number]> = {
-      a: [has("f"), 0, w - has("b"), t],
-      g: [has("f"), h / 2 - t / 2, w - has("b"), h / 2],
-      G: [has("e"), h / 2, w - has("c"), h / 2 + t / 2],
-      d: [has("e"), h - t, w - has("c"), h],
-      f: [0, 0, t, h / 2],
-      b: [w - t, 0, w, h / 2],
-      e: [0, h / 2, t, h],
-      c: [w - t, h / 2, w, h],
-    };
-    for (const k of STROKES[+ch].replace("g", "gG")) {
-      const [a, b, c, d] = seg[k];
-      rect(parts, ox + a, z + b, ox + c, z + d, WHITE, s, "mark4");
+type Pt = [number, number];
+const arc = (z: number, from: number, to: number): Pt[] => {
+  const n = Math.ceil((to - from) / 18);
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+    return [0.25 + 0.17 * Math.cos(a), z + 0.17 * Math.sin(a)];
+  });
+};
+const TOP = 0.215,
+  FOOT = 0.685,
+  SIX: Pt[][] = [arc(FOOT, 0, 360), [[0.08, 0.48], ...arc(TOP, 180, 320)]];
+/** Round stencil digits by the middle of their strokes, each 0.5 wide and 0.9 long, angles clockwise from the right. There is no
+ *  2 and no 5: angular ones that lie across each other on the floor can look like a swastika. */
+const DIGIT: Record<string, Pt[][]> = {
+  0: [
+    [...arc(TOP, -75, 0), ...arc(FOOT, 0, 75)],
+    [...arc(FOOT, 105, 180), ...arc(TOP, 180, 255)],
+  ],
+  1: [
+    [
+      [0.32, 0],
+      [0.32, 0.9],
+    ],
+    [
+      [0.23, 0.07],
+      [0.1, 0.22],
+    ],
+  ],
+  3: [arc(TOP, -150, 85), arc(FOOT, -85, 150)],
+  4: [
+    [
+      [0.36, 0],
+      [0.36, 0.9],
+    ],
+    [
+      [0.25, 0.04],
+      [0.07, 0.6],
+      [0.28, 0.6],
+    ],
+  ],
+  6: SIX,
+  7: [
+    [
+      [0.04, 0.045],
+      [0.43, 0.045],
+      [0.18, 0.9],
+    ],
+  ],
+  8: [arc(TOP, 0, 360), arc(FOOT, 0, 360)],
+  9: SIX.map((line) => line.map(([x, z]): Pt => [0.5 - x, 0.9 - z])),
+};
+/** The numbers of the bays, in their order, without those that extremists use as signs. Bays after the last one have none. */
+const BAYS = Array.from({ length: 90 }, (_, i) => `${i + 10}`).filter(
+  (n) => [...n].every((ch) => ch in DIGIT) && !["14", "18", "88"].includes(n),
+);
+/** `text` painted on the ground, read from +z. */
+function number(parts: Parts, text: string, s: number): void {
+  const half = 0.045;
+  [...text].forEach((ch, i) => {
+    for (const line of DIGIT[ch]) {
+      const to = line.slice(1).map(([x, z], k): Pt => {
+        const [dx, dz] = [x - line[k][0], z - line[k][1]],
+          l = Math.hypot(dx, dz);
+        return [-dz / l, dx / l];
+      });
+      // Both edges of the stroke at each point, mitred between the two pieces that meet there.
+      const edges = line.map(([x, z], k): [Pt, Pt] => {
+        const a = to[k - 1] ?? to[k],
+          b = to[k] ?? a,
+          m = half / (1 + a[0] * b[0] + a[1] * b[1]),
+          [u, v] = [(a[0] + b[0]) * m, (a[1] + b[1]) * m],
+          at = x + i * 0.7;
+        return [
+          [at + u, z + v],
+          [at - u, z - v],
+        ];
+      });
+      edges.slice(1).forEach(([b, c], k) => flat(parts, [edges[k][0], b, c, edges[k][1]], WHITE, s, "mark4"));
     }
   });
 }
@@ -1356,8 +1410,10 @@ function markings(parts: Parts): void {
       .flatMap((item) => pieceSolids(item))
       .filter((s) => s[1] < 2)
       .map((s): Rect => [s[0], s[2], s[3], s[5]]);
-  bays.forEach(({ i, x, z, turn, x0, x1, to, span }, k) => {
-    const len = String(10 + k).length * 0.7 - 0.2;
+  bays.forEach(({ i, x, z, turn, x0, x1, to, span }) => {
+    const text = BAYS[numbers.length];
+    if (!text) return;
+    const len = text.length * 0.7 - 0.2;
     const spot = (
       [
         [x1 + 0.7, 1],
@@ -1379,7 +1435,7 @@ function markings(parts: Parts): void {
       .makeRotationY(turn)
       .setPosition(DOCK_AT[0] + x, DOCK_LEVEL, DOCK_AT[1] + z)
       .multiply(new THREE.Matrix4().makeRotationY((spot.e * Math.PI) / 2).setPosition(spot.u, 0, (spot.e * len) / 2));
-    number(parts, 10 + k, 0, 0, i);
+    number(parts, text, i);
   });
   // The lane's dashes stop 0.3 m short of any bay or paint across their way; none shorter than half a metre is left.
   parts.at.makeTranslation(DOCK_AT[0], DOCK_LEVEL, DOCK_AT[1]);

@@ -9,7 +9,12 @@ import type { Scene } from "./sight.ts";
 let focused: Part | undefined;
 /** As much of an element as the page asks of one. */
 class Part {
-  textContent = "";
+  get textContent(): string {
+    return this.children.map((one) => (one as Part).textContent ?? one).join("");
+  }
+  set textContent(text: string) {
+    this.children = text ? [text] : [];
+  }
   hidden = false;
   disabled = false;
   ariaBusy = "false";
@@ -58,6 +63,8 @@ let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopp
 let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
+/** Stellar has paid the last cash-out. */
+let arrive = () => {}, isSlow = false, refuseSigner = false, giveUp!: (why: Error) => void;
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
@@ -75,6 +82,12 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   approved = async () => true;
   keptOf = async () => kept;
   end = async () => ended;
+  account = "GABCWXYZ";
+  cashOut = async (_to: string, paid: () => void) => {
+    arrive = paid;
+    if (isSlow) await new Promise((_, no) => (giveUp = no));
+    return 95n * 10_000_000n;
+  };
   collect = async () => { calls.push("collect"); };
   leave = async () => { calls.push("leave"); };
   wake = async () => { calls.push("wake"); };
@@ -92,8 +105,8 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
   free = () => void (isHeld = false);
 } } });
 let signedIn!: { stays(): string | undefined };
-mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
-mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({ how: "passkey", address: "CABC", signer: async () => { if (refuseSigner) throw new Error("no"); } }), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
+mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class { draw() {} }, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
 let moved!: (now: object) => void, reloads = 0;
@@ -103,7 +116,7 @@ mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: o
 mock.module("../../moved.ts", { namedExports: { whenMoved: (_: string, to: typeof moved) => void (moved = to) } });
 mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: (name: string) => Object.assign(new Part(), { player: name }) } });
 const sdk = await import("@flyby/sdk");
-mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: {} }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: { network: { passphrase: "Test SDF Network ; September 2015" }, tokens: [{ engine: "1", stellar: "C1" }] } }) } });
 
 const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
 function sit(seat: number, life: number, isIn = false, name = ME) {
@@ -165,6 +178,116 @@ test("whoever was eaten or paid while the page had no connection is told, and ca
   await reconnect([[0, { name: "cat", life: 2, isIn: true }]]);
   assert.ok(isOver());
   assert.equal(part("title").textContent, "bob ate you");
+});
+
+test("whoever a bot ate is told so, and what it cost", async () => {
+  await reconnect([[3, { name: "robot", life: 1, isIn: true }]]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  on.out!({ seat: 0, name: ME, why: "eaten", by: 3, worth: STAKE });
+  assert.deepEqual([part("title").textContent, part("line").textContent], ["robot (bot) ate you", "You lost your 5 XLM."]);
+  game.sitters[0] = undefined;
+});
+
+const said = () => part("notice").textContent;
+const plays = async () => {
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+};
+/** Timers of the same length go off in order, so the second is after any that the page has set. */
+const later = async () => {
+  await settled();
+  await new Promise((done) => setTimeout(() => setTimeout(done)));
+};
+
+test("what came of a cash-out never lies on the arena, and is there to read on the panel", async () => {
+  await reconnect([]);
+  const cash = async () => {
+    part("home").onclick!();
+    await settled();
+    await later();
+  };
+  const comes = { arrives: () => arrive(), fails: () => giveUp(new Error("no")) }, says = { arrives: /^95 XLM has arrived at GABC…WXYZ on Stellar\. ?See the account$/, fails: /^That didn't work/ };
+  for (const what of ["arrives", "fails"] as const) for (const when of ["before", "in the round", "after"]) {
+    isSlow = what === "fails";
+    const come = async (now: string) => {
+      if (when !== now) return;
+      comes[what]();
+      await settled();
+      await later();
+    };
+    await cash();
+    // At once, and the round begins only later.
+    await press();
+    await come("before");
+    if (when === "before") assert.match(said(), says[what], `${what} ${when}`);
+    game.sitters[0]!.isIn = true;
+    on.seats!();
+    await settled();
+    await come("in the round");
+    draw();
+    assert.deepEqual([part("panel").hidden, said()], [true, ""], `${what} ${when}`);
+    out("left");
+    await come("after");
+    draw();
+    assert.match(said(), says[what], `${what} ${when}`);
+    part("notice").textContent = "";
+  }
+  isSlow = false;
+});
+
+test("a cash-out and the page's other news leave each other alone", async () => {
+  await reconnect([]);
+  part("home").onclick!();
+  await settled();
+  await later();
+  part("notice").textContent = "A new version is ready";
+  arrive();
+  await later();
+  draw();
+  assert.equal(said(), "A new version is ready");
+  part("notice").textContent = "";
+  draw();
+  assert.match(said(), /^95 XLM has arrived/);
+  part("notice").textContent = "A new version is ready";
+  await plays();
+  assert.equal(said(), "A new version is ready");
+  part("notice").textContent = "";
+  out("left");
+});
+
+test("an earlier cash-out that arrives doesn't replace the refusal of a later one", async () => {
+  await reconnect([]);
+  part("home").onclick!();
+  await settled();
+  refuseSigner = true;
+  part("home").onclick!();
+  await settled();
+  refuseSigner = false;
+  assert.match(said(), /^That didn't work/);
+  arrive();
+  await later();
+  draw();
+  assert.match(said(), /^That didn't work/);
+  part("home").onclick!();
+  await settled();
+  arrive();
+  await later();
+  assert.match(said(), /^95 XLM has arrived/, "the next one is told");
+});
+
+test("a bot is called one also where it wins the round, and where this player ate it", async () => {
+  await reconnect([[3, { name: "robot", life: 1, isIn: true }]]);
+  await plays();
+  on.out!({ seat: 3, name: "robot", why: "eaten", by: 0, worth: STAKE });
+  assert.equal(part("notice").textContent, "You ate robot (bot)");
+  out("left");
+  on.round!({ ...game.round, isOver: true }, { name: "robot", worth: 2 * STAKE });
+  assert.equal(part("notice").textContent, "robot (bot) won the round with 10.00");
 });
 
 test("a page opened anew in the middle of getting out goes on with it", async () => {
@@ -370,13 +493,13 @@ test("the table leaves our bots out, and its names can still change when they ar
   const rows = part("standings").children as Part[];
   assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
   assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
-  assert.deepEqual([part("best").hidden, part("none").hidden], [false, true]);
-  for (const [rows, isHidden] of [[[{ name: "robot", worth: STAKE }], false], [[], true]] as const) {
-    standing = [...rows];
+  assert.equal(part("none").hidden, true);
+  // As on an arena from before, and on a new one, whose links to Stellar stay too.
+  for (const rows of [[{ name: "robot", worth: STAKE }], []]) {
+    standing = rows;
     on.round!({ ...game.round, isOver: true });
     await settled();
-    assert.deepEqual([part("standings").children.length, part("best").hidden], [0, isHidden], "the link to the contract stays while that has any");
-    assert.equal(part("none").hidden, false);
+    assert.deepEqual([part("standings").children.length, part("none").hidden, part("best").hidden], [0, false, false]);
   }
 });
 
@@ -513,6 +636,11 @@ test("a new arena waits until its player is out, and has what the old one owes",
   await settled();
   assert.equal(reloads, 0);
   assert.match(part("notice").textContent, /new version is ready/);
+  // What a cash-out came to meanwhile is there to be read before the page goes over.
+  part("home").onclick!();
+  await settled();
+  arrive();
+  await later();
   out("left");
   owed = 5n;
   calls.length = 0;
@@ -520,7 +648,31 @@ test("a new arena waits until its player is out, and has what the old one owes",
   await settled();
   assert.deepEqual([reloads, calls, part("play").disabled], [0, [], true], "the payment comes a little later");
   now += 6000;
+  part("notice").textContent = "";
+  draw();
+  assert.match(said(), /^95 XLM has arrived/);
   beat();
   await settled();
-  assert.deepEqual([reloads, calls], [1, ["collect"]]);
+  assert.equal(reloads, 0);
+  now += 15_100;
+  draw();
+  beat();
+  await settled();
+  assert.deepEqual([said(), reloads, calls], ["", 1, ["collect"]]);
+});
+
+test("a life that the page never drew has no biggest worth, not even the one before it", async () => {
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  await plays();
+  game.frames.push({ time: 0, players: new Map([[0, { call: 1, safe: 0 }]]), pieces: new Map([[0, { id: 0, at: { x: 0, y: 0 }, worth: 2.4 * STAKE, apart: 0, lunges: 0 }]]), lunges: new Map(), viruses: [], shots: [], dots: [] } as never);
+  on.step!(game.frames.at(-1)!);
+  draw();
+  on.out!({ seat: 0, name: ME, why: "eaten", by: 3, worth: STAKE });
+  assert.equal(part("line").textContent, "You lost your 5 XLM. Your cell was worth 12.00 at its biggest.");
+  game.sitters[0] = undefined;
+  await press();
+  ended = { seat: 0, life: 1, name: ME, why: "eaten", by: 3, worth: STAKE, eater: BOB };
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  assert.deepEqual([part("title").textContent, part("line").textContent], ["bob ate you", "You lost your 5 XLM."]);
+  game.frames.length = 0;
 });

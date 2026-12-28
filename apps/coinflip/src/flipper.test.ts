@@ -6,7 +6,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { sayDraw } from "../../draws.ts";
 import { landing } from "./coin.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
-import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, link, seedOf } from "./flipper.ts";
+import { type Flip, Flipper, hex, isHeads, LandEvent, link, seedOf } from "./flipper.ts";
 import { notes } from "./sounds.ts";
 import { fromLink, linkTo } from "./stakes.ts";
 
@@ -131,14 +131,14 @@ test("ahead of a flip the page has the session try one without the seed, and rea
   const on = await trying(t), { me, asked, tried } = on, seed = bytes(1);
   assert.equal(me.note(true, TOKEN, seed).key, undefined);
   await me.ahead();
-  assert.deepEqual([me.isAhead, tried[0]!.caller, hex(tried[0]!.args.seed), asked.times], [true, me.address, "00".repeat(32), 0], "without a look at the past");
+  assert.deepEqual([tried[0]!.caller, hex(tried[0]!.args.seed), asked.times], [me.address, "00".repeat(32), 0], "without a look at the past");
   const sent = me.note(true, TOKEN, seed);
-  assert.deepEqual([sent.slot, sent.key?.length, me.isAhead], [{ tag: 77n, count: 4n }, 64, false]);
+  assert.deepEqual([sent.slot, sent.key?.length], [{ tag: 77n, count: 4n }, 64]);
   assert.equal((await me.proof(on, sent)).is, "same");
   assert.equal(me.note(true, TOKEN, seed).slot, undefined, "it is for one flip");
   on.answer = async () => { throw new Error("InTheAir"); };
   await me.ahead();
-  assert.deepEqual([me.isAhead, me.note(true, TOKEN, seed).slot], [false, undefined]);
+  assert.equal(me.note(true, TOKEN, seed).slot, undefined);
   await assert.rejects(me.proof(on, { ...sent, key: undefined }), /hadn't got the operator's key/);
 });
 
@@ -152,7 +152,7 @@ test("a flip waits for no answer, and one that comes after it is not taken for t
   assert.equal(sent.slot, undefined);
   answers[0]!();
   await new Promise((done) => setTimeout(done, 0));
-  assert.deepEqual([me.isAhead, me.note(true, TOKEN, seed).slot], [false, undefined]);
+  assert.equal(me.note(true, TOKEN, seed).slot, undefined);
   // Of two reads the later one counts, whichever answers first.
   const both = [me.ahead(), me.ahead()];
   on.answer = async () => next(77n, 5n);
@@ -297,11 +297,6 @@ test("a flip that is known is found by itself, not by its seed", async (t) => {
   const flip = { player: { address: bytes(11), seed: bytes(1) }, rival: null, heads: true, stake: TOKEN, at: 2_000_000_000_000n, tag: 0n };
   assert.equal((await me.landed(flip))?.flip.at, flip.at);
   assert.equal(await me.landed({ ...flip, at: 2_500_000_000_000n }), undefined);
-});
-
-test("only a refusal says for sure that nothing happened", () => {
-  const refused = Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
-  assert.deepEqual([new NotTaken("full"), new Error("SeatTaken", { cause: refused }), new NoAnswer("?"), new Error("?")].map(isSure), [true, true, false, false]);
 });
 
 test("whoever has run out of session tokens gets more, and the call goes again only if it was not taken", async (t) => {

@@ -133,7 +133,7 @@ async function money() {
 
 async function council() {
   if (!status) return;
-  if (!status.council) return show("council", true, "None. The operator signs alone");
+  if (!status.council) return show("council", null, "None. The operator signs alone, and nobody checks it");
   const { members, threshold } = status.council;
   const states = await Promise.all(members.map(async ({ url }) => {
     const answer = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => undefined);

@@ -7,45 +7,10 @@ import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
-import { Game } from "./game.ts";
+import { isSure } from "../../why.ts";
+import { face, land, spin } from "./die.ts";
+import { Game, type Rolled } from "./game.ts";
 import { startSounds } from "./sounds.ts";
-
-/** Which of nine places have a spot, for each side of a die. */
-const SPOTS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
-const FACES = [1, 2, 3, 4, 5, 6];
-const side = (face: number) => `<svg viewBox="0 0 100 100"><rect x="0.5" y="0.5" width="99" height="99" />
-  ${SPOTS[face - 1]!.map((at) => `<circle cx="${24 + (at % 3) * 26}" cy="${24 + Math.floor(at / 3) * 26}" r="7" />`).join("")}</svg>`;
-/** A side of the hexagon around the die for each face, as they are all as likely. */
-const edge = (face: number) => `<g style="--i: ${face - 1}; rotate: ${face * 60 - 30}deg"><path class="far" d="M-150 -96H150" /><path d="M-54 -96H54" /><circle cx="55.4" cy="-96" r="1.2" /><text y="-103" transform="rotate(${30 - face * 60} 0 -103)">${face}</text></g>`;
-
-/** How to turn the die, about x and about z, so that a side is on top. */
-const TURNS = [[0, 0], [90, 0], [0, -90], [0, 90], [-90, 0], [180, 0]];
-$("die").innerHTML = `<svg class="ring" viewBox="-125 -125 250 250"><defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="-150" x2="150"><stop offset="0" stop-color="#34363c" stop-opacity="0" /><stop offset="0.5" stop-color="#34363c" /><stop offset="1" stop-color="#34363c" stop-opacity="0" /></linearGradient></defs>
-  ${FACES.map(edge).join("")}</svg>
-  <div class="eye"><div class="cube">${FACES.map(side).join("")}</div></div>`;
-const cube = document.querySelector<HTMLElement>(".cube")!;
-const TURN_MS = 600;
-let [face, turns, since] = [6, 0, 0];
-function turn(to: number, timing: string) {
-  const [x, z] = TURNS[to - 1]!;
-  cube.style.transition = `transform ${timing}`;
-  cube.style.transform = `rotateX(${x! + 360 * turns}deg) rotateZ(${z! + 360 * turns}deg)`;
-}
-/** Goes on until `land`, however long the answer takes. */
-function spin() {
-  since = performance.now();
-  turns += 100;
-  turn(face, `${100 * TURN_MS}ms linear`);
-}
-function land(on: number) {
-  // Onwards from where it is by now, never back.
-  if (since) turns += Math.ceil((performance.now() - since) / TURN_MS) - 99;
-  since = 0;
-  face = on;
-  turn(face, "0.5s cubic-bezier(0.2, 0.7, 0.3, 1)");
-  for (const all of [cube, document.querySelector(".ring")!]) all.querySelectorAll(":scope > :not(defs)").forEach((s, i) => s.classList.toggle("on", i === face - 1));
-}
-land(face);
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 
@@ -70,8 +35,6 @@ type OnStellar = Awaited<ReturnType<Game["onStellar"]>>;
 let mine: OnStellar["mine"] | undefined;
 /** The best round on Stellar of this player, or of the account that is signed in if that did better. */
 let kept = 0n;
-/** The transaction that brought it there, if this page saw it come. */
-let arrived: string | undefined;
 /** The best rounds of all, one for each player. */
 let table: OnStellar["table"] = [];
 const most = (a: bigint, b: bigint) => (a > b ? a : b);
@@ -109,6 +72,9 @@ const signIn = startSignIn({
 const { flyby, contracts } = await joined;
 const own = keys(KEYS);
 const game = new Game(flyby, contracts, own);
+/** The transaction that brought a best round to Stellar, of the last one that this browser saw come. */
+const ARRIVED = `dice-arrived-${contracts.home}-${game.user}`;
+let arrived: { best: string; tx: string } | undefined = JSON.parse(localStorage.getItem(ARRIVED) ?? "null") ?? undefined;
 // The table lists players by the key that holds their record.
 playAs(flyby, flyby.wallet(own.stellar));
 
@@ -162,11 +128,11 @@ const { on, say, draw } = buttons(
     $("bank").textContent = pot ? `Bank ${pot}` : "Bank";
     $("home").textContent = pot ? `End, lose ${pot}` : "End game";
     const isFlying = !!mine && best() > kept;
-    $("score").textContent = mine ? String(best()) : "–";
-    $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : "kept on Stellar";
-    link("there", arrived && kept === best() ? `https://testnet.steexp.com/tx/${arrived}` : pageOf(contracts.home));
+    $("score").textContent = mine && best() ? String(best()) : "–";
+    $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : best() ? "kept on Stellar" : "nothing on Stellar yet";
+    link("there", arrived && !isFlying && arrived.best === String(kept) ? `https://testnet.steexp.com/tx/${arrived.tx}` : pageOf(contracts.home));
     $("there").classList.toggle("flying", isFlying);
-    $("check").classList.toggle("known", !!game.asked && !rolling && !now?.rolling);
+    $("check").classList.toggle("known", !!thrown.length && !rolling && !now?.rolling);
     const isWorthIt = signIn.who ? mine?.best === kept : table.some(({ user }) => user === game.user);
     $("offer").hidden = !isLoose() || !isWorthIt || !!localStorage.getItem(asking());
     $("why").textContent = signIn.who ? "Your best round isn't under your account yet." : "You're in the top ten on Stellar.";
@@ -242,10 +208,11 @@ function open() {
     const stuck = await ending;
     if (stuck) throw new Told(stuck);
     await funded();
-    if (!now) await game.start();
+    if (!now) await game.start((step) => more(step, true));
     await again();
   })().finally(() => {
     opening = undefined;
+    more("");
     draw();
   });
 }
@@ -265,35 +232,90 @@ function topUp(e: unknown) {
   return "Getting your game ready";
 }
 
-/** The last roll's place in this tab, so that it can be checked after a reload too. */
-const PROOF = "dice-last-roll";
+/** A roll, and what the page knows of it: what was banked before its round and which turn it was in, once a read has shown that,
+ * its face, and whether the page said how it landed. */
+interface Thrown extends Rolled {
+  start?: bigint;
+  turn?: bigint;
+  face?: number;
+  isTold?: boolean;
+}
+/** This tab's rolls in this round, the last one last. */
+let thrown: Thrown[] = [];
+/** Their place in this tab, so that they can be checked after a reload too. */
+const PROOF = "dice-rolls";
 function remember() {
-  const roll = game.asked;
-  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: roll.key && [...roll.key], count: roll.count === undefined ? undefined : String(roll.count) }));
-  else sessionStorage.removeItem(PROOF);
+  sessionStorage.setItem(PROOF, JSON.stringify(thrown,
+    (_, it) => (typeof it === "bigint" ? { bigint: String(it) } : it instanceof Uint8Array ? { bytes: [...it] } : it)));
+}
+function recalled(): Thrown[] {
+  return JSON.parse(sessionStorage.getItem(PROOF) ?? "[]", (_, it) => (it?.bigint ? BigInt(it.bigint) : it?.bytes ? Uint8Array.from(it.bytes) : it));
+}
+/** Those of the round that is on, as another tab may have begun it. */
+function ofRound(rolls: Thrown[]) {
+  const { score, round, turns } = current();
+  return rolls.filter((roll) => roll.delegation === game.delegation && (roll.start ??= score - round) === score - round && (roll.turn ??= turns) <= turns);
 }
 /** The open game. It can end in another tab while this page waits for something. */
 function current() {
   if (!now) throw new Told("Your game was ended in another tab. Roll to start a new one.");
   return now;
 }
+/** The last roll, until the page has said how it landed. */
+function untold() {
+  const roll = thrown.at(-1);
+  return roll && !roll.isTold && roll.delegation === game.delegation ? roll : undefined;
+}
 /** A roll sent just before a reload is on the session after this long, if it ever gets there. */
 const LATE_MS = 3000;
-/** Finds out if this page's last roll is still the last of the game, as another tab may have rolled since, or it was never sent. */
-async function recall(isLate = false) {
-  const roll = game.asked;
-  if (!roll) return;
-  // Without an answer it can still be checked later.
-  const found = await game.proof().catch((e) => (e instanceof Told ? null : void console.warn(e)));
-  // One that is in the air leads here again when it lands.
-  if (found === undefined || game.asked !== roll || rolling || !now) return;
-  if (!found && !isLate) return void setTimeout(() => recall(true), LATE_MS);
-  if (!found?.isLast) {
-    game.asked = undefined;
+/** A press waits no longer than this to hear how the last roll landed. */
+const WAIT_MS = 5000;
+/** The block of the last landing that the page showed. */
+let shownAt: bigint | undefined;
+/** What the page said of a one since the last press, which stops that press if it hasn't sent its roll. */
+let loss = "";
+let looking: Promise<void> | undefined;
+/** Finds out how the last roll landed and says it, if the page didn't see it land. Each read of the game asks for this, and each press. */
+function lookUp(isLate = false) {
+  const roll = untold();
+  if (!roll || !now || now.rolling) return;
+  return looking ??= (async () => {
+    const found = await game.proof(roll).catch(console.warn);
+    if (!found) return void (isLate || setTimeout(() => lookUp(true), LATE_MS));
+    const { face: side, lost, isLast, answered } = found, isNews = answered !== shownAt;
+    if (isNews) await again();
+    roll.face = side;
+    // Another tab may have rolled since.
+    if (roll === untold() && isLast && now && !now.rolling) {
+      roll.isTold = true;
+      const isFree = [HELLO, STILL, ""].includes($("notice").textContent);
+      if (isNews && side === 1) {
+        rolls = [];
+        put(1, lost);
+        loss = `Your last roll was a one. ${took(lost)}. ${after()}`;
+        // Beside another notice it goes below that one. That of a press makes way.
+        if (rolling || isFree) say(loss);
+        else more(heard(loss) || loss);
+      } else if (isNews && (isFree || rolling && sent)) {
+        // Under another notice the player has gone on, and only the list learns the number.
+        if (sent) {
+          put(side, 0);
+          say(heard(`${side}. The pot is ${now.pot}.`));
+        } else land(side);
+      }
+      [shownAt, sent] = [answered, 0];
+    }
     remember();
-  } else if (!now.rolling) land(found.face);
-  draw();
+    draw();
+  })().finally(() => { looking = undefined; });
 }
+/** Before a roll goes out: whether the player first has to hear of a pot that the last one took. */
+async function isLossNew() {
+  if (!loss && untold()) await Promise.race([lookUp(), new Promise((done) => setTimeout(done, WAIT_MS))]);
+  return !!loss;
+}
+/** The loss, if the notice doesn't say it already, as a screen reader would say it twice. */
+const unsaid = () => ($("notice").textContent === loss ? "" : loss);
 let goingOn = false;
 /** After a reload, or on a later visit, an open game goes on with its pot. */
 async function goOn() {
@@ -302,12 +324,8 @@ async function goOn() {
   try {
     if (!(await game.resume())) return;
     await again();
-    const { delegation, seed, key, count } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
-    if (now && !game.asked && delegation === String(game.delegation)) {
-      game.asked = { seed, key: key && Uint8Array.from(key), count: count === undefined ? undefined : BigInt(count) };
-      void recall();
-    }
-    if (now && $("notice").textContent === HELLO) say(heard(STILL));
+    if (!now) return;
+    if ($("notice").textContent === HELLO) say(STILL);
   } finally {
     goingOn = false;
   }
@@ -355,10 +373,7 @@ async function stellar() {
   // It was taken home from another page, or just before this one was opened.
   if (now && (lent.asked || lent.delegation !== game.delegation)) void again();
   if (!now && !opening && !ending && lent.away && !lent.asked) void goOn().catch(console.warn);
-  if (isNew) {
-    arrived = undefined;
-    if ($("more").classList.contains("flying") && kept === best()) more("");
-  }
+  if (isNew && $("more").classList.contains("flying") && kept === best()) more("");
   draw();
   $("table").replaceChildren(
     ...table.map((place) => {
@@ -378,7 +393,9 @@ async function stellar() {
   // Of another player of the account, which this one's commits say nothing of.
   if (kept !== (now ?? leaving)?.best) return;
   const tx = await game.commit().catch((e) => void console.warn("Could not find the commit:", e));
-  if (kept === found.best) arrived = tx;
+  if (!tx || kept !== found.best) return;
+  arrived = { best: String(kept), tx };
+  localStorage.setItem(ARRIVED, JSON.stringify(arrived));
   draw();
 }
 
@@ -393,9 +410,12 @@ on("roll", "Rolling", async () => {
   spin();
   rolling = true;
   banking = undefined;
-  const had = rolls;
+  const [had, isOpening] = [rolls, !now];
+  [loss, sent] = ["", 0];
+  let before: Thrown[] | undefined;
   if (rolls.at(-1) === 1) rolls = [];
-  if (Number(now?.turns) === ROUND) now = { ...now!, turns: 0n, round: 0n };
+  const isNewRound = Number(now?.turns) === ROUND;
+  if (isNewRound) now = { ...now!, turns: 0n, round: 0n };
   play("roll");
   more("");
   draw();
@@ -405,22 +425,36 @@ on("roll", "Rolling", async () => {
       const opened = open();
       draw();
       await opened;
-      // The press was not meant to risk a pot that nobody saw.
-      if (current().pot > 0n) {
-        land(face);
-        return STILL;
-      }
-      say("Rolling");
     }
+    // The press was not meant to risk a pot that nobody saw, or to go on from a loss that nobody did.
+    if (await isLossNew() || isOpening && (current().pot > 0n || current().rolling)) {
+      land(face);
+      return loss ? unsaid() : STILL;
+    }
+    if (isOpening) say("Rolling");
     await getReady();
+    if (await isLossNew()) {
+      land(face);
+      return unsaid();
+    }
     current();
     sent = performance.now();
-    await game.roll(remember);
+    await game.roll((roll) => {
+      before = thrown;
+      thrown = [...(isNewRound ? [] : ofRound(thrown)), roll];
+      remember();
+    });
     await again();
+    // Another tab may have ended the round before this roll.
+    if (now) thrown = ofRound(thrown);
+    remember();
   } catch (e) {
     if (!rolls.length) rolls = had;
     sent = 0;
-    remember();
+    if (before && isSure(e)) {
+      thrown = before;
+      remember();
+    }
     land(face);
     void again();
     return topUp(e);
@@ -507,6 +541,7 @@ on("later", "", async () => {
   return "";
 });
 
+const took = (lost: number) => (lost ? `The ${lost} is gone` : "The pot was empty");
 /** Shows a side that the last roll landed on. */
 function put(side: number, lost: number) {
   if (rolls.at(-1) === 1) rolls = [];
@@ -515,13 +550,24 @@ function put(side: number, lost: number) {
   change = side > 1 ? `+${side}` : lost ? `−${lost}` : "1";
 }
 
-const { again } = game.watch(guess, (side, pot, lost) => {
+/** The game whose rolls before a reload were taken up. */
+let takenOf: bigint | undefined;
+const { again } = game.watch(guess, (side, pot, lost, block) => {
   // Of a game that is over for the player.
-  if (ending) return;
+  if (ending || block === shownAt) return;
+  const roll = thrown.findLast(({ since }) => since < block);
+  // Of a roll before this one. A read has shown the pot it left already.
+  if (sent && roll !== thrown.at(-1)) {
+    if (roll) roll.face ??= side;
+    return remember();
+  }
   rolling = false;
-  if (sent) more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
-  // Another tab may have rolled it.
-  else void recall();
+  if (sent && roll) {
+    more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
+    [roll.face, roll.isTold] = [side, true];
+    remember();
+  }
+  shownAt = block;
   sent = 0;
   // The pot was empty before this one, as another tab banked it.
   if (pot + lost <= side) rolls = [];
@@ -529,36 +575,64 @@ const { again } = game.watch(guess, (side, pot, lost) => {
   play(face === 1 ? "gone" : "landed", { face });
   if (side > 1) return say(heard(`${side}. The pot is ${pot}.`));
   // Only the session knows the turn, as another tab may have played too.
-  void again().then(() => now && !ending && say(`A one. ${lost ? `The ${lost} is gone` : "The pot was empty"}. ${after()}`));
+  const one = `A one. ${took(lost)}.`;
+  loss = one;
+  void again().then(() => {
+    if (!now || ending) return;
+    const text = `${one} ${after()}`;
+    // A press since then has seen it.
+    if (loss) loss = text;
+    say(text);
+  });
 }, (found) => {
   now = found;
+  if (now && takenOf !== game.delegation) [takenOf, thrown] = [game.delegation, ofRound(recalled())];
+  void lookUp();
   // Another tab may have ended the game.
   if (!now && !rolling) rolls = [];
   if (!now?.rolling) {
     clearTimeout(unanswered);
     unanswered = undefined;
-  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked."), LONG_MS);
+  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked. The pot is lost."), LONG_MS);
   draw();
 });
 
-$("proof").addEventListener("beforetoggle", async (e) => {
-  if ((e as ToggleEvent).newState !== "open") return;
+/** The rolls to pick from in the proof. Only one's own are there, and a face may not have been seen. */
+function listRolls(chosen: Thrown) {
+  // Drawn anew, so the keyboard's place has to be found again.
+  const isHere = !!document.activeElement?.closest("#rolls");
+  $("list").hidden = thrown.length < 2;
+  $("rolls").replaceChildren(...thrown.map((roll, i) => {
+    const button = Object.assign(document.createElement("button"), {
+      type: "button", className: "hex", textContent: String(roll.face ?? "?"), ariaLabel: `Roll ${i + 1}: ${roll.face ?? "not seen"}`, ariaPressed: String(roll === chosen),
+    });
+    button.onclick = () => void prove(roll);
+    return button;
+  }));
+  if (isHere) document.querySelector<HTMLElement>("#rolls [aria-pressed='true']")?.focus();
+}
+/** Proofs that were asked for, as the next one can be before this one is there. */
+let proofs = 0;
+async function prove(roll = thrown.at(-1)) {
+  if (!roll) return;
+  const mine = ++proofs;
   const tell = (text: string, state: string) => {
     $("verdict").textContent = text;
     $("proof").dataset.state = state;
   };
+  listRolls(roll);
   tell("Checking", "");
-  // The next roll can land before this one is checked.
-  const roll = game.asked;
   try {
-    const proof = await game.proof();
-    if (game.asked !== roll) return tell(game.asked ? "You have rolled again. Open the proof of the new roll." : "That game has ended.", "");
+    const proof = await game.proof(roll);
+    if (mine !== proofs) return;
     if (!proof) return tell("This roll hasn't landed.", "");
-    const { face: side, isLast, value, first, seed, key, asked, answered, is } = proof;
-    if (!isLast) return tell("Another tab has rolled since. The proof of that roll is there.", "");
+    const { face: side, lost, isLast, value, first, seed, key, asked, answered, is } = proof;
+    roll.face = side;
+    remember();
+    listRolls(roll);
     // The page can miss how it landed, as while it is hidden. What lands after the game is not shown.
-    if (side !== face && !rolling && now) {
-      put(side, 0);
+    if (isLast && side !== face && !rolling && now && roll.delegation === game.delegation) {
+      put(side, lost);
       draw();
     }
     if (!is) return tell("Your browser hadn't got the operator's key before this roll, so it can't check it.", "");
@@ -570,8 +644,11 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     tell(...sayDraw(is, `This ${side}`, "rolls"));
   } catch (why) {
     console.warn(why);
-    tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
+    if (mine === proofs) tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
   }
+}
+$("proof").addEventListener("beforetoggle", (e) => {
+  if ((e as ToggleEvent).newState === "open") void prove();
 });
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
