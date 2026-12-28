@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { renamed } from "./apps/renamed.ts";
 
 const root = import.meta.dirname;
 const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
@@ -76,22 +77,10 @@ function template(from: string) {
   rmSync(join(app, "src", `${from}.ts`));
   // Its address is its own, and no app of ours comes after it.
   change("vite.config.ts", [`VITE_${from.toUpperCase()}`, "VITE_ADDRESS"]);
-  // Where the template's name stands for the package, and not for a word in its code.
-  const names = new RegExp(
-    [
-      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|app: "|\\btype |, |\\{ )${from}(?=["/]|\\.ts"|;| \\} from)`,
-      `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
-      `(?<=\\{ type |import type \\{ )${from}(?=,| as )`,
-      `(?<=import \\{ [^}]*, )${from}(?= as )`,
-      // Where its page keeps the players' keys, which have to be each account's own.
-      `(?<=")${from}(?=-test-keys?")`,
-    ].join("|"),
-    "g",
-  );
   for (const file of readdirSync(app, { recursive: true, encoding: "utf8" })) {
     if (!/\.(ts|rs|toml|json|html)$/.test(file)) continue;
     const text = readFileSync(join(app, file), "utf8");
-    writeFileSync(join(app, file), text.replace(names, name));
+    writeFileSync(join(app, file), renamed(text, from, name));
   }
 }
 
