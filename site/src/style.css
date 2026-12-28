@@ -244,7 +244,9 @@ p#hub, div#hub, dd#hub { overflow-wrap: anywhere; color: var(--soft); max-width:
 .app span { color: var(--text); font-size: 0.95rem; max-width: 62ch; }
 
 /* Projects */
-main.projects > section { margin-top: clamp(2.8rem, 5vw, 4.5rem); scroll-margin-top: 6rem; }
+/* The id outweighs the one in the rule for the sections of every page. */
+main.projects > section:not(#flight) { margin-top: clamp(2.8rem, 5vw, 4.5rem); }
+main.projects > section { scroll-margin-top: 6rem; }
 .project { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.4rem clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
 .project .clip { border: 1px solid var(--line); border-radius: 8px; }
 .project h2 a { text-decoration: none; }
