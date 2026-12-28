@@ -254,7 +254,7 @@ test("it answers as it hears of a payment, one look at a time, and gives signs o
 test("what was answered is not sold again once its file is gone, also after a restart", async () => {
   const prices = feed(() => true), at = folder(), files = () => new Files(at.kept, at.page, at.served, app);
   const before = new Shop(prices.from, files());
-  before.take([pay(1), pay(2), pay(3, 2)]);
+  before.take([pay(1), pay(2), pay(3, 2)], 3n);
   before.drop(-1);
   assert.equal(files().answered, -1n, "some wait");
   await before.answer();
@@ -362,7 +362,7 @@ for (const [others, more, hasNote, answered] of [
     const sold = files.read(1n)!, missed = 15 - answered;
     assert.deepEqual([sold.count, settled(sold), sold.missed], [answered, 15n * PRICE, missed ? String(BigInt(missed) * PRICE) : undefined]);
     assert.equal(settled(files.read(2n)), BigInt(more) * PRICE);
-    assert.equal(files.answered, BigInt(all.at(-1)![0]!) - (more ? 0n : 1n));
+    assert.equal(files.answered, BigInt(all.at(-1)![0]!) - 1n);
     clock += 10_000;
     said.length = 0;
     await buyer.look();
@@ -459,4 +459,106 @@ test("the shop opens and answers while it still goes through three days for the 
   isThrough();
   await settled();
   assert.deepEqual([files.read(1n)?.count, files.read(1n)?.missed], [1, String(2n * PRICE)]);
+});
+
+test("while the budgets can't be read the shop goes on, tells that once, and compares them as soon as they can", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  let [isBehind, tries]: [boolean, number] = [true, 0];
+  const signs: number[] = [], said: object[] = [], found: Payment[] = [];
+  const budgets = { find: async () => {}, standing: async () => {
+    tries++;
+    if (isBehind) throw new Error("far behind");
+    return [{ budget: 1n, spent: 5n * PRICE, block: 9n }];
+  } };
+  const stop = open({ follow: () => () => {} }, toBase58(address(1)), shop, files, async () => found.splice(0), budgets, { report: (event) => said.push(event), alive: (now) => signs.push(now) });
+  t.after(stop);
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+  await settled();
+  for (let i = 1; i <= 4; i++) {
+    found.push(pay(i));
+    t.mock.timers.tick(10_000);
+    await settled();
+    assert.deepEqual([files.read(1n)?.count, files.read(1n)?.missed, signs.length], [i, undefined, i + 2]);
+  }
+  assert.ok(tries >= 5, String(tries));
+  assert.equal(said.length, 1);
+  isBehind = false;
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([files.read(1n)?.count, files.read(1n)?.missed], [4, String(PRICE)]);
+});
+
+test("how the budgets stood before the session was away is not used after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  let [spent, isAway, back, read]: [bigint, boolean, () => unknown, () => void] = [3n * PRICE, true, () => {}, () => {}];
+  const budgets = { find: async () => {}, standing: async () => {
+    const then = spent;
+    await new Promise<void>((done) => { read = done; });
+    return [{ budget: 1n, spent: then, block: 9n }];
+  } };
+  const stop = open({ follow: ({ connected }) => ((back = connected!), () => {}) }, toBase58(address(1)), shop, files, async () => { if (isAway) throw new Error("away"); return []; }, budgets, { report: () => {}, alive: () => {} });
+  t.after(stop);
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+  // Read, but no payments could be, and then once more while it is away.
+  await settled();
+  read();
+  await settled();
+  void back();
+  await settled();
+  // It lost its last blocks, and two of the payments in them.
+  [spent, isAway] = [PRICE, false];
+  void back();
+  read();
+  await settled();
+  assert.equal(files.read(1n), undefined);
+  t.mock.timers.tick(5000);
+  await settled();
+  read();
+  await settled();
+  assert.equal(files.read(1n)?.missed, String(PRICE));
+});
+
+test("a payment that shows up in a block after another of it was answered is answered too, also by a shop that started again", async (t) => {
+  for (const restarts of [false, true]) {
+    const at = folder(), files = new Files(at.kept, at.page, at.served, app), all = [[1], [50, 1, 1]], its = session(t, all);
+    let shop = new Shop(feed(() => true).from, files), look = its.look(files);
+    const round = async () => {
+      shop.take(await look(), look.upTo);
+      await shop.answer();
+      shop.note();
+    };
+    await round();
+    assert.deepEqual([files.read(1n)?.count, files.answered], [1, 49n]);
+    if (restarts) [shop, look] = [new Shop(feed(() => true).from, files), its.look(files)];
+    all.push([50, 2, 1]);
+    await round();
+    all.push([51]);
+    await round();
+    assert.deepEqual([files.read(1n)?.count, files.read(2n)?.count, files.answered], [1, 1, 50n]);
+  }
+});
+
+test("a session that is back with fewer blocks takes the note back, so what a new budget pays in new ones is answered", async (t) => {
+  for (const restarts of [false, true]) {
+    const at = folder(), files = new Files(at.kept, at.page, at.served, app), all = [[1], [51]], its = session(t, all);
+    let shop = new Shop(feed(() => true).from, files), look = its.look(files);
+    const round = async () => {
+      shop.take(await look(), look.upTo);
+      await shop.answer();
+      shop.note();
+    };
+    await round();
+    assert.equal(files.answered, 50n);
+    all.splice(1, 1, [20]);
+    if (restarts) [shop, look] = [new Shop(feed(() => true).from, files), its.look(files)];
+    // As the shop compares it before it pays.
+    shop.settle([{ budget: 1n, spent: 0n, block: 20n }]);
+    await round();
+    assert.equal(files.answered, 19n);
+    for (let i = 0; i < MOST_OPEN; i++) all.push([30 + i, 1, i]);
+    await round();
+    assert.deepEqual([files.read(1n)?.count, files.read(1n)?.missed, files.answered], [MOST_OPEN, undefined, 38n]);
+  }
 });

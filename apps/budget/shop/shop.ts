@@ -113,11 +113,12 @@ export class Shop {
   #sold = new Map<bigint, Sold>();
   #waiting = new Map<bigint, (Payment & { nth: number })[]>();
   /** The newest block up to which it has taken all payments. */
-  #seen = -1n;
+  #seen: bigint;
 
   constructor(feed: Feed, files: Files) {
     this.#feed = keeping(feed);
     this.#files = files;
+    this.#seen = files.answered;
   }
 
   /** Whether some were paid for and not answered. */
@@ -126,8 +127,13 @@ export class Shop {
   }
 
   /** Takes payments, a block's all at once and in their order. Those that it answered before are not taken again, also where a budget's file
-   * is gone. `upTo` is the block up to which these are all. */
-  take(paid: Payment[], upTo = -1n) {
+   * is gone. `upTo` is the block up to which these are all: a later one can still get more. */
+  take(paid: Payment[], upTo?: bigint) {
+    // The session lost its last blocks, and new ones get their numbers.
+    if (upTo !== undefined && upTo < this.#seen) {
+      this.#files.answered = this.#seen = upTo;
+      this.#sold.clear();
+    }
     const counts = new Map<string, number>();
     for (const one of paid) {
       const place = `${one.budget} ${one.block}`, nth = (counts.get(place) ?? 0) + 1;
@@ -140,8 +146,7 @@ export class Shop {
       this.#waiting.set(one.budget, queue);
     }
     // Only now, as a file that can't be read ends this early.
-    const last = paid.at(-1)?.block ?? -1n, newest = upTo > last ? upTo : last;
-    if (newest > this.#seen) this.#seen = newest;
+    if (upTo !== undefined) this.#seen = upTo;
   }
 
   /** Counts as missed what a budget spent and nobody can tell the shop of any more, such as when more was paid while it was away than it
@@ -228,15 +233,19 @@ export function open(
   let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
   /** What `look` found and the shop could not take, as it gives most of it only once. */
   let found: Payment[] = [];
-  /** Whether it may have missed some, after a start or while the session was away: then it finds the open budgets, and compares them. It
-   * answers and gives signs of life meanwhile. */
-  let [isUnsure, isFinding, isFound] = [true, false, false];
+  /** Whether it may have missed some, after a start or while the session was away: then it reads how the open budgets stand. It answers and
+   * gives signs of life meanwhile, also if that fails. */
+  let [isUnsure, isFinding] = [true, false];
+  /** What it read, until the budgets are compared with it. */
+  let standings: Standing[] = [];
   async function find() {
     if (!isUnsure || isFinding) return;
     [isUnsure, isFinding] = [false, true];
     try {
       await budgets.find();
-      isFound = true;
+      const read = await budgets.standing();
+      // Else the session was away meanwhile, and may have lost some of this.
+      if (!isUnsure) standings = read;
       void act();
     } catch (e) {
       isUnsure = true;
@@ -250,23 +259,22 @@ export function open(
     isBusy = true;
     while (isWanted) {
       isWanted = false;
-      const settles = isFound;
-      isFound = false;
+      // Only these were read before the payments.
+      const before = standings;
       try {
-        const standings = settles ? await budgets.standing() : [];
         shop.take(found);
         found = await look();
         shop.take(found, look.upTo);
         found = [];
-        shop.settle(standings);
         await shop.answer();
-        last = "";
         if (Date.now() - signed >= SIGN_MS) {
           shop.note();
           alive((signed = Date.now()));
         }
+        shop.settle(before);
+        if (standings === before) standings = [];
+        if (!isUnsure && !isFinding) last = "";
       } catch (e) {
-        isFound ||= settles;
         trouble(e);
       }
     }
@@ -291,7 +299,7 @@ export function open(
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.
   alive(0);
-  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { isUnsure = true; void find(); return act(); }, take: () => void act() });
+  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { [isUnsure, standings] = [true, []]; void find(); return act(); }, take: () => void act() });
   const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(() => { void find(); void act(); }, IDLE_MS), setInterval(tidy, MINUTE_MS)];
   void act();
   void find();
