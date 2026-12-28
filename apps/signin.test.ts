@@ -441,6 +441,25 @@ test("an account that has money already sees the dialog close", async () => {
   assert.deepEqual([it.asked, dialog()], [0, undefined]);
 });
 
+test("one who had the money gets more by a press only, also while the page asks for them", async () => {
+  slowly();
+  const { it, open } = money();
+  it.isHere = true;
+  const { signIn } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  const own = signIn.money();
+  await turns();
+  assert.equal(it.asked, 0);
+  const pressed = signIn.moneyAgain();
+  await turns();
+  assert.equal(it.asked, 1);
+  it.come();
+  await Promise.all([own, pressed]);
+  assert.equal(it.asked, 1);
+});
+
 test("closing the dialog while the money comes ends what was wanted, and not the money", async () => {
   slowly();
   const { it, open } = money();
