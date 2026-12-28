@@ -94,7 +94,7 @@ test("a start on saved blocks says that they are read back first, and a first st
   await sleep(1000);
   await node!.stop();
   await start();
-  assert.match(String(said.mock.calls[0]?.arguments[0]), /reads back its \d+ blocks/);
+  assert.match(String(said.mock.calls[0]?.arguments[0]), /reads back its \d+ blocks.*many minutes/);
 });
 
 test("the last of very many records is found without holding all their names", () => {
