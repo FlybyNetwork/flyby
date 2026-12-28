@@ -37,6 +37,7 @@ pub trait FlybyTick {
 <section id="good-to-know">
 <h2>Behaviour</h2>
 <ul>
+<li>A tick may call the port, to commit or release the record.</li>
 <li>A tick can be late, and missed ones aren't made up. Go by the time that passed.</li>
 <li>Return false when the record is gone, rather than fail, or cancel in <code>flyby_release</code>.</li>
 <li>After ten refused ticks in a row a timer is dropped. It still reads as set, so schedule it again.</li>
