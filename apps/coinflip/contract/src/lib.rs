@@ -1,7 +1,9 @@
 //! Coin flip: double or nothing, against somebody who waits with the same stake on the other side, or else against the
 //! bank. A random value lands the coin a few blocks later. Its Stellar half is `apps/coinflip/stellar`.
 //!
-//! The tokens held are always the bank, one stake for each player who waits, and two for each coin in the air.
+//! The tokens held are always the bank, one stake for each player who waits, and two for each coin in the air. A coin that
+//! never lands gives both stakes back, and the bank does not lose then: a player can send more flips than get an answer,
+//! and would win those.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -24,7 +26,7 @@ pub const SHARE: i128 = 10;
 pub const LOST_MS: u64 = 60_000;
 /// Stellar gets the count this often at most, while coins are flipped.
 pub const SAVE_MS: u64 = 60_000;
-const SIZE: usize = 32;
+const SIZE: usize = 64;
 
 #[contract_exception]
 pub enum CoinflipError {
@@ -126,6 +128,18 @@ pub struct LandEvent {
     pub heads: Option<bool>,
 }
 
+/// A coin that landed is in the count, with all that `link` takes.
+#[derive(Event, Clone, Debug)]
+pub struct CountEvent {
+    pub flip: Flip,
+    /// 1 for the first coin of all.
+    pub number: u64,
+    /// The random value.
+    pub value: [u8; 32],
+    /// The hash of all coins before this one.
+    pub before: [u8; 32],
+}
+
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Coinflip {
@@ -155,6 +169,8 @@ pub struct Count {
     pub heads: u64,
     /// All that was put on them, by both sides.
     pub staked: i128,
+    /// Of every coin so far, each with the hash before it. See `link`.
+    pub hash: [u8; 32],
     /// When Stellar was last sent it, in milliseconds.
     pub saved: u64,
     /// How many flips it had then.
@@ -172,7 +188,8 @@ impl Count {
         Some(Count {
             flips,
             heads: u64::from_be_bytes(bytes[8..16].try_into().ok()?),
-            staked: i128::from_be_bytes(bytes[16..].try_into().ok()?),
+            staked: i128::from_be_bytes(bytes[16..32].try_into().ok()?),
+            hash: bytes[32..].try_into().ok()?,
             saved: 0,
             sent: flips,
         })
@@ -182,7 +199,8 @@ impl Count {
         let mut bytes = [0; SIZE];
         bytes[..8].copy_from_slice(&self.flips.to_be_bytes());
         bytes[8..16].copy_from_slice(&self.heads.to_be_bytes());
-        bytes[16..].copy_from_slice(&self.staked.to_be_bytes());
+        bytes[16..32].copy_from_slice(&self.staked.to_be_bytes());
+        bytes[32..].copy_from_slice(&self.hash);
         let state = bytes.as_slice().try_into().ok();
         state.or_throw(CoinflipError::NotHere)
     }
@@ -204,6 +222,31 @@ pub fn both(waited: &[u8; 32], came: &[u8; 32]) -> [u8; 32] {
     seeds[..32].copy_from_slice(waited);
     seeds[32..].copy_from_slice(came);
     *sha256(&seeds)
+}
+
+/// The hash of all coins up to this one, by the hash of those before it. The bank as a rival is 64 zeros.
+pub fn link(before: &[u8; 32], flip: &Flip, value: &[u8; 32]) -> [u8; 32] {
+    let Player { address, seed } = &flip.player;
+    let (rival, theirs) = flip
+        .rival
+        .map_or(([0; 32], [0; 32]), |rival| (*rival.address, rival.seed));
+    let parts: [&[u8]; 9] = [
+        before,
+        &flip.tag.to_be_bytes(),
+        address.as_slice(),
+        seed,
+        &rival,
+        &theirs,
+        &flip.stake.to_be_bytes(),
+        &[u8::from(flip.heads)],
+        value,
+    ];
+    let (mut bytes, mut end) = ([0; 217], 0);
+    for part in parts {
+        bytes[end..end + part.len()].copy_from_slice(part);
+        end += part.len();
+    }
+    *sha256(&bytes)
 }
 
 impl Coinflip {
@@ -259,7 +302,8 @@ impl Coinflip {
     }
 
     /// Ends a flip: whoever is right gets both stakes, and if it never landed each gets their own.
-    fn land(&mut self, flip: Flip, heads: Option<bool>) {
+    fn land(&mut self, flip: Flip, value: Option<[u8; 32]>) {
+        let heads = value.as_ref().map(is_heads);
         let Flip {
             player,
             rival,
@@ -293,12 +337,19 @@ impl Coinflip {
             flip,
             heads,
         });
-        let (Some(heads), Some(delegation)) = (heads, self.here()) else {
+        let (Some(value), Some(delegation)) = (value, self.here()) else {
             return;
         };
         let mut count = self.count.get();
         count.flips += 1;
-        count.heads += u64::from(heads);
+        log_event(&CountEvent {
+            flip,
+            number: count.flips,
+            value,
+            before: count.hash,
+        });
+        count.hash = link(&count.hash, &flip, &value);
+        count.heads += u64::from(is_heads(&value));
         count.staked = count.staked.saturating_add(2 * stake);
         self.keep(delegation, count);
     }
@@ -319,7 +370,7 @@ impl Coinflip {
     }
 }
 
-#[contract(throws = CoinflipError, emits(SeatEvent, TossEvent, LandEvent))]
+#[contract(throws = CoinflipError, emits(SeatEvent, TossEvent, LandEvent, CountEvent))]
 impl Coinflip {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -531,7 +582,7 @@ impl FlybyRandomApp for Coinflip {
             return;
         };
         // A value that was held back does not count.
-        let heads = (!Self::is_lost(&flip)).then(|| is_heads(&value));
-        self.land(flip, heads);
+        let value = (!Self::is_lost(&flip)).then_some(value);
+        self.land(flip, value);
     }
 }
