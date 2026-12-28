@@ -26,7 +26,7 @@ modules.module("../../wallet.ts", { namedExports: {
 } });
 
 /** What the session has: a balance for each key, and each cash-out with where it went. */
-const world = { held: new Map<string, bigint>(), exits: [] as { of: string; to: string; amount: bigint }[] };
+const world = { held: new Map<string, bigint>(), exits: [] as { of: string; to: string; amount: bigint }[], outside: 0n };
 const signs = (who: Who | undefined) => (who ? localStorage.setItem("flyby-signed-in", JSON.stringify(who)) : localStorage.removeItem("flyby-signed-in"));
 const wallet = (address: string): Who => ({ address, how: "wallet", id: "xbull" });
 
@@ -60,6 +60,12 @@ async function open(pay: (step: (text: string) => void) => Promise<void> = async
   } as never as sdk.Flyby;
   let xlms = 0n;
   const player = new Player(flyby, of(1));
+  player.outside = async () => world.outside;
+  player.bringBack = async (_from, sum) => {
+    world.outside -= sum;
+    world.held.set(toBase58(player.address), (world.held.get(toBase58(player.address)) ?? 0n) + sum);
+    return { hash: "hash", sum };
+  };
   const said: string[] = [];
   const lines: { textContent: string | null }[] = [];
   // As the page looks them up.
@@ -74,7 +80,7 @@ async function open(pay: (step: (text: string) => void) => Promise<void> = async
     $, signIn, player, said, lines, me, use, cash,
     show: (xlmsNow = 0n) => (use(), (xlms = xlmsNow), cash.show(world.held.get(me), xlms, true)),
     /** Opens the way out and presses its button. */
-    async send(id: "send" | "old" = "send") {
+    async send(id: "send" | "old" | "back" = "send") {
       use();
       if ($("out").hidden) $("cash").press();
       const over = new Promise<void>((then) => (done = then));
@@ -88,6 +94,7 @@ beforeEach(() => {
   page.reloads = 0;
   world.held.clear();
   world.exits.length = 0;
+  world.outside = 0n;
 });
 afterEach(leave);
 
@@ -223,4 +230,20 @@ test("nothing leaves if they went back to playing while the account was made rea
   await no.send();
   assert.deepEqual([...tab.said, ...no.said], ["Nothing was sent. Your account is ready for it now.", "You did not approve it, so nothing was sent."]);
   assert.deepEqual(world.exits, []);
+});
+
+test("dollars in the account on Stellar can come back, and with none there nothing offers it", async () => {
+  const tab = await reopen(wallet(first));
+  await tab.cash.look();
+  tab.show();
+  assert.equal(tab.$("cash").hidden, true);
+  world.outside = FIFTY;
+  await tab.cash.look();
+  assert.deepEqual([tab.$("cash").hidden, tab.$("cash").textContent, tab.$("send").hidden, tab.$("back").hidden], [false, "Bring back", true, false]);
+  assert.equal(tab.$("there").textContent, "$50.00");
+  await tab.send("back");
+  assert.equal(world.held.get(tab.me), FIFTY);
+  assert.deepEqual(tab.lines.map(({ textContent }) => textContent), ["$50.00 on its way back"]);
+  tab.show();
+  assert.deepEqual([tab.$("cash").textContent, tab.$("back").hidden], ["Cash out", true]);
 });

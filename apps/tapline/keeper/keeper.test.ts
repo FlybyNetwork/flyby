@@ -390,8 +390,12 @@ async function keeping(t: TestContext, saved: object) {
     world.told = false;
     world.free += amount;
   };
-  // It waits for the session a few times a second at most.
-  const pause = () => new Promise((done) => setTimeout(done, 500));
+  let running!: Awaited<ReturnType<typeof start>>;
+  /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
+  const pause = async () => {
+    do await new Promise((done) => setTimeout(done, 20));
+    while (running.isTelling() && !world.slow);
+  };
   const minutes = async (count = 1) => {
     for (; count > 0; count--) {
       t.mock.timers.tick(60_000);
@@ -401,7 +405,7 @@ async function keeping(t: TestContext, saved: object) {
   const kept = () => said.filter(({ kind }) => kind === "kept").length;
   t.after(() => rmSync(dir, { recursive: true }));
   const begin = async (ending = false) => {
-    const keeper = await start(ending);
+    const keeper = (running = await start(ending));
     stream.connected!();
     // The stream has come past all that it was told.
     stream.take([{ contract: toBase58(address(9)), topics: [], data: new Uint8Array(), block: 10, tx: "t" }]);

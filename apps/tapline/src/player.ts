@@ -1,5 +1,6 @@
-import { engineAddress, type Flyby, gas, NotTaken, run } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, run, type StellarSigner } from "@flyby/sdk";
+import { Address, contract, scValToNative } from "@stellar/stellar-sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { type Arrival, SHORT } from "../../arrival.ts";
 import { past } from "../../past.ts";
@@ -126,6 +127,34 @@ export class Player extends Account {
   cashOutDollars(paid?: () => void) {
     this.known = undefined;
     return this.cashOut(this.account, paid, this.dollar);
+  }
+
+  /** The dollars that the account which signed in has on Stellar. */
+  async outside() {
+    const { result } = await contract.AssembledTransaction.build<bigint>({
+      ...readOptions(this.flyby.status.network), contractId: this.token, method: "balance",
+      args: [new Address(this.account).toScVal()], parseResultXdr: scValToNative,
+    });
+    return result;
+  }
+
+  /** Has that account send `amount` of them back here, which it has to sign. One that was signed before, and of which this
+   * page never heard the end, is finished instead, so a second press sends nothing twice. */
+  async bringBack(from: StellarSigner | ContractSigner, amount: bigint) {
+    const { hub, operator } = this.flyby.status;
+    const place = `tapline-back-${hub}-${operator}-${this.account}-${toBase58(this.address)}`;
+    const work = async () => {
+      const read = () => JSON.parse(localStorage.getItem(place) ?? "null") as { xdr: string; amount: string } | null;
+      const sum = BigInt(read()?.amount ?? amount);
+      const hash = await this.flyby.deposit(from, this.token, this.address, sum, {
+        get: () => read()?.xdr,
+        set: (xdr) => (xdr ? localStorage.setItem(place, JSON.stringify({ xdr, amount: String(sum) })) : localStorage.removeItem(place)),
+      });
+      localStorage.removeItem(place);
+      return { hash, sum };
+    };
+    // Two tabs must not each have one signed.
+    return navigator.locks ? await navigator.locks.request(place, work) : await work();
   }
 
   /** And the XLM from when the game was played in that. */

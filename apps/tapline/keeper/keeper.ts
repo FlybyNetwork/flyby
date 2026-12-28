@@ -312,6 +312,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
+    /** Whether something is under way with Stellar. */
+    isTelling: () => telling,
     /** Whether there is no tap to settle and no column to close, and if it has totals on Stellar, whether its owner took
      * the pool out and they say so. A stream that is down may hold a tap back, so it has
      * to have come past all that is known. */

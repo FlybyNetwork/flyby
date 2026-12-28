@@ -5,23 +5,72 @@ export declare const Error: {
     1: {
         message: string;
     };
+    2: {
+        message: string;
+    };
+    /**
+     * Open taps could win more than the market holds.
+     */
+    3: {
+        message: string;
+    };
+    /**
+     * The market says that it holds more dollars than there are in the hub.
+     */
+    4: {
+        message: string;
+    };
+    /**
+     * A total fell, or prices that are here already came again.
+     */
+    5: {
+        message: string;
+    };
 };
 /**
  * Of every tap settled since the market was made. Amounts are in the smallest unit of its token.
  */
 export interface Totals {
     /**
+     * The seconds whose prices are in the hash: from this one,
+     */
+    from: bigint;
+    /**
      * The tokens in the market's contract: the pool, and the stakes of open taps.
      */
     held: bigint;
     /**
+     * What all open taps would get if every one of them won.
+     */
+    owed: bigint;
+    /**
      * Payouts of wins, and stakes given back.
      */
     paid: bigint;
+    /**
+     * The SHA-256 of each second's lowest and highest price, eight bytes each, and zeros for a second without one.
+     */
+    prices: Uint8Array;
     /**
      * When the market was made, in Unix seconds.
      */
     since: bigint;
     staked: bigint;
     taps: bigint;
+    /**
+     * up to and without this one.
+     */
+    until: bigint;
 }
+/**
+ * Totals that kept every rule. It leads whoever checks a bet to the transaction that has its prices.
+ */
+export interface AcceptedEvent {
+    name: "Accepted";
+    data: {
+        from?: bigint;
+        until?: bigint;
+        prices?: Uint8Array;
+    };
+}
+export type ContractEvent = AcceptedEvent;

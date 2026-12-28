@@ -84,8 +84,10 @@ export function startPractice() {
   }
 
   const chart = new Chart(canvas, PAIRS.btc, tap);
+  chart.sign = "";
   canvas.addEventListener("keydown", (e) => {
-    if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
+    const hasMoved = chart.moved();
+    if (e.key.startsWith("Arrow") || hasMoved) say(`${hasMoved ? "The odds moved. Press Enter again. " : ""}${chart.describe(board)}`);
   });
   $("again").onclick = () => {
     points = START;

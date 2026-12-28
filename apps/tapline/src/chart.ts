@@ -176,6 +176,8 @@ export class Chart {
   private canvas: HTMLCanvasElement;
   /** Row height in dollars. */
   step: number;
+  /** What stands before a stake and what it pays. Nothing if these are points. */
+  sign = "$";
   /** Kept, as to make one for every price would take a fifth of a frame's drawing. */
   private rowFormat: Intl.NumberFormat;
   private priceFormat: Intl.NumberFormat;
@@ -287,7 +289,8 @@ export class Chart {
     const pays = payAt(board, column, row);
     this.told = pays;
     const says = pays ? `pays ${(pays / 100).toFixed(2)} times` : "not on sale";
-    return `$${this.label(row)}, ${column - columnAt(this.now)} columns ahead: ${says}.`;
+    const ahead = column - columnAt(this.now);
+    return `$${this.label(row)}, ${ahead} ${ahead === 1 ? "column" : "columns"} ahead: ${says}.`;
   }
 
   /** The middle of a square, from the canvas's corner. */
@@ -633,7 +636,7 @@ export class Chart {
     pen.strokeStyle = colours.mark;
     if (picked) this.corners(this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight);
     pen.fillStyle = colours.mark;
-    if (says) this.under(`$${exactly((stake * says) / 100)}`, this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight, text);
+    if (says) this.under(`${this.sign}${exactly((stake * says) / 100)}`, this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight, text);
     this.font(text);
     pen.textAlign = "left";
     pen.textBaseline = "middle";
@@ -816,8 +819,9 @@ export class Chart {
     const { stake, payout, state, dropped, why } = mark;
     const { pen, colours } = this;
     const { x, y, won, tone, solid } = this.looks(mark, at);
-    const sum = dropped ? `$${exactly(stake)}` : won ? `+$${exactly(payout)}` : state === "lost" ? `−$${stake.toFixed(2)}` : `$${exactly(state === "back" ? stake : payout)}`;
-    const words = dropped ? (why ?? "refused") : { sending: "sending", open: `for $${stake < 1 ? stake.toFixed(2) : stake}`, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
+    const { sign } = this;
+    const sum = dropped ? `${sign}${exactly(stake)}` : won ? `+${sign}${exactly(payout)}` : state === "lost" ? `−${sign}${stake.toFixed(2)}` : `${sign}${exactly(state === "back" ? stake : payout)}`;
+    const words = dropped ? (why ?? "refused") : { sending: "sending", open: `for ${sign}${stake < 1 ? stake.toFixed(2) : stake}`, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
     const hasWords = height > 3.2 * text;
     const size = Math.min(text, (width - 8) / (sum.length * 0.62));
     const left = x + (width - sum.length * this.figure(size)) / 2;

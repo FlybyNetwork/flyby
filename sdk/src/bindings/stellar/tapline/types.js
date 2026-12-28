@@ -2,5 +2,18 @@
 * Error Enum: Error
 */
 export const Error = {
-    1: { message: "BadState" }
+    1: { message: "BadState" },
+    2: { message: "NotAllowed" },
+    /**
+     * Open taps could win more than the market holds.
+     */
+    3: { message: "OwesTooMuch" },
+    /**
+     * The market says that it holds more dollars than there are in the hub.
+     */
+    4: { message: "NotBacked" },
+    /**
+     * A total fell, or prices that are here already came again.
+     */
+    5: { message: "GoesBack" }
 };

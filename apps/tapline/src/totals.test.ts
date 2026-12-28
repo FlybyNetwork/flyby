@@ -6,6 +6,8 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { Tapline } from "./tapline.ts";
 import { homeOf, look, rowsOf } from "./totals.ts";
 
+const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32) };
+
 test("a market says itself where its totals are, and one that does not answer is not taken for one without", async (t) => {
   const app = new Uint8Array(32).fill(1) as ContractAddress;
   const home = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -22,7 +24,7 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   let book: unknown = { port: app, home: toEngine(home) };
   t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
   const session = Promise.resolve({ client: {} } as Flyby);
-  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, since: 1_798_000_000n };
+  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
   assert.deepEqual(await look(session, app, async () => ({ totals, isLent: true })), { home, totals, note: undefined });
   const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
     ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false }))],
@@ -41,7 +43,7 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
 });
 
 test("the totals are shown in dollars, with what came back of every hundred", () => {
-  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, since: 1_798_000_000n };
-  assert.deepEqual(rowsOf(totals).slice(0, 5), ["1,234", "$9.00", "$5.57", "61.88", "$2,003.43"]);
+  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 123_400_000n, since: 1_798_000_000n, ...PROOF };
+  assert.deepEqual(rowsOf(totals).slice(0, 6), ["1,234", "$9.00", "$5.57", "61.88", "$2,003.43", "$12.34"]);
   assert.equal(rowsOf({ ...totals, taps: 0n, staked: 0n, paid: 0n })[3], "–");
 });

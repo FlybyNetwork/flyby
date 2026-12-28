@@ -23,6 +23,7 @@ import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline, tapline } from "./tapline.ts";
+import { COSTS, START, Trial } from "./trial.ts";
 import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -58,6 +59,8 @@ const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
 
 const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
+/** What somebody who has not signed in plays. */
+const trial = new Trial(pair.row);
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
 let lead = LEAD;
 let height = pair.row;
@@ -108,23 +111,43 @@ const say = (text: string) => {
 const play = startSounds($<HTMLButtonElement>("mute"));
 const chart = new Chart($<HTMLCanvasElement>("chart"), pair, tap);
 $("chart").addEventListener("keydown", (e) => {
-  if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
+  const hasMoved = chart.moved();
+  if (hasMoved) notice("The odds moved. Press Enter again.");
+  if (e.key.startsWith("Arrow") || hasMoved) say(chart.describe(board));
 });
+$("try").hidden = isIn();
+$("stake").hidden = !isIn();
 requestAnimationFrame(function frame() {
   const now = engineNow();
   const oldest = now - 30_000;
   while (prices.length && prices[0]!.at < oldest) prices.shift();
   bets.sweep(now);
-  chart.draw({ now, prices, board, marks: bets.mine.values(), marked: (c, r) => bets.has(c, r), others: bets.others.values(), lead: closing(), stake, hint: !$("start").hidden, back: secondsLeft($("closed").textContent) });
+  trial.bets.sweep(now);
+  const mine = isIn() ? bets : trial.bets;
+  chart.sign = isIn() ? "$" : "";
+  chart.draw({ now, prices, board, marks: mine.mine.values(), marked: (c, r) => mine.has(c, r), others: bets.others.values(), lead: closing(), stake: isIn() ? stake : COSTS, hint: !$("start").hidden, back: secondsLeft($("closed").textContent) });
   requestAnimationFrame(frame);
 });
-const panel = startPanel((row) => `${chart.label(row)}–${chart.label(row + 1)}`);
+const panel = startPanel(
+  (row) => `${chart.label(row)}–${chart.label(row + 1)}`,
+  ({ column, row, end }) => `/fair-play/?${pair === PAIRS.xlm ? "board=xlm&" : ""}column=${column}&row=${row}&end=${end}#check`,
+);
 const LEAST = inUnits(Math.min(...STAKES));
 /** Less than any stake is left and nothing is on its way, so the next tap asks for test dollars. */
 const isDry = () => isIn() && money !== undefined && money + bets.coming < LEAST;
 /** When the faucet is asked again, if a tap or this page had no luck. */
 let nextAsk: number | undefined;
-const showOpen = () => panel.open(bets.running, engineNow(), isDry() && !isFresh, isDry() && nextAsk ? Math.max(0, Math.ceil((nextAsk - performance.now()) / 1000)) : undefined, new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
+/** What the practice round says below the board, once somebody has tapped. */
+let told = "";
+function showTrial() {
+  $("start").hidden = trial.hasTapped;
+  $("late").textContent = `You have ${START} practice points, and need no account.`;
+  const [first, second] = $("brief").children;
+  const open = trial.bets.running.length;
+  const texts = [`${trial.points.toFixed(2)} points`, open ? `${open} open. If the line touches it, you win.` : told];
+  [first!, second!].forEach((element, i) => { if (element.textContent !== texts[i]) element.textContent = texts[i]!; });
+}
+const showOpen = () => !isIn() ? showTrial() : panel.open(bets.running, engineNow(), isDry() && !isFresh, isDry() && nextAsk ? Math.max(0, Math.ceil((nextAsk - performance.now()) / 1000)) : undefined, new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
 setInterval(showOpen, 200);
 const showPlayers = startPlayers($("players"));
 setInterval(() => showPlayers(bets.others.values()), 200);
@@ -166,6 +189,36 @@ function tapped() {
   player!.tapped();
 }
 
+/** Whether they play with test dollars, or practise. */
+function showWay() {
+  $("try").hidden = isIn();
+  $("stake").hidden = !isIn();
+  if (isIn()) $("start").hidden = isBack || bets.running.length > 0;
+  showOpen();
+}
+$("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice("Your browser blocks this site from storing your key, so you can only practise."));
+
+function practise(column: number, row: number, pays: number) {
+  if (!trial.tap(column, row, pays)) {
+    trial.again();
+    return notice(`Your points are used up. Here are ${START} new ones.`);
+  }
+  play("tap", { row });
+  say(`${COSTS} practice points placed. It pays ${((COSTS * pays) / 100).toFixed(2)} if the line touches it.`);
+  showOpen();
+}
+
+/** Practice squares that ended with a price. */
+function practised(ended: ReturnType<Trial["price"]>) {
+  for (const { mark, paid } of ended) {
+    const state = mark.state as "won" | "lost" | "back";
+    told = { won: `Touched, ${paid.toFixed(2)} points back.`, lost: `Missed, ${mark.stake} points gone.`, back: "Too few prices came in, so your points are back." }[state];
+    play(state, { row: mark.row, times: paid / mark.stake });
+    say(told);
+  }
+  if (ended.length) showOpen();
+}
+
 /** Asks for the test dollars again until they are here. Nothing is staked by that: the odds have moved since the tap. */
 async function bring() {
   if (nextAsk) return;
@@ -189,7 +242,7 @@ async function bring() {
 }
 
 async function tap(column: number, row: number) {
-  if (!player || bets.has(column, row)) return;
+  if (!player || (isIn() ? bets : trial.bets).has(column, row)) return;
   const pays = column < firstOnSale(engineNow(), closing()) ? 0 : payAt(board, column, row);
   if (!pays) {
     play("refused");
@@ -198,7 +251,7 @@ async function tap(column: number, row: number) {
     else if (breaks.why && !$("closed").textContent) notice(breaks.why);
     return;
   }
-  if (!isIn()) return logInFirst(signIn!, notice);
+  if (!isIn()) return practise(column, row, pays);
   const cost = inUnits(stake);
   // One who has less than any stake gets new dollars.
   if (money !== undefined && money < cost && money >= LEAST) {
@@ -508,7 +561,7 @@ async function open() {
   const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
   height = rules.row;
-  bets.height = Number(height);
+  bets.height = trial.bets.height = Number(height);
   chart.step = Number(height) / 1e8;
   $("pairs").hidden = !other;
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
@@ -528,20 +581,25 @@ async function open() {
   toldPlayer(player);
   whenClosing(flyby);
   const me = player.address.join();
-  $("start").hidden = isBack = player.hasTapped;
+  isBack = player.hasTapped;
+  showWay();
   cash = startCash(flyby, player, signIn!, {
     say: notice, log,
     sent: () => play("cashed"),
     done: () => void resync().catch(console.warn),
   });
+  // Dollars that they bring back from Stellar arrive by themselves, and no tap tells of them.
+  setInterval(() => void (document.hidden || !isIn() || showBalance()), 10_000);
   void showBalance();
   setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
   closed("");
   signIn!.onChange(() => {
     showMoney();
-    showOpen();
+    showWay();
     void showBalance();
+    cash!.look().catch(console.warn);
   });
+  cash.look().catch(console.warn);
   cameBack(signIn!, notice);
 
   /** The seconds of the running column, of which this page may have missed some. */
@@ -586,6 +644,7 @@ async function open() {
           }
           remember(prices, at, Number(quote.fields.price) / 1e8);
           touched(bets.price(Number(quote.fields.price), at));
+          if (!isIn()) practised(trial.price(Number(quote.fields.price), at));
           continue;
         }
         const event = decodeTap(e);

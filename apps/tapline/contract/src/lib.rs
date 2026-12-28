@@ -6,8 +6,9 @@
 //! held here equal the free pool, plus every column's room, plus every open
 //! payout.
 //!
-//! The totals of all settled taps go to `apps/tapline/stellar` when someone
-//! calls `report`. No tap or settlement waits for that, or needs it.
+//! The totals of all settled taps, and a hash of the prices that decided them,
+//! go to `apps/tapline/stellar` when someone calls `report`. No tap or
+//! settlement waits for that, or needs it.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -15,6 +16,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
 use thruput_sdk::*;
 
@@ -49,6 +51,8 @@ const LATE: u64 = 2;
 const PLACES: u64 = 64;
 /// A stake that no price touched is lost only if this many of its column's seconds have one.
 const ENOUGH: usize = 3;
+/// The most seconds whose prices one report hashes.
+pub const PROVEN: u64 = 120;
 /// The most that `more` can be: with it a box is asked twice its chance.
 const MOST_MORE: u64 = 1000;
 
@@ -132,21 +136,39 @@ pub struct Totals {
     pub paid: i128,
     /// The tokens in this contract: the pool, and the stakes of open taps.
     pub held: i128,
+    /// What all open taps would get if every one of them won.
+    pub owed: i128,
     /// When the market was made, in Unix seconds.
     pub since: u64,
 }
 
-impl Totals {
-    fn encode(&self) -> State {
-        let mut bytes = [0; 72];
-        let numbers = [self.taps, self.staked, self.paid, self.held];
-        for (place, n) in bytes.chunks_mut(16).zip(numbers) {
-            place.copy_from_slice(&n.to_be_bytes());
-        }
-        bytes[64..].copy_from_slice(&self.since.to_be_bytes());
-        let state = bytes.as_slice().try_into().ok();
-        state.or_throw(TaplineError::WrongRecord)
+/// The prices of the seconds from `from` up to and without `until`.
+struct Proof {
+    from: u64,
+    until: u64,
+    /// The SHA-256 of each second's lowest and highest price, eight bytes each, and zeros for a second without one.
+    prices: [u8; 32],
+}
+
+/// The bytes that go to Stellar.
+fn encode(totals: &Totals, proof: &Proof) -> [u8; 136] {
+    let mut bytes = [0; 136];
+    let sums = [
+        totals.taps,
+        totals.staked,
+        totals.paid,
+        totals.held,
+        totals.owed,
+    ];
+    for (place, n) in bytes.chunks_mut(16).zip(sums) {
+        place.copy_from_slice(&n.to_be_bytes());
     }
+    let seconds = [totals.since, proof.from, proof.until];
+    for (place, n) in bytes[80..].chunks_mut(8).zip(seconds) {
+        place.copy_from_slice(&n.to_be_bytes());
+    }
+    bytes[104..].copy_from_slice(&proof.prices);
+    bytes
 }
 
 /// `paid` is the payout for a win, nothing for a loss, and the stake for a tap
@@ -192,6 +214,8 @@ pub struct Tapline {
     /// Every settlement adds to these, so any other write than an increase would make two in one block clash.
     settled: Balance,
     staked: Balance,
+    /// The stakes of all taps, settled or not.
+    placed: Balance,
     paid: Balance,
     since: Value<u64>,
     book: Value<Book>,
@@ -199,6 +223,8 @@ pub struct Tapline {
     record: Value<u64>,
     /// How many settled taps Stellar was told of. None once something else changed that it should know.
     told: Value<i128>,
+    /// The second up to which prices were hashed for Stellar.
+    proven: Value<u64>,
 }
 
 fn starts(column: u64) -> u64 {
@@ -227,6 +253,27 @@ impl Tapline {
     fn has_place(&self, column: u64) -> bool {
         let place = self.places.at(&(column % PLACES));
         place.try_get().none_if_missing() == Some(column)
+    }
+
+    /// Hashes the prices since the last time, of `PROVEN` seconds at most. A second that is over does not change.
+    fn prove(&mut self) -> Proof {
+        let feed = self.config.get().feed.client();
+        let until = *get_block_timepoint() / SECOND;
+        let last = self.proven.try_get().none_if_missing().unwrap_or(0);
+        let from = last.max(until.saturating_sub(PROVEN));
+        let mut bytes = Vec::with_capacity((until - from) as usize * 16);
+        for second in from..until {
+            let bar = feed.range(second, 1);
+            let (low, high) = bar.map_or((0, 0), |bar| (bar.low, bar.high));
+            bytes.extend_from_slice(&low.to_be_bytes());
+            bytes.extend_from_slice(&high.to_be_bytes());
+        }
+        self.proven.set_exclusive(&until);
+        Proof {
+            from,
+            until,
+            prices: *sha256(&bytes),
+        }
     }
 
     fn market(&self, config: &Config, now: u64) -> Option<odds::Market> {
@@ -302,7 +349,10 @@ impl Tapline {
             TaplineError::AlreadyInitialized,
         );
         ensure(
-            row > 0 && more <= MOST_MORE && (1..COLUMN * COLUMNS).contains(&lead) && least_stake > 0,
+            row > 0
+                && more <= MOST_MORE
+                && (1..COLUMN * COLUMNS).contains(&lead)
+                && least_stake > 0,
             TaplineError::BadAmount,
         );
         self.config.set_exclusive(&Config {
@@ -441,8 +491,7 @@ impl Tapline {
             TaplineError::ColumnClosed,
         );
         let market = self.market(&config, now).or_throw(TaplineError::Paused);
-        let pays =
-            Self::pays(&config, &market, column, row, now).or_throw(TaplineError::NotOnSale);
+        let pays = Self::pays(&config, &market, column, row, now).or_throw(TaplineError::NotOnSale);
         ensure(pays >= least, TaplineError::OddsMoved);
         let payout = stake
             .checked_mul(pays as i128)
@@ -465,6 +514,7 @@ impl Tapline {
         let mut taps = taps.at_mut(&row);
         taps.at_mut(&player).set_exclusive(&Tap { stake, payout });
         self.risk.increase(payout - stake);
+        self.placed.lazy_increase(stake);
         self.owing
             .at_mut(&(column % PLACES))
             .increase(payout - stake);
@@ -546,11 +596,13 @@ impl Tapline {
 
     pub fn totals(&self) -> Totals {
         let token = self.config.get().token;
+        let staked = self.staked.get();
         Totals {
             taps: self.settled.get(),
-            staked: self.staked.get(),
+            staked,
             paid: self.paid.get(),
             held: token.client().get_balance_of(&get_current_address()),
+            owed: self.risk.get() + self.placed.get() - staked,
             since: self.since.get(),
         }
     }
@@ -572,7 +624,8 @@ impl Tapline {
         self.told.try_get().none_if_missing() == Some(self.settled.get())
     }
 
-    /// Writes the totals to Stellar, unless they are told. Anyone may call this.
+    /// Writes the totals and a hash of the latest prices to Stellar, unless they are told. The contract there checks
+    /// them before it takes them over. Anyone may call this.
     pub fn report(&mut self) {
         let record = self.record().or_throw(TaplineError::WrongRecord);
         if self.is_told() {
@@ -580,8 +633,13 @@ impl Tapline {
         }
         let totals = self.totals();
         self.told.set_exclusive(&totals.taps);
-        let port = self.book.get().port;
-        port.client().commit(record, totals.encode());
+        let Book { port, home } = self.book.get();
+        let bytes = encode(&totals, &self.prove());
+        let state = bytes.as_slice().try_into().ok();
+        let data = bytes.as_slice().try_into().ok();
+        let port = port.client();
+        port.commit(record, state.or_throw(TaplineError::WrongRecord));
+        port.act(record, &home, data.or_throw(TaplineError::WrongRecord));
     }
 }
 
@@ -614,6 +672,9 @@ impl FlybyApp for Tapline {
         );
         ensure(self.record() == Some(delegation), TaplineError::WrongRecord);
         self.record.delete_exclusive();
-        port.client().release(delegation, self.totals().encode());
+        let bytes = encode(&self.totals(), &self.prove());
+        let state = bytes.as_slice().try_into().ok();
+        port.client()
+            .release(delegation, state.or_throw(TaplineError::WrongRecord));
     }
 }

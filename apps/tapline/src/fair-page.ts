@@ -36,6 +36,56 @@ totals().catch(() => {
   $("t-xlm").hidden = true;
 });
 
+/** The bet in the address, which a result on the board leads here with. */
+async function bet() {
+  const asked = new URLSearchParams(location.search);
+  const [column, row] = [Number(asked.get("column")), Number(asked.get("row"))];
+  if (!Number.isSafeInteger(column) || !Number.isSafeInteger(row) || !column) return;
+  $("c-how").hidden = true;
+  $("c-bet").hidden = false;
+  const says = $("c-says");
+  try {
+    const isXlm = asked.get("board") === "xlm";
+    const pair = isXlm ? PAIRS.xlm : PAIRS.btc;
+    const [{ engineAddress, openFlyby }, { homeOf }, { check }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
+    const flyby = await openFlyby(GATEWAY, { background: true });
+    const market = (await MARKETS)[isXlm ? 1 : 0];
+    if (!market) return void (says.textContent = "This page does not know where that board is.");
+    const app = engineAddress(market.app);
+    const [home, { value: { row: height, feed } }] = await Promise.all([homeOf(flyby, app), Tapline.v0_1.config.view({ client: flyby.client, address: app, args: undefined })]);
+    if (!home) return void (says.textContent = "That market has no contract on Stellar, so there is nothing to compare with.");
+    const { bars, end, commits, isWhole, isSoon } = await check(flyby, { feed, home, height }, { column, row });
+    const price = (units: bigint) => `$${(Number(units) / 1e8).toLocaleString("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits })}`;
+    $("c-bars").replaceChildren(...bars.map(({ second, low, high }) => {
+      const line = document.createElement("tr");
+      const cells = high ? [price(low), price(high)] : ["no price", "–"];
+      line.append(...[new Date(second * 1000).toLocaleTimeString("en-GB"), ...cells].map((textContent) => Object.assign(document.createElement("td"), { className: "n", textContent })));
+      return line;
+    }));
+    const square = `${price(BigInt(row) * height)} to ${price(BigInt(row + 1) * height)}`;
+    const result = { won: "touched", lost: "missed", back: "returned" };
+    const told = asked.get("end");
+    const isAgreed = told === end;
+    const facts = [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`];
+    if (!commits.every(({ isSame }) => isSame)) facts.push("They are not the prices that went to Stellar: the hashes differ.");
+    else if (isWhole) facts.push("Their hash is on Stellar, and it is the same.");
+    else facts.push(isSoon ? "Not all of them are on Stellar yet. Load the page again in a minute or two." : "Stellar has no hash of all five seconds that this page could find.");
+    says.textContent = facts.join(" ");
+    const isTest = flyby.status.network.passphrase.startsWith("Test");
+    $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame }) => {
+      const item = document.createElement("li");
+      const short = `${tx.slice(0, 8)}…${tx.slice(-4)}`;
+      const link = isTest ? Object.assign(document.createElement("a"), { href: `https://testnet.steexp.com/tx/${tx}`, target: "_blank", rel: "noreferrer", textContent: short }) : short;
+      item.append("Transaction ", link, ` has the hash of ${until - from} seconds of prices, ${hash.slice(0, 8)}…${hash.slice(-4)}. The session's prices give ${isSame ? "the same" : "another"} one.`);
+      return item;
+    }));
+  } catch (e) {
+    console.warn(e);
+    says.textContent = "The session or Stellar did not answer. Load the page again to retry.";
+  }
+}
+void bet();
+
 async function session() {
   const status = await loadStatus();
   const from = performance.now();

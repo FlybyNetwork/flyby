@@ -17,7 +17,7 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
 /** What Stellar says of a market, without the session: its totals, and whether its record is lent. */
 export async function readTotals(flyby: Session, home: string) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
-  const [totals, record] = await Promise.all([contract.totals().then(({ result }) => result.unwrap()), flyby.record(home, new TextEncoder().encode("totals"))]);
+  const [totals, record] = await Promise.all([contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals"))]);
   return { totals: totals ?? undefined, isLent: !!record };
 }
 
@@ -45,11 +45,12 @@ export async function look(session: Promise<Session>, app: ContractAddress | und
 const dollars = (units: bigint) => (Number(units) / 1e7).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** The totals as the page's table shows them, from top to bottom. */
-export const rowsOf = ({ taps, staked, paid, held, since }: Totals) => [
+export const rowsOf = ({ taps, staked, paid, held, owed, since }: Totals) => [
   taps.toLocaleString("en-US"),
   dollars(staked),
   dollars(paid),
   staked ? (Number((paid * 10_000n) / staked) / 100).toFixed(2) : "–",
   dollars(held),
+  dollars(owed),
   new Date(Number(since) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
 ];

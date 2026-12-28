@@ -1,0 +1,110 @@
+// Checks one bet: the prices that the feed on the session has of its five seconds, against the hash of them that is on
+// Stellar. It shows that they were not changed since. Whether the operator read the exchange right, it cannot show.
+
+import { type Flyby, openRpc, readOptions } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Client as Home } from "@flyby/sdk/bindings/stellar/tapline/index.js";
+import { type rpc, scValToNative } from "@stellar/stellar-sdk";
+import type { ContractAddress } from "@thruputchain/client";
+import { COLUMN, outcome } from "./market.ts";
+
+/** Seconds of the feed's that are asked for at once. */
+const AT_ONCE = 20;
+/** A ledger closes every five seconds or so. These are looked through from before the bet, as some take longer. */
+const LEDGER_SECONDS = 5;
+const SPARE = 120;
+/** Commits go out about once a minute, and Stellar shows them within seconds. */
+const SOON_SECONDS = 180;
+
+/** A second's lowest and highest price, in the feed's units. Zeros if it has none. */
+export interface Bar { second: number; low: bigint; high: bigint }
+
+/** What a transaction on Stellar says of the prices from second `from` up to and without `until`. */
+export interface Commit { tx: string; ledger: number; from: number; until: number; hash: string }
+
+export interface Checked {
+  /** The bet's five seconds. */
+  bars: Bar[];
+  /** What those prices make of the bet. */
+  end: "won" | "lost" | "back";
+  /** The transactions that have them, mostly one, and whether the feed's prices still give each one's hash. */
+  commits: (Commit & { isSame: boolean })[];
+  /** Whether these cover all of the five seconds. */
+  isWhole: boolean;
+  /** Not all are there, but may still come. */
+  isSoon: boolean;
+}
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** The hash as the market's contract makes it: of each second its lowest and highest price, eight bytes each. */
+export async function hashOf(bars: Pick<Bar, "low" | "high">[]) {
+  const bytes = new DataView(new ArrayBuffer(bars.length * 16));
+  bars.forEach(({ low, high }, i) => {
+    bytes.setBigUint64(i * 16, low);
+    bytes.setBigUint64(i * 16 + 8, high);
+  });
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes.buffer)));
+}
+
+/** What the feed has of the seconds from `from` up to and without `until`. */
+export async function barsOf(client: Flyby["client"], feed: ContractAddress, from: number, until: number) {
+  const bars: Bar[] = [];
+  for (let next = from; next < until; next += AT_ONCE) {
+    const seconds = Array.from({ length: Math.min(AT_ONCE, until - next) }, (_, i) => next + i);
+    bars.push(...await Promise.all(seconds.map(async (second) => {
+      const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(second), seconds: 1n } });
+      return { second, low: value?.low ?? 0n, high: value?.high ?? 0n };
+    })));
+  }
+  return bars;
+}
+
+type Server = Pick<rpc.Server, "getEvents" | "getLatestLedger">;
+
+/** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first. */
+export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, now: number, server: Server = openRpc(network)) {
+  const topics = [new Home({ ...readOptions(network), contractId: home }).spec.eventTopicFilter("Accepted", {})];
+  const filters = [{ type: "contract" as const, contractIds: [home], topics }];
+  const { sequence } = await server.getLatestLedger();
+  const found: Commit[] = [];
+  let cursor: string | undefined;
+  const startLedger = Math.max(1, sequence - Math.ceil(Math.max(0, now - from) / LEDGER_SECONDS) - SPARE);
+  for (;;) {
+    const page = await server.getEvents(cursor ? { filters, cursor, limit: 100 } : { filters, startLedger, limit: 100 });
+    for (const { txHash: tx, ledger, value } of page.events) {
+      const said = scValToNative(value) as { from: bigint; until: bigint; prices: Uint8Array };
+      const commit = { tx, ledger, from: Number(said.from), until: Number(said.until), hash: hex(said.prices) };
+      if (commit.from < until && commit.until > from) found.push(commit);
+      if (commit.until >= until) return found;
+    }
+    // A page may be empty and still not be the last.
+    if (page.cursor === cursor || (!page.events.length && page.latestLedger <= sequenceOf(page.cursor))) return found;
+    cursor = page.cursor;
+  }
+}
+
+/** The ledger that a cursor of Stellar's is in. */
+const sequenceOf = (cursor: string) => Number(BigInt(cursor.split("-")[0]!) >> 32n);
+
+/** `row` is one square's height in the feed's units, and `now` the time in seconds. */
+export async function check(
+  { client, status }: Pick<Flyby, "client" | "status">, { feed, home, height }: { feed: ContractAddress; home: string; height: bigint },
+  bet: { column: number; row: number }, now = Date.now() / 1000, server?: Server,
+): Promise<Checked> {
+  const from = bet.column * COLUMN;
+  const until = from + COLUMN;
+  const [bars, commits] = await Promise.all([barsOf(client, feed, from, until), commitsOf(status, home, from, until, now, server)]);
+  const range = (second: number) => {
+    const { low, high } = bars[second - from]!;
+    return { low: Number(low), high: Number(high), complete: high > 0n };
+  };
+  const isWhole = bars.every(({ second }) => commits.some((commit) => commit.from <= second && second < commit.until));
+  return {
+    bars,
+    end: outcome(range, bet.column, bet.row * Number(height), Number(height)),
+    commits: await Promise.all(commits.map(async (commit) => ({ ...commit, isSame: (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash }))),
+    isWhole,
+    isSoon: !isWhole && now < until + SOON_SECONDS,
+  };
+}

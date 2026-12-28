@@ -25,26 +25,63 @@ interface Told {
 /** Everything leaves to the account that signed in, and nothing here asks where to. */
 export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">, me: Player, signIn: SignIn, { say, log, sent, done }: Told, pay = payable) {
   const out = $("out");
-  const [send, old] = [$<HTMLButtonElement>("send"), $<HTMLButtonElement>("old")];
+  const [send, old, back] = [$<HTMLButtonElement>("send"), $<HTMLButtonElement>("old"), $<HTMLButtonElement>("back")];
   const isTestnet = network.passphrase.startsWith("Test");
   let isBusy = false;
+  const busy = (is: boolean) => (isBusy = send.disabled = old.disabled = back.disabled = is);
+  /** The dollars in their own account on Stellar. */
+  let away = 0n;
+  let shown: Parameters<typeof show> = [undefined, 0n, false];
 
   /** `xlms` is what is left from when the game was played in XLM. `isOffered` is false for one who has hardly played. */
   function show(money: bigint | undefined, xlms: bigint, isOffered: boolean) {
+    shown = [money, xlms, isOffered];
     // Less than a cent would read as nothing.
     const some = money !== undefined && money >= DOLLAR / 100n;
-    $("cash").hidden = !signIn.who || !(xlms || (some && isOffered) || isBusy);
+    const isAway = away >= DOLLAR / 100n;
+    $("cash").hidden = !signIn.who || !(xlms || (some && isOffered) || isAway || isBusy);
+    $("cash").textContent = some || xlms ? "Cash out" : "Bring back";
     if ($("cash").hidden) out.hidden = true;
-    $("sum").textContent = some ? `Cash out ${dollars(money)}` : "Cash out";
+    $("sum").textContent = some ? `Cash out ${dollars(money)}` : xlms ? "Cash out" : "Your test dollars";
+    $("where").hidden = !some && !xlms;
+    $("away").hidden = back.hidden = !isAway;
+    $("there").textContent = dollars(away);
     if (signIn.who) $("to").textContent = brief(signIn.who.address);
     send.hidden = !some;
     old.hidden = !xlms;
     old.textContent = `Send ${xlm(xlms)} XLM from before`;
   }
 
+  /** Reads what their account on Stellar has. */
+  async function look() {
+    if (!signIn.who) return;
+    away = await me.outside();
+    show(...shown);
+  }
+
+  async function bring() {
+    if (isBusy) return;
+    busy(true);
+    try {
+      const who = await signIn.need();
+      step(who.how === "wallet" ? "Approve it in your wallet" : "Approve it with your passkey");
+      const { hash, sum } = await me.bringBack(await who.signer(), away);
+      log(`${dollars(sum)} on its way back`, isTestnet ? `https://testnet.steexp.com/tx/${hash}` : undefined);
+      out.hidden = true;
+      away = 0n;
+    } catch (e) {
+      console.error(e);
+      say(e instanceof NotTaken || e instanceof WalletError ? whyNotReady(e) : "No answer yet. Press it again to go on: it isn't sent twice.");
+    } finally {
+      busy(false);
+      step("");
+      done();
+    }
+  }
+
   async function leave(isOld: boolean) {
     if (isBusy) return;
-    isBusy = send.disabled = old.disabled = true;
+    busy(true);
     let sending = false;
     try {
       const who = await signIn.need();
@@ -57,7 +94,10 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       step(`Sending it to ${to}`);
       let line: { textContent: string | null } | undefined;
       let sum = "";
-      const paid = () => { if (line) line.textContent = `${sum} is on Stellar`; };
+      const paid = () => {
+        if (line) line.textContent = `${sum} is on Stellar`;
+        look().catch(console.warn);
+      };
       const amount = await (isOld ? me.cashOutOld(paid) : me.cashOutDollars(paid));
       sum = isOld ? `${xlm(amount)} XLM` : dollars(amount);
       line = log(`${sum} on its way to ${to}`, isTestnet ? pageOf(who.address) : undefined);
@@ -67,7 +107,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       console.error(e);
       say(sending ? whyNotSent(e) : whyNotReady(e));
     } finally {
-      isBusy = send.disabled = old.disabled = false;
+      busy(false);
       step("");
       done();
     }
@@ -75,7 +115,8 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
 
   $("cash").onclick = () => {
     out.hidden = !out.hidden;
-    if (!out.hidden) [send, old, $("stay")].find((one) => !one.hidden && !(one as HTMLButtonElement).disabled)!.focus();
+    if (!out.hidden) look().catch(console.warn);
+    if (!out.hidden) [send, old, back, $("stay")].find((one) => !one.hidden && !(one as HTMLButtonElement).disabled)!.focus();
   };
   $("stay").onclick = () => {
     out.hidden = true;
@@ -86,7 +127,8 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   };
   send.onclick = () => void leave(false);
   old.onclick = () => void leave(true);
-  return { show, get isBusy() { return isBusy; } };
+  back.onclick = () => void bring();
+  return { show, look, get isBusy() { return isBusy; } };
 }
 
 function whyNotSent(e: unknown) {

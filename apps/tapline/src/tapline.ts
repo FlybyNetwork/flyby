@@ -61,7 +61,7 @@ export namespace tapline {
 
     export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n | 16n | 17n | 18n | 19n;
 
-    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "held": bigint; "since": bigint; }
+    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "held": bigint; "owed": bigint; "since": bigint; }
 
     export interface CloseEvent extends __gh_client_contract.DecodedContractEvent<
       "CloseEvent",
@@ -509,6 +509,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("staked"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("held"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("owed"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },

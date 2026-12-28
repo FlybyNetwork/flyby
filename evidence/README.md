@@ -6,7 +6,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 |---|---|---|---|
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
-| A tap from a home took 76 ms at the median, 158 at worst | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 26 December 2026 |
+| A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.3% of blind taps on squares of $5, from 2.1% to 6.6% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 26 December 2026 |
 | On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC, played again on 28 December |
 | Tests hold the hub's rules | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | Apple M1 Max, 27 December 2026 |
@@ -26,9 +26,9 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls 
   108,000 in all. The README has the middle round. With 200 players the release left six calls unanswered in one round, so
   that row is the mean of its other two. Our live session ran on the same server meanwhile. With 200 players the slowest
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
-- **The taps.** We clicked 40 squares, and the page showed a time for 33. We kept only the median and the worst, not each
-  time. `taps.mjs` is a tidied copy of that day's script, and prints each time.
-  It can't be run as it is: Tapline now asks who you are before the first bet, and the script doesn't sign in.
+- **The taps.** `taps.mjs` signs in with a passkey, clicks five places in turn, and prints what the page said of every click.
+  Of 40, one came as the odds moved and one was on a square that isn't sold. A second run a minute later had 38 of 40 too,
+  with a median of 69 ms.
 - **Tapline on Bitcoin.** Squares are $10 now. Judged on those the pool kept 4.0%, from 1.5% to 6.7% by quarter, as
   [the odds page](https://tapline.trade/odds/) says. We didn't keep that output, but `backtest.py` prints it again.
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end

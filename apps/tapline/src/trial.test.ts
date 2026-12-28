@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { COLUMN } from "./market.ts";
+import { COSTS, START, Trial } from "./trial.ts";
+
+const ROW = 1_000_000_000;
+const C = 340_000_000;
+const SQUARE = 6000;
+const INSIDE = SQUARE * ROW + 1;
+const FAR = (SQUARE - 3) * ROW;
+/** Milliseconds, that many seconds into the column. */
+const into = (seconds: number) => (C * COLUMN + seconds) * 1000;
+
+function round() {
+  let time = 1000;
+  const trial = new Trial(BigInt(ROW), () => time);
+  const hold = (from: number, to: number, price = FAR) => {
+    const ended = [];
+    for (let second = from; second < to; second++) ended.push(...trial.price(price, into(second)));
+    return ended;
+  };
+  return { trial, hold, wait: (ms: number) => (time += ms) };
+}
+
+test("a touch pays at once, and only once", () => {
+  const { trial, hold } = round();
+  assert.equal(trial.tap(C, SQUARE, 340), true);
+  assert.equal(trial.points, START - COSTS);
+  assert.deepEqual(hold(-2, 2), []);
+  const [end, ...more] = trial.price(INSIDE, into(2));
+  assert.equal(end!.paid, 17);
+  assert.equal(end!.mark.state, "won");
+  assert.deepEqual(more, []);
+  assert.deepEqual(hold(3, 8), []);
+  assert.equal(trial.points, START - COSTS + 17);
+});
+
+test("a miss ends with its column, and with most prices missing the points come back", () => {
+  const { trial, hold } = round();
+  trial.tap(C, SQUARE, 340);
+  assert.deepEqual(hold(-1, 5), []);
+  assert.deepEqual(hold(5, 6).map(({ paid, mark }) => [paid, mark.state]), [[0, "lost"]]);
+  assert.equal(trial.points, START - COSTS);
+  trial.tap(C + 2, SQUARE, 340);
+  assert.deepEqual(hold(16, 17).map(({ paid, mark }) => [paid, mark.state]), [[COSTS, "back"]]);
+  assert.equal(trial.points, START - COSTS);
+});
+
+test("points run out, and start again", () => {
+  const { trial } = round();
+  for (let i = 0; i < START / COSTS; i++) assert.equal(trial.tap(C, SQUARE + i, 200), true);
+  assert.equal(trial.tap(C, SQUARE - 1, 200), false);
+  trial.again();
+  assert.equal(trial.tap(C, SQUARE - 1, 200), true);
+});

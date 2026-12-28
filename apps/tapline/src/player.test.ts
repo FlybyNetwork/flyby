@@ -4,7 +4,7 @@ import { type Flyby, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { address, session } from "../../pretend.ts";
+import { address, session, signer } from "../../pretend.ts";
 import { DOLLAR, inUnits, STAKES } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
@@ -201,4 +201,29 @@ test("a balance read after a change is never from before it", async () => {
   player.changed(7n);
   await player.balance();
   assert.deepEqual(asked, [9n]);
+});
+
+test("dollars brought back are sent once, also if the page never heard the end of it", async () => {
+  const { flyby } = fresh();
+  const player = new Player(flyby, address(1));
+  const sent: { from: string; token: string; to: string; amount: bigint }[] = [];
+  let hears = false;
+  flyby.deposit = async (from, token, to, amount, kept) => {
+    // As the SDK does: what is kept is finished, and nothing new is signed.
+    if (!kept!.get()) {
+      sent.push({ from: (from as { address: string }).address, token, to: toBase58(to), amount });
+      kept!.set("signed");
+    }
+    if (!hears) throw new Error("no answer");
+    return "hash";
+  };
+  const wallet = signer("GWALLET");
+  await assert.rejects(player.bringBack(wallet, 7n * DOLLAR), /no answer/);
+  hears = true;
+  // Their account shows less by now, and a reload forgot the press.
+  assert.deepEqual(await new Player(flyby, address(1)).bringBack(wallet, 3n * DOLLAR), { hash: "hash", sum: 7n * DOLLAR });
+  assert.deepEqual(sent, [{ from: "GWALLET", token: "TESTUSD", to: toBase58(player.address), amount: 7n * DOLLAR }]);
+  // That one is over, so the next is a new one.
+  assert.deepEqual(await player.bringBack(wallet, 3n * DOLLAR), { hash: "hash", sum: 3n * DOLLAR });
+  assert.equal(sent.length, 2);
 });

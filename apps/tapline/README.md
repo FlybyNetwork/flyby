@@ -1,0 +1,40 @@
+# Tapline
+
+Tap a square on a live price chart. If the line touches it, you win. Test money only.
+
+## Where things are
+
+| Folder | What it is |
+| --- | --- |
+| `contract/` | The market, on a Flyby session: stakes, odds, payouts, the pool |
+| `stellar/` | Its contract on Stellar: takes over the totals and a hash of the prices, or refuses them |
+| `keeper/` | Opens and closes columns, settles taps, has the market report to Stellar |
+| `src/` | The board (`main.ts`, `chart.ts`), the pages about odds and fair play, the practice round |
+| `backtest/` | How the odds were fitted and tested on past prices |
+
+Each board, Bitcoin and XLM, has a market and a contract of its own. Their addresses are new with each new market: the
+running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
+
+## On Stellar and on the session
+
+- **Session:** every tap, its odds, its result and its payout.
+- **Stellar:** the test dollars themselves, held by Flyby's hub; each cash-out; and about once a minute while people play, the
+  totals of all settled taps with a hash of the prices.
+- The contract on Stellar refuses totals that owe more than the market holds, hold more than the hub has, or fall.
+
+## Run it
+
+```sh
+npm start -- --apps site,tapline      # a session on Stellar testnet, the site and Tapline
+npm test -w @flyby/tapline            # the page and the keeper
+(cd engine && cargo test -p tapline)  # the market's contract
+(cd stellar && cargo test -p flyby-tapline)
+npm run contracts -- tapline          # after a change to either contract
+```
+
+`node keeper/check.ts <column> <row>` checks one bet: its prices, their hash, and the transaction on Stellar that has it.
+
+## Limits
+
+One operator runs the session and posts the prices, and the odds can be beaten. Read
+[fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).

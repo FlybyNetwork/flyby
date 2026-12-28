@@ -80,7 +80,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 With our engine, beside the nine apps we had on 26 and 27 December:
 
 - A call from the same server was signed, run and confirmed in 15 ms at the median.
-- A tap on Tapline from a home took 76 ms at the median and 158 ms at worst. The page showed a time for 33 of 40 taps.
+- A tap on Tapline from a home took 67 ms at the median and 124 ms at worst. Of 40 clicks 38 were confirmed; the page said why of the other two.
 
 On a fresh session, for players on the same server (medians, with the 95th percentile in brackets):
 
