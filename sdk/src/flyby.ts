@@ -65,6 +65,9 @@ export interface FollowOptions {
    * missing, so read the state you follow again here. If that fails it is called
    * again each second, for as long as this connection lasts. */
   connected?: () => unknown;
+  /** Called while the session refuses the stream, as this network has too many open: at once, then ever more seldom, down to
+   * every 30 seconds. Read only what is there now and no history, or a few such pages use up the calls their network has. */
+  refused?: () => unknown;
   /** Called with every sign that the session goes on: before each batch of events, and
    * about twice a second without any, or once a second at rest. When it stops, the line or the session has. */
   heard?: () => void;
@@ -193,12 +196,23 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     }
   }
 
+  /** The streams of this page that wait, as its network has too many open. */
+  const crowded = new Set<object>();
+  const tellCrowded = new Set<(isCrowded: boolean) => void>();
+
   function followed(options: FollowOptions) {
+    const mine = {};
+    const crowd = (isCrowded: boolean) => {
+      const was = crowded.size > 0;
+      if (isCrowded) crowded.add(mine);
+      else crowded.delete(mine);
+      if (crowded.size > 0 !== was) for (const told of tellCrowded) told(!was);
+    };
     const take = (events: StreamEvent[]) => {
       for (const { block } of events) saw(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, alone, saw);
+    return follow(url, { ...options, take }, alone, saw, crowd);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -389,6 +403,13 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Streams new events of some contracts until the returned function is called. */
     follow: followed,
 
+    /** Tells once the visitor's network has too many streams open for this page to get its own, also if that is so already,
+     * and once it has it. */
+    onCrowded(told: (isCrowded: boolean) => void) {
+      tellCrowded.add(told);
+      if (crowded.size) told(true);
+    },
+
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
      * Reads never overlap, so an older state never replaces a newer one. `again` reads once more,
      * and is done once a read that began after it is shown. One that fails is tried again each second. */
@@ -410,6 +431,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const unfollow = followed({
         contracts,
         connected: soon,
+        refused: soon,
         take: (events) => {
           let reads = true;
           try {
@@ -506,18 +528,30 @@ export function engineAddress(base58: string) {
 /** A line is given up on after this long without a word, and sooner at a gateway that tells twice a second that it goes on. */
 const SILENT_MS = 60_000;
 const BEATLESS_MS = 8000;
+/** How long until a stream that is refused is tried again at most. */
+const REFUSED_MS = 30_000;
 
 function follow(
   url: string,
-  { contracts, take, connected, heard }: FollowOptions,
+  { contracts, take, connected, refused, heard }: FollowOptions,
   alone: () => boolean,
   saw: (block: bigint) => void,
+  crowd: (isCrowded: boolean) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
   const stop = new AbortController();
   let turn = new AbortController();
-  page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
+  /** The turn whose stream is there. */
+  let there: AbortController | undefined;
+  /** Ends the pause before the next try. */
+  let goOn = () => {};
+  page?.addEventListener("visibilitychange", () => {
+    turn.abort();
+    if (!page.hidden) goOn();
+  }, { signal: stop.signal });
+  // It may be another network, which refused nothing.
+  if (page) addEventListener("online", () => goOn(), { signal: stop.signal });
   let failed = false;
   let pause = 500;
   let failedAt = Number.NEGATIVE_INFINITY;
@@ -540,8 +574,8 @@ function follow(
     }, pause);
   }
   async function ready() {
-    const mine = turn;
-    while (mine === turn && !stop.signal.aborted) {
+    const mine = there;
+    while (mine === turn && !mine.signal.aborted) {
       try {
         return await connected?.();
       } catch (e) {
@@ -553,6 +587,8 @@ function follow(
   void (async () => {
     let silence: ReturnType<typeof setTimeout> | undefined;
     let most = SILENT_MS;
+    let refusals = 0;
+    let reading: Promise<unknown> | undefined;
     while (!stop.signal.aborted) {
       turn = new AbortController();
       // A lost network does not say so.
@@ -563,8 +599,21 @@ function follow(
       wait();
       const quiet = alone() ? "&background" : "";
       try {
-        const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
-        if (!answer.ok || !answer.body) throw new Error(await answer.text());
+        const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal }).catch((e) => {
+          // One that this page gave up itself says nothing.
+          if (!turn.signal.aborted) {
+            refusals = 0;
+            crowd(false);
+          }
+          throw e;
+        });
+        const why = answer.ok ? "" : await answer.text();
+        // Another reason, such as a contract that logs too much, is not the visitor's network's.
+        const isRefused = answer.status === 429 && why.startsWith("Too many");
+        refusals = isRefused ? refusals + 1 : 0;
+        // The first may only be a page before this one that has just closed.
+        if (refusals !== 1) crowd(isRefused);
+        if (!answer.ok || !answer.body) throw new Error(why);
         // Not `for await`, which Safari learned late.
         const text = answer.body.pipeThrough(new TextDecoderStream()).getReader();
         let rest = "";
@@ -586,6 +635,7 @@ function follow(
               wait();
               // No event of that block or before will come, so what is read now has to show it.
               saw(BigInt(line.slice(7).trim() || 0));
+              there = turn;
               void ready();
             }
             if (line.startsWith("data: ")) {
@@ -607,12 +657,23 @@ function follow(
         // One that failed on our side is still open at the gateway, which allows only so many.
         turn.abort();
       }
-      await new Promise((done) => setTimeout(done, 500));
+      if (stop.signal.aborted) return;
+      if (refusals && !page?.hidden) {
+        reading ??= (async () => refused?.())()
+          .catch((e) => console.warn("Could not read the state without a stream:", e))
+          .finally(() => (reading = undefined));
+      }
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, Math.min(REFUSED_MS, 500 * 2 ** Math.max(0, refusals - 1)));
+        goOn = () => (clearTimeout(timer), done());
+      });
     }
   })();
   return () => {
+    crowd(false);
     stop.abort();
     turn.abort();
+    goOn();
   };
 }
 

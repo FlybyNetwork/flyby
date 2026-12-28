@@ -34,9 +34,11 @@ test("a session that stops answering is said on top of the page until it is back
       body: { prepend: (made: typeof bar) => (bar = made) },
     },
   });
+  let isTurnedAway = false;
   const fetches = mock.method(globalThis, "fetch", async () => {
+    if (isTurnedAway) return new Response("Too many calls", { status: 429 });
     if (!status) throw new TypeError("Failed to fetch");
-    return { json: async () => status };
+    return Response.json(status);
   });
   const after = async (ms: number) => {
     mock.timers.tick(ms);
@@ -44,7 +46,8 @@ test("a session that stops answering is said on top of the page until it is back
     return bar?.textContent;
   };
   const heard: boolean[] = [];
-  whenClosing({ url: "" }, (isOpen) => heard.push(isOpen));
+  let crowded = (_: boolean) => {};
+  whenClosing({ url: "", onCrowded: (told) => { crowded = told; } }, (isOpen) => heard.push(isOpen));
   assert.equal(await after(0), undefined);
   status = undefined;
   assert.equal(await after(60_000), undefined);
@@ -68,4 +71,25 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(await after(5000), undefined);
   await after(55_000);
   assert.equal(fetches.mock.callCount(), asked + 2);
+  // The stream of events is refused, while the session answers.
+  crowded(true);
+  assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
+  await after(60_000);
+  assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
+  // It says why the page stands still also beside another word, and only once.
+  status = { full: true };
+  assert.match((await after(60_000))!, /nearly full.*Too many calls from your network\. Trying again\.$/);
+  isTurnedAway = true;
+  await after(60_000);
+  assert.equal(await after(5000), "Too many calls from your network. Trying again.");
+  isTurnedAway = false;
+  status = {};
+  await after(5000);
+  crowded(false);
+  assert.equal(bar, undefined);
+  isTurnedAway = true;
+  await after(60_000);
+  assert.equal(await after(5000), "Too many calls from your network. Trying again.", "it answers, if only to turn this network away");
+  isTurnedAway = false;
+  assert.equal(await after(5000), undefined);
 });
