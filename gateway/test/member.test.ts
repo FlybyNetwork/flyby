@@ -147,7 +147,11 @@ test("a witness rests when Stellar's server says it asks too often, and a member
   } };
   const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
   const seen = new Seen(join(root, "seen.db"));
-  const find = (restMs?: number) => assert.rejects(new Arrivals(seen, hub as never, 1, stellar as never, () => {}, restMs).find(1n, AbortSignal.timeout(1500)));
+  const find = async (restMs?: number) => {
+    const arrivals = new Arrivals(seen, hub as never, 1, stellar as never, () => {}, restMs);
+    await assert.rejects(arrivals.find(1n, AbortSignal.timeout(1500)));
+    if (restMs === undefined) assert.match(arrivals.waits!, /arrival 1, and the Stellar server didn't say whether it has it: .*429/);
+  };
   await find(10_000);
   assert.equal(asked, 1);
   await find();
@@ -177,10 +181,10 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   await arrivals.find(5n, signal);
   const found = arrivals.find(12n, signal);
   await sleep(10);
-  assert.equal(arrivals.missing, 12n);
+  assert.match(arrivals.waits!, /arrival 12, and it was not looked up on Stellar yet|arrival 12, and Stellar does not show it/);
   left = [9, 10, 11, 12];
   await found;
-  assert.equal(arrivals.missing, undefined);
+  assert.equal(arrivals.waits, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
 });

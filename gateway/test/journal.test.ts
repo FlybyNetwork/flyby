@@ -199,10 +199,9 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
       assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
       await sleep(50);
     }
-    const { from: asked } = is;
     process.kill(-child.pid!, "SIGINT");
     assert.deepEqual(await ended, [ENDS.unchecked, null]);
-    return asked;
+    return is.first;
   };
   await run(390);
   [is.lagMs, is.statusLagMs] = [10_000, 500];
@@ -227,17 +226,22 @@ async function address(t: TestContext) {
     return { engine, journal, make };
   }));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
-  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0 };
+  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, refused: 0 };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
     if (url.pathname === "/status") {
       await sleep(is.statusLagMs);
-      return void response.end(JSON.stringify({ hub, operator: 1 + is.shown, block: 5000 }));
+      return void response.end(JSON.stringify({ network: NETWORKS.testnet, hub, operator: 1 + is.shown, block: 5000 }));
     }
-    const blocks = await chains[is.shown]!.journal.blocks(Number(url.searchParams.get("from")), 100);
-    is.asked++;
-    is.from = Number(url.searchParams.get("from"));
+    const from = Number(url.searchParams.get("from"));
+    const blocks = await chains[is.shown]!.journal.blocks(from, 100);
+    is.from = from;
+    if (!is.asked++) is.first = from;
     is.given += blocks.length;
+    // The block that is wrong comes once, and then nothing from there on.
+    const wrong = blocks.find((b) => b.height === is.wrong);
+    if (is.refused || (wrong && from === is.wrong)) return void (is.refused++, response.writeHead(500).end());
+    if (wrong) wrong.eventsHash = wrong.storageHash;
     await sleep(is.lagMs);
     response.end(JSON.stringify(blocks));
   }).listen(0, "127.0.0.1");
@@ -258,21 +262,44 @@ async function address(t: TestContext) {
   return { chains, hub, is, options: { session, dir, port: 9676, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" } } };
 }
 
-test("a witness doesn't hold against a session what another one at its address leaves out", { timeout: 120_000 }, async (t) => {
-  const { chains: [first, second], hub, is, options } = await address(t);
-  const began = Date.now() - 24 * 3_600_000;
-  await first!.make(began, 300, 100);
-  await second!.make(Date.now() - 60_000, 400, 100);
-  const { options: named, spec } = openHub(NETWORKS.testnet, hub);
-  // The first one paid out after its block 300, in a block that the witness never got.
-  const events = [["OperatorRegistered", began - 60_000], ["CashedOut", began + 600_000]] as const;
-  const landed = new OnStellar({ options: named, spec, parseEvent: (_: unknown, name: string) => ({ name, data: { token: hub, player: Buffer.alloc(32, 9), to: hub, total: 5n, amount: 5n } }) } as never, 1, {
+/** What reached a hub, all of it in one transaction. */
+function reached(hub: string, events: [name: string, at: number][]) {
+  const { options, spec } = openHub(NETWORKS.testnet, hub);
+  return new OnStellar({ options, spec, parseEvent: (_: unknown, name: string) => ({ name, data: { token: hub, player: Buffer.alloc(32, 9), to: hub, total: 5n, amount: 5n } }) } as never, 1, {
     getHealth: async () => ({ oldestLedger: 1 }),
     getEvents: async ({ cursor }: { cursor?: string }) => ({
       events: cursor ? [] : events.map(([value, at]) => ({ txHash: "honest", ledgerClosedAt: new Date(at).toISOString(), topic: [], value })),
       cursor: `${(100n << 32n) - 1n}-4294967295`, latestLedger: 99, latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)),
     }),
   } as never);
+}
+
+test("a block that came out differently is named if it's not given again", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], hub, is, options } = await address(t);
+  const began = Date.now() - 3_600_000;
+  await first!.make(began, 150, 1000);
+  is.wrong = 50;
+  let done: Compared | undefined;
+  const stop = new AbortController();
+  const ending = witness({ ...options, say: () => {}, onCompared: (now) => (done = now) }, stop.signal, startMember, reached(hub, [["OperatorRegistered", began - 60_000]]))
+    .then(() => verdict(done), (e) => verdict(done, e));
+  for (let i = 0; !is.refused || done?.block !== 41; i++) {
+    assert(i < 600, "it doesn't ask again");
+    await sleep(50);
+  }
+  stop.abort();
+  const { code, text } = await ending;
+  assert.equal(code, ENDS.unchecked, text);
+  assert.match(text, /Block 50 came out differently, and the session has not given it again since\. It came to block 41/);
+});
+
+test("a witness doesn't hold against a session what another one at its address leaves out", { timeout: 120_000 }, async (t) => {
+  const { chains: [first, second], hub, is, options } = await address(t);
+  const began = Date.now() - 24 * 3_600_000;
+  await first!.make(began, 300, 100);
+  await second!.make(Date.now() - 60_000, 400, 100);
+  // The first one paid out after its block 300, in a block that the witness never got.
+  const landed = reached(hub, [["OperatorRegistered", began - 60_000], ["CashedOut", began + 600_000]]);
   let done: Compared | undefined;
   const ending = witness({ ...options, upTo: 4000, say: () => {}, onCompared: (now) => {
     done = now;

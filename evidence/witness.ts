@@ -42,11 +42,15 @@ async function witness() {
   const began = performance.now();
   const child = spawn(process.execPath, ["gateway/src/witness-main.ts", ...args, "--dir", join(dir, "witness"), "--port", String(port + 2)], { cwd: root, stdio: ["ignore", "pipe", log] });
   witnessing = child.pid;
-  child.stdout!.setEncoding("utf8").on("data", (text: string) => process.stdout.write(text.replace(/^(?=.)/gm, "  ")));
+  let said = "";
+  child.stdout!.setEncoding("utf8").on("data", (text: string) => {
+    said += text;
+    process.stdout.write(text.replace(/^(?=.)/gm, "  "));
+  });
   const [code] = await once(child, "close");
   witnessing = undefined;
   say(`It ended with ${code}, after ${((performance.now() - began) / 1000).toFixed(0)} s`);
-  return code as number;
+  return { code: code as number, said };
 }
 
 await until("the session", async () => {
@@ -91,7 +95,7 @@ say(`20 of 50 deposited XLM are cashed out to a friend\n${link(await newest("cas
 /** Stellar says when a ledger closed in whole seconds, and the block that is named has to be after it. */
 const later = () => sleep(10_000);
 await later();
-check((await witness()) === ENDS.right, "the witness finds it right");
+check((await witness()).code === ENDS.right, "the witness finds it right");
 
 say("\nThe operator commits a count that nobody tapped");
 // From here on this script is the operator, turned bad: it has the operator's keys.
@@ -106,7 +110,8 @@ await until("the false count", async () => (await onStellar()) === 1_000_000n);
 const wrong = await newest("committed");
 say(`${now()}  With its own right key, it commits 1,000,000. The hub takes it, as it wants no other signature here\n${link(wrong)}`);
 await later();
-check((await witness()) === ENDS.differs, "the witness finds it wrong");
+const { code, said } = await witness();
+check(code === ENDS.differs && said.includes(`DIFFERS: Transaction ${wrong} `), "the witness finds it wrong, and names that transaction");
 say(`The transaction it names is the false one, ${wrong}. The count on Stellar is still ${(await onStellar()).toLocaleString("en")}: a witness shows a false commit, and doesn't undo it`);
 say(now());
 gateway.kill("SIGTERM");

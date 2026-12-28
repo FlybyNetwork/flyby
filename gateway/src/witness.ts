@@ -4,12 +4,13 @@
 import timers from "node:timers/promises";
 import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction, type Operation } from "@stellar/stellar-sdk";
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
-import { heardUpTo } from "./bridge.ts";
+import { heardUpTo, remembered } from "./bridge.ts";
 import { type Claim, MOST_BODY, said } from "./council.ts";
 import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
 import { clock, type Compared, describe, Differs, number, words } from "./verdict.ts";
 import { THRUPUT } from "./version.ts";
+import { within } from "./within.ts";
 
 /** How far the session's clock and Stellar's may be apart. */
 const APART_MS = 60_000;
@@ -78,7 +79,7 @@ export class OnStellar {
   /** What each call of `commit` holds and the hub has not said yet. Its events can be on two pages. */
   readonly #unsaid = new Map<string, Set<string>>();
   /** Those of a page that is not whole yet, so that asking again gets further. */
-  readonly #got = new Map<string, Claim>();
+  readonly #got = new Map<string, Claim | string>();
   /** The commits of each delegation, as they landed. */
   readonly #commits = new Map<bigint, { order: number; number: bigint }[]>();
   readonly #matched: Landed[] = [];
@@ -95,6 +96,10 @@ export class OnStellar {
   #read = 0;
   /** Everything there was has been read. */
   #isNewest = false;
+  /** The first that this check can't read. What came before it is compared, and nothing after it. */
+  #unread?: { order: number; at: number; why: string };
+  /** The same once the comparing has come to it. */
+  unread?: string;
   /** Goes up with everything that Stellar's server gave. */
   given = 0;
 
@@ -128,13 +133,13 @@ export class OnStellar {
   /** Reads one more page if it's needed, and compares what landed up to `limit`. The engine has run every block
    * up to `time`. */
   async step(engine: Engine, time: number, limit = time) {
-    if (this.#read < time || limit > time) await this.#page();
+    if (!this.#unread && (this.#read < time || limit > time)) await this.#page();
     await this.#compare(engine, time, limit);
   }
 
   /** Whether all that landed by then was read, and all there is if `isAll`. */
   isRead(time: number, isAll = false) {
-    return this.#read >= time && (!isAll || this.#isNewest);
+    return !!this.#unread || (this.#read >= time && (!isAll || this.#isNewest));
   }
 
   /** What came of all that landed by `time`. */
@@ -166,11 +171,14 @@ export class OnStellar {
       if (landed.at <= limit && wait > LATE_MS) {
         throw new Differs(`${tell(landed)}, and ${!made
           ? `no block made by ${LATE_MS / 60_000} minutes later says so`
-          : `the first block that says so, ${number(block!)}, was made ${Math.floor(wait / 60_000)} minutes later. The session's clock may be that far ahead, or the block was made for it`}`);
+          : `the first block that says so, ${number(block!)}, was made ${Math.floor(wait / 60_000)} minutes later, so it may have been made for it`}. If the session's clock is that far ahead of Stellar's, this looks the same`);
       }
       (!made ? open : wait > APART_MS ? this.#early : this.#matched).push(landed);
     }
     this.#open = open;
+    if (!this.#unread || this.#unread.at > limit) return;
+    this.unread = this.#unread.why;
+    if (!open.length) throw new Error(this.unread);
   }
 
   #saidIn(landed: Landed, seen: Engine["seen"]) {
@@ -197,38 +205,45 @@ export class OnStellar {
     const contractId = this.#hub.options.contractId;
     const cursor = this.#cursor;
     const busy = (e: unknown) => {
-      throw new Busy(`${words(e)}${/within the ledger range/.test(words(e)) ? ". Stellar's servers forget events after about seven days, so this check may have been too slow for a session that old" : ""}`);
+      throw new Busy(words(e));
     };
     const topics = ["OperatorRegistered", "Committed", "ActionRan", "CashedOut"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
     const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
     const page = await (async () => this.#stellar.getEvents(cursor
       ? { filters, cursor, limit: 100 }
-      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + SPARE, limit: 100 }))().catch(busy);
+      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + SPARE, limit: 100 }))().catch(async (e) => {
+      if (!cursor || !/within the ledger range/.test(words(e))) return busy(e);
+      const { oldestLedger } = await this.#stellar.getHealth().catch(busy);
+      // This server is only behind the one that was asked before.
+      if (remembered({ cursor, ledger: 0 }, oldestLedger)) return;
+      throw new Busy("The Stellar server has forgotten what comes next. It keeps events for about seven days, so this check may have been too slow for a session that old");
+    });
+    if (!page) return;
     const found: Omit<Landed, "claim">[] = [];
     const claims = new Map<number, Claim>();
-    const failed: { at: number; text: string }[] = [];
-    const ran: string[] = [];
     /** All that the hub says of calls of `commit`. */
-    const says: { hash: string; what: string }[] = [];
+    const says: { hash: string; what: string; at: number; order: number; ran?: { number: bigint; ok: boolean } }[] = [];
+    let unread: { order: number; at: number; why: string } | undefined;
     let order = this.#count;
     let isWhole = this.#isWhole;
     const isNewest = heardUpTo(page.cursor) >= page.latestLedger;
     for (const { txHash: hash, ledgerClosedAt, topic, value } of page.events) {
       const at = Date.parse(ledgerClosedAt);
       const event = this.#hub.parseEvent(topic, value);
-      if (!event) throw new Error(`The hub says something in ${hash} that this check can't read`);
-      isWhole ||= event.name === "OperatorRegistered";
+      isWhole ||= event?.name === "OperatorRegistered";
       if (!isWhole) break;
-      if (event.name === "OperatorRegistered") continue;
-      if (event.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
+      if (event?.name === "OperatorRegistered") continue;
+      if (event?.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
       else {
         const isKnown = this.#unsaid.has(hash) || says.some((s) => s.hash === hash);
-        if (event.name === "Committed") says.push({ hash, what: commitName(event.data as Numbers) });
-        else if (event.name === "ActionRan") {
-          says.push({ hash, what: actionName(event.data as Pick<Numbers, "number">) });
-          ran.push(hash);
-          if (!event.data.ok) failed.push({ at, text: `${event.data.number} in ${hash}` });
-        } else throw new Error(`The hub says ${event.name} in ${hash}, which this check can't read`);
+        if (event?.name === "Committed") says.push({ hash, at, order, what: commitName(event.data as Numbers) });
+        else if (event?.name === "ActionRan") {
+          const ran = event.data as { number: bigint; ok: boolean };
+          says.push({ hash, at, order, what: actionName(ran), ran });
+        } else {
+          unread = { order, at, why: `The hub says ${event?.name ?? "something"} in ${hash}, which this check can't read` };
+          break;
+        }
         if (isKnown) continue;
       }
       found.push({ hash, at, order: order++ });
@@ -238,29 +253,33 @@ export class OnStellar {
     }
     const list = found.filter((f) => !claims.has(f.order));
     for (let i = 0; i < list.length; i += AT_ONCE) {
-      await Promise.all(list.slice(i, i + AT_ONCE).map(async ({ hash, order }) => {
-        let got = this.#got.get(hash);
-        if (!got) {
-          this.#got.set(hash, got = await this.#ask(hash));
-          this.given++;
-        }
-        claims.set(order, got);
+      await Promise.all(list.slice(i, i + AT_ONCE).map(async ({ hash }) => {
+        if (this.#got.has(hash)) return;
+        this.#got.set(hash, await this.#ask(hash));
+        this.given++;
       }));
     }
     // From here on nothing can fail and be tried again, so a page counts once.
     for (const { hash, order } of list) {
-      const claim = claims.get(order)!;
-      this.#unsaid.set(hash, new Set("bundle" in claim ? [...claim.bundle.commits.map(commitName), ...claim.bundle.actions.map(actionName)] : []));
+      const got = this.#got.get(hash)!;
+      if (typeof got !== "string") claims.set(order, got);
+      this.#unsaid.set(hash, new Set(typeof got !== "string" && "bundle" in got ? [...got.bundle.commits.map(commitName), ...got.bundle.actions.map(actionName)] : []));
     }
-    for (const { hash, what } of says) {
-      if (!this.#unsaid.get(hash)!.delete(what)) throw new Error(`The hub says ${what} in transaction ${hash}, and the call there doesn't hold it, which this check can't read`);
+    for (const { hash, what, at, order, ran } of says) {
+      if (!this.#unsaid.get(hash)!.delete(what)) {
+        const got = this.#got.get(hash);
+        unread = { order, at, why: typeof got === "string" ? got : `The hub says ${what} in transaction ${hash}, and the call there doesn't hold it, which this check can't read` };
+        break;
+      }
+      if (ran) this.#ran.set(hash, (this.#ran.get(hash) ?? 0) + 1);
+      if (ran && !ran.ok) this.#failed.push({ at, text: `${ran.number} in ${hash}` });
     }
     this.#got.clear();
+    this.#unread = unread;
     this.#count = order;
     this.#isWhole = isWhole;
-    this.#failed.push(...failed);
-    for (const hash of ran) this.#ran.set(hash, (this.#ran.get(hash) ?? 0) + 1);
     for (const f of found) {
+      if (unread && f.order >= unread.order) break;
       const claim = claims.get(f.order)!;
       this.#open.push({ ...f, claim });
       for (const { delegation, number } of "bundle" in claim ? claim.bundle.commits : []) {
@@ -277,7 +296,8 @@ export class OnStellar {
     if (was !== this.#cursor || read !== this.#read) this.given++;
   }
 
-  async #ask(hash: string) {
+  /** What a transaction committed, or why that can't be read. */
+  async #ask(hash: string): Promise<Claim | string> {
     const answer = await this.#stellar.getTransaction(hash).catch((e: unknown) => {
       throw new Busy(words(e));
     });
@@ -286,7 +306,7 @@ export class OnStellar {
     try {
       return commitIn("innerTransaction" in tx ? tx.innerTransaction : tx, this.#hub.options.contractId, this.#operator);
     } catch (e) {
-      throw new Error(`Transaction ${hash}: ${words(e)}`);
+      return `Transaction ${hash}: ${words(e)}`;
     }
   }
 }
@@ -321,25 +341,26 @@ export interface WitnessOptions {
 /** Ends when all of it was compared, and throws why it did not get there. `verdict` says what that means. */
 export async function witness(options: WitnessOptions, stop: AbortSignal, start = startMember, onStellar?: OnStellar) {
   const { session, dir, port, stellar, upTo, say } = options;
-  const status = async (signal = AbortSignal.any([stop, AbortSignal.timeout(20_000)])) => {
+  const status = (until = stop, ms = 20_000) => within(until, ms, async (signal) => {
     const answer = await fetch(new URL("status", session), { signal });
     if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
     return await said(answer, MOST_BODY) as Status;
-  };
-  const { block, hub, operator, engine } = await status();
+  });
+  const { block, hub, operator, engine, network } = await status();
   /** The newest block, if it's still the same session. */
-  const look = async (signal?: AbortSignal) => {
-    const now = await status(signal);
+  const look = async (...how: Parameters<typeof status>) => {
+    const now = await status(...how);
     if (now.hub === hub && now.operator === operator && now.engine === engine) return now.block;
     throw new Replaced(`Another session answers at ${session} now, or this one's engine was changed: it has hub ${now.hub}, operator ${now.operator} and engine ${now.engine ?? "not named"}`);
   };
   /** Why the last look, which a stop doesn't end, doesn't show the same session. */
   const lastLook = async (tries: number): Promise<unknown> => {
-    const why = await look(AbortSignal.timeout(5000)).then(() => undefined, (e: unknown) => e);
+    const why = await look(new AbortController().signal, 5000).then(() => undefined, (e: unknown) => e);
     if (!why || why instanceof Replaced || tries === 1) return why;
     await timers.setTimeout(LEDGER_MS);
     return lastLook(tries - 1);
   };
+  if (network.passphrase !== stellar.passphrase) throw new Error(`The session is on the network "${network.passphrase}", and this check reads "${stellar.passphrase}". Name the right one with --network`);
   if (engine && engine !== THRUPUT) throw new Error(`The session runs engine ${engine}, and this is a witness with ${THRUPUT}. Take the version of Flyby that the session runs`);
   if (upTo !== undefined && !(Number.isInteger(upTo) && upTo >= 2 && upTo < block)) throw new Error(`The session is at block ${number(block)}, so name one from 2 to ${number(block - 1)}`);
   say(`Running every block of ${session} again${upTo ? ` up to ${number(upTo)}` : ""}. It is at ${number(block)}`);
@@ -367,7 +388,6 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     },
     onExit: (why) => void (ended ??= new Error(why)),
   });
-  const missing = () => (member.missing === undefined ? "" : `The next block takes in arrival ${member.missing}, and Stellar does not show it`);
   let stopping: Promise<void> | undefined;
   const end = () => (stopping ??= member.stop());
   // At once, whatever is being waited for: the engine hears of a Ctrl-C too, and is neither broken then nor started again.
@@ -426,7 +446,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
             done = { ...last, ...found, isUnheard };
             options.onCompared(done);
             // What is open is settled within minutes, or no block comes any more. And what landed after a session's last block is not left out.
-            if (goal && !missing() && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return;
+            if (goal && !member.waits && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return;
             next = undefined;
             rest = isAll ? LEDGER_MS : 1000;
           }
@@ -441,7 +461,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
       const limit = done && !upTo ? STILL_LATER_MS : STILL_MS;
       const because = (why: string) => why && `: ${why}`;
       if (now - readAt > limit) throw new Error(`The Stellar server showed nothing more for ${limit / 60_000} minutes${because(busy)}`);
-      if (now - ranAt > limit) throw new Error(`${ran ? `No block after ${number(ran)} could be run` : "Not one block could be run"} for ${limit / 60_000} minutes${because(missing() || trouble)}`);
+      if (now - ranAt > limit) throw new Error(`${ran ? `No block after ${number(ran)} could be run` : "Not one block could be run"} for ${limit / 60_000} minutes${because(member.waits ? "" : trouble)}`);
       if (now - spokeAt > SAY_MS) {
         spokeAt = now;
         const rate = began && (ran - began.block) / (now - began.at) * 1000;
@@ -456,17 +476,18 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     }
   }
   try {
-    await Promise.race([follow(), stopped]);
-    if (ended) throw ended;
-    if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here${missing() && `. ${missing()}`}`);
-    if (stop.aborted && (missing() || busy)) throw new Error(`It was stopped while it waited: ${missing() || busy}`);
-    const other = await lastLook(1);
-    if (other instanceof Replaced) throw other;
-  } catch (e) {
-    const doubt = await lastLook(e instanceof Differs ? 3 : 1);
-    if (doubt instanceof Replaced) throw doubt;
-    if (e instanceof Differs && doubt) throw new Error(`The session didn't say whether it's still the same one (${words(doubt)}), and only then this would be proven: ${e.message}`);
-    throw e;
+    const failed = await Promise.race([follow(), stopped]).then(() => ended, (e: unknown) => e)
+      ?? (stop.aborted && upTo ? new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here`) : undefined);
+    const isDifferent = failed instanceof Differs;
+    const doubt = await lastLook(isDifferent ? 3 : 1);
+    if (isDifferent && !doubt) throw failed;
+    const why = doubt instanceof Replaced ? doubt.message
+      : isDifferent ? `The session didn't say whether it's still the same one (${words(doubt)})`
+      : failed ? words(failed) : "";
+    // Whatever it came upon and couldn't settle is named by each end, and none is all right with it.
+    const found = isDifferent ? [`So this isn't proven, but it was found: ${failed.message}`]
+      : [member.waits, landed.unread, stop.aborted && busy].filter((what) => what && !why.includes(what));
+    if (why || found.length) throw new Error([why || "It was stopped while it waited", ...found].join(". "));
   } finally {
     await end();
   }

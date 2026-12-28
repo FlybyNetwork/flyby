@@ -10,7 +10,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
-| The first 553,841 blocks of our public session came out the same on another machine, and the 640 commits, 4 actions and 5 cash-outs that reached Stellar by then match them. We ran it ourselves | [witness.txt](witness.txt), second part | That session is over. For the present one: `npm run witness -- --session https://session.flyby.network --to 100000`, in the first seven days after its start | The same PC, with our patches to the engine and `eatmydata` |
+| The first 553,841 blocks of our public session came out the same on another machine, and the 640 commits, 4 actions and 5 cash-outs that reached Stellar by then match them, as an earlier version of the check compared them, commit 28efcdf9. We ran it ourselves | [witness.txt](witness.txt), second part | That session is over. For the present one: `npm run witness -- --session https://session.flyby.network --to 100000`, in the first seven days after its start | The same PC, with our patches to the engine and `eatmydata` |
 | A witness runs 57 blocks a second again if it waits for the PC's disk, and 429 if it doesn't, with our patches to the engine | [witness-speed.txt](witness-speed.txt) | The witness prints its speed each minute | The same PC with all 16 threads |
 | A session in use makes a block every 10 ms on our server | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
@@ -176,11 +176,14 @@ Between the two it takes the operator's keys from the session's folder and commi
 operator's signature is all it asks for there. The witness ends with 20 and names the transaction. We run both sides, so it shows that the
 check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
 
-- **The second part of the file is from an earlier version of the check.** It reported up to a block somewhat after the one that was named. It didn't look yet at what landed before the first block, or whether an action's commit was on Stellar before it.
+- **Which version ran.** The first part of the file is from commit 1eaf4b30, the second from 28efcdf9 and the one before it. In the second, a cash-out matched if its
+  total was at most what the engine had said, where it has to be exact now. That version didn't look yet at what landed before the first block, whether an action's commit
+  was on Stellar before it, how long before its block something landed, or whether each event of the hub was in the call of its transaction. It
+  reported up to a block somewhat after the one that was named.
 - **What its answers prove.** 0, "all right": every commit, action and cash-out that the operator brought to Stellar up to that block follows from the
   blocks that the session gives. 20, "differs": a transaction or a block that it names does not, or a block takes in something
   that isn't what Stellar shows. 21, "couldn't check": nothing, for or against the operator.
-- **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: calls that the operator left out, wrong clocks,
+- **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: what the operator left out, wrong clocks,
   wrong prices and random values held back, for example.
 - **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says so and ends with 21.
 - **The speed.** The blocks were fetched before, so the network doesn't count there. Over a home's line our public session's were checked at 270 to 390 a second, on two of the PC's threads. Started again at block 506,482, it first read its own blocks back, which took 25 s at most. Its folder had 4.7 GB then.

@@ -158,6 +158,8 @@ export async function startMember(options: MemberOptions) {
   let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
   let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  /** A block that came out differently, until the session has given it again. */
+  let doubted: string | undefined;
 
   const server = createServer(async (request, response) => {
     const answer = (code: number, value: object) =>
@@ -302,7 +304,12 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => (await after(height - 1))[0] : undefined);
+          await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
+            doubted = `Block ${height} came out differently, and the session has not given it again since`;
+            const [again] = await after(height - 1);
+            doubted = undefined;
+            return again;
+          } : undefined);
           ran = true;
           height = some.at(-1)!.height;
           await take();
@@ -419,8 +426,9 @@ export async function startMember(options: MemberOptions) {
     get isStarting() {
       return isStarting;
     },
-    get missing() {
-      return following?.stellar.missing;
+    /** What holds up the next block, or has to be settled before it. */
+    get waits() {
+      return doubted ?? following?.stellar.waits;
     },
     timeOf: (block: number) => timeOf(block),
     seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest">,
@@ -581,8 +589,8 @@ export class Arrivals {
   readonly #report: (event: object) => void;
   readonly #restMs: number;
   #reading?: Promise<boolean>;
-  /** What the blocks take in and Stellar does not show, as long as that holds them up. */
-  missing?: bigint;
+  /** What the blocks take in and we haven't heard from Stellar, as long as that holds them up. */
+  waits?: string;
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000) {
     this.#seen = seen;
@@ -595,17 +603,22 @@ export class Arrivals {
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
   async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
+    let state = "it was not looked up on Stellar yet";
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
-      this.missing = found ? undefined : arrival;
+      this.waits = found ? undefined : `The next block takes in arrival ${arrival}, and ${state}`;
       if (found) return found;
       // They are read in order, so one with a later one here was gone before we came.
       if (this.#seen.isPast(arrival)) {
         throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on`);
       }
-      let why = "Stellar does not show it";
-      const more = await this.#read().catch((e) => void (why = e instanceof Error ? e.message : String(e.message ?? e)));
-      if (!more) {
+      let why = state = "Stellar does not show it";
+      const more = await this.#read().catch((e) => {
+        why = e instanceof Error ? e.message : String(e.message ?? e);
+        state = `the Stellar server didn't say whether it has it: ${why}`;
+      });
+      if (more) state = "the Stellar server has not come to it yet";
+      else {
         if (tries % 60 === 10) this.#report({ kind: "retrying", what: `arrival ${arrival}`, why });
         await sleep(/\b429\b/.test(why) ? this.#restMs : 1000, undefined, { signal });
       }

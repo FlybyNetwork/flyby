@@ -193,6 +193,24 @@ test("each event of the hub leads to a claim that is compared, or the check ends
   }
 });
 
+test("what landed before a transaction that can't be read is compared, and nothing after it", async (t) => {
+  const { seen } = engineSaid(t, [{ commits: [commit(1n)] }], [20n]);
+  const at = FROM + MINUTE;
+  const nested = { hash: "nested", at: at + MINUTE, tx: sent([commit(3n)], [], 1, contract(5)), says: commit(3n) };
+  const [right, wrong, after] = [{ hash: "right", at, out: 20n }, { hash: "wrong", at, tx: sent([commit(2n, 99)]) }, { hash: "after", at: nested.at, out: 21n }];
+  for (const size of [1, 2, 100]) {
+    const on = (...events: Shown[]) => reader(shows(events, { size }));
+    await assert.rejects(compare(on(right, wrong, nested, after), seen, FROM + 20 * MINUTE), differs(/Transaction wrong/));
+    await assert.rejects(compare(on(right, nested, after), seen, FROM + 20 * MINUTE), isTrouble(/Transaction nested: .*another contract/));
+    // While something before it is open, both are named.
+    const waits = on(wrong, nested);
+    for (let i = 0; i < 5; i++) await waits.step({ seen, timeOf }, FROM + 3 * MINUTE);
+    assert.deepEqual([waits.upTo(FROM + 3 * MINUTE).open, /Transaction nested/.test(waits.unread!)], [["wrong"], true]);
+    // It says nothing about what is asked up to a block before it.
+    assert.equal((await compare(on(right, nested), seen, at)).cashOuts, 1);
+  }
+});
+
 test("what landed after the last block and what failed there is named", async (t) => {
   const { seen } = engineSaid(t, [{ commits: [commit(1n)], actions: [pays(1n)] }]);
   const on = reader(shows([
@@ -230,6 +248,11 @@ test("the answer doesn't depend on how far the engine is by then, and names a bl
       await assert.rejects(at(5 * MINUTE + 1000), differs(/the first block that says so, 12, was made 5 minutes later/));
     }
   }
+  // Both ways of being too late name the clock, also before the block that says it has run.
+  const late = () => reader(shows([{ hash: "a", at: said - 6 * MINUTE, out: 20n }]));
+  await assert.rejects(compare(late(), seen, said), differs(/the first block that says so, 12, .*If the session's clock is that far ahead/));
+  const early = engineSaid(t, []).seen;
+  await assert.rejects(compare(late(), early, said - 30_000), differs(/no block made by 5 minutes later says so\. If the session's clock is that far ahead/));
   // An engine that began again has not run that block yet.
   const again = reader(shows([{ hash: "a", at: said, out: 20n }]));
   await again.step({ seen, timeOf: async () => undefined }, said);
@@ -243,6 +266,22 @@ test("a witness doesn't call it different when it can't tell", async (t) => {
   const behind = reader(shows([], { latest: end - MINUTE }));
   await behind.step({ seen, timeOf }, end);
   assert.equal(behind.isRead(end), false);
+
+  // A server a ledger behind refuses the place that another one gave, as does one that has forgotten it.
+  const range = shows([]);
+  const { getEvents } = range;
+  let oldest = 1;
+  range.getHealth = async () => ({ oldestLedger: oldest });
+  range.getEvents = async (query) => {
+    if (query.cursor) throw new Error("startLedger must be within the ledger range: 1 - 2");
+    return getEvents(query);
+  };
+  const other = reader(range);
+  await other.begin(new AbortController().signal, () => {});
+  await other.step({ seen, timeOf }, FROM + 2 * 60 * MINUTE);
+  assert.equal(other.isRead(FROM + 2 * 60 * MINUTE), false);
+  oldest = 1000;
+  await assert.rejects(async () => other.step({ seen, timeOf }, FROM + 2 * 60 * MINUTE), isTrouble(/has forgotten what comes next.*seven days/));
 
   const lost = shows([{ hash: "a", at: FROM + MINUTE, tx: sent([commit(1n)]) }]);
   const { getTransaction } = lost;
@@ -344,7 +383,7 @@ async function answers(t: TestContext, answer: (request: IncomingMessage) => unk
   });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 }
-type Shape = { isStarting?: boolean; missing?: bigint; at?: { block: number; time: number }; session?: object };
+type Shape = { isStarting?: boolean; waits?: string; at?: { block: number; time: number }; session?: object };
 /** Runs it with a member that is as `is`, which may change, and gives the verdict. */
 async function run(t: TestContext, is: Shape, { engine, stellar = shows([]) as object, seen = engineSaid(t, []).seen, upTo, stop = new AbortController(), block }:
   { engine?: string; stellar?: object; seen?: Seen; upTo?: number; stop?: AbortController; block?: number } = {}) {
@@ -358,7 +397,7 @@ async function run(t: TestContext, is: Shape, { engine, stellar = shows([]) as o
   const start = async (options: Parameters<typeof startMember>[0]) => {
     tell = options;
     begun();
-    return Object.defineProperties({ seen, timeOf: async () => FROM + 5 * MINUTE, stop: async () => void stops++ }, Object.fromEntries(["isStarting", "at", "session", "missing"].map((name) =>
+    return Object.defineProperties({ seen, timeOf: async () => FROM + 5 * MINUTE, stop: async () => void stops++ }, Object.fromEntries(["isStarting", "at", "session", "waits"].map((name) =>
       [name, { get: () => is[name as keyof Shape] }])));
   };
   const ending = witness({ session: url, dir: "none", port: 1, stellar: NETWORKS.testnet, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) },
@@ -481,17 +520,17 @@ test("a Stellar server that gives a little at a time is waited for", async (t) =
   assert.match(text, /199 commits/);
 });
 
-test("an arrival that Stellar doesn't show stays named until its block has run", async (t) => {
-  for (const upTo of [undefined, 4000, 2999]) {
+test("what holds up the next block stays named until that has run", async (t) => {
+  for (const [waits, upTo] of [undefined, 4000, 2999].flatMap((upTo) => [["The next block takes in arrival 42, and Stellar does not show it", upTo], ["Block 3,001 came out differently", upTo]] as const)) {
     const stop = new AbortController();
-    const is: Shape = { at: { block: 3000, time: FROM + 5 * MINUTE }, missing: 42n };
+    const is: Shape = { at: { block: 3000, time: FROM + 5 * MINUTE }, waits };
     const time = stopTime(t);
     const { ending } = await run(t, is, { upTo, stop, block: 3001 + (upTo === 4000 ? 2000 : 0) });
     await time.pass(upTo ? 6 * MINUTE : 5000);
     stop.abort();
     const { code, text } = await ending;
     assert.equal(code, ENDS.unchecked, text);
-    assert.match(text, /arrival 42, and Stellar does not show it/);
+    assert(text.includes(waits), text);
     time.goesOn();
   }
 });
@@ -570,7 +609,7 @@ test("it ends without an answer if another session answers at the address by the
   for (const [change, code, text] of [
     [{}, ENDS.differs, /Block 7/],
     [{ hub: contract(9) }, ENDS.unchecked, /Another session answers at .*, or this one's engine was changed/],
-    [{ operator: 2 }, ENDS.unchecked, /Another session answers at .* operator 2 /],
+    [{ operator: 2 }, ENDS.unchecked, /Another session answers at .* operator 2 .*it was found: Block 7/],
     [{ engine: "0.50.0" }, ENDS.unchecked, /Another session answers at .* engine 0\.50\.0/],
     // It can't be read any more.
     [{ block: "x".repeat(MOST_BODY + 1) }, ENDS.unchecked, /didn't say whether it's still the same one .*Block 7/],
@@ -612,7 +651,10 @@ test("it ends without an answer if another session answers at the address by the
 });
 
 const MAIN = join(import.meta.dirname, "../src/witness-main.ts");
-test("the command says what it couldn't do with a code of its own", async () => {
+test("the command says what it couldn't do with a code of its own", async (t) => {
+  const { url } = await session(t);
+  const { stdout: other } = spawn(process.execPath, [MAIN, "--session", url, "--network", "local"], { stdio: ["ignore", "pipe", "ignore"] });
+  assert.match(await text(other), /COULDN'T CHECK: The session is on the network "Test SDF .*--network/);
   for (const args of [[], ["--sesion", "x"], ["http://127.0.0.1:1"], ["--session", "http://127.0.0.1:1"], ["--session", "x", "--network", "moon"]]) {
     const { status, stdout } = spawnSync(process.execPath, [MAIN, ...args], { encoding: "utf8" });
     assert.equal(status, ENDS.unchecked, args.join(" "));
