@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { THRUPUT } from "./gateway/src/version.ts";
+import { installEngine } from "./gateway/src/install.ts";
 import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
@@ -224,17 +224,11 @@ if (!live) {
 
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
-if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
-  if (process.env.FLYBY_ENGINE) {
-    console.error(`FLYBY_ENGINE names ${process.env.FLYBY_ENGINE}, which has no thruput ${THRUPUT}. Build it again from engine-patches, or start without it.`);
-    process.exit(1);
-  }
-  if (!works("cargo", "--version")) {
-    console.error("Install Rust first (https://rustup.rs), or use `docker compose up`.");
-    process.exit(1);
-  }
-  say(`Installing Thruput ${THRUPUT}. This takes a few minutes, once.`);
-  show("cargo", "install", "thruput", "--version", THRUPUT, "--locked", "--root", tools);
+try {
+  installEngine(say, ", or use `docker compose up`");
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
 }
 if (network === "local" && !works("docker", "start", "flyby-stellar")) {
   if (!works("docker", "info")) {

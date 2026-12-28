@@ -105,6 +105,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
     Object.assign(saved, { hash, home: undefined, app: undefined, joined: undefined });
     save(file, saved);
   }
+  if (!saved.app) console.log(`Deploying ${name} to the session and Stellar, which takes about 20 seconds`);
   if (!saved.funded) {
     await flyby.faucet(wallet.account.address, owner.publicKey());
     await lasting(flyby);

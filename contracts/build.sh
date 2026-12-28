@@ -26,11 +26,7 @@ done
 if [ -n "$stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
   [ "${major:-0}" -ge 30 ] || {
-    case $(uname) in
-      Darwin) get="brew install stellar-cli" ;;
-      *) get="curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" ;;
-    esac
-    echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. Get it with: $get" >&2
+    echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. This puts a new one into the folder where we look first, beside any other: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" >&2
     exit 1
   }
 fi
@@ -82,3 +78,9 @@ if [ $# -gt 0 ]; then
   now=$(echo "$now" | grep -E "$built"; grep -vE "$built" contracts/sources.txt || true)
 fi
 echo "$now" | LC_ALL=C sort -k2 > contracts/sources.txt
+
+if [ $# -gt 0 ]; then
+  for app; do echo "Built $app. Next, with npm start running in another terminal: npm run dev -w @flyby/$app"; done
+else
+  echo "Built every contract"
+fi

@@ -71,3 +71,12 @@ test("a contract changed after its build never goes out, and one that is out sta
     assert.equal(said.pop(), "The contracts of dice were changed after they were built. Build them first: npm run contracts -- dice");
   }
 });
+
+test("a deployment says that it takes a while, and a start with nothing to deploy doesn't", async (t) => {
+  const said: string[] = [];
+  t.mock.method(console, "log", (text: string) => void said.push(text));
+  await again({ hash: built, joined: true });
+  assert.equal(said.filter((line) => line.startsWith("Deploying")).length, 0);
+  await assert.rejects(again({ hash: built, app: undefined }));
+  assert.equal(said.at(-1), "Deploying dice to the session and Stellar, which takes about 20 seconds");
+});

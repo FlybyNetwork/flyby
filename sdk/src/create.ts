@@ -44,7 +44,7 @@ function create(name: string, sdk = SDK, ...more: string[]) {
     // In a folder that belongs to a workspace, npm installs everything for that one.
     const root = execFileSync("npm", ["prefix"], { cwd: name, encoding: "utf8" }).trim();
     if (realpathSync(root) !== realpathSync(name)) stop(`This folder is part of another npm project, ${root}, and a project can't be made inside one. Go to a folder outside it`);
-    console.log("Getting its packages, which takes a minute");
+    console.log("Getting its packages, which takes a minute. If npm warns that it doesn't know allow-remote, that's fine: npm 12 needs it");
     // npm 12 installs nothing from an address unless the project says so.
     writeFileSync(join(name, ".npmrc"), "allow-remote=root\n");
     install(name, sdk);

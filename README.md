@@ -69,7 +69,7 @@ npm run dev -w @flyby/garden       # with `npm start` running: deploys them and 
 ```
 
 Without this repository, `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own, which uses
-our public session. [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
+our public session. With Rust installed, it took about 4 minutes until the app was on our session ([each step](evidence/own-project.txt)). [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
 
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies one of
 [five other templates](https://flyby.network/docs/templates/). To build contracts you also need:
@@ -212,10 +212,10 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   disk is lost, deposits stay in the hub. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
-- **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 100000` runs the session's first 100,000 blocks again
-  on your own machine, and compares every commit and cash-out that reached Stellar by then. It doesn't stop a wrong one, it
-  [shows it afterwards](https://flyby.network/docs/council/#witness). With the engine that `npm start` installs, check a session's first hours,
-  as here. The page says how to follow a busy one.
+- **Or check it yourself.** After `npm ci`, `npm run witness -- --session https://session.flyby.network --to 10000` runs the session's first
+  10,000 blocks again on your own machine, and compares every commit and cash-out that reached Stellar by then. That took 15 minutes on a PC,
+  or 5 with `--dir /dev/shm/witness` on Linux. A larger number checks more. It doesn't stop a wrong one, it
+  [shows it afterwards](https://flyby.network/docs/council/#witness).
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
 - **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).
