@@ -6,7 +6,7 @@ import { xlm } from "./money.ts";
 let latest = 0;
 
 /** Sends all a player has to their account on Stellar, and returns what to say of it. Once Stellar has paid, the
- * notice says that instead, unless it says something else by then. */
+ * notice says that instead, unless it says something else by then. A page that gives `tell` gets it instead, to say when it likes. */
 export async function cashOut(me: Pick<Account, "account" | "cashOut">, { status }: Pick<Flyby, "status">, again: () => Promise<unknown>, tell?: (...what: (string | Node)[]) => void) {
   const to = me.account, account = `${to.slice(0, 4)}…${to.slice(-4)}`;
   const mine = ++latest;
