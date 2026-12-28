@@ -613,4 +613,5 @@ test("a gift that may have come is no answer, and not a refusal", async (t) => {
   await assert.rejects(flyby.faucet(contract), (e) => e instanceof NoAnswer && /Nobody knows/.test(e.message));
   status = 400;
   await assert.rejects(flyby.faucet(contract), (e) => !(e instanceof NoAnswer) && /refused: Nobody knows/.test(String(e)));
+  for (status of [424, 429, 507]) await assert.rejects(flyby.faucet(contract), NotTaken);
 });
