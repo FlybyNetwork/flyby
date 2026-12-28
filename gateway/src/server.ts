@@ -50,7 +50,7 @@ const MAX_UNREADY_EACH = 16_000_000;
 const MAX_UNREADY = 200_000_000;
 const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
-const BYTES_A_CALL = 20_000;
+export const BYTES_A_CALL = 20_000;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 50;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
@@ -60,6 +60,8 @@ const MAX_BLOCK_READS = 32;
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
 export const MAX_HELD_EACH = 64;
+/** With an engine that does not tell of its blocks, each of them asks it over and over. */
+export const MAX_HELD_ASKING = 32;
 /** Other questions to the engine at once from one place. */
 const MAX_ASKED_EACH = 100;
 /** Bytes of calls from one place, all of which stay on the disk: a second, and at once. */
@@ -170,6 +172,7 @@ interface Stream {
 
 export async function startServer(options: ServerOptions) {
   const { client, pace, limits = LIMITS, here } = options;
+  const mostHeld = () => (news.isOn() ? MAX_HELD_EACH : MAX_HELD_ASKING);
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
@@ -499,10 +502,10 @@ export async function startServer(options: ServerOptions) {
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }
-    const settles = settle && method === "sendTransaction" && held.of(who) < MAX_HELD_EACH;
+    const settles = settle && method === "sendTransaction" && held.of(who) < mostHeld();
     const waits = method === "getTransactionStatus" || settles;
     if (!waits && asked.of(who) >= MAX_ASKED_EACH) throw new Refusal(429, "Too many questions at once");
-    const holdMs = waits && held.of(who) < MAX_HELD_EACH ? HOLD_MS : 0;
+    const holdMs = waits && held.of(who) < mostHeld() ? HOLD_MS : 0;
     const left = new AbortController();
     // Nothing more is asked for someone who has left, but what they sent is sent.
     if (method !== "sendTransaction") whenGone(response, () => left.abort());
