@@ -59,9 +59,9 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
   return {
     ...readOptions(net),
     publicKey: address,
-    // The most to bid, 0.01 XLM. Stellar takes what the ledger's cheapest place costs, and the least
+    // The most to bid, 0.1 XLM. Stellar takes what the ledger's cheapest place costs, and the least
     // that the library bids never gets in when it is busy.
-    fee: "100000",
+    fee: "1000000",
     signTransaction: (async (xdr, options) => {
       // Stellar's server says what a call costs, and the page's own key signs unseen.
       const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);
