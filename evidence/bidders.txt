@@ -1,16 +1,28 @@
-150 bidders at once on one lot of Sealed bids, three runs in a row, 28 December 2026.
-
-Apple M1 Max, 10 cores, 64 GB, busy with other work: "load" is `sysctl -n vm.loadavg`, over 1, 5 and 15 minutes. Node 24.6.0,
-thruput 0.49.1 as released, a local Stellar network in Docker, commit 9839e4fa. All bidders ran in one program on the same Mac.
-The test's port 9687 was taken, so it ran as a copy with 9787 in its place. Node's warnings about SQLite are left out.
+150 bidders at once on one lot of Sealed bids, all seven runs that we made for this, 28 December 2026.
 
 $ cd gateway; nice -n 10 node --test --test-force-exit --test-reporter spec test/auction.test.ts
+
+Runs 1 to 3: an Apple M1 Max, 10 cores, 64 GB, busy with other work. Node 24.6.0, thruput 0.49.1 as released, commit 9839e4fa.
+  The test's port 9687 was taken, so it ran as a copy with 9787 in its place.
+Runs 4 to 6: a PC with an AMD Ryzen 7 9850X3D, 16 threads, 22 GB for Linux under WSL2, with nothing else running. Node 24.24.0,
+  thruput 0.49.1 with our patches (FLYBY_ENGINE names that build). The test also prints how many bids were opened, and checks the same.
+Run 7: the same PC and test, with thruput 0.49.1 as released.
+On both, a local Stellar network ran in Docker, and all bidders in one program on the same machine. "load" is over 1, 5 and 15 minutes.
+Node's warnings about SQLite are left out. Run 7 printed two errors at its start: the faucet's supply could not be read then, and is
+asked for again every two seconds. We haven't looked into why.
 
 Each run has three lots. All bids are sent in the same moment, and the times count from then until a bidder has its answer.
 A call that got no answer can be in all the same, which "are in" counts from the session.
 1. Nothing opens the bids but the bidders' own calls, as when our program is down. The second line says how that went.
-2. Our program opens them, and can't read 100 of them, until their pages open those.
+2. Our program opens them, and can't read 100 of them. The bidders' pages don't open those here, so they go back.
 3. The seller calls the lot off while the bids come in, so not all have to get in.
+
+The lots that were not called off, two a run:
+
+  runs    machine and engine       in after 1 s  after 2 s   the last answer   opened by their own page, the last after the end
+  1 to 3  busy Mac, release        1 to 18       5 to 47     5.5 to 17.7 s     150, 150 and 82 of 150; 12.0, 11.2 and 15.2 s
+  7       quiet PC, release        18 and 19     42 and 45   6.2 and 6.3 s     150 of 150; 11.2 s
+  4 to 6  quiet PC, our patches    48 to 60      111 to 123  2.5 to 2.6 s      150 of 150 each; 8.0 to 8.1 s
 
 run 1, Mon 28 Dec 2026 22:27:39 UTC, load before { 33.55 43.47 50.44 }
 exit 0
@@ -62,3 +74,125 @@ run 3, Mon 28 Dec 2026 22:34:59 UTC, load before { 23.85 33.93 43.47 }
 ℹ duration_ms 231015.395125
 exit 0
 load after { 54.19 43.63 45.38 }
+
+run 4, Mon Dec 28 23:05:21 UTC 2026, thruput 0.49.1 (commit e68283df) flyby.1, load before 0.53 0.24 0.09
+✔ 150 people who bid at once all get in, and their bids open by themselves or by their pages (172700.976605ms)
+ℹ 150 of 150 heard that they are in: 48 within 1 s, 113 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2638 ms. 150 are in. 
+ℹ 150 of 150 bids were opened by their pages in 150 tries, half of them 6839 ms after the end and the last after 8030
+ℹ 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+ℹ 150 of 150 heard that they are in: 56 within 1 s, 118 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2503 ms. 150 are in. 
+ℹ 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+ℹ 148 of 150 heard that they are in: 45 within 1 s, 106 within 2 s, 148 within 3 s, 148 within 5 s, the last after 2792 ms. 148 are in. NotHere
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 173220.860181
+exit 0
+load after 0.63 0.48 0.21
+
+run 5, Mon Dec 28 23:08:34 UTC 2026, thruput 0.49.1 (commit e68283df) flyby.1, load before 0.45 0.45 0.20
+✔ 150 people who bid at once all get in, and their bids open by themselves or by their pages (171589.734493ms)
+ℹ 150 of 150 heard that they are in: 50 within 1 s, 115 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2598 ms. 150 are in. 
+ℹ 150 of 150 bids were opened by their pages in 150 tries, half of them 6818 ms after the end and the last after 8059
+ℹ 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+ℹ 150 of 150 heard that they are in: 60 within 1 s, 123 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2466 ms. 150 are in. 
+ℹ 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+ℹ 150 of 150 heard that they are in: 46 within 1 s, 111 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2715 ms. 150 are in. 
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 172124.654919
+exit 0
+load after 0.69 0.53 0.28
+
+run 6, Mon Dec 28 23:11:46 UTC 2026, thruput 0.49.1 (commit e68283df) flyby.1, load before 0.49 0.49 0.27
+✔ 150 people who bid at once all get in, and their bids open by themselves or by their pages (174500.573221ms)
+ℹ 150 of 150 heard that they are in: 53 within 1 s, 114 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2553 ms. 150 are in. 
+ℹ 150 of 150 bids were opened by their pages in 150 tries, half of them 6768 ms after the end and the last after 7985
+ℹ 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+ℹ 150 of 150 heard that they are in: 49 within 1 s, 111 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2638 ms. 150 are in. 
+ℹ 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+ℹ 115 of 150 heard that they are in: 51 within 1 s, 109 within 2 s, 115 within 3 s, 115 within 5 s, the last after 2095 ms. 115 are in. NotHere
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 175021.879209
+exit 0
+load after 1.35 1.27 0.63
+
+run 7, Mon Dec 28 23:15:01 UTC 2026, thruput 0.49.1 (commit e68283df), load before 0.96 1.19 0.62
+ThruputError: simulateInvocation: invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput (RPC -32602)
+    at nativeRpcError (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15195:9)
+    at requestOnce (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15234:49)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.simulateInvocation (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15275:15)
+    at async Object.viewOutcome (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/contract-CYli4bXn.js:1185:21)
+    at async Object.view (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/contract-CYli4bXn.js:1222:20)
+    at async due (file:///home/user/flyby-work/bidders/tree/gateway/src/session.ts:340:27)
+    at async Timeout.round [as _onTimeout] (file:///home/user/flyby-work/bidders/tree/gateway/src/stock.ts:49:49) {
+  code: 'nativeRpcError',
+  context: {
+    code: -32602,
+    rpcMessage: 'invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput',
+    method: 'simulateInvocation',
+    raw: {
+      code: -32602,
+      message: 'invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput',
+      data: [Object]
+    },
+    kind: 'invalidParams',
+    data: { kind: 'invalidParams' }
+  }
+}
+ThruputError: simulateInvocation: invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput (RPC -32602)
+    at nativeRpcError (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15195:9)
+    at requestOnce (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15234:49)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.simulateInvocation (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/readError-VMD6C6TR.js:15275:15)
+    at async Object.viewOutcome (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/contract-CYli4bXn.js:1185:21)
+    at async Object.view (file:///home/user/flyby-work/bidders/tree/node_modules/@thruputchain/client/dist/contract-CYli4bXn.js:1222:20)
+    at async due (file:///home/user/flyby-work/bidders/tree/gateway/src/session.ts:340:27)
+    at async Timeout.round [as _onTimeout] (file:///home/user/flyby-work/bidders/tree/gateway/src/stock.ts:49:49) {
+  code: 'nativeRpcError',
+  context: {
+    code: -32602,
+    rpcMessage: 'invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput',
+    method: 'simulateInvocation',
+    raw: {
+      code: -32602,
+      message: 'invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput',
+      data: [Object]
+    },
+    kind: 'invalidParams',
+    data: { kind: 'invalidParams' }
+  }
+}
+✔ 150 people who bid at once all get in, and their bids open by themselves or by their pages (183269.492511ms)
+ℹ 150 of 150 heard that they are in: 19 within 1 s, 45 within 2 s, 69 within 3 s, 117 within 5 s, the last after 6179 ms. 150 are in. 
+ℹ 150 of 150 bids were opened by their pages in 150 tries, half of them 8434 ms after the end and the last after 11224
+ℹ 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+ℹ 150 of 150 heard that they are in: 18 within 1 s, 42 within 2 s, 66 within 3 s, 115 within 5 s, the last after 6343 ms. 150 are in. 
+ℹ 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+ℹ 70 of 150 heard that they are in: 20 within 1 s, 43 within 2 s, 62 within 3 s, 70 within 5 s, the last after 3415 ms. 70 are in. NotHere
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 184042.840658
+exit 0
+load after 4.31 2.83 1.38

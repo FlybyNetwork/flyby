@@ -113,13 +113,16 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     }
     // A call that got no answer can have opened its bid all the same, so the session's events say which are open. They come a moment later.
     await sleep(1000);
-    const best = Math.max(...(await pageOf(people[0]).bids(auction)).flatMap(({ amount }) => (amount === undefined ? [] : Number(amount - LEAST / 2n))));
+    const bids = await pageOf(people[0]).bids(auction);
+    const best = Math.max(...bids.flatMap(({ amount }) => (amount === undefined ? [] : Number(amount - LEAST / 2n))));
     assert.ok(best >= least, `${best} is the most of those opened, but ${least} was opened too`);
     const most = secrets[best]!.amount;
     assert.deepEqual([end.best?.amount, String(end.best?.bidder)], [most, String(people[best]!.account.address)]);
     const now = await balances();
     assert.deepEqual(now.map((left, i) => before[i]! - left), people.map((_, i) => (i === best ? most : 0n)));
     assert.equal(await balance(app), 0n);
+    const [open, back] = [bids.filter(({ amount }) => amount !== undefined).length, bids.filter(({ isBack }) => isBack).length];
+    t.diagnostic(`${open} bids were opened and ${back} went back unopened, and everyone but the winner has all of theirs back`);
   }
 
   const lot = await crowd(0n);
