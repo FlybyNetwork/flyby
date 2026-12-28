@@ -31,6 +31,7 @@
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as Stellar holds less than the session owes.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
+<li><code>"hoursLeft": 7</code>: how long the disk lasts, until the session takes only cash-outs, if it goes on filling as in the last hour.</li>
 <li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
