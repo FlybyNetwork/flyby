@@ -10,7 +10,7 @@ import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { CAUGHT_MS, Example } from "./example.ts";
-import { best, botsCame, Game, gain, type Gone, money } from "./game.ts";
+import { best, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
 import { Player, START } from "./player.ts";
@@ -22,6 +22,8 @@ const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 /** Between two calls that say where one steers, and at most between two that say that one is still there. */
 const PACE_MS = 50;
 const PULSE_MS = 1000;
+/** For how long an arena that a round left empty is shown before the example. */
+const RESULT_MS = 10_000;
 const SHOOT_MS = 60;
 
 type Contracts = { hub: string; operator: number; app: string; home: string; bots: string[] };
@@ -73,6 +75,7 @@ const game = new Game({
   out: (out) => left(out),
   round: (round, winner) => {
     if (!round.isOver) return isPlaying() && play("in");
+    overAt = performance.now();
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
     else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
@@ -120,7 +123,7 @@ async function begin(of: number) {
   sight.begin(of, life.call, life.wish);
   painter.cut();
   // The name of somebody in the list, whose card would lie on the arena.
-  document.querySelector<HTMLElement>(".sign-card")?.hidePopover();
+  document.querySelector<HTMLElement>(".sign-card")?.hidePopover?.();
   play("in");
   canvas.focus({ preventScroll: true });
   want({}, true);
@@ -471,10 +474,8 @@ function ranking(now: number) {
   $("ranking").replaceChildren(...top.map(({ n, name, worth }) => row(letter(n), name, money(worth))));
 }
 
-let isBotted = false;
 async function standings() {
   const { flyby, contracts } = await joined;
-  void botsCame(flyby, engineAddress(contracts.app), contracts.bots).then((came) => (isBotted = came), console.warn);
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
   $("best").hidden = !all.length;
@@ -484,7 +485,7 @@ async function standings() {
 /** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const exampleSight = new Sight();
-let example: Example | undefined, exampleAt = 0, exampleNow = 0, isExample = false;
+let example: Example | undefined, exampleAt = 0, exampleNow = 0, isExample = false, overAt = Number.NEGATIVE_INFINITY;
 /** Watching, the page follows whoever is biggest. */
 let followed: Spot | undefined;
 let watched: number | undefined, watchedAt = 0;
@@ -512,7 +513,7 @@ function frame() {
   drawnAt = now;
   pulse(now);
   if (quietAt && now > quietAt) notice("", 0);
-  isExample = !isPlaying() && !game.sitters.some(Boolean);
+  isExample = !isPlaying() && !game.sitters.some(Boolean) && !(game.round.isOver && now - overAt < RESULT_MS);
   let scene, reach = ARENA;
   if (isExample) {
     if (!calm.matches || !example) exampleNow = now;
@@ -566,20 +567,20 @@ function frame() {
 function clock() {
   const { round } = game, left = round.ends - game.now();
   // A session at rest is heard every 1.5 s only.
-  const isLost = game.isRead && (isExample ? game.quiet() > 5000 : isQuiet());
+  const isLost = game.isRead && (game.sitters.some(Boolean) ? isQuiet() : game.quiet() > 5000);
   // Only a step tells the session's time.
   const isRunning = game.isRead && !isExample && round.ends > 0 && game.frames.length > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
   $("nobody").hidden = !isExample || !game.isRead || isLost || !isOpen || !!newer;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
-  // An empty arena begins a whole round with whoever comes, so there is always time for them.
-  put("nobody", `Nobody is in right now. This is an example${isBotted ? "; bots join when you do" : ""}.`);
   const line = trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : "");
   put("phase", isExample ? ["Example", line].filter(Boolean).join(". ") : line || (isStuck ? "Stopped" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);
-  if (!isPlaying() && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
-  else if ($("why").textContent!.startsWith("This round") && (round.isOver || left > SHUT_MS)) why();
+  const isClosing = isRunning && !round.isOver && left < SHUT_MS;
+  if (!isPlaying() && !isEntering && isClosing && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
+  // An empty arena begins a whole round with whoever comes.
+  else if ($("why").textContent!.startsWith("This round") && !isClosing) why();
 }
 
 let trouble = "";
