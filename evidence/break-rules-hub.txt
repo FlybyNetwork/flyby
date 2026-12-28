@@ -5,3 +5,15 @@ $ python3 contracts/break-rules.py stellar/hub
 NOT CAUGHT stellar/hub/src/lib.rs:297: if url.len() > MAX_URL {  ->  if url.len() >= MAX_URL {
 NOT CAUGHT stellar/hub/src/lib.rs:400: if c.state.len() > MAX_STATE {  ->  if c.state.len() >= MAX_STATE {
 94 caught, 2 not caught, 8 did not build
+
+28 December 2026, 22:27 UTC, the same Mac, commit 9839e4fa. The two that were not caught, and each limit one byte higher, changed by
+hand in stellar/hub/src/lib.rs, with `cargo test -p flyby-hub --locked` in stellar after each. Unchanged, all 40 tests pass.
+
+if url.len() > MAX_URL {  ->  if url.len() >= MAX_URL {
+  test test::an_operators_address_has_200_bytes_and_no_more ... FAILED, 39 passed
+if c.state.len() > MAX_STATE {  ->  if c.state.len() >= MAX_STATE {
+  test test::a_commit_takes_a_state_of_4096_bytes_and_no_more ... FAILED, 39 passed
+if c.state.len() > MAX_STATE {  ->  if c.state.len() > MAX_STATE + 1 {
+  test test::a_commit_takes_a_state_of_4096_bytes_and_no_more ... FAILED, 39 passed
+if url.len() > MAX_URL {  ->  if url.len() > MAX_URL + 1 {
+  test test::an_operators_address_has_200_bytes_and_no_more ... FAILED, 39 passed

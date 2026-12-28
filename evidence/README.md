@@ -22,6 +22,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
 | From a home a turn in Outgrow came back in a step of the contract after 97 ms at the median, 226 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 119 ms |
+| When 150 people bid at once on a lot of Sealed bids all get in, and the last answer comes after 5.5 to 18 seconds. In the slowest run 3 or 4 never had one. With our program down, 150, 150 and 82 heard that their own page had opened their bid | [bidders.txt](bidders.txt), three runs | `npm start -- --network local` once, then the command in the file | A busy Apple M1 Max, 28 December 2026 |
 | Placing an offer took 65 ms at the median on Exchange and 3.2 s in Stellar's own order book, cancelling it 68 ms and 3.2 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a busy Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
@@ -215,8 +216,8 @@ check works, and not that somebody independent did it. It uses ports 9861 to 986
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
   one second ahead. All ten hours gave back 85.0%, give or take 1.7, and the first eight 83.8%. It's one night of prices. The file
   also has the runs with the smaller squares of before, which gave back 87.9%, and 88.6% over all ten hours.
-- **The hub**, before it had `change_signers` and `accept_signers`. Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
-  sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.
+- **The hub**, before it had `change_signers` and `accept_signers`. Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: a
+  session address of 200 bytes and a committed state of 4,096. Each has had a test since 28 December, and both changes are caught now. The file's end has that.
 - **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
   of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
   build, but doesn't prove that a built file came from its source. To check that, rebuild with `npm run contracts` on a Mac with Apple
