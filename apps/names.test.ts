@@ -142,12 +142,12 @@ test("a name that is not possible is refused in a sentence, before it is sent an
 test("with a gateway from before there were names, all are called the usual, and nobody is asked for one", async () => {
   answers = nothing;
   signedIn(who);
-  const { nameField, nameOf, offerName, account } = await open();
+  const { nameField, nameOf, isUnnamed, account } = await open();
   const { form, show } = nameField();
   await pass();
   show();
   assert.equal(form.hidden, true);
-  assert.equal(offerName(() => {}), undefined);
+  assert.equal(isUnnamed(), false);
   assert.equal(nameOf(account), usual);
   const before = questions;
   await pass(60_000);
@@ -230,20 +230,15 @@ test("a page that plays for a guest, or for another account, takes no name from 
   }
 });
 
-test("a name is offered once, and not to whoever has one", async () => {
-  const { offerName } = await open();
+test("nobody is asked for a name once they have one, be it the usual", async () => {
+  const { isUnnamed } = await open();
   await pass();
   signedIn(who);
-  let isDone = false;
-  const view = offerName(() => { isDone = true; }) as unknown as Element;
-  const skip = view.children.at(-1)!;
-  assert.equal(skip.textContent, `Keep ${usual}`);
-  skip.press();
-  assert.ok(isDone);
+  assert.equal(isUnnamed(), true);
   await pass(10_000);
-  assert.equal(offerName(() => {}), undefined);
+  assert.equal(isUnnamed(), false);
   signedIn({ ...who, name: "Ash" });
-  assert.equal(offerName(() => {}), undefined);
+  assert.equal(isUnnamed(), false);
 });
 
 test("after a silence the name is brought again", async () => {

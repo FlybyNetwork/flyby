@@ -261,14 +261,5 @@ export function nameField() {
   } };
 }
 
-/** Asks for a name, as a view of the sign-in dialog. `done` once they have one or go on without. Nothing if they have been
- * asked before, or if there are no names here. */
-export function offerName(done: () => void) {
-  if (!isOn || known.has(mine!.account) || whoPlays()?.name !== undefined) return;
-  const { form, fill } = nameForm(done);
-  fill();
-  const skip = make("button", { type: "button", className: "sign-skip", textContent: `Keep ${defaultOf(mine!.account)}`, onclick: done });
-  const view = make("div", { className: "sign-view" });
-  view.append(make("h2", { textContent: "Pick a name" }), make("p", { className: "sign-line", textContent: "Other players see it. You can change it later." }), form, skip);
-  return view;
-}
+/** Whether whoever is signed in goes by the usual name and was never asked for another. False if there are no names here. */
+export const isUnnamed = () => isOn && !known.has(mine!.account) && whoPlays()?.name === undefined;

@@ -22,9 +22,9 @@ const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 /** The offer of a name, if one is made here. */
-let offers: ((done: () => void) => Element | undefined) | undefined;
+let isUnnamed = () => false;
 const names = await import("./names.ts");
-modules.module("./names.ts", { namedExports: { ...names, offerName: (done: () => void) => offers?.(done) } });
+modules.module("./names.ts", { namedExports: { ...names, isUnnamed: () => isUnnamed() } });
 modules.module("./passkey.ts", { namedExports: {
   createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, _name: unknown, who: Who) => void behind.push(who.address), NoAccount,
 } });
@@ -59,7 +59,7 @@ const look = async (event = "storage") => {
 beforeEach(() => {
   page.reloads = prompts = 0;
   behind = [];
-  offers = undefined;
+  isUnnamed = () => false;
   asksMemo = false;
   makes = async () => PASSKEY;
   picks = async () => address;
@@ -71,25 +71,17 @@ afterEach(() => {
   sessionStorage.removeItem("app-arriving");
 });
 
-test("a name is offered once they are signed in, and what they wanted goes on however that ends", async () => {
-  let isDone = () => {};
-  offers = (done) => {
-    isDone = done;
-    return Object.assign(new Element(), { tag: "div", className: "sign-view" });
-  };
-  for (const [account, ends] of [[address, () => isDone()], [another, () => dialog()!.close()]] as const) {
-    makes = async () => wallet(account);
-    const { signIn } = await open();
-    let answer: unknown;
-    void signIn.need().then((who) => { answer = who.address; });
-    await press("Create New Passkey Wallet");
-    assert.deepEqual([signIn.who!.address, answer], [account, undefined]);
-    ends();
-    await turns();
-    assert.deepEqual([answer, dialog()], [account, undefined]);
-    signIn.out();
-    leave();
-  }
+test("a name is asked for in the button and never in the way: what they wanted goes on at once", async () => {
+  isUnnamed = () => true;
+  const { signIn, button } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  const { address } = await need;
+  const short = `${address.slice(0, 4)}…${address.slice(-4)}`;
+  assert.deepEqual([dialog(), button.textContent, button.ariaLabel], [undefined, "Pick a name", `Pick a name. Your account ${short}`]);
+  const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
+  for (const _ of [1, 2]) (menu.ontoggle as (e: object) => void)({ newState: "open" });
+  assert.deepEqual([button.textContent, button.ariaLabel], [short, `Your account ${short}`], "once");
 });
 
 test("once somebody is in, the dialog does not go back to the ways to sign in, and nobody signs in twice", async () => {
@@ -533,39 +525,9 @@ test("the dialog shows the money come, and closes and goes on only once it is th
   assert.deepEqual([isIn, it.asked, dialog()], [true, 1, undefined]);
 });
 
-test("the name is asked for after the money, and what they wanted goes on however that ends", async () => {
-  slowly();
-  for (const [account, ends] of [[address, (skip: () => void) => skip()], [another, () => dialog()!.close()]] as const) {
-    const { it, open } = money();
-    let skip: (() => void) | undefined;
-    offers = (done) => {
-      // They get a usual name by themselves meanwhile, and nobody who has one is asked.
-      if (it.asked) return undefined;
-      skip = done;
-      return Object.assign(new Element(), { tag: "div", className: "sign-view" });
-    };
-    makes = async () => wallet(account);
-    const { signIn } = await open();
-    let answer: unknown;
-    void signIn.need().then((who) => { answer = who.address; });
-    await press("Create New Passkey Wallet");
-    await pass(5);
-    assert.deepEqual([says(/Your test money/), answer], [true, undefined]);
-    it.come();
-    await pass(3);
-    assert.ok(skip && dialog());
-    assert.equal(answer, undefined);
-    ends(skip);
-    await turns();
-    assert.deepEqual([answer, dialog(), it.asked], [account, undefined, 1]);
-    signIn.out();
-    leave();
-  }
-});
-
 test("an app that shows no names asks for none, and goes on once the money is there", async () => {
   slowly();
-  offers = () => assert.fail("no name is asked for");
+  isUnnamed = () => assert.fail("no name is asked for");
   const { it, open } = money();
   const { signIn } = await open({ names: false });
   let isIn = false;
