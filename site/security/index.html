@@ -78,8 +78,8 @@
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
           <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
-          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> refuse it, so their record could be stranded.</li>
-          <li>%CELL%, Holdfast and the oracle store it unread, so it would replace what they show.</li>
+          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
+          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
       </section>

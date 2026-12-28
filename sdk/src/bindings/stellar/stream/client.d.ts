@@ -32,7 +32,8 @@ export interface Client {
         payer: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
-     * Ends a stream whose session did not answer `end`. This brings back no money.
+     * Ends a stream whose session did not answer `end`. This moves no money: the worker keeps what was paid out,
+     * and only the session can send the worker and the payer what is still theirs, and only once.
      */
     rollback(args: {
         payer: string | Address;

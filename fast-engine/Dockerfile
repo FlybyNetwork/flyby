@@ -24,6 +24,7 @@ RUN git clone -q https://github.com/thruputchain/hogd.git . && git checkout -q 3
 COPY hogd /patches
 RUN for p in /patches/*.patch; do git apply "$p" || exit 1; done
 RUN printf "GCC_CC=gcc-15\nGCC_CXX=g++-15\n" > scripts/conf.sh && chmod u+x scripts/conf.sh \
+ && ./scripts/fetch.sh \
  && HOGD_DISTRIBUTION_VERSION=0.1.38-rc.2 ./scripts/build.sh -d /build -t Release -c gcc -j "$JOBS" -x -DHOGD_USE_SCCACHE=OFF -x -DBUILD_BENCHMARKS=OFF \
   -x -DBUILD_ARCHITECTURE=x86-64-v2 -x -DRUST_BUILD_CPU=x86-64-v2 -x -DHOGD_STATIC_DEPS=ON hog-devnode \
  && mkdir -p /out/contracts && strip -o /out/hog-devnode /build/hogd/devnode/hog-devnode && cp /build/built_contracts/genesis_root.rv32a /out/contracts/

@@ -104,7 +104,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 | A program that buys data or services | `budget` | One address it can pay, a total, a most at once and an end time, checked at every payment | It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours |
 | Paid work or a service by the minute | `stream` | Pay by the second that can be paused, paid out to a Stellar account | You pay once a month. A normal payment is cheaper and trusts nobody |
 
-`npm run new -- <name> --from dice` copies one: two Rust contracts of 195 to 490 lines each, their tests and a page.
+`npm run new -- <name> --from dice` copies one: its two Rust contracts, their tests and its page.
 
 **What it costs**
 

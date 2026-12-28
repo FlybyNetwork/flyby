@@ -45,6 +45,23 @@ impl World {
         let state = Bytes::from_array(&self.chain, &earned.to_be_bytes());
         self.hub.commit(app, key, session, 1, &state, true, None)
     }
+
+    /// Commits `state` without a release, then takes the stream back.
+    fn roll_back(&self, state: &[u8]) -> Stream {
+        let id = self.open();
+        let session = self.stream(id).session;
+        let (app, key) = (&self.streams.address, &key(&self.chain, &self.payer, id));
+        let state = Bytes::from_slice(&self.chain, state);
+        assert!(self.hub.commit(app, key, session, 1, &state, false, None));
+        // The hub gives nothing back before its time, whatever the state is.
+        let ready = self.streams.end(&self.payer, &id);
+        assert!(self.streams.try_rollback(&self.payer, &id).is_err());
+        self.chain.ledger().set_sequence_number(ready);
+        self.streams.rollback(&self.payer, &id);
+        assert!(self.streams.try_rollback(&self.payer, &id).is_err());
+        assert!(!self.finish(id, 1));
+        self.stream(id)
+    }
 }
 
 #[test]
@@ -104,6 +121,31 @@ fn a_silent_session_cannot_keep_a_stream_open() {
     let stream = w.stream(id);
     assert_eq!((stream.over, stream.earned), (true, None));
     assert!(!w.finish(id, 1));
+}
+
+#[test]
+fn a_last_commit_that_cannot_be_read_ends_a_stream_with_what_was_earned_unknown() {
+    let w = world();
+    for bad in [&[7; 15][..], &[7; 17], &[7]] {
+        let stream = w.roll_back(bad);
+        assert_eq!((stream.over, stream.earned), (true, None));
+    }
+    // One that can be read still counts.
+    let stream = w.roll_back(&420_i128.to_be_bytes());
+    assert_eq!((stream.over, stream.earned), (true, Some(420)));
+}
+
+#[test]
+fn a_release_that_cannot_be_read_is_refused() {
+    let w = world();
+    let id = w.open();
+    let (app, key) = (&w.streams.address, &key(&w.chain, &w.payer, id));
+    let session = w.stream(id).session;
+    let bad = Bytes::from_array(&w.chain, &[7; 15]);
+    assert!(!w.hub.commit(app, key, session, 1, &bad, true, None));
+    assert!(!w.stream(id).over);
+    assert!(w.finish(id, 420));
+    assert_eq!(w.stream(id).earned, Some(420));
 }
 
 #[test]

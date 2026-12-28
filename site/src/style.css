@@ -114,6 +114,8 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 #surface > div + div { border-left: 1px solid var(--line); }
 .count { display: grid; gap: 0.5rem; align-content: start; }
 .count p { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+#way { justify-content: flex-end; margin-top: -0.5rem; font-size: 0.84rem; color: var(--soft); text-align: right; }
+#way:empty { display: none; }
 .count b { font-size: 1.7rem; font-weight: 500; line-height: 1.35; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-content: start; }
 #controls > :is(h2, #aboard, p) { flex-basis: 100%; }
