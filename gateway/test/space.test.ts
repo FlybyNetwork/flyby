@@ -71,7 +71,7 @@ test("a session on ext4 is told at its start, and again in good time, that its f
 });
 
 test("an address gets storage tokens for less than a third of the engine's memory", () => {
-  assert.deepEqual(["1G", "2G", "4G"].map(giftsFor), [15, 30, 60]);
+  assert.deepEqual(["1G", "2G", "4G", "8G", "64G"].map(giftsFor), [15, 30, 60, 120, 120]);
   for (const size of ["2G", "4G", "8G"]) assert((giftsFor(size) * GIFT * 1e6) / bytesOf(size) < 0.3);
 });
 

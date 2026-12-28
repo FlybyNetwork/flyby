@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -98,7 +98,7 @@ async function submit(
   footprint?: xdr.SorobanTransactionData,
 ) {
   const builder = new TransactionBuilder(await server.getAccount(key.publicKey()), {
-    fee: "1000000",
+    fee: BID,
     networkPassphrase: passphrase,
   });
   if (footprint) builder.setSorobanData(footprint);

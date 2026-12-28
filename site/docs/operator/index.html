@@ -63,6 +63,7 @@
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
+      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>

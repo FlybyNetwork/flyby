@@ -48,6 +48,7 @@ import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
 import { whole } from "./whole.ts";
+import { answered } from "./within.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -69,8 +70,8 @@ const XLM_MOST = 5n * XLM_STOCK;
 export const XLM_LOW = (XLM_FULL * 3n) / 4n;
 /** How long an order may take to land, as the other token's waits for it. */
 const ORDER_SECONDS = 60;
-/** An order bids what a commit bids, as commits wait for it. */
-const COMMIT_BID = "1000000";
+/** And how long the engine may take to say what the faucet has, while commits wait. */
+const ANSWER_MS = 10_000;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
@@ -332,11 +333,11 @@ export async function startSession(options: SessionOptions) {
           await before(wanted);
           return turns.run("", async () => {
             // Others may have made deposits since. An engine that does not answer must not hold up the commits.
-            const now = await Promise.race([size(), sleep(10_000, undefined, { ref: false }).then(() => { throw new Error("The engine did not answer in 10 seconds"); })]);
+            const now = await answered(size(), ANSWER_MS);
             const amount = now < wanted ? now : wanted;
             if (!amount) return;
             const args = { from: keys.owner.publicKey(), operator, token: token.stellar, player: wallet.account.address, amount };
-            const tx = await hub.deposit(args, { fee: COMMIT_BID, timeoutInSeconds: ORDER_SECONDS });
+            const tx = await hub.deposit(args, { timeoutInSeconds: ORDER_SECONDS });
             // What the hub refuses is not sent.
             tx.result.unwrap();
             await tx.sign();
