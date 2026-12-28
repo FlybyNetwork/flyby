@@ -21,7 +21,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
-import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, NOT_SEEN, said, whatIsAsked } from "./council.ts";
+import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
@@ -178,7 +178,7 @@ export async function startMember(options: MemberOptions) {
         looked = seen.height;
         if (seen.supports(claim)) break;
       }
-      if (Date.now() > end) throw new Error(`${NOT_SEEN} ${seen.height}`);
+      if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
     if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));

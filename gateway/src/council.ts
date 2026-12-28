@@ -19,12 +19,12 @@ export type Claim = { bundle: Bundle } | { out: CashOut };
 
 /** The longest question a member reads. */
 export const MOST_BODY = 1_000_000;
-/** How a member begins its answer when its engine has not come to what it is asked about. */
-export const NOT_SEEN = "Not seen up to block";
-/** Enough of them would sign, once they have caught up. */
+/** Too few signed. They may only have to catch up, or to come. */
 export class Behind extends Error {}
 /** A member may have to catch up first. */
 const ANSWER_MS = 15_000;
+/** Once enough have said where they are, the others are given this much longer: one of them may be further. */
+const OTHERS_MS = 250;
 
 /** What the operator signs so that a member listens, and a member so that the gateway does: anyone can
  * reach them, and an answer takes time. No message of the hub's begins like this. */
@@ -67,7 +67,6 @@ export async function askCouncil(
   const headers = { [ASKED_BY]: askedBy(operator, body) };
   const signatures: { signer: number; signature: Buffer }[] = [];
   const refusals: string[] = [];
-  let late = 0;
   const enough = new AbortController();
   const until = AbortSignal.any([enough.signal, AbortSignal.timeout(ANSWER_MS), ...(signal ? [signal] : [])]);
   await Promise.all(
@@ -81,32 +80,31 @@ export async function askCouncil(
         signatures.push({ signer: i + 1, signature: raw });
         if (signatures.length >= missing) enough.abort();
       } catch (e) {
-        const why = e instanceof Error ? e.message : String(e);
-        if (why.startsWith(NOT_SEEN)) late++;
-        refusals.push(`${url}: ${why}`);
+        refusals.push(`${url}: ${e instanceof Error ? e.message : e}`);
       }
     }),
   );
   signal?.throwIfAborted();
   if (signatures.length < missing) {
-    const why = `Only ${signatures.length + 1} of ${threshold} signatures; ${refusals.join("; ")}`;
-    throw signatures.length + late >= missing ? new Behind(why) : new Error(why);
+    throw new Behind(`Only ${signatures.length + 1} of ${threshold} signatures; ${refusals.join("; ")}`);
   }
   return signatures.sort((a, b) => a.signer - b.signer).slice(0, missing);
 }
 
 /** The block that enough of them have come to, if enough of them are at work. */
 export async function reachedBy({ threshold, members }: Council) {
-  const heights = await Promise.all(members.map(async ({ url }) => {
+  const heights: number[] = [];
+  const enough = new AbortController();
+  const signal = AbortSignal.any([enough.signal, AbortSignal.timeout(2000)]);
+  await Promise.all(members.map(async ({ url }) => {
     try {
-      const answer = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      const { state, block } = await said(answer) as { state: string; block: number };
-      return state === "watching" && Number.isSafeInteger(block) ? block : undefined;
-    } catch {
-      return undefined;
-    }
+      const { state, block } = await said(await fetch(url, { signal })) as { state: string; block: number };
+      if (state !== "watching" || !Number.isSafeInteger(block)) return;
+      heights.push(block);
+      if (heights.length === threshold - 1) setTimeout(() => enough.abort(), OTHERS_MS).unref();
+    } catch {}
   }));
-  return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
+  return heights.sort((a, b) => b - a)[threshold - 2];
 }
 
 const place = (url: string) => url.replace(/\/*$/, "/");

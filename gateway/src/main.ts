@@ -121,7 +121,7 @@ const session = await startSession({
   hub: values.hub,
   port: Number(values.port) + 1,
   blockMs,
-  openingMs: council && Math.max(blockMs, OPENING_MS),
+  openingMs: Math.max(blockMs, OPENING_MS),
   feeds: extra.map((f) => f.name),
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,

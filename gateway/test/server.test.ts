@@ -421,8 +421,14 @@ test("a session goes slowly until its council has come", async (t) => {
     await pace.stop();
     engine.close();
   });
-  await sleep(2500);
+  await sleep(60_000);
   await pace.called();
+  assert.deepEqual([ms], [100]);
+  behind = 5000;
+  await sleep(2500);
+  // One look that fails is not a council that left.
+  behind = undefined;
+  await sleep(1500);
   assert.deepEqual([ms], [100]);
   behind = 20;
   for (let i = 0; i < 200 && ms !== 10; i++) await sleep(50);

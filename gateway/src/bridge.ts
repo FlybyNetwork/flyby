@@ -47,10 +47,12 @@ const FEW_BYTES = 16_000;
 const EACH = 4;
 const ASKING = 32;
 const OFFERING = 64;
-/** How often a council that is behind is asked how far it has come. */
+/** How often a council that something waits for is asked how far it has come. */
 const COUNCIL_MS = 500;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
+/** Before any block: where a council is of which too few are there. */
+const NOBODY = -1n;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -205,9 +207,9 @@ class Bridge {
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
   private heardAt = performance.now();
   private landedAt = performance.now();
-  /** Whether the council was behind when last asked to sign, and the block it had come to when last
-   * looked at, unless too few were there to tell. */
-  private council: { behind: boolean; block?: bigint; next: number } = { behind: false, block: 0n, next: 0 };
+  /** Whether something waits for the council, and the block it had come to when last looked at: before
+   * all of them if too few were there. */
+  private council = { behind: false, block: NOBODY, next: 0 };
 
   constructor(options: BridgeOptions) {
     this.o = options;
@@ -519,8 +521,8 @@ class Bridge {
       }
       const isHeld = (b: Queued) => about(b).some((d) => held.has(d));
       const last = isHeld(bundle) ? undefined : q.findLast((b) => !isHeld(b));
-      // One that waits for the council would wait longer with each that joins it.
-      const joined = last && !this.isAhead(last) && merge([last, bundle]);
+      // What is joined waits for the council until it has come to the newer one.
+      const joined = last && !this.isAhead(last) && !this.isAhead(bundle) && merge([last, bundle]);
       const most = Math.max(MOST_JOINED, last?.commits.length ?? 0, commits.length);
       if (joined && !joined.actions.length && joined.commits.length <= most) {
         q[q.indexOf(last)] = joined;
@@ -566,10 +568,10 @@ class Bridge {
     return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt) };
   }
 
-  /** Whether a council known to be behind has yet to come to it. Asked too early, a member holds
+  /** Whether the council has yet to come to it, or to come at all. Asked too early, a member holds
    * the question for seconds, and with it what others wait to send. */
   private isAhead({ block = 0n }: Queued) {
-    return this.council.behind && block > (this.council.block ?? 0n);
+    return this.council.behind && block > this.council.block;
   }
 
   private maySend(q: Queue, b: Queued) {
@@ -581,8 +583,17 @@ class Bridge {
     if (!council.behind || performance.now() < council.next) return;
     const block = await this.o.reached?.();
     council.next = performance.now() + COUNCIL_MS;
-    council.block = block === undefined ? undefined : BigInt(block);
-    council.behind = block !== undefined && [...this.queues.values()].some((q) => q.bundles.some((b) => this.isAhead(b)));
+    // One look without an answer changes nothing.
+    if (block === undefined) return;
+    council.block = BigInt(block);
+    council.behind = [...this.queues.values()].some((q) => q.bundles.some((b) => this.isAhead(b)));
+  }
+
+  /** After too few signed: where the council is now, as what it had come to before says nothing if it left. */
+  private async lookAgain() {
+    Object.assign(this.council, { behind: true, block: NOBODY, next: 0 });
+    await this.lookAtCouncil();
+    return this.council.block;
   }
 
   async sendCommits() {
@@ -698,7 +709,6 @@ class Bridge {
     const bundle = { app, actions, commits: commits.map((c) => ({ ...c, after: after(c) })) };
     try {
       const hash = await this.o.calls.commit(bundle, this.stop.signal);
-      this.council.block ??= 0n;
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
       for (const c of commits) {
         q.held.delete(c.delegation);
@@ -715,11 +725,8 @@ class Bridge {
     } catch (e) {
       if (e instanceof Refused) return e.message;
       if (!(e instanceof Behind)) throw e;
-      const { council } = this;
-      // One that it has come to and not seen may never be signed, so that waits longer each time.
-      if (council.block === undefined || block <= council.block) throw new Error(e.message);
-      council.behind = true;
-      throw e;
+      // One that it has come to and not signed may never be, so that waits longer each time.
+      throw block <= await this.lookAgain() ? new Error(e.message) : e;
     }
   }
 
@@ -783,7 +790,9 @@ class Bridge {
    * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
     const { payments } = this.o;
-    while (!this.stop.signal.aborted && !this.o.held?.()) {
+    await this.lookAtCouncil();
+    const isAway = () => this.council.behind && this.council.block === NOBODY;
+    while (!this.stop.signal.aborted && !this.o.held?.() && !isAway()) {
       const out = payments.next(this.largest);
       if (!out) return;
       this.largest = !this.largest;
@@ -791,7 +800,8 @@ class Bridge {
         await this.pay(out);
       } catch (e) {
         if (this.stop.signal.aborted) return;
-        payments.failed(out, e instanceof Refused);
+        // It goes as soon as enough of the council are there.
+        if (!(e instanceof Behind) || (await this.lookAgain()) !== NOBODY) payments.failed(out, e instanceof Refused);
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
         continue;
       }

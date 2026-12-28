@@ -23,7 +23,7 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reachedBy } from "../src/council.ts";
+import { ASKED_BY, askedBy, Behind, type Claim, askCouncil, isCouncil, meetCouncil, reachedBy } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
@@ -76,6 +76,12 @@ const watch = (name: string, port: number, more: Partial<MemberOptions> = {}) =>
     ...more,
   });
 
+const open = (more: { council?: { urls: string[]; threshold: number } } = {}) =>
+  startSession({
+    dir: join(root, "session"), stellar: net, port: 9664, blockMs: 10, openingMs: 100, holdFirst: true,
+    report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }), ...more,
+  });
+
 before(async () => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -83,10 +89,7 @@ before(async () => {
   members = await Promise.all([watch("one", 9660), watch("two", 9662)]);
   const council = { urls: members.map((m) => m.url), threshold: 3 };
   [session] = await Promise.all([
-    startSession({
-      dir: join(root, "session"), stellar: net, port: 9664, blockMs: 100, council, holdFirst: true,
-      report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }),
-    }),
+    open({ council }),
     friendbot(net, user),
   ]);
   wallet = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
@@ -200,6 +203,27 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("too few signatures are told from a claim that is refused, whoever is missing", async (t) => {
+  const seed = Keypair.random();
+  const message = Buffer.from("x");
+  const signs = { signature: Buffer.from(seed.sign(message)).toString("base64") };
+  const answers: object[] = [];
+  const stub = createServer((request, response) => response.end(JSON.stringify(answers[Number(request.url!.split("/")[1])]))).listen(9669, "127.0.0.1");
+  await once(stub, "listening");
+  t.after(() => stub.close());
+  const at = (i: number) => ({ url: `http://127.0.0.1:9669/${i}/`, key: seed.publicKey() });
+  const nobody = { url: "http://127.0.0.1:9/", key: seed.publicKey() };
+  const claim: Claim = { out: { token: "t", player: new Uint8Array(32) as any, to: user, total: 1n, amount: 1n } };
+  const ask = (...members: { url: string; key: string }[]) => askCouncil({ threshold: 3, members }, seed, claim, message);
+  answers.push(signs, signs, { error: "Not seen up to block 7" }, { state: "watching", block: 5 }, { state: "watching", block: 9 }, { state: "waiting", block: 99 });
+  assert.deepEqual((await ask(at(0), nobody, at(1))).map((s) => s.signer), [1, 3]);
+  await assert.rejects(ask(at(0), at(2)), (e) => e instanceof Behind && /^Only 2 of 3 .*Not seen up to block 7$/.test(e.message));
+  await assert.rejects(ask(at(0), nobody), Behind);
+  // The second highest, of those at work.
+  assert.equal(await reachedBy({ threshold: 3, members: [at(3), nobody, at(4), at(5)] }), 5);
+  assert.equal(await reachedBy({ threshold: 3, members: [at(3), nobody, at(5)] }), undefined);
 });
 
 test("a member looks into nothing that its operator did not ask", async () => {
@@ -328,4 +352,14 @@ test("a deposit the operator makes up is never paid out", async () => {
   await until("the doubt", () => members.slice(0, 2).every((m) => m.state === "stopped"));
   assert.match(members[0]!.why!, /is not what Stellar says/);
   assert.equal(await paid(friend, mallory), 0n);
+});
+
+test("a session with a council opens slowly, also when it is started again without naming it", async () => {
+  await session.stop();
+  session = await open();
+  const height = async () => Number((await session.client.getChainTip()).blockHeight);
+  const from = await height();
+  await sleep(3000);
+  const made = (await height()) - from;
+  assert(made > 5 && made < 60, `${made} blocks in 3 s`);
 });
