@@ -40,6 +40,11 @@ import region.Caddyfile
 	redir {$VITE_TAPLINE}{uri} permanent
 }
 
+{$WWW_ENGULF:engulf.localhost} {
+	import door
+	redir {$VITE_ENGULF}{uri} permanent
+}
+
 {$VITE_ENGULF} {
 	import door
 	root {$DIST:/dist}/engulf

@@ -13,7 +13,9 @@ x-names: &names
   VITE_TAPLINE: https://tapline.trade
   WWW_FLYBY: https://www.flyby.network
   WWW_TAPLINE: https://www.tapline.trade
-  VITE_ENGULF: https://engulf.flyby.network
+  # Its name before.
+  WWW_ENGULF: https://engulf.flyby.network
+  VITE_ENGULF: https://outgrow.flyby.network
   VITE_EXCHANGE: https://exchange.flyby.network
   VITE_DICE: https://dice.flyby.network
   VITE_AUCTION: https://auction.flyby.network
