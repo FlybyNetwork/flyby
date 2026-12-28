@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
-import { add, COVER, cover, due, type House, NONE, ours, outcome, type Pair, promise, reply, standing, worth } from "./bet.ts";
+import { add, amountIn, COVER, cover, due, type House, NONE, ours, outcome, type Pair, promise, reply, standing, together, worth } from "./bet.ts";
 
 const xlm = (amount: number) => BigInt(amount) * TOKEN;
 const pots = (up: number, down: number): Pair => [xlm(up), xlm(down)];
@@ -41,6 +41,23 @@ test("a bet that is there pays as the round stands, and one that nobody covers s
   assert.equal(worth(pots(5, 0), pots(5, 0), false), xlm(5));
 });
 
+test("with bets on both sides, each button says what they pay together, also before the second is placed", () => {
+  assert.equal(together(true, pots(5, 5), pots(5, 5)), "Your 10 on both sides gets 10 if it rises");
+  assert.equal(together(false, pots(20, 5), pots(25, 25)), "Your 25 on both sides gets 10 if it falls");
+  // Our bot has covered the 5 on up, so 5 on down leave it 5 to add there.
+  const its: House = { stake: pots(0, 5), has: xlm(995) };
+  assert.equal(promise(false, xlm(5), pots(5, 5), its, pots(5, 0)), "With this, your 10 on both sides gets 10 if it falls");
+  assert.equal(promise(true, xlm(5), pots(5, 5), its, pots(5, 0)), "5 gets 10 if it rises");
+});
+
+test("a comma before one or two digits is a decimal one, and what can't be read is said", () => {
+  assert.deepEqual(["5", " 2.5 ", "1,5", ",50", "1000", "0.1000001"].map(amountIn), [xlm(5), 25_000_000n, 15_000_000n, 5_000_000n, xlm(1000), 1_000_001n]);
+  for (const text of ["", ".", "1,000", "1,234.5", "1.2.3", "-5", "1e3", "five"]) assert.throws(() => amountIn(text), /^Error: Type an amount such as/, text);
+  assert.throws(() => amountIn("5.123456789"), /at most seven decimal places/);
+  assert.throws(() => amountIn("2000000000"), /too much/);
+  assert.throws(() => amountIn("0"), /above zero/);
+});
+
 test("the page tells how much of a side is our bot's, and how much it can still cover", () => {
   assert.deepEqual([[20, 0], [20, 5], [20, 20], [0, 0]].map(([pot, its]) => ours(xlm(pot!), xlm(its!))), ["", ", 5 our bot's", ", all our bot's", ""]);
   assert.deepEqual([house, { stake: pots(50, 30), has: xlm(1000) }, { stake: NONE, has: xlm(3) }, { stake: pots(0, 200), has: xlm(1000) }].map(cover), [COVER, xlm(120), xlm(3), 0n]);
@@ -48,11 +65,12 @@ test("the page tells how much of a side is our bot's, and how much it can still 
 
 test("bets that ended are told in one sum, whether somebody watched or not", () => {
   const ended = (round: number, staked: number, amount: number) => ({ app: "", round: BigInt(round), staked: xlm(staked), amount: xlm(amount) });
-  const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, (round) => `round ${round}`, isAway);
+  const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, ({ round }) => `round ${round}`, isAway);
   assert.deepEqual(said(true, ended(1, 20, 0)), { gained: -xlm(20), how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
   assert.deepEqual(said(false, ended(1, 20, 40)), { gained: xlm(20), how: "won", text: "You won 20 XLM on round 1" });
-  assert.equal(outcome([{ app: "", round: 1n, staked: TOKEN, amount: TOKEN + 1000n }], String, false).text, "You won less than 0.01 XLM on 1");
+  assert.equal(outcome([{ app: "", round: 1n, staked: TOKEN, amount: TOKEN + 1000n }], ({ round }) => String(round), false).text, "You won less than 0.01 XLM on 1");
   assert.deepEqual(said(false, ended(1, 20, 20)), { gained: 0n, how: "", text: "Your bet on round 1 came back" });
+  assert.deepEqual([40, 20].map((amount) => outcome([ended(1, 20, amount)], () => undefined, true).text), ["While you were away, you won 20 XLM", "While you were away, your bet came back"]);
   assert.equal(said(true, ended(1, 20, 40), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM");
   assert.equal(said(false, ended(1, 5, 10), ended(2, 5, 0)).text, "2 rounds with your bets ended. In all, you got back what you bet");
 });

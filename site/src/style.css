@@ -399,6 +399,7 @@ main.status > .onward { margin: 1.4rem var(--edge) 0; }
 /* Prices */
 .prices .pair p + p { margin-top: 0.9rem; }
 main.prices > section.live { margin-top: 0; }
+#guard-table tfoot > tr > * { border-top: 1px solid var(--line); border-bottom: 0; }
 .live dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; margin-top: 1.4rem; }
 .live dl > div { padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .live dd { margin: 0; }
@@ -483,6 +484,12 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   #checks dd { grid-column: 2; }
   /* While a table has only a note, its headings would push that off the screen. */
   table:has(td[colspan]) thead { display: none; }
+  /* Why an oracle is left out goes under its price. */
+  #guard-table thead, #guard-table tfoot td:not(:nth-child(2)) { display: none; }
+  #guard-table tr { display: grid; grid-template-columns: 1fr 1fr 1.2fr; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); }
+  #guard-table :is(tbody, tfoot) tr > * { padding: 0.1rem 0; border: 0; }
+  #guard-table tbody td:last-child { grid-column: 1 / -1; color: var(--soft); }
+  #guard-table tfoot tr { border-bottom: 0; }
   /* A table too wide for a phone, one cell under the other. */
   .reach { min-width: 0; }
   .reach thead { display: none; }

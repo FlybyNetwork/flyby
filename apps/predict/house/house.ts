@@ -16,6 +16,8 @@ const PURSE = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
 /** Between two looks at its purse, as also one that fails may take from the faucet. */
 const STOCK_MS = 60_000;
+/** After a bet that failed. By then one that got in without an answer can be seen. */
+const AGAIN_MS = 500;
 
 interface Saved {
   stellar: string;
@@ -120,7 +122,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     }
   }
 
-  async function answer() {
+  async function cover() {
     const now = (await market.view({ ...at, args: undefined })).value;
     if (!now || saved.app !== app) return;
     const round = now.open;
@@ -136,6 +138,17 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
     await inTurn(() => run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake));
     alive();
+  }
+
+  /** Tries once more at once, as bets may have closed by the next look. */
+  async function answer() {
+    try {
+      await cover();
+    } catch (e) {
+      report({ kind: "retrying", job: "answer", why: e instanceof Error ? e.message : String(e) });
+      await new Promise((done) => setTimeout(done, AGAIN_MS));
+      await cover();
+    }
   }
 
   /** One thing after another, each by itself, so that one that fails keeps no other waiting. */
