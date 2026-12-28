@@ -1,5 +1,5 @@
 import { Address, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { NoAnswer } from "./engine.ts";
+import { FaucetEmpty, NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -339,7 +339,9 @@ export async function friendbot(net: StellarNetwork, address: string) {
     ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
     : server.getAccount(address).then(() => true);
   const exists = await found.catch(() => false);
-  if (!exists) throw new Error(answer ? `Friendbot refused: ${answer.status}` : "Friendbot did not answer in 30 seconds");
+  if (exists) return;
+  if (answer?.status === 429) throw new FaucetEmpty("Friendbot refused: 429");
+  throw new Error(answer ? `Friendbot refused: ${answer.status}` : "Friendbot did not answer in 30 seconds");
 }
 
 /** Tops up a test account that is low from a new one, which signs by itself: a

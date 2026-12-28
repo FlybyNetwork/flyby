@@ -1,4 +1,4 @@
-import { engineAddress, type Flyby, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, needsTokens, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { playerKeys } from "../../account.ts";
@@ -549,7 +549,7 @@ async function open() {
       if (document.activeElement === document.body || document.activeElement === start) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
-      if (unfunded && !refusal(e) && /session tokens/.test(String(e))) {
+      if (unfunded && !refusal(e) && needsTokens(e)) {
         denied = "The faucet has no test tokens for your network right now.";
         retryAt = performance.now() + RETRY_MS;
         say(`${denied} Trying again in ${RETRY_MS / 1000} seconds.`);
