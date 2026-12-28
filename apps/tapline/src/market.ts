@@ -99,6 +99,9 @@ export async function marketIn(file: string) {
   }
 }
 
+/** The least that a tap takes, in hundredths, if these are the odds its player saw: a tenth less, and no hundredth more. */
+export const leastOf = (pays: number) => (BigInt(pays) * 9n + 9n) / 10n;
+
 /** The bet that a result on the board leads to, with the market it was made in: a later one may have other rows. */
 export interface Asked { market: string; column: number; row: number; end?: string }
 

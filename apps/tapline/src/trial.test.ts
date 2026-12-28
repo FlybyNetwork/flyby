@@ -66,3 +66,14 @@ test("a square goes by the prices that a broken stream missed", () => {
   assert.deepEqual(ended.map(({ paid, mark }) => [paid, mark.state]).sort(), [[0, "lost"], [17, "won"]]);
   assert.equal(trial.bets.running.length, 1);
 });
+
+test("a round that ends takes its open squares with it, and none of them pays later", () => {
+  const { trial, hold } = round();
+  trial.tap(C, SQUARE, 340);
+  const seconds = trial.missed(into(3));
+  trial.stop();
+  assert.deepEqual([trial.points, trial.bets.running.length], [START, 0]);
+  // The answer was on its way when they logged in.
+  assert.deepEqual(trial.caughtUp(seconds.map((second) => ({ second, low: FAR, high: INSIDE }))), []);
+  assert.deepEqual([...trial.price(INSIDE, into(4)), ...hold(5, 8)], []);
+});

@@ -21,7 +21,7 @@ export declare const Error: {
         message: string;
     };
     /**
-     * A total fell, or prices that are here already came again.
+     * A total fell, or the prices end before those that are here. The same ones may come again.
      */
     5: {
         message: string;

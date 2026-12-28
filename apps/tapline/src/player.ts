@@ -1,8 +1,9 @@
-import { type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, run, sendSurely, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, FaucetEmpty, type Flyby, gas, NotTaken, readOptions, run, sendSurely, type StellarSigner } from "@flyby/sdk";
 import { Address, contract, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { type Arrival, SHORT } from "../../arrival.ts";
+import { Told } from "../../money.ts";
 import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
 import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
@@ -15,6 +16,8 @@ const MOST = inUnits(Math.max(...STAKES));
 const LEAVE = 100_000n * DOLLAR;
 /** After this long, what the faucet was asked for does not come any more. */
 const ASKED_MS = 5000;
+
+class NotLanded extends Error {}
 
 /** Plays in the session's test dollars, which the faucet gives. The XLM an `Account` has is from earlier visits, when
  * the game was played in that. */
@@ -120,7 +123,7 @@ export class Player extends Account {
       if (held) return { held, isNew: true };
     }
     localStorage.removeItem(this.askedFor);
-    throw new NotTaken("The faucet has no test dollars right now");
+    throw new FaucetEmpty("The faucet has no test dollars right now");
   }
 
   /** Sends all dollars to the account that signed in. */
@@ -131,11 +134,17 @@ export class Player extends Account {
 
   /** The dollars that the account which signed in has on Stellar. */
   async outside() {
-    const { result } = await contract.AssembledTransaction.build<bigint>({
-      ...readOptions(this.flyby.status.network), contractId: this.token, method: "balance",
-      args: [new Address(this.account).toScVal()], parseResultXdr: scValToNative,
-    });
-    return result;
+    try {
+      const { result } = await contract.AssembledTransaction.build<bigint>({
+        ...readOptions(this.flyby.status.network), contractId: this.token, method: "balance",
+        args: [new Address(this.account).toScVal()], parseResultXdr: scValToNative,
+      });
+      return result;
+    } catch (e) {
+      // An account that never approved the dollar has none.
+      if (String(e).includes("Error(Contract, #13)")) return 0n;
+      throw e;
+    }
   }
 
   private get backAt() {
@@ -148,8 +157,8 @@ export class Player extends Account {
     return localStorage.getItem(this.backAt) !== null;
   }
 
-  /** Has that account send `amount` of them back here, which it has to sign. What was signed before, and of which this
-   * page never heard the end, is finished first, so a second press sends nothing twice. */
+  /** Has that account send `amount` of them back here, which it has to sign. If one was signed before that this page never
+   * heard the end of, and it landed, that one is the answer and nothing new is signed: `amount` may be from before it. */
   async bringBack(from: StellarSigner | ContractSigner, amount: bigint) {
     const place = this.backAt;
     const { network } = this.flyby.status;
@@ -160,24 +169,21 @@ export class Player extends Account {
     });
     const work = async () => {
       const earlier = read();
-      let landed: string | undefined;
       if (earlier) {
-        const signNone = async () => { throw new Error("The earlier one did not land"); };
-        landed = await sendSurely(network, signNone, keep(earlier.amount)).catch((e) => {
-          // It is forgotten once it can't land any more.
-          if (read()) throw e;
+        const signNone = async () => { throw new NotLanded(); };
+        const landed = await sendSurely(network, signNone, keep(earlier.amount)).catch((e) => {
+          // Only what surely did not land may be sent again.
+          if (!(e instanceof NotLanded || String(e).includes("refused the transaction"))) throw e;
           return undefined;
         });
         localStorage.removeItem(place);
+        if (landed) return { hash: landed, sum: BigInt(earlier.amount), isEarlier: true };
       }
-      // The page may show a sum from before that one, or from before another tab's.
-      if ((await this.outside()) < amount) {
-        if (landed && BigInt(earlier!.amount) === amount) return landed;
-        throw new NotTaken("That account has fewer dollars by now, so nothing was sent");
-      }
+      // Another tab may have brought them back since the page read the sum.
+      if ((await this.outside()) < amount) throw new Told("That account has fewer dollars by now, so nothing was sent.");
       const hash = await this.flyby.deposit(from, this.token, this.address, amount, keep(String(amount)));
       localStorage.removeItem(place);
-      return hash;
+      return { hash, sum: amount, isEarlier: false };
     };
     // Two tabs must not each have one signed.
     return navigator.locks ? await navigator.locks.request(place, work) : await work();

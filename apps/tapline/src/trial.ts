@@ -61,6 +61,12 @@ export class Trial {
     return this.isBehind ? [] : this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
   }
 
+  /** Ends the round: open squares are taken back, with what they cost. */
+  stop() {
+    for (const { stake } of this.bets.running) this.points += stake;
+    this.bets.mine.clear();
+  }
+
   /** New points, once none are left to play with. */
   again() {
     this.points = START;

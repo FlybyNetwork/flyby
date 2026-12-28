@@ -31,7 +31,7 @@
 
     <main id="main">
       <section class="hero">
-        <h1>Tap where the line goes&nbsp;next</h1>
+        <h1>How Tapline works</h1>
         <p>
           Bitcoin's price draws the line. Tap a square, and if the line touches it, you win what it shows. There's a board for XLM too.
         </p>
@@ -58,7 +58,7 @@
 
       <section class="travel">
         <div class="split">
-          <h2>From tap to Stellar</h2>
+          <h2>What happens to a tap</h2>
           <p>
             A tap is a contract call on Flyby, a fast session beside Stellar. Stellar closes a ledger about every five seconds. The
             session aims for a block every 10&nbsp;ms while people play.
@@ -72,8 +72,8 @@
         </div>
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. The contract takes the stake and sets your full payout aside.</p></li>
-          <li><button type="button">Confirmed</button><p>From signing to confirmed took 67&nbsp;ms at the median, from a home. Of 40 clicks 38 were confirmed: one came as the odds moved, one was on a square without a number. On the server itself a simple call took 15&nbsp;ms, with our own patches to the engine.</p></li>
-          <li><button type="button">Settled</button><p>Our keeper has a touched square paid at once. Anyone else may ask for it too.</p></li>
+          <li><button type="button">Confirmed</button><p>In our test from a home, a tap was confirmed 67&nbsp;ms after signing, at the median. 38 of 40 clicks were confirmed. One came as the odds moved, and one was on a square without a number. On the server itself a simple call took 15&nbsp;ms, with our own patches to the engine.</p></li>
+          <li><button type="button">Settled</button><p>Our own program pays a touched square at once. Anyone else can ask for the payment too.</p></li>
           <li><button type="button">Cashed out</button><p>Your balance goes to your Stellar account in a real transaction. One cash-out leaves per ledger, so a queue takes longer.</p></li>
         </ol>
         <p class="note">An example tap. Only the 67&nbsp;ms is measured.</p>
@@ -98,7 +98,7 @@
       </section>
 
       <section class="ends">
-        <h2>How it ends</h2>
+        <h2>Results</h2>
         <ul>
           <li>
             <svg viewBox="0 0 320 200" aria-hidden="true">
@@ -121,7 +121,7 @@
           <li>
             <svg viewBox="0 0 320 200" aria-hidden="true">
               <use href="#grid" /><rect class="back" x="160" y="80" width="80" height="40" />
-              <text x="200" y="101">refund</text>
+              <text x="200" y="101">returned</text>
               <path d="M0 150H40V138H76V146H110V134H140" /><path class="gone" d="M150 134H250" /><path d="M260 128H284" /><circle cx="284" cy="128" r="6" />
             </svg>
             <h3>Returned</h3>
@@ -134,10 +134,12 @@
         <div class="split">
           <h2>In the contract</h2>
           <div>
-            <p><strong>Every tap.</strong> Stake, odds, payout and result are all in one contract on the session.</p>
-            <p><strong>Your payout.</strong> It's set aside in full, and the owner can withdraw only the rest.</p>
-            <p><strong>The odds you saw.</strong> If they drop by more than a tenth before your tap lands, it's refused and your stake stays put.</p>
-            <p><strong>Outside it.</strong> One operator runs the session and posts the price, and Stellar doesn't check its work. <a href="/fair-play/">Read what that means</a> first.</p>
+            <ul>
+              <li>One contract on the session holds every tap: stake, odds, payout and result.</li>
+              <li>Your payout is set aside in full. The owner can withdraw only the rest.</li>
+              <li>If the odds drop by more than a tenth before your tap lands, it's refused and you keep your stake.</li>
+              <li>The price comes from outside the contract. One operator posts it and runs the session, and Stellar doesn't check its work. <a href="/fair-play/">Read what that means</a> first.</li>
+            </ul>
           </div>
         </div>
       </section>

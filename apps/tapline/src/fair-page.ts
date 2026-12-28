@@ -55,7 +55,7 @@ async function bet() {
     const [{ engineAddress, openFlyby }, { homeOf }, { check }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
     const flyby = await openFlyby(GATEWAY, { background: true });
     const market = (await MARKETS)[isXlm ? 1 : 0];
-    if (!market) return none("This page does not know where that board is.");
+    if (!market) return none("This page doesn't know where that board is.");
     if (asked.market !== market.app) return none("That bet was made in an earlier market than the one that is open now. Its prices went with it, so there is nothing to compare.");
     const app = engineAddress(market.app);
     const [home, { value: { row: height, feed } }] = await Promise.all([homeOf(flyby, app), Tapline.v0_1.config.view({ client: flyby.client, address: app, args: undefined })]);
@@ -68,26 +68,27 @@ async function bet() {
       line.append(...[new Date(second * 1000).toLocaleTimeString("en-GB"), ...cells].map((textContent) => Object.assign(document.createElement("td"), { className: "n", textContent })));
       return line;
     }));
-    if (!end) return none("The session has no prices of these five seconds, so there is nothing to compare. It keeps them for a week, and a new session starts without them.");
+    if (!end) return none("The session doesn't have the prices of all five seconds, so there is nothing to compare. It keeps them for a week, and a new session starts without them.");
     const square = `${price(BigInt(row) * height)} to ${price(BigInt(row + 1) * height)}`;
     const result = { won: "touched", lost: "missed", back: "returned" };
     const isAgreed = told === end;
     const facts = [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`];
-    if (!commits.every(({ isSame }) => isSame)) facts.push("They are not the prices that went to Stellar: the hashes differ.");
+    if (commits.some(({ isSame, isOld }) => !isSame && !isOld)) facts.push("They are not the prices that went to Stellar: the hashes differ.");
+    else if (commits.some(({ isOld }) => isOld)) facts.push("They are too old to check: their hash on Stellar covers seconds from before them too, and the session keeps prices for a week.");
     else if (isWhole) facts.push("Their hash is on Stellar, and it is the same.");
     else facts.push(isSoon ? "Not all of them are on Stellar yet. Load the page again in a minute or two." : "Stellar has no hash of all five seconds that this page could find.");
     says.textContent = facts.join(" ");
     const isTest = flyby.status.network.passphrase.startsWith("Test");
-    $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame }) => {
+    $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame, isOld }) => {
       const item = document.createElement("li");
       const short = `${tx.slice(0, 8)}…${tx.slice(-4)}`;
       const link = isTest ? Object.assign(document.createElement("a"), { href: `https://testnet.steexp.com/tx/${tx}`, target: "_blank", rel: "noreferrer", textContent: short }) : short;
-      item.append("Transaction ", link, ` has the hash of ${until - from} seconds of prices, ${hash.slice(0, 8)}…${hash.slice(-4)}. The session's prices give ${isSame ? "the same" : "another"} one.`);
+      item.append("Transaction ", link, ` has the hash of ${until - from} seconds of prices, ${hash.slice(0, 8)}…${hash.slice(-4)}. ${isOld ? "The session no longer has all of them." : `The session's prices give ${isSame ? "the same" : "another"} one.`}`);
       return item;
     }));
   } catch (e) {
     console.warn(e);
-    says.textContent = "The session or Stellar did not answer. Load the page again to retry.";
+    says.textContent = "The session or Stellar didn't answer. Load the page again to retry.";
   }
 }
 void bet();

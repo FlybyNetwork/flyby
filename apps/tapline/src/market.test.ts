@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, DOLLAR, exactly, inUnits, LEAD, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
+import { askedIn, DOLLAR, exactly, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -11,6 +11,14 @@ test("sales end at the same time on every board, and before anybody can know a p
 
 test("every stake is a whole number of units", () => {
   assert.deepEqual(STAKES.map(inUnits), [DOLLAR / 10n, DOLLAR, 5n * DOLLAR]);
+});
+
+test("a tap takes a tenth less than was seen, and never more off", () => {
+  for (let seen = 101; seen <= 5000; seen++) {
+    const least = Number(leastOf(seen));
+    assert.ok(least * 10 >= seen * 9 && (least - 1) * 10 < seen * 9, `${seen}: ${least}`);
+  }
+  assert.deepEqual([200, 111, 110, 105].map(leastOf), [180n, 100n, 99n, 95n]);
 });
 
 test("a square says exactly what it pays, at every stake and multiplier", () => {

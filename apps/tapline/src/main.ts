@@ -3,7 +3,7 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarNetwork } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { choices } from "../../buttons.ts";
+import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
@@ -15,7 +15,7 @@ import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { startCash } from "./cash.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -244,7 +244,7 @@ async function bring() {
   if (isLate && $("start").hidden) notice("Your test dollars are here. Tap a square.");
 }
 
-async function tap(column: number, row: number) {
+async function tap(column: number, row: number, seen: number) {
   if ((isIn() && !player) || (isIn() ? bets : trial.bets).has(column, row)) return;
   const pays = column < firstOnSale(engineNow(), closing()) ? 0 : payAt(board, column, row);
   if (!pays) {
@@ -277,7 +277,7 @@ async function tap(column: number, row: number) {
     await player!.ready();
     ready = true;
     const from = performance.now();
-    await player!.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
+    await player!.tap(column, row, cost, leastOf(seen || pays));
     landed.add(mark);
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
@@ -301,28 +301,27 @@ async function tap(column: number, row: number) {
 
 function whyNotReady(e: unknown) {
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was staked. This page asks again by itself.";
-  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. This page asks again by itself.";
-  if (e.message.startsWith("Too many")) return "Many people on your network have just started, so your test dollars are late. This page asks again by itself.";
-  return `${e.message}.`;
+  if (!(e instanceof NotTaken)) return "The session isn't answering, so nothing was staked. This page asks again by itself.";
+  if (String(e).includes("Too many")) return "Many people on your network have just started, so your test dollars are late. This page asks again by itself.";
+  return whyNot(e);
 }
 
 function why(e: unknown) {
-  if (e instanceof NotTaken) return `${e.message}.`;
-  if (!refusal(e)) return "No answer to that tap. If it landed, it will show on the board.";
-  const text = e instanceof Error ? e.message : "";
-  if (text.includes("OddsMoved")) return "The odds moved first. Your stake is untouched.";
-  if (text.includes("ColumnFull") || text.includes("StakeTooLarge")) {
-    return `The pool cannot cover that much on that square. Try ${stake > Math.min(...STAKES) ? "a smaller stake or " : ""}another square.`;
-  }
-  if (text.includes("ColumnClosed")) return "That square closed first. Your stake is untouched.";
-  if (text.includes("NotOnSale")) return "That square is no longer for sale. Your stake is untouched.";
-  if (text.includes("AlreadyTapped")) return "You already have a bet on that square.";
-  if (text.includes("Paused")) return "Paused until the price is steady again.";
-  return "That tap did not go through. Your stake is untouched.";
+  if (!refusal(e) && !(e instanceof NotTaken)) return "No answer to that tap. If it landed, it will show on the board.";
+  const full = `The pool can't cover that much on that square. Try ${stake > Math.min(...STAKES) ? "a smaller stake or " : ""}another square.`;
+  return whyNot(e, {
+    OddsMoved: "The odds moved first. Your stake is untouched.",
+    ColumnFull: full,
+    StakeTooLarge: full,
+    ColumnClosed: "That square closed first. Your stake is untouched.",
+    NotOnSale: "That square is no longer for sale. Your stake is untouched.",
+    AlreadyTapped: "You already have a bet on that square.",
+    Paused: "Paused until the price is steady again.",
+  });
 }
 
 function log(text: string, link?: string) {
-  const item = document.createElement("li");
+  const item = Object.assign(document.createElement("li"), { tabIndex: -1 });
   const inner = link ? Object.assign(document.createElement("a"), { href: link, target: "_blank" }) : item;
   inner.textContent = text;
   if (inner !== item) item.append(inner);
@@ -454,14 +453,14 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
       if (hasLeft || document.hidden) wins!.add(pair.name, [event]);
       else wins!.shown(pair.name, event);
     }, 1000);
-    if (wasHit && mark.state === "back") notice("Too few prices came in for that column, so it does not count. You have your stake back.");
-    if (wasHit && mark.state === "lost") notice("The session did not count that touch, so the square is lost.");
+    if (wasHit && mark.state === "back") notice("Too few prices came in for that column, so it doesn't count. You have your stake back.");
+    if (wasHit && mark.state === "lost") notice("The session didn't count that touch, so the square is lost.");
     if (wasHit && mark.state === "won") return;
     if (live) {
       play(mark.state as "won" | "lost" | "back", { row: mark.row, times: Number(paid) / Number(stake) });
       if (mark.state === "won") fly(mark);
     }
-    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state as "won"] + `$${exactly(units(paid || stake))}.`);
+    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Returned " }[mark.state as "won"] + `$${exactly(units(paid || stake))}.`);
   } else {
     const mark = bets.open(event);
     if (!mark) return;
@@ -532,7 +531,7 @@ function showPrice(price: number) {
   showChanges(price);
 }
 
-const DOWN = "The game is not running right now";
+const DOWN = "The session isn't answering";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
@@ -576,6 +575,7 @@ function startMoney(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
     if (!way.isRead) way.look().catch(console.warn);
   }, 15_000);
   signIn.onChange(() => {
+    if (isIn()) trial.stop();
     showMoney();
     showWay();
     void showBalance();
@@ -777,7 +777,7 @@ async function open() {
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   closed(failure instanceof DOMException && failure.name === "SecurityError"
-    ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
+    ? "Your browser blocks this site from storing your key, so you can't play. Allow site data and reload."
     : silent(failure, DOWN));
   await new Promise((done) => setTimeout(done, 3000));
 }

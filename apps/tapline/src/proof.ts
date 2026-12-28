@@ -15,6 +15,8 @@ const LEDGER_SECONDS = 5;
 const SPARE = 120;
 /** Commits go out about once a minute, and Stellar shows them within seconds. */
 const SOON_SECONDS = 180;
+/** The feed keeps a week. A minute less, as time goes on while it is asked. */
+const KEPT = 604_800 - 60;
 
 /** A second's lowest and highest price, in the feed's units. Zeros if it has none. */
 export interface Bar { second: number; low: bigint; high: bigint }
@@ -25,10 +27,11 @@ export interface Commit { tx: string; ledger: number; from: number; until: numbe
 export interface Checked {
   /** The bet's five seconds. */
   bars: Bar[];
-  /** What those prices make of the bet. Undefined if the session has none of them, and Stellar no hash that says so. */
+  /** What those prices make of the bet. Undefined if the session has none of them or no longer all, and Stellar no hash that says so. */
   end?: "won" | "lost" | "back";
-  /** The transactions that have them, mostly one, and whether the feed's prices still give each one's hash. */
-  commits: (Commit & { isSame: boolean })[];
+  /** The transactions that have them, mostly one, and whether the feed's prices still give each one's hash. If they don't as it has
+   * let go of some, that says nothing: the transaction `isOld`. */
+  commits: (Commit & { isSame: boolean; isOld: boolean })[];
   /** Whether these cover all of the five seconds. */
   isWhole: boolean;
   /** Not all are there, but may still come. */
@@ -60,13 +63,15 @@ export async function barsOf(client: Flyby["client"], feed: ContractAddress, fro
   return bars;
 }
 
-type Server = Pick<rpc.Server, "getEvents" | "getHealth">;
+type Server = Pick<rpc.Server, "getEvents" | "getHealth" | "getLatestLedger">;
 
-/** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first. */
-export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, now: number, server: Server = openRpc(network)) {
+/** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first, and the time
+ * there: whoever asks may have a clock that is hours off. */
+export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, server: Server = openRpc(network)) {
   const topics = [new Home({ ...readOptions(network), contractId: home }).spec.eventTopicFilter("Accepted", {})];
   const filters = [{ type: "contract" as const, contractIds: [home], topics }];
-  const { latestLedger, oldestLedger } = await server.getHealth();
+  const [{ latestLedger, oldestLedger }, { closeTime }] = await Promise.all([server.getHealth(), server.getLatestLedger()]);
+  const now = Number(closeTime);
   const found: Commit[] = [];
   let cursor: string | undefined;
   // The oldest is let go of any moment.
@@ -77,10 +82,10 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
       const said = scValToNative(value) as { from: bigint; until: bigint; prices: Uint8Array };
       const commit = { tx, ledger, from: Number(said.from), until: Number(said.until), hash: hex(said.prices) };
       if (commit.from < until && commit.until > from) found.push(commit);
-      if (commit.until >= until) return found;
+      if (commit.until >= until) return { commits: found, now };
     }
     // A page may be empty and still not be the last.
-    if (page.cursor === cursor || (!page.events.length && page.latestLedger <= sequenceOf(page.cursor))) return found;
+    if (page.cursor === cursor || (!page.events.length && page.latestLedger <= sequenceOf(page.cursor))) return { commits: found, now };
     cursor = page.cursor;
   }
 }
@@ -88,21 +93,25 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
 /** The ledger that a cursor of Stellar's is in. */
 const sequenceOf = (cursor: string) => Number(BigInt(cursor.split("-")[0]!) >> 32n);
 
-/** `row` is one square's height in the feed's units, and `now` the time in seconds. */
+/** `height` is a row's in the feed's units. */
 export async function check(
   { client, status }: Pick<Flyby, "client" | "status">, { feed, home, height }: { feed: ContractAddress; home: string; height: bigint },
-  bet: { column: number; row: number }, now = Date.now() / 1000, server?: Server,
+  bet: { column: number; row: number }, server?: Server,
 ): Promise<Checked> {
   const from = bet.column * COLUMN;
   const until = from + COLUMN;
-  const [bars, commits] = await Promise.all([barsOf(client, feed, from, until), commitsOf(status, home, from, until, now, server)]);
+  const [bars, { commits, now }] = await Promise.all([barsOf(client, feed, from, until), commitsOf(status, home, from, until, server)]);
   const range = (second: number) => {
     const { low, high } = bars[second - from]!;
     return { low: Number(low), high: Number(high), complete: high > 0n };
   };
   const isWhole = bars.every(({ second }) => commits.some((commit) => commit.from <= second && second < commit.until));
-  const compared = await Promise.all(commits.map(async (commit) => ({ ...commit, isSame: (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash })));
-  const isKnown = bars.some(({ high }) => high > 0n) || (isWhole && compared.every(({ isSame }) => isSame));
+  const compared = await Promise.all(commits.map(async (commit) => {
+    const isSame = (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash;
+    return { ...commit, isSame, isOld: !isSame && commit.from < now - KEPT };
+  }));
+  const mayLack = from < now - KEPT && bars.some(({ high }) => !high);
+  const isKnown = (bars.some(({ high }) => high > 0n) && !mayLack) || (isWhole && compared.every(({ isSame }) => isSame));
   return {
     bars,
     end: isKnown ? outcome(range, bet.column, bet.row * Number(height), Number(height)) : undefined,

@@ -6,6 +6,8 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { Tapline } from "./tapline.ts";
 import { homeOf, look, rowsOf } from "./totals.ts";
 
+/** Stellar's time, which this computer's is far from. */
+const NOW = 1_798_100_000;
 const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32) };
 
 test("a market says itself where its totals are, and one that does not answer is not taken for one without", async (t) => {
@@ -27,19 +29,26 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
   let settled = 1234n;
   t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: settled } }));
-  const lent = () => look(session, app, async () => ({ totals, isLent: true }));
+  const lent = () => look(session, app, async () => ({ totals, isLent: true, now: NOW }));
   assert.deepEqual(await lent(), { home, totals, note: undefined });
   settled = 1236n;
   assert.match((await lent()).note!, /taken over none since, and the session says that it settled 2 more/);
-  totals.until = BigInt(Math.floor(Date.now() / 1000) - 60);
-  assert.equal((await lent()).note, undefined, "the next report is on its way");
+  totals.until = BigInt(NOW - 60);
+  const clock = t.mock.method(Date, "now");
+  for (const off of [-3600, 0, 3600]) {
+    clock.mock.mockImplementation(() => (NOW + off) * 1000);
+    totals.until = BigInt(NOW - 60);
+    assert.equal((await lent()).note, undefined, "the next report is on its way");
+    totals.until = BigInt(NOW - 600);
+    assert.match((await lent()).note!, /taken over none since/);
+  }
   const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
-    ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false }))],
-    ["not lent", /does not have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false }))],
-    ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isLent: true }))],
-    ["Stellar is down", /Stellar did not answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
-    ["no session", /session did not answer/, await look(Promise.reject(new Error("offline")), app)],
-    ["no such board", /does not know where that board is/, await look(session, undefined)],
+    ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false, now: NOW }))],
+    ["not lent", /doesn't have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false, now: NOW }))],
+    ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isLent: true, now: NOW }))],
+    ["Stellar is down", /Stellar didn't answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
+    ["no session", /session didn't answer/, await look(Promise.reject(new Error("offline")), app)],
+    ["no such board", /doesn't know where that board is/, await look(session, undefined)],
   ];
   for (const [name, says, { note, home: linked }] of cases) {
     assert.match(note!, says, name);

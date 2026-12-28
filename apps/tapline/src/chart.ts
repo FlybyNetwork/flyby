@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt, exactly, type Pair } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, leastOf, type Pair } from "./market.ts";
 
 /** Seconds of past price shown to the left of now. */
 export const PAST = 14;
@@ -214,7 +214,8 @@ export class Chart {
   /** Width of one figure in a font of one pixel, once it is known. */
   private wide = 0;
 
-  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number) => void) {
+  /** `tapped` gets the odds that were on the square, or read out: the player goes by those, and not by what they are now. */
+  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number, seen: number) => void) {
     this.canvas = canvas;
     this.step = Number(row) / 1e8;
     this.rowFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
@@ -236,7 +237,7 @@ export class Chart {
     canvas.addEventListener("click", (e) => {
       if (!this.isOnBoard(e.offsetX, e.offsetY)) return;
       const { column, row } = this.boxAt(e.offsetX, e.offsetY);
-      tapped(column, row);
+      tapped(column, row, payAt(this.board, column, row));
     });
     canvas.addEventListener("pointermove", (e) => {
       this.hover = e.pointerType === "mouse" && this.isOnBoard(e.offsetX, e.offsetY) ? { x: e.offsetX, y: e.offsetY } : undefined;
@@ -259,9 +260,9 @@ export class Chart {
         // A held key must not go on buying as the squares move past.
         // Nor may a press buy another column than the one read out, whose sales have ended meanwhile.
         // Nor at odds far from those that were read out.
-        const change = payAt(this.board, at.column, at.row) / this.told;
-        if (this.aim.column !== at.column || change < 0.9 || change > 1.1) (this.aim = at), (this.pushed = true);
-        else if (!e.repeat) tapped(at.column, at.row);
+        const pays = payAt(this.board, at.column, at.row);
+        if (this.aim.column !== at.column || pays < leastOf(this.told) || pays > 1.1 * this.told) (this.aim = at), (this.pushed = true);
+        else if (!e.repeat) tapped(at.column, at.row, this.told);
       } else return;
       e.preventDefault();
     });

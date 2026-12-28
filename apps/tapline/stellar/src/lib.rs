@@ -22,7 +22,7 @@ pub enum Error {
     OwesTooMuch = 3,
     /// The market says that it holds more dollars than the hub has for all sessions.
     NotBacked = 4,
-    /// A total fell, or prices that are here already came again.
+    /// A total fell, or the prices end before those that are here. The same ones may come again.
     GoesBack = 5,
 }
 

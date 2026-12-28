@@ -43,9 +43,11 @@ const stellar = (...pages: unknown[][]) => {
       if (startLedger < 702) throw new Error("startLedger must be within the ledger range");
       return { events: pages[page++] ?? [], cursor: cursor(), latestLedger: 1000 };
     },
-  } as unknown as Parameters<typeof check>[4];
+  } as unknown as NonNullable<Parameters<typeof check>[3]>;
 };
-const look = (server: ReturnType<typeof stellar>, after = 60) => check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, START + 5 + after, server);
+/** Stellar's time is that long after the bet's last second. */
+const look = (server: ReturnType<typeof stellar>, after = 60) =>
+  check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, { ...server, getLatestLedger: async () => ({ closeTime: String(START + 5 + after) }) } as typeof server);
 
 test("the hash is of each second's lowest and highest price, eight bytes each", async () => {
   const bytes = Buffer.alloc(32);
@@ -78,6 +80,35 @@ test("prices that Stellar has none or half of are not called checked", async (t)
   assert.deepEqual([none.commits.length, none.isWhole, none.isSoon], [0, false, true]);
   const half = await look(stellar([await accepted("half", -30, 2)]), 3600);
   assert.deepEqual([half.commits.length, half.isWhole, half.isSoon], [1, false, false]);
+});
+
+test("the player's own clock changes nothing, an hour late or early", async (t) => {
+  feeding(t);
+  const clock = t.mock.method(Date, "now");
+  for (const off of [-3600, 0, 3600]) {
+    clock.mock.mockImplementation(() => (START + 65 + off) * 1000);
+    const starts: number[] = [];
+    const server = stellar([await accepted("half", -30, 2)]);
+    const { getEvents } = server;
+    server.getEvents = async (asked) => (starts.push(asked.startLedger!), getEvents(asked));
+    const half = await look(server);
+    assert.deepEqual([starts[0], half.commits.length, half.isSoon], [1000 - 13 - 120, 1, true], `${off} seconds off`);
+    assert.equal((await look(stellar([], []), 3600)).isSoon, false);
+  }
+});
+
+test("prices that the session has let go of are not called changed", async (t) => {
+  const WEEK = 604_800;
+  const verdict = async (after: number, gone: Record<number, null>) => {
+    feeding(t, gone);
+    const { end, commits } = await look(stellar([await accepted("mine", -30, 40)]), after);
+    return [end, commits[0]!.isSame, commits[0]!.isOld];
+  };
+  const first = { [-30]: null, [-29]: null };
+  assert.deepEqual(await verdict(WEEK - 30, first), ["lost", false, true], "two seconds of the transaction's, none of the bet's");
+  assert.deepEqual(await verdict(WEEK - 30, {}), ["lost", true, false]);
+  assert.deepEqual(await verdict(WEEK, { ...first, 0: null, 1: null }), [undefined, false, true], "some of the bet's");
+  assert.deepEqual(await verdict(WEEK - 3600, first), ["lost", false, false], "too early for that");
 });
 
 test("a bet from near the end of what Stellar keeps is still looked for", async (t) => {

@@ -1,4 +1,4 @@
-import { type Flyby, fromEngine, readOptions } from "@flyby/sdk";
+import { type Flyby, fromEngine, openRpc, readOptions } from "@flyby/sdk";
 import { Client as Home, type Totals } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import { type ContractAddress, isThruputError } from "@thruputchain/client";
 import { Tapline } from "./tapline.ts";
@@ -14,11 +14,13 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
   return book?.value ? fromEngine(book.value.home) : undefined;
 }
 
-/** What Stellar says of a market, without the session: its totals, and whether its record is lent. */
+/** What Stellar says of a market, without the session: its totals, whether its record is lent, and the time there in seconds. */
 export async function readTotals(flyby: Session, home: string) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
-  const [totals, record] = await Promise.all([contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals"))]);
-  return { totals: totals ?? undefined, isLent: !!record };
+  const [totals, record, { closeTime }] = await Promise.all([
+    contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), openRpc(flyby.status.network).getLatestLedger(),
+  ]);
+  return { totals: totals ?? undefined, isLent: !!record, now: Number(closeTime) };
 }
 
 /** Reports go out about once a minute. */
@@ -28,31 +30,31 @@ const settledBy = ({ client }: Session, app: ContractAddress) =>
   Tapline.v0_1.totals.view({ client, address: app, args: undefined }).then(({ value }) => value.taps, () => undefined);
 
 /** Stellar refuses totals that break a rule, and has older ones then. */
-function whyOld({ taps, until }: Totals, settled = taps) {
-  if (settled <= taps || Date.now() / 1000 - Number(until) < OLD_SECONDS) return;
+function whyOld({ taps, until }: Totals, now: number, settled = taps) {
+  if (settled <= taps || now - Number(until) < OLD_SECONDS) return;
   const since = new Date(Number(until) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `these are from ${since}. Stellar has taken over none since, and the session says that it settled ${(settled - taps).toLocaleString("en-US")} more.`;
 }
 
 /** What a page can show of a board's totals: them, or why not. */
 export async function look(session: Promise<Session>, app: ContractAddress | undefined, read = readTotals): Promise<{ home?: string; totals?: Totals; note?: string }> {
-  if (!app) return { note: "this page does not know where that board is." };
+  if (!app) return { note: "this page doesn't know where that board is." };
   let flyby: Session;
   let home: string | undefined;
   try {
     flyby = await session;
     home = await homeOf(flyby, app);
   } catch {
-    return { note: "the session did not answer, and it knows where the totals are. Load the page again to retry." };
+    return { note: "the session didn't answer, and it knows where the totals are. Load the page again to retry." };
   }
   if (!home) return { note: "no contract on Stellar. A market that is just made gets one within minutes, and one from before there were totals goes on without." };
   try {
-    const [{ totals, isLent }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
-    if (totals && isLent) return { home, totals, note: whyOld(totals, settled) };
-    if (totals) return { home, totals, note: "the session does not have the record at the moment, so these are the last totals from before." };
-    return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session does not have the record yet. The first totals follow once it does." };
+    const [{ totals, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
+    if (totals && isLent) return { home, totals, note: whyOld(totals, now, settled) };
+    if (totals) return { home, totals, note: "the session doesn't have the record at the moment, so these are the last totals from before." };
+    return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session doesn't have the record yet. The first totals follow once it does." };
   } catch {
-    return { home, note: "Stellar did not answer. Load the page again to retry." };
+    return { home, note: "Stellar didn't answer. Load the page again to retry." };
   }
 }
 

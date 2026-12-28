@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import { type Flyby, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Account, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { address, session, signer } from "../../pretend.ts";
@@ -241,18 +241,25 @@ test("dollars brought back are sent once, also if the page never heard the end o
   await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NoAnswer);
   assert.equal(open().isComing, true);
   Object.assign(world, { hears: true, held: 0n, found: { status: "SUCCESS", latestLedgerCloseTime: 1010 } });
-  assert.match(await open().bringBack(wallet, 7n * DOLLAR), /^[0-9a-f]{64}$/);
+  // The balance need not be read for that, nor be able to.
+  const last = open();
+  last.outside = async () => { throw new Error("offline"); };
+  const { hash, ...rest } = await last.bringBack(wallet, 7n * DOLLAR);
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.deepEqual(rest, { sum: 7n * DOLLAR, isEarlier: true });
   assert.deepEqual(world.signed, [7n * DOLLAR]);
   assert.equal(open().isComing, false);
 });
 
-test("one that landed long ago is not taken for the sum that is asked for now", async (t) => {
+test("one that landed long ago is told first, and another sum takes another press", async (t) => {
   const { world, open, wallet } = bringing(t, 50n * DOLLAR);
   world.hears = false;
   await assert.rejects(open().bringBack(wallet, 50n * DOLLAR), NoAnswer);
   // It landed, and they cashed out again since: another sum, and then the same.
   Object.assign(world, { hears: true, held: 30n * DOLLAR, found: { status: "SUCCESS", latestLedgerCloseTime: 9000 } });
-  assert.equal(await open().bringBack(wallet, 30n * DOLLAR), "new");
+  const told = await open().bringBack(wallet, 30n * DOLLAR);
+  assert.deepEqual([told.sum, told.isEarlier, world.held, open().isComing], [50n * DOLLAR, true, 30n * DOLLAR, false]);
+  assert.deepEqual(await open().bringBack(wallet, 30n * DOLLAR), { hash: "new", sum: 30n * DOLLAR, isEarlier: false });
   assert.deepEqual([world.held, world.signed], [0n, [50n * DOLLAR, 30n * DOLLAR]]);
 });
 
@@ -261,14 +268,24 @@ test("one that can't land any more is forgotten, and the sum asked for now is si
   world.hears = false;
   await assert.rejects(open().bringBack(wallet, 20n * DOLLAR), NoAnswer);
   Object.assign(world, { hears: true, found: { status: "NOT_FOUND", latestLedgerCloseTime: 1331 } });
-  assert.equal(await open().bringBack(wallet, 50n * DOLLAR), "new");
+  assert.equal((await open().bringBack(wallet, 50n * DOLLAR)).hash, "new");
   assert.deepEqual(world.signed, [20n * DOLLAR, 50n * DOLLAR]);
   assert.equal(open().isComing, false);
 });
 
 test("what another tab brought back already is not signed for again", async (t) => {
   const { world, open, wallet } = bringing(t, 0n);
-  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NotTaken);
+  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), /fewer dollars by now, so nothing was sent/);
   assert.deepEqual(world.signed, []);
   assert.equal(open().isComing, false);
+});
+
+test("an account without the dollar's line has none, and any other trouble is told", async (t) => {
+  const { flyby } = fresh();
+  Object.assign(flyby.status, { network: NETWORKS.local });
+  const player = new Player(flyby, address(1));
+  const says = t.mock.method(contract.AssembledTransaction, "build", async () => { throw new Error("HostError: Error(Contract, #13)"); });
+  assert.equal(await player.outside(), 0n);
+  says.mock.mockImplementation(async () => { throw new Error("HostError: Error(Contract, #1)"); });
+  await assert.rejects(player.outside(), /#1\)/);
 });
