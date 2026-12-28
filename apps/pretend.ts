@@ -69,3 +69,18 @@ afterEach(() => {
   mock.restoreAll();
   for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
 });
+
+/** Has whatever a page asks of its elements, and does nothing. */
+export function anything(has: Record<PropertyKey, unknown> = {}): never {
+  return new Proxy(() => {}, {
+    get: (_, key) => {
+      if (key === "then") return undefined;
+      if (key === Symbol.toPrimitive) return () => "";
+      if (key === Symbol.iterator) return () => [1, 2, 3, 4].map(() => anything()).values();
+      return (has[key] ??= anything());
+    },
+    set: (_, key, to) => ((has[key] = to), true),
+    apply: () => anything(),
+    construct: () => anything(),
+  }) as never;
+}

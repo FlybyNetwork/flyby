@@ -930,11 +930,13 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));
   gift = async () => { throw new Error("Friendbot refused"); };
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(502));
+  gift = async () => { throw new NotTaken("Nothing was sent"); };
+  assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(424));
   gift = async () => { throw new Unsure("Nobody knows"); };
   assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
   gift = async () => true;
   assert.deepEqual(await ask("4.1.1.3", 6, 1000), [...Array(5).fill(true), false]);
-  assert.equal(failed.length, 17);
+  assert.equal(failed.length, 29);
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {

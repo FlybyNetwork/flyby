@@ -435,7 +435,8 @@ export function frontDoor(
       "footer",
       {},
       about,
-      el("span", {}, "Built on Flyby"),
+      // The foot that every app shares, which the build puts into the page.
+      (document.getElementById("foot") as HTMLTemplateElement | null)?.content.cloneNode(true) ?? "",
       ...(handheld ? [] : [el("span", {}, "Needs a browser with WebGPU"), keys]),
     ),
   );
