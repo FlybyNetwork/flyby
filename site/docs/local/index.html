@@ -21,6 +21,9 @@
 <p>Your own app doesn't need our pages:</p>
 <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet</code></pre>
 <p>It says when it's ready. <a href="/docs/operator/">All options</a></p>
+<p>If port 8787 is taken, add <code>--port 9000</code> and run your app with these instead of <code>npm run dev</code>:</p>
+<pre data-name="In apps/garden"><code>node deploy.ts --gateway http://127.0.0.1:9000 --replace
+VITE_GATEWAY=http://127.0.0.1:9000 npx vite --host 127.0.0.1 --port 5180</code></pre>
 </section>
 <section id="look-inside">
 <h2>Inspect a session</h2>
