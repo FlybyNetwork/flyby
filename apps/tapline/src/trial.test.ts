@@ -65,9 +65,21 @@ test("a square goes by the prices that a broken stream missed", () => {
   assert.deepEqual(seconds, [0, 1, 2, 3, 4].map((second) => C * COLUMN + second));
   // Prices go on before the missing ones are here.
   assert.deepEqual(hold(7, 9), []);
-  const ended = trial.caughtUp(seconds.map((second, i) => ({ second, low: FAR, high: i === 3 ? INSIDE : FAR })));
+  const ended = trial.caughtUp(seconds, seconds.map((second, i) => ({ second, low: FAR, high: i === 3 ? INSIDE : FAR })));
   assert.deepEqual(ended.map(({ paid, mark }) => [paid, mark.state]).sort(), [[0, "lost"], [17, "won"]]);
   assert.equal(trial.bets.running.length, 1);
+});
+
+test("of two broken streams the first one's prices don't end a square before the second one's are here", () => {
+  const { trial, hold } = round();
+  trial.tap(C, SQUARE, 340);
+  hold(-1, 1);
+  const bars = (seconds: number[], high = FAR) => seconds.map((second) => ({ second, low: FAR, high }));
+  const first = trial.missed(into(2));
+  const second = trial.missed(into(7));
+  hold(7, 9);
+  assert.deepEqual(trial.caughtUp(first, bars(first)), []);
+  assert.deepEqual(trial.caughtUp(second, bars(second, INSIDE)).map(({ paid }) => paid), [17]);
 });
 
 test("a round that ends takes its open squares with it, and none of them pays later", () => {
@@ -77,6 +89,6 @@ test("a round that ends takes its open squares with it, and none of them pays la
   trial.stop();
   assert.deepEqual([trial.points, trial.bets.running.length], [START, 0]);
   // The answer was on its way when they logged in.
-  assert.deepEqual(trial.caughtUp(seconds.map((second) => ({ second, low: FAR, high: INSIDE }))), []);
+  assert.deepEqual(trial.caughtUp(seconds, seconds.map((second) => ({ second, low: FAR, high: INSIDE }))), []);
   assert.deepEqual([...trial.price(INSIDE, into(4)), ...hold(5, 8)], []);
 });

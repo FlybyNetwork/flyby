@@ -19,6 +19,12 @@ const ASKED_MS = 5000;
 
 class NotLanded extends Error {}
 
+const sentBack = (place: string) => JSON.parse(localStorage.getItem(place) ?? "null") as { xdr: string; amount: string } | null;
+const keep = (place: string, amount: string) => ({
+  get: () => sentBack(place)?.xdr,
+  set: (xdr?: string) => (xdr ? localStorage.setItem(place, JSON.stringify({ xdr, amount })) : localStorage.removeItem(place)),
+});
+
 /** Plays in the session's test dollars, which the faucet gives. The XLM an `Account` has is from earlier visits, when
  * the game was played in that. */
 export class Player extends Account {
@@ -157,36 +163,43 @@ export class Player extends Account {
     return localStorage.getItem(this.backAt) !== null;
   }
 
+  /** What became of dollars that were sent back here, if nobody heard it yet. Undefined if they surely did not land.
+   * Signs nothing. */
+  hear() {
+    return this.alone((place) => this.earlier(place));
+  }
+
+  private async earlier(place: string) {
+    const sent = sentBack(place);
+    if (!sent) return;
+    const signNone = async () => { throw new NotLanded(); };
+    const hash = await sendSurely(this.flyby.status.network, signNone, keep(place, sent.amount)).catch((e) => {
+      // Only what surely did not land may be sent again.
+      if (!(e instanceof NotLanded || String(e).includes("refused the transaction"))) throw e;
+      return undefined;
+    });
+    localStorage.removeItem(place);
+    return hash === undefined ? undefined : { hash, sum: BigInt(sent.amount) };
+  }
+
+  /** Two tabs must not each have one signed. The place stays the same, also if another account signs in meanwhile. */
+  private async alone<T>(work: (place: string) => Promise<T>) {
+    const place = this.backAt;
+    return navigator.locks ? await navigator.locks.request(place, () => work(place)) : await work(place);
+  }
+
   /** Has that account send `amount` of them back here, which it has to sign. If one was signed before that this page never
    * heard the end of, and it landed, that one is the answer and nothing new is signed: `amount` may be from before it. */
   async bringBack(from: StellarSigner | ContractSigner, amount: bigint) {
-    const place = this.backAt;
-    const { network } = this.flyby.status;
-    const read = () => JSON.parse(localStorage.getItem(place) ?? "null") as { xdr: string; amount: string } | null;
-    const keep = (sum: string) => ({
-      get: () => read()?.xdr,
-      set: (xdr?: string) => (xdr ? localStorage.setItem(place, JSON.stringify({ xdr, amount: sum })) : localStorage.removeItem(place)),
-    });
-    const work = async () => {
-      const earlier = read();
-      if (earlier) {
-        const signNone = async () => { throw new NotLanded(); };
-        const landed = await sendSurely(network, signNone, keep(earlier.amount)).catch((e) => {
-          // Only what surely did not land may be sent again.
-          if (!(e instanceof NotLanded || String(e).includes("refused the transaction"))) throw e;
-          return undefined;
-        });
-        localStorage.removeItem(place);
-        if (landed) return { hash: landed, sum: BigInt(earlier.amount), isEarlier: true };
-      }
+    return this.alone(async (place) => {
+      const landed = await this.earlier(place);
+      if (landed) return { ...landed, isEarlier: true };
       // Another tab may have brought them back since the page read the sum.
       if ((await this.outside()) < amount) throw new Told("That account has fewer dollars by now, so nothing was sent.");
-      const hash = await this.flyby.deposit(from, this.token, this.address, amount, keep(String(amount)));
+      const hash = await this.flyby.deposit(from, this.token, this.address, amount, keep(place, String(amount)));
       localStorage.removeItem(place);
       return { hash, sum: amount, isEarlier: false };
-    };
-    // Two tabs must not each have one signed.
-    return navigator.locks ? await navigator.locks.request(place, work) : await work();
+    });
   }
 
   /** And the XLM from when the game was played in that. */

@@ -19,8 +19,8 @@ export class Trial {
   hasTapped = false;
   /** The latest price's time. */
   private at = 0;
-  /** Prices may be missing, so no square ends until they are here. */
-  private isBehind = false;
+  /** Seconds whose prices may be missing. No square ends until they are here. */
+  private behind: number[] | undefined;
 
   constructor(row: bigint, clock?: () => number) {
     this.bets = new Bets(row, clock);
@@ -44,21 +44,20 @@ export class Trial {
 
   /** The stream broke. Returns the seconds so far of columns with open squares, for `caughtUp`. */
   missed(now: number) {
-    this.isBehind = true;
     const columns = [...new Set(this.bets.running.map(({ column }) => column))];
-    return columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => second * 1000 <= now);
+    return (this.behind = columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => second * 1000 <= now));
   }
 
-  /** What the feed has of those seconds. Returns the squares that ended meanwhile. */
-  caughtUp(bars: { second: number; low: number; high: number }[]) {
+  /** What the feed has of the seconds from `missed`. Returns the squares that ended, once the latest break is made up for. */
+  caughtUp(seconds: number[], bars: { second: number; low: number; high: number }[]) {
     for (const { second, low, high } of bars) this.bets.recall(second, low, high);
-    this.isBehind = false;
+    if (seconds === this.behind) this.behind = undefined;
     return this.ended();
   }
 
   private ended() {
     const { at } = this;
-    return this.isBehind ? [] : this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
+    return this.behind ? [] : this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
   }
 
   /** Ends the round: open squares are taken back, with what they cost. */

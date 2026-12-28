@@ -243,6 +243,22 @@ fn a_silent_session_loses_the_record() {
 }
 
 #[test]
+fn a_silent_session_leaves_no_totals_that_were_refused() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6)));
+    let owes = Totals {
+        owed: 5011,
+        ..w.after(7)
+    };
+    w.commit(id, 2, &owes);
+    w.chain.ledger().set_sequence_number(w.book.close());
+    w.book.rollback();
+    assert_eq!(w.taps(), 6);
+    w.open();
+}
+
+#[test]
 fn nobody_else_writes_the_totals_or_moves_the_record() {
     let w = world();
     w.open();

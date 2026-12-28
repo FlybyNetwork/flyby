@@ -251,6 +251,18 @@ test("dollars brought back are sent once, also if the page never heard the end o
   assert.equal(open().isComing, false);
 });
 
+test("what became of one that nobody heard the end of can be asked without signing", async (t) => {
+  const { world, open, wallet } = bringing(t, 7n * DOLLAR);
+  assert.equal(await open().hear(), undefined);
+  world.hears = false;
+  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NoAnswer);
+  await assert.rejects(open().hear(), NoAnswer);
+  assert.equal(open().isComing, true);
+  Object.assign(world, { hears: true, held: 0n, found: { status: "SUCCESS", latestLedgerCloseTime: 1010 } });
+  assert.equal((await open().hear())!.sum, 7n * DOLLAR);
+  assert.deepEqual([await open().hear(), open().isComing, world.signed], [undefined, false, [7n * DOLLAR]]);
+});
+
 test("one that landed long ago is told first, and another sum takes another press", async (t) => {
   const { world, open, wallet } = bringing(t, 50n * DOLLAR);
   world.hears = false;

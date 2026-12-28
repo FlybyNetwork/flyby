@@ -29,6 +29,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   const [send, old, back] = [$<HTMLButtonElement>("send"), $<HTMLButtonElement>("old"), $<HTMLButtonElement>("back")];
   const isTestnet = network.passphrase.startsWith("Test");
   let isBusy = false;
+  let isHearing = false;
   const busy = (is: boolean) => {
     isBusy = is;
     for (const one of [send, old, back]) able(one, !is);
@@ -36,6 +37,8 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   /** The dollars in their own account on Stellar. */
   let away = 0n;
   let isRead = false;
+  /** The latest read or transfer decides, whichever answer comes last. */
+  let latest = 0;
   let shown: Parameters<typeof show> = [undefined, 0n, false];
 
   /** `xlms` is what is left from when the game was played in XLM. `isOffered` is false for one who has hardly played. */
@@ -63,11 +66,33 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
 
   /** Reads what their account on Stellar has. */
   async function look() {
+    const mine = ++latest;
     if (!signIn.who) return;
     isRead = false;
-    away = await me.outside();
+    const sum = await me.outside();
+    if (mine !== latest) return;
+    away = sum;
     isRead = true;
     show(...shown);
+    if (!isBusy && !isHearing && back.hidden && me.isComing) await hear();
+  }
+
+  /** With nothing left there, no button would tell what became of the last transfer. */
+  async function hear() {
+    isHearing = true;
+    try {
+      const landed = await me.hear();
+      if (!landed) return;
+      told(landed.hash, landed.sum, true);
+      done();
+    } finally {
+      isHearing = false;
+    }
+  }
+
+  function told(hash: string, sum: bigint, isEarlier: boolean) {
+    if (isEarlier) say(`The ${dollars(sum)} you sent before went through.`);
+    return log(`${dollars(sum)} ${isEarlier ? "from before went through" : "on its way back"}`, isTestnet ? `https://testnet.steexp.com/tx/${hash}` : undefined);
   }
 
   /** Closes the panel. The keyboard goes to the line that says where the money is, if it was in here. */
@@ -94,18 +119,19 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       const who = await signIn.need();
       step(who.how === "wallet" ? "Approve it in your wallet" : "Approve it with your passkey");
       const { hash, sum, isEarlier } = await me.bringBack(await who.signer(), away);
-      const line = log(`${dollars(sum)} ${isEarlier ? "from before went through" : "on its way back"}`, isTestnet ? `https://testnet.steexp.com/tx/${hash}` : undefined);
+      const line = told(hash, sum, isEarlier);
+      latest++;
       away = 0n;
-      if (isEarlier) {
-        say(`The ${dollars(sum)} you sent before went through.`);
-        await look().catch(console.warn);
-      }
+      if (isEarlier) await look().catch(console.warn);
       // What is left takes another press.
       if (away < DOLLAR / 100n) close(line);
     } catch (e) {
       console.error(e);
-      say(me.isComing && !(e instanceof Told || e instanceof NotTaken || e instanceof WalletError) ? "No answer yet. Press it again to continue. It won't be sent twice." : whyNotReady(e, "That didn't go through, and nothing was sent. Try again."));
-      look().catch(console.warn);
+      const isOpen = me.isComing && !(e instanceof Told || e instanceof NotTaken || e instanceof WalletError);
+      say(isOpen ? "No answer yet. Press it again to continue. It won't be sent twice." : whyNotReady(e, "That didn't go through, and nothing was sent. Try again."));
+      look().catch(console.warn).then(() => {
+        if (isOpen && back.hidden && me.isComing) say("No answer yet. Your balance shows it once it has arrived.");
+      });
     } finally {
       goOn();
     }
@@ -158,7 +184,12 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   send.onclick = () => void leave(false);
   old.onclick = () => void leave(true);
   back.onclick = () => void bring();
-  return { show, look, get isBusy() { return isBusy; }, get isRead() { return isRead; } };
+  return {
+    show, look,
+    get isBusy() { return isBusy; },
+    /** Nothing was there yet, or it could not be read. A cash-out from before a reload may still be on its way. */
+    get looksAgain() { return !isRead || !away; },
+  };
 }
 
 function whyNotSent(e: unknown) {

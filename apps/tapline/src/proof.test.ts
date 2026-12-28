@@ -98,6 +98,16 @@ test("prices that Stellar has none or half of are not called checked", async (t)
   assert.deepEqual([half.commits.length, half.isWhole, half.isSoon], [1, false, false]);
 });
 
+test("prices that one report missed are looked for in the next ones, as far as those can reach back", async (t) => {
+  feeding(t);
+  // The report before was refused, and the record was handed back a moment after the next.
+  const [after, release, late] = [await accepted("after", 40, 100), await accepted("release", -19, 101), await accepted("late", 101, 126)];
+  const found = await look([[after], [release, late]], 3600);
+  assert.deepEqual([found.isWhole, found.commits.map(({ tx }) => tx)], [true, ["release"]]);
+  const none = await look([[after, late, release]], 3600);
+  assert.equal(none.isWhole, false, "none after that can have them");
+});
+
 test("the player's own clock changes nothing, an hour late or early", async (t) => {
   feeding(t);
   const clock = t.mock.method(Date, "now");

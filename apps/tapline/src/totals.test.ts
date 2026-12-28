@@ -37,9 +37,14 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
   /** How many seconds ago each tap was settled, the latest first. */
   let ago = [400, 600, 3000];
+  let pages = 1;
   const session = Promise.resolve({ client: {
-    getEvents: async () => ({ events: ago.map((_, i) => ({ event: SETTLED, blockHeight: BigInt(i) })), nextCursor: null }),
-    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(NOW - ago[Number(blockHeight)]!) * 1_000_000_000n }),
+    getEvents: async ({ cursor }: { cursor?: string }) => {
+      const page = Number(cursor ?? 0);
+      const events = ago.map((_, i) => ({ event: SETTLED, blockHeight: BigInt(i) })).slice(page * 200, (page + 1) * 200);
+      return { events, nextCursor: page + 1 < pages ? String(page + 1) : null };
+    },
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(Math.round((NOW - ago[Number(blockHeight)]!) * 1000)) * 1_000_000n }),
   } } as unknown as Flyby);
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
   let settled = 1234n;
@@ -56,6 +61,15 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   }
   ago = [];
   assert.equal((await lent()).note, undefined, "nothing says that they are old");
+  // Busier than this page reads back: the thousand that it sees are all from the last four minutes.
+  pages = 6;
+  ago = Array.from({ length: 1200 }, (_, i) => i / 5);
+  settled = 1234n + 28_800n;
+  assert.match((await lent()).note!, /settled 28,800 more/);
+  // Two pages are enough for these.
+  settled = 1234n + 300n;
+  assert.equal((await lent()).note, undefined);
+  [pages, settled] = [1, 1236n];
   ago = [400, 600, 3000];
   const clock = t.mock.method(Date, "now");
   for (const off of [-3600, 0, 3600]) {

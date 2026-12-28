@@ -295,23 +295,62 @@ test("one that went through unheard is told first, also if the balance can't be 
   assert.deepEqual([tab.$("out").hidden, tab.$("there").textContent], [false, "$30.00"], "the rest takes another press");
   tab.player.outside = async () => { throw new Error("offline"); };
   await tab.send("back");
-  assert.deepEqual([tab.said.length, tab.said.at(-1), tab.$("out").hidden, tab.cash.isRead], [2, "The $20.00 you sent before went through.", true, false]);
+  assert.deepEqual([tab.said.length, tab.said.at(-1), tab.$("out").hidden, tab.cash.looksAgain], [2, "The $20.00 you sent before went through.", true, true]);
   Object.assign(tab.player, { bringBack, outside });
   await tab.cash.look();
   await tab.send("back");
   assert.deepEqual([tab.said.length, tab.lines.at(-1)!.textContent, world.outside], [2, "$30.00 on its way back", 0n]);
 });
 
-test("a balance on Stellar that could not be read is known to be missing", async () => {
+test("a balance on Stellar is read until something is there, also after a read that failed", async () => {
   const tab = await reopen(wallet(first));
   world.outside = FIFTY;
   const { outside } = tab.player;
   tab.player.outside = async () => { throw new Error("offline"); };
   await assert.rejects(tab.cash.look());
-  assert.equal(tab.cash.isRead, false);
+  assert.equal(tab.cash.looksAgain, true);
   tab.player.outside = outside;
   await tab.cash.look();
-  assert.deepEqual([tab.cash.isRead, tab.$("back").hidden], [true, false]);
+  assert.deepEqual([tab.cash.looksAgain, tab.$("back").hidden], [false, false]);
+  // Cashed out just before a reload, and not paid yet.
+  world.outside = 0n;
+  await tab.cash.look();
+  assert.equal(tab.cash.looksAgain, true);
+});
+
+test("dollars that landed without an answer are told of, as there is no button to press again", async () => {
+  const tab = await reopen(wallet(first));
+  world.outside = FIFTY;
+  await tab.cash.look();
+  let isComing = false;
+  Object.defineProperty(tab.player, "isComing", { get: () => isComing });
+  tab.player.bringBack = async () => {
+    [isComing, world.outside] = [true, 0n];
+    throw new sdk.NoAnswer("no answer");
+  };
+  tab.player.hear = async () => { throw new sdk.NoAnswer("no answer"); };
+  await tab.send("back");
+  await turns();
+  assert.deepEqual(tab.said, ["No answer yet. Press it again to continue. It won't be sent twice.", "No answer yet. Your balance shows it once it has arrived."]);
+  tab.player.hear = async () => ((isComing = false), { hash: "hash", sum: FIFTY });
+  assert.equal(tab.cash.looksAgain, true);
+  await tab.cash.look();
+  assert.deepEqual([tab.said.at(-1), tab.lines.map(({ textContent }) => textContent)], ["The $50.00 you sent before went through.", ["$50.00 from before went through"]]);
+  await tab.cash.look();
+  assert.equal(tab.said.length, 3);
+});
+
+test("a slow read doesn't offer dollars again that came back meanwhile", async () => {
+  const tab = await reopen(wallet(first));
+  world.outside = FIFTY;
+  await tab.cash.look();
+  const asked: ((sum: bigint) => void)[] = [];
+  tab.player.outside = () => new Promise((then) => asked.push(then));
+  await tab.send("back");
+  assert.equal(asked.length, 1, "as the panel opened");
+  asked[0]!(FIFTY);
+  await turns();
+  assert.equal(tab.$("back").hidden, true);
 });
 
 test("the keyboard keeps its place while money moves, and has one once the panel is gone", async () => {

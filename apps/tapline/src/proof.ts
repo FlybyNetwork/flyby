@@ -12,6 +12,8 @@ import { COLUMN, outcome } from "./market.ts";
 const AT_ONCE = 20;
 /** The search begins this long before the bet, as the clocks of Stellar and the session differ a little. */
 const EARLIER_SECONDS = 60;
+/** One report may have the prices of this long before it, which an earlier one had not. */
+const REACH = 120;
 /** Commits go out about once a minute, and Stellar shows them within seconds. */
 const SOON_SECONDS = 180;
 /** The feed keeps a week. A minute less, as time goes on while it is asked. */
@@ -87,6 +89,8 @@ async function ledgerBefore(server: Server, second: number, { latestLedger, olde
   }
 }
 
+const hasIt = (commits: Commit[], second: number) => commits.some((commit) => commit.from <= second && second < commit.until);
+
 /** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first, and the time
  * there: whoever asks may have a clock that is hours off. */
 export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, server: Server = openRpc(network)) {
@@ -95,6 +99,7 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
   const health = await healthOf(server);
   const { now } = health;
   const found: Commit[] = [];
+  const isWhole = () => Array.from({ length: until - from }, (_, i) => from + i).every((second) => hasIt(found, second));
   let cursor: string | undefined;
   const startLedger = await ledgerBefore(server, from - EARLIER_SECONDS, health);
   for (;;) {
@@ -103,7 +108,7 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
       const said = scValToNative(value) as { from: bigint; until: bigint; prices: Uint8Array };
       const commit = { tx, ledger, from: Number(said.from), until: Number(said.until), hash: hex(said.prices) };
       if (commit.from < until && commit.until > from) found.push(commit);
-      if (commit.until >= until) return { commits: found, now };
+      if (commit.until >= until + REACH || isWhole()) return { commits: found, now };
     }
     // A page may be empty and still not be the last.
     if (page.cursor === cursor || (!page.events.length && page.latestLedger <= sequenceOf(page.cursor))) return { commits: found, now };
@@ -126,7 +131,7 @@ export async function check(
     const { low, high } = bars[second - from]!;
     return { low: Number(low), high: Number(high), complete: high > 0n };
   };
-  const isWhole = bars.every(({ second }) => commits.some((commit) => commit.from <= second && second < commit.until));
+  const isWhole = bars.every(({ second }) => hasIt(commits, second));
   const compared = await Promise.all(commits.map(async (commit) => {
     const isSame = (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash;
     return { ...commit, isSame, isOld: !isSame && commit.from < now - KEPT };

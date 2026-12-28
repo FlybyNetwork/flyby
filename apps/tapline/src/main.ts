@@ -573,7 +573,7 @@ function startMoney(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
   setInterval(() => {
     if (document.hidden) return;
     readOld().catch(console.warn);
-    if (!way.isRead) way.look().catch(console.warn);
+    if (way.looksAgain) way.look().catch(console.warn);
   }, 15_000);
   signIn.onChange(() => {
     if (isIn()) trial.stop();
@@ -632,7 +632,10 @@ async function open() {
     for (const { second, low, high } of await barsOf(Array.from({ length: now - from + 1 }, (_, i) => from + i))) if (bets.recall(second, low, high).length) showMoney();
   };
   /** The same for the practice squares, which no contract settles meanwhile. */
-  const catchUp = async () => practised(trial.caughtUp(await barsOf(trial.missed(engineNow()))));
+  const catchUp = async () => {
+    const seconds = trial.missed(engineNow());
+    practised(trial.caughtUp(seconds, await barsOf(seconds)));
+  };
   /** What others have open. The newest taps are all it takes, as nobody taps further ahead than the board goes. */
   const seeOthers = async () => {
     const [now, wanted] = [columnAt(engineNow()), tapline.v0_1.TapEvent.filter({ addresses: [app] })];

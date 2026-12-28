@@ -92,6 +92,7 @@
                 <tr><th>Held for pool and open taps</th><td class="n">…</td><td class="n">…</td></tr>
                 <tr><th>Owed if every open tap wins</th><td class="n">…</td><td class="n">…</td></tr>
                 <tr><th>Counted since</th><td>…</td><td>…</td></tr>
+                <tr><th>Counted up to</th><td>…</td><td>…</td></tr>
                 <tr><th>Contract</th><td>…</td><td>…</td></tr>
               </tbody>
             </table>
@@ -131,7 +132,7 @@
           <ul>
             <li><strong>Bitcoin</strong> is the middle of Binance's best bid and offer for BTC/USDT. It's shown in dollars, though it's priced in USDT.</li>
             <li><strong>XLM</strong> is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, posted up to ten times a second. Fewer people trade it, so one large trade can move it by a row or more.</li>
-            <li>A square is touched if any part of it lies between a second's lowest and highest price, or on them. The price when that second began counts too. Prices from anywhere else don't.</li>
+            <li>A square is touched if any price from a second's lowest to its highest is in it. A price right on the line between two squares counts for the upper one. The price when that second began counts too. Prices from anywhere else don't.</li>
             <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
             <li>The feed is always a little behind Binance. <strong>Someone who reads Binance faster can tap on a move the odds don't know yet</strong>, and <a href="/odds/#tested">that pays</a>. Taps close only one second before a column starts, which suits play. With real money the nearest squares would have to pay less.</li>
             <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that are late to settle count as losses for the pool. Columns that are already open go on, so the loss can go past that limit, by about a third of the pool at most. Bets already made are paid in full.</li>

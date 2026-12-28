@@ -34,8 +34,10 @@ const settledBy = ({ client }: Session, app: ContractAddress) =>
 /** When the market settled the first of its latest `count` taps, in seconds. */
 async function settledAt({ client }: Session, app: ContractAddress, count: number) {
   const { SettleEvent } = tapline.v0_1;
-  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5);
-  // If it is further back than that, it is older still.
+  let isCut = false;
+  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true));
+  // So many since then: it was long ago.
+  if (isCut) return 0;
   const first = blocks[Math.min(count, blocks.length) - 1];
   const block = first && (await client.getBlockByHeight({ blockHeight: first.block }));
   return block ? Number(BigInt(block.blockTimepoint) / 1_000_000_000n) : undefined;
@@ -72,15 +74,17 @@ export async function look(session: Promise<Session>, app: ContractAddress | und
   }
 }
 
+const time = (seconds: bigint) => new Date(Number(seconds) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const dollars = (units: bigint) => (Number(units) / 1e7).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** The totals as the page's table shows them, from top to bottom. */
-export const rowsOf = ({ taps, staked, paid, held, owed, since }: Totals) => [
+export const rowsOf = ({ taps, staked, paid, held, owed, since, until }: Totals) => [
   taps.toLocaleString("en-US"),
   dollars(staked),
   dollars(paid),
   staked ? (Number((paid * 10_000n) / staked) / 100).toFixed(2) : "–",
   dollars(held),
   dollars(owed),
-  new Date(Number(since) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+  time(since),
+  time(until),
 ];

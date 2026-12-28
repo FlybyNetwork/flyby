@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, leastOf, type OpenTap, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
@@ -88,7 +88,7 @@ async function play() {
       await sleep(250);
       continue;
     }
-    const least = (box.pays * 9n) / 10n;
+    const least = leastOf(Number(box.pays));
     const from = performance.now();
     try {
       await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least }), Tapline.v0_1.tap);
