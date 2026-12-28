@@ -1,4 +1,4 @@
-import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
 import { brief } from "./who.ts";
@@ -21,14 +21,26 @@ async function assetOf(net: StellarNetwork, token: string) {
 
 /** Whether an account on Stellar can be paid a token. A contract's account always can. */
 export async function isTrusting(net: StellarNetwork, address: string, token: string) {
-  return address.startsWith("C") || hasLine(net, address, await assetOf(net, token));
+  return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
 }
 
-const hasLine = (net: StellarNetwork, address: string, asset: Asset) =>
-  openRpc(net).getTrustline(address, asset).then(() => true, (e) => {
-    if (!String(e).includes("not found")) throw e;
-    return false;
-  });
+/** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */
+export async function heldThere(net: StellarNetwork, address: string, token: string) {
+  const asset = await assetOf(net, token);
+  if (!address.startsWith("C")) {
+    const line = await lineOf(net, address, asset);
+    // What it offers for sale on Stellar's own exchange can't leave.
+    return line ? line.balance - (line.ext.type === "v1" ? line.ext.v1.liabilities.selling : 0n) : 0n;
+  }
+  return BigInt((await openRpc(net).getSACBalance(address, asset, net.passphrase)).balanceEntry?.amount ?? 0);
+}
+
+/** An account's trustline, if it has one. Not with `getTrustline`, which says "not found" also when Stellar did not answer. */
+async function lineOf(net: StellarNetwork, address: string, asset: Asset) {
+  const key = new xdr.LedgerKeyTrustLine({ accountId: Keypair.fromPublicKey(address).xdrAccountId(), asset: asset.toTrustLineXdrObject() });
+  const [line] = (await openRpc(net).getLedgerEntries(xdr.LedgerKey.trustline(key))).entries;
+  return line && (line.val.value as xdr.TrustLineEntry);
+}
 
 /** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline,
  * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. */
@@ -37,7 +49,7 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   const server = openRpc(net);
   if (!(await server.getAccount(address).then(() => true, () => false))) await friendbot(net, address);
   const asset = await assetOf(net, token);
-  if (await hasLine(net, address, asset)) return;
+  if (await lineOf(net, address, asset)) return;
   await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
   const sign = async () => {
     const plain = new TransactionBuilder(await server.getAccount(address), { fee: "1000000", networkPassphrase: net.passphrase })

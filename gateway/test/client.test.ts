@@ -219,7 +219,8 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
   const flyby = await openFlyby(url);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let now = 0, tries: number[] = [];
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (at: string) => {
+    if (!String(at).includes("/events")) throw new TypeError("Failed to fetch");
     tries.push(now);
     // Neither takes it for another beginning.
     if (now === 13) throw new TypeError("Failed to fetch");
@@ -486,6 +487,43 @@ test("a deposit that pays for months of storage is signed and sent once", async 
   assert.deepEqual(sent.map((tx) => tx.fee), ["66500000"]);
 });
 
+test("a call long after the last one is still one request", async (t) => {
+  const asked: string[] = [];
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    if (String(at).includes("/events")) return new Response(new ReadableStream({ start: (its) => void (stream = its) }));
+    const { id, method, params } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: "1000", blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
+        return { transactionHash, receipt: { transactionHash, blockHeight: "1001", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" } };
+      },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const flyby = await openFlyby("http://127.0.0.1:1");
+  let heard = () => {};
+  const opened = performance.now();
+  t.after(flyby.follow({ contracts: [contract], take: () => {}, heard: () => heard() }));
+  const wallet = flyby.wallet(new Uint8Array(32).fill(7));
+  const send = () => run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n }));
+  await send();
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 11_000);
+  // As a page does, it goes on hearing of new blocks meanwhile.
+  const block = new Promise<void>((done) => (heard = done));
+  stream.enqueue(new TextEncoder().encode(`: at 2000 ${Math.floor(performance.now() - opened)}\n\n`));
+  await block;
+  asked.length = 0;
+  await send();
+  assert.deepEqual(asked, ["sendTransaction"]);
+});
+
 test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
   const until: Record<string, number[]> = {};
   const real = globalThis.fetch;
@@ -546,13 +584,13 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   const now = Date.now.bind(Date);
   t.mock.method(Date, "now", () => now() + rested);
   /** The trips of a call after ten seconds without one, if a block was heard of then, so long after it was asked for. */
-  const trips = async (heard?: bigint, late = 0) => {
+  const trips = async (heard?: bigint | number, late = 0, before = () => {}) => {
     rested += 11_000;
     asked = [];
+    before();
     if (heard) flyby.saw(heard, Date.now() - late);
     await run(wallet, push);
-    // Whether this is still the same engine is another question.
-    return asked.filter((method) => method !== "getNetworkInfo");
+    return asked;
   };
   assert.deepEqual(await trips(2000n), ["sendTransaction"]);
   assert(expiry >= 2300 && expiry < 2400, `three seconds from the block it heard of, not ${expiry}`);
@@ -561,6 +599,108 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   assert(expiry >= 2950 && expiry < 3050, `and the blocks since it was asked for, not ${expiry}`);
   assert.deepEqual(await trips(2600n, 3200), ["getChainTip", "sendTransaction"], "a call signed for that one would be too late");
   assert(expiry >= 3300, String(expiry));
+  assert.deepEqual(await trips(3100), ["sendTransaction"], "a status has it as a number");
+  const heard = (block: number, ago: number) => () => flyby.saw(block, Date.now() - ago);
+  assert.deepEqual(await trips(3200, 100, heard(3200, 5000)), ["sendTransaction"], "it was still the newest");
+  assert.deepEqual(await trips(3301, 3000, heard(3300, 100)), ["sendTransaction"], "a late answer makes it no older");
+  assert(expiry >= 3601 && expiry < 3700, String(expiry));
+  rested -= 3_600_000;
+  assert.deepEqual(await trips(3400), ["sendTransaction"], "the clock was set back");
+});
+
+test("a page with a quiet stream takes no trip to ask for the newest block either, unless what it heard was held up", async (t) => {
+  let line!: ServerResponse;
+  const { url } = await gateway(t, (response) => {
+    line = response;
+    response.writeHead(200);
+    response.write(": ready 1000\n\n");
+  });
+  const real = globalThis.fetch;
+  let [asked, tip, expiry, slow]: [string[], number, number, number] = [[], 0, 0, 0];
+  let rested = 0;
+  t.mock.method(globalThis, "fetch", (at: string, request?: RequestInit) => {
+    if (!String(at).includes("/rpc")) return real(at, request);
+    const { id, method, params } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: String(tip), blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+        expiry = Number(tx.uniquifier.block_expiry_height);
+        const transactionHash = toBase58(hashTransaction(tx) as never);
+        const receipt = { transactionHash, blockHeight: String(tip), events: [], execution: { result: "return", returnData: "0x" }, gasUsed: "1" };
+        rested += slow;
+        return { transactionHash, admission: "accepted", receipt };
+      },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]!() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(globalThis, { document: page });
+  t.after(() => void Reflect.deleteProperty(globalThis, "document"));
+  const flyby = await openFlyby(url);
+  const [now, runs] = [Date.now.bind(Date), performance.now.bind(performance)];
+  let setBack = 0;
+  t.mock.method(Date, "now", () => now() + rested - setBack);
+  t.mock.method(performance, "now", () => runs() + rested);
+  let hears = () => {};
+  const opened = performance.now();
+  const ready = new Promise<void>((done) => (hears = done));
+  t.after(flyby.follow({ contracts: [contract], take() {}, heard: () => hears() }));
+  await ready;
+  const wallet = flyby.wallet(new Uint8Array(32).fill(7));
+  /** Whether a call asks for the newest block, eleven seconds and 1100 blocks after the last one and right after the page heard `says`. */
+  const asks = async (says: (block: number, after: number) => string) => {
+    rested += 11_000;
+    tip += 1100;
+    const heard = new Promise<void>((done) => (hears = done));
+    line.write(`${says(tip, Math.floor(performance.now() - opened))}\n\n`);
+    await heard;
+    asked = [];
+    await run(wallet, push);
+    // An engine makes a block each 10 ms, and refuses a call whose last one is past.
+    assert(expiry >= tip + 250 && expiry < tip + 400, `${expiry} at block ${tip}`);
+    const isTip = asked.includes("getChainTip");
+    assert.deepEqual(asked, isTip ? ["getChainTip", "sendTransaction"] : ["sendTransaction"]);
+    return isTip;
+  };
+  tip = 1000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false);
+  assert.equal(await asks((block, after) => `: at ${block - 100} ${after - 1000}`), false, "a second late");
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000}`), true, "five seconds late");
+  assert.equal(await asks((block) => `: at ${block - 500}`), true, "a gateway that doesn't say when");
+  assert.equal(await asks((block) => event.replace('"block":7', `"block":${block - 500}`).trim()), true, "an event doesn't say either");
+  setBack = 5000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false, "a clock that was set back since the stream began");
+  setBack = 10_000;
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000}`), true, "and a line held up for as long");
+  assert.equal(await asks((block, after) => `: at ${block} ${after + 700}`), false, "a gateway's clock that runs faster");
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000 + 700}`), true, "and a line held up");
+  slow = 5000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false);
+  slow = 0;
+  tip += 500;
+  asked = [];
+  await run(wallet, push);
+  assert(asked.includes("getChainTip"), "the receipt was held up");
+  assert(expiry >= tip + 250, `${expiry} at block ${tip}`);
+  const comesBack = async () => {
+    for (page.hidden of [true, false]) page.dispatchEvent(new Event("visibilitychange"));
+    await sleep(100);
+  };
+  asked = [];
+  await comesBack();
+  assert.deepEqual(asked, [], "gone for a moment");
+  rested += 60_000;
+  tip += 6000;
+  await comesBack();
+  assert.deepEqual(asked, ["getChainTip"], "a minute later it asks before there is a tap");
+  asked = [];
+  await run(wallet, push);
+  assert.deepEqual(asked, ["sendTransaction"]);
+  assert(expiry >= tip + 250 && expiry < tip + 400, `${expiry} at block ${tip}`);
 });
 
 test("a session that took long to open has its newest block asked for before the first call", async (t) => {

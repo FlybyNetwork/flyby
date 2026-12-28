@@ -31,6 +31,7 @@
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as Stellar holds less than the session owes.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
+<li><code>"hoursLeft": 7</code>: how long the disk lasts, until the session takes only cash-outs, if it goes on filling as in the last hour.</li>
 <li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
@@ -41,7 +42,7 @@
 <tr><td><code>getBlockByHeight</code></td><td>One block</td><td><code>blockHeight</code></td></tr>
 <tr><td><code>getChainConfig</code></td><td>Gas, size limits and other rules</td><td>Nothing</td></tr>
 <tr><td><code>getServerLimits</code></td><td>What one request may ask for</td><td>Nothing</td></tr>
-<tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for</td><td>Nothing</td></tr>
+<tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for. It is <a href="/security/#one-key">the same on all our sessions</a></td><td>Nothing</td></tr>
 <tr><td><code>getVersionInfo</code></td><td>The engine's wire format and methods</td><td>Nothing</td></tr>
 <tr><td><code>sendTransaction</code></td><td>Takes a signed call, gives its hash. Refused with <code>-32602</code> if the account's Ed25519 key didn't sign it, or if the session takes only cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Waits up to 500 ms for news, so ask again at once</td><td><code>transactionHash</code></td></tr>
@@ -68,7 +69,7 @@
 data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
 <li><code>: ready 4190</code> means every event after block 4190 will reach you. Now read the state, as of that block or later.</li>
 <li>A <code>data</code> line can hold events of several blocks. Topics and data are hexadecimal.</li>
-<li><code>: at 4192</code> says where the session is, about twice a second, or once a second at rest. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
+<li><code>: at 4192 1650</code> says where the session was 1650 milliseconds after you asked for the stream. It comes about twice a second, or once a second at rest. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
 <li>Over a megabyte behind, you're cut off. Nothing is sent again, so read the state when you reconnect.</li>
 </ul>
 </section>

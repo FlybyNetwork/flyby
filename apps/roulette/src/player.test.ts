@@ -94,6 +94,7 @@ test("a ball that is stuck is thrown, or given up after two minutes, and its rou
   for (const [stage, late, help] of [[0n, 1000, []], [0n, 2000, ["spin 7"]], [1n, 2000, []], [1n, 121_000, ["void 7"]], [0n, 121_000, ["void 7"]]] as const) {
     const { player, called } = playing([7], { 7: { stage, number: 0n } });
     assert.deepEqual(await player.owed(7, closes(7) + late), []);
+    assert.deepEqual(player.stuck.map(({ round, staked }) => [round, staked > 0n]), [[7, true]]);
     assert.deepEqual(called, help);
     assert.deepEqual(kept(), [7]);
     mock.restoreAll();
@@ -320,10 +321,10 @@ function table(pots: bigint[], players: bigint, mine: bigint[], theirs: bigint[]
 test("the contract says what lies there and how many players have a bet, and the computers are not counted", async () => {
   const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n], [4, 2n]), lie([17, 1n]), lie([RED, 5n])];
   // One computer has no bet in this round.
-  assert.deepEqual(await table(pots, 4n, mine, theirs).bets(5, [house, ann]), { all: pots, mine, computers: theirs, people: 3 });
+  assert.deepEqual(await table(pots, 4n, mine, theirs).bets(5, [house, ann]), { all: pots, mine, computers: theirs, people: 3, bots: 1 });
   // Somebody else took all of theirs back, up to the last moment.
   const less = lie([17, 1n], [RED, 5n]);
-  assert.deepEqual(await table(less, 2n, mine, theirs).bets(5, [house, ann]), { all: less, mine, computers: theirs, people: undefined });
+  assert.deepEqual(await table(less, 2n, mine, theirs).bets(5, [house, ann]), { all: less, mine, computers: theirs, people: undefined, bots: 1 });
   // One who only watches sees the others.
   assert.equal((await table(lie([4, 2n]), 1n, lie(), lie()).bets(5, [house])).people, 1);
   assert.equal((await table(theirs, 1n, lie(), theirs).bets(5, [house])).people, undefined);
@@ -331,7 +332,7 @@ test("the contract says what lies there and how many players have a bet, and the
 
 test("while nobody knows who the computers are, all players are counted", async () => {
   const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n]), lie([17, 1n]), lie([RED, 5n])];
-  assert.deepEqual(await table(pots, 2n, mine, theirs).bets(5, []), { all: pots, mine, computers: lie(), people: 2 });
+  assert.deepEqual(await table(pots, 2n, mine, theirs).bets(5, []), { all: pots, mine, computers: lie(), people: 2, bots: 0 });
   assert.equal((await table(mine, 1n, mine, lie()).bets(5, [])).people, undefined);
 });
 

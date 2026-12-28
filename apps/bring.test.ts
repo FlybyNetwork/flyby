@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, publish, ranBy, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -136,6 +136,22 @@ test("a page that stays up is told that its contracts are old, and one without t
   tell(served, file);
   assert.deepEqual(readdirSync(served), ["app.json"]);
   assert.equal(readFileSync(join(served, "app.json"), "utf8"), '{"app":"a","old":true}');
+});
+
+test("what an app writes of its contract reaches the page that is up, but not one for another contract", (t) => {
+  const [dir, served] = [0, 1].map(() => mkdtempSync(join(tmpdir(), "bring-"))) as [string, string];
+  t.after(() => [dir, served].forEach((folder) => rmSync(folder, { recursive: true })));
+  const [file, up] = [dir, served].map((folder) => join(folder, "market.json")) as [string, string];
+  const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+  publish(file, { app: "a" });
+  publish(file, { app: "a" }, served);
+  assert.deepEqual([readdirSync(dir), readdirSync(served)], [["market.json"], []]);
+  writeFileSync(up, '{"app":"a"}');
+  const its = { app: "a", home: "C" };
+  publish(file, its, served);
+  assert.deepEqual([read(file), read(up)], [its, its]);
+  publish(file, { app: "b" }, served);
+  assert.deepEqual([read(file), read(up)], [{ app: "b" }, its]);
 });
 
 test("an app with older contracts keeps the ways out that were listed for them", () => {

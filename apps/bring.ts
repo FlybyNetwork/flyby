@@ -1,7 +1,7 @@
 // How start.ts brings the apps up. One whose contracts are older than this code must not hold up the others.
 
 import { type ChildProcess, execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, renameSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -225,6 +225,14 @@ export function tell(served: string, file: string) {
   if (!existsSync(to)) return;
   copyFileSync(file, `${to}.new`);
   renameSync(`${to}.new`, to);
+}
+
+/** Writes down what a page reads of its contract, also for the page that is up, unless that is about another contract: it is made again then. */
+export function publish(file: string, its: { app: string; [more: string]: unknown }, served?: string) {
+  writeFileSync(`${file}.new`, JSON.stringify(its));
+  renameSync(`${file}.new`, file);
+  const up = served && join(served, basename(file));
+  if (up && existsSync(up) && JSON.parse(readFileSync(up, "utf8")).app === its.app) tell(served, file);
 }
 
 export interface Template {

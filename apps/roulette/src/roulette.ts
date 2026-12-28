@@ -38,6 +38,7 @@ const __gh_entrypoints = {
       fund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("37f2261b29a34600")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("63ebb194da9fba7e")),
       laid: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2063d6b355533b69")),
+      owed: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a160f4a199c2d9af")),
       spin: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4095427194528483")),
       table: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("de1833d0c9b85bb3")),
       takeBack: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("476755a7a8418ad2")),
@@ -200,6 +201,9 @@ export namespace Roulette {
       round: bigint;
     }
     export type LaidResult = __gh_codegen.roulette$v0_1$Laid;
+
+    export type OwedArgs = void;
+    export type OwedResult = bigint;
 
     export interface SpinArgs {
       round: bigint;
@@ -366,6 +370,13 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Laid") }, args: [] } },
+          effect: null,
+        },
+        {
+          name: __gh_s("owed"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.I128 },
           effect: null,
         },
         {
@@ -919,6 +930,29 @@ export const Roulette = {
       ],
       codecs: __gh_codecs,
     }),
+    owed: __gh_client_contract.defineContractMethod<
+      Roulette.v0_1.OwedArgs,
+      Roulette.v0_1.OwedResult,
+      Roulette.v0_1.DeclaredException
+    >({
+      interfaceName: "Roulette",
+      interfaceVersion: "0.1.0",
+      abiName: "owed",
+      publicName: "owed",
+      entrypoint: __gh_entrypoints.Roulette.v0_1.owed,
+      effect: spec.interfaces[3]!.methods[8]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[3]!.methods[8]!.return_type,
+      throws: [
+        {
+          selector: 0xe171e9dc90329a97n,
+          name: "RouletteError",
+          type: spec.interfaces[3]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     spin: __gh_client_contract.defineContractMethod<
       Roulette.v0_1.SpinArgs,
       Roulette.v0_1.SpinResult,
@@ -929,15 +963,15 @@ export const Roulette = {
       abiName: "spin",
       publicName: "spin",
       entrypoint: __gh_entrypoints.Roulette.v0_1.spin,
-      effect: spec.interfaces[3]!.methods[8]!.effect,
+      effect: spec.interfaces[3]!.methods[9]!.effect,
       args: [
         {
           abiName: "round",
           publicName: "round",
-          type: spec.interfaces[3]!.methods[8]!.args[0]!.ty,
+          type: spec.interfaces[3]!.methods[9]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[3]!.methods[8]!.return_type,
+      returnType: spec.interfaces[3]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0xe171e9dc90329a97n,
@@ -957,10 +991,10 @@ export const Roulette = {
       abiName: "table",
       publicName: "table",
       entrypoint: __gh_entrypoints.Roulette.v0_1.table,
-      effect: spec.interfaces[3]!.methods[9]!.effect,
+      effect: spec.interfaces[3]!.methods[10]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[3]!.methods[9]!.return_type,
+      returnType: spec.interfaces[3]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0xe171e9dc90329a97n,
@@ -980,25 +1014,25 @@ export const Roulette = {
       abiName: "take_back",
       publicName: "takeBack",
       entrypoint: __gh_entrypoints.Roulette.v0_1.takeBack,
-      effect: spec.interfaces[3]!.methods[10]!.effect,
+      effect: spec.interfaces[3]!.methods[11]!.effect,
       args: [
         {
           abiName: "round",
           publicName: "round",
-          type: spec.interfaces[3]!.methods[10]!.args[0]!.ty,
+          type: spec.interfaces[3]!.methods[11]!.args[0]!.ty,
         },
         {
           abiName: "spot",
           publicName: "spot",
-          type: spec.interfaces[3]!.methods[10]!.args[1]!.ty,
+          type: spec.interfaces[3]!.methods[11]!.args[1]!.ty,
         },
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[3]!.methods[10]!.args[2]!.ty,
+          type: spec.interfaces[3]!.methods[11]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[3]!.methods[10]!.return_type,
+      returnType: spec.interfaces[3]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0xe171e9dc90329a97n,
@@ -1018,15 +1052,15 @@ export const Roulette = {
       abiName: "void",
       publicName: "void",
       entrypoint: __gh_entrypoints.Roulette.v0_1.void,
-      effect: spec.interfaces[3]!.methods[11]!.effect,
+      effect: spec.interfaces[3]!.methods[12]!.effect,
       args: [
         {
           abiName: "round",
           publicName: "round",
-          type: spec.interfaces[3]!.methods[11]!.args[0]!.ty,
+          type: spec.interfaces[3]!.methods[12]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[3]!.methods[11]!.return_type,
+      returnType: spec.interfaces[3]!.methods[12]!.return_type,
       throws: [
         {
           selector: 0xe171e9dc90329a97n,

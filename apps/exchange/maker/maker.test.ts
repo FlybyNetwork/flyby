@@ -83,7 +83,12 @@ mock.module("../src/exchange.ts", {
     Exchange: {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
-        config: { view: async () => ({ value: book }) },
+        config: {
+          view: async ({ address }: { address: ContractAddress }) => {
+            if (toBase58(address) !== XLM) throw new Error("There is no such contract");
+            return { value: book };
+          },
+        },
         depth: { view: async () => ({ value: { bids: [...side(true), ...theirs], asks: side(false) } }) },
         orders: {
           view: async () => {
@@ -273,6 +278,20 @@ test("after a gap in the prices it does not take silence for calm", async (t) =>
   await start(t);
   await until("they are there again", () => open.length === 16);
   assert(gap() > 3 * usual, `${gap()} is no wider than ${usual}`);
+});
+
+test("an address without a book is not kept, so the right one is taken after it", async (t) => {
+  const { app, approved } = saved;
+  t.after(() => Object.assign(saved, { app, approved }));
+  Object.assign(saved, { app: undefined, approved: undefined });
+  const gifts: unknown[] = [];
+  const more = { faucet: async (to: unknown) => void gifts.push(to), approve: async () => {} };
+  await assert.rejects(start(t, more, "ADDRESS"), /ADDRESS|base58/i);
+  await assert.rejects(start(t, more, DOLLAR), /no such contract/);
+  assert.deepEqual([saved.app, gifts.length], [undefined, 0]);
+  await start(t, more, XLM);
+  assert.deepEqual([saved.app, gifts.length], [XLM, 1]);
+  await assert.rejects(start(t, more, DOLLAR), /belongs to another book/);
 });
 
 test("it does not quote on a book in other lots", async (t) => {

@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { StellarNetwork, StellarSigner } from "@flyby/sdk";
 import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { isTrusting, payable, trust } from "./trust.ts";
+import { heldThere, isTrusting, payable, trust } from "./trust.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const asset = new Asset("TESTUSD", Keypair.random().publicKey());
@@ -25,10 +25,7 @@ function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = fals
   });
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds }));
   mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ closeTime: String(now()) }));
-  mock.method(rpc.Server.prototype, "getTrustline", async () => {
-    if (!trusts) throw new Error("Trustline for TESTUSD not found");
-    return {};
-  });
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: trusts ? [{ val: { value: { balance: 990n, ext: { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: trusts ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }));
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
@@ -95,6 +92,23 @@ test("an account that dropped its trustline is not one that can be paid, and a c
   assert.equal(await isTrusting(net, token, token), true);
   stellar({ trusts: true });
   assert.equal(await isTrusting(net, owner, token), true);
+});
+
+test("no trustline is nothing, and no answer from Stellar is not", async () => {
+  const seen = stellar();
+  const owner = wallet(seen);
+  assert.equal(await heldThere(net, owner.address, token), 0n);
+  // As the SDK's own `getTrustline` would hide.
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error("429 Too Many Requests"); });
+  await assert.rejects(heldThere(net, owner.address, token), /429/);
+  await assert.rejects(isTrusting(net, owner.address, token), /429/);
+  await assert.rejects(trust(net, owner, token), /429/);
+  assert.equal(seen.asked, 0, "nobody approves a trustline that they may have");
+  stellar({ trusts: true });
+  assert.equal(await heldThere(net, owner.address, token), 990n);
+  const ext = { type: "v1", v1: { liabilities: { buying: 5n, selling: 100n } } };
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [{ val: { value: { balance: 990n, ext } } }] }));
+  assert.equal(await heldThere(net, owner.address, token), 890n, "without what is in an open offer");
 });
 
 test("whoever signed in with a passkey is paid once their account is made, and a wallet once it may hold the token", async () => {
