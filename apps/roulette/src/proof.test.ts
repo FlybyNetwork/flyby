@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkRandom, randomProver } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
-import { besideKept, check, digestOf, landsOn, roundsOf, sayHeld } from "./proof.ts";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { besideKept, check, digestOf, landsOn, openProofs, roundsOf, sayHeld } from "./proof.ts";
 
 const table = new Uint8Array(32).fill(3) as ContractAddress;
 const ROUND = 99_911_250;
@@ -37,12 +37,29 @@ test("a number that somebody could have picked among several does not hold, howe
     assert.equal(await checkRandom(asked, answered, key), true);
     const is = await check(ROUND, number, table, asked, answered, key);
     assert.equal(is, "open");
-    assert.match(sayHeld({ is, isLate: false, number })[0], /another number was possible/);
+    assert.match(sayHeld(is, number).verdict, /another number was possible/);
+    assert.match(sayHeld(is, number).from, /count and the seed/);
   }
 });
 
-test("a round from before the page read the key says so", () => {
-  for (const isLate of [true, false]) assert.equal(/read the operator's key only after/.test(sayHeld({ is: "only", isLate, number: 7 })[1]), isLate);
+test("a round that was asked for before the page had the key is neither right nor wrong", async (t) => {
+  const { asked, answered, key, number } = await drawn();
+  const { FlybyRandom, flyby_engine } = await import("@flyby/sdk/bindings/flyby_random.ts");
+  let requested = 0n;
+  t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: key, stateBlockHeight: 20n }));
+  const client = {
+    getContractEvents: async ({ event }: { event: unknown }) => ({ events: [
+      event === flyby_engine.v0_1.RandomRequestEvent ? { ...asked, blockHeight: requested } : event === flyby_engine.v0_1.RandomEvent ? { ...answered, blockHeight: requested + 1n } : { blockHeight: requested + 1n }] }),
+    getBlockByHeight: async () => ({ blockTimepoint: 0n }),
+  };
+  const proofs = openProofs({ client, status: { random: toBase58(table) } } as never, toBase58(table));
+  const is = async (block: bigint, it = number) => { requested = block; return (await proofs.prove(ROUND, it))!.is; };
+  assert.deepEqual([await is(19n), await is(20n), await is(21n)], ["late", "late", "only"]);
+  assert.equal(await is(19n, (number + 1) % 37), "wrong");
+  const late = sayHeld("late", 7);
+  assert.match(late.verdict, /can't rule out another one/);
+  assert.doesNotMatch(late.verdict + late.limits, /could only land|not change it|wrong/);
+  assert.deepEqual((["only", "late", "open", "wrong"] as const).map((is) => /ruled out/.test(sayHeld(is, 7).beside)), [false, true, true, false]);
 });
 
 test("a request or a proof that was changed is not the one that Stellar holds", async () => {

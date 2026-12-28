@@ -25,8 +25,6 @@ export interface Proven {
   answered: { after: number; block: bigint };
   value: string;
   is: Held;
-  /** The operator's key was read only after the request. */
-  isLate: boolean;
   /** As `digestOf` makes it. */
   digest: string;
   /** All that a check needs, for one who wants to run it elsewhere. */
@@ -49,8 +47,9 @@ export function roundsOf(numbers: readonly number[], last: number, balls: readon
   return numbers.map((_, i) => (wrong < 0 || i < wrong ? kept[i]!.round : undefined));
 }
 
-/** What a proof shows of a round's number: that it is the `only` one there could be, or that another was possible (`open`). */
-export type Held = "only" | "open" | "wrong";
+/** What a proof shows of a round's number: that it is the `only` one there could be, that another was possible (`open`), or that
+ * nobody can tell, as this browser had the key only after the request (`late`). */
+export type Held = "only" | "open" | "late" | "wrong";
 
 /** Whether this round of this table could never have another number, whatever was bet, and it is this one. */
 export async function check(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array): Promise<Held> {
@@ -60,12 +59,20 @@ export async function check(round: number, number: number, table: ContractAddres
   return asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte) ? "open" : "only";
 }
 
-/** What to say of that, and what it leaves open. */
-export function sayHeld({ is, isLate, number }: Pick<Proven, "is" | "isLate" | "number">): [verdict: string, limits: string] {
-  const late = isLate ? " Your browser read the operator's key only after this round." : "";
-  if (is === "only") return [`Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`, `The operator could work the number out before bets closed, but not change it.${late}`];
-  if (is === "open") return [`Checked in this browser: the proof fits ${number}, but another number was possible. The table asks once for a round and without a seed, and this request was another.`, late.trim()];
-  return [`Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${number}.`, ""];
+/** What to say of that: the verdict, what it leaves open, what the number follows from, and what to add beside the hash on Stellar. */
+export function sayHeld(is: Held, number: number): { verdict: string; limits: string; from: string; beside: string } {
+  const from = "The operator's key, the table's address and the round. No bet has a part in it.";
+  const beside = ". Another number can't be ruled out";
+  if (is === "only") return { from, beside: "",
+    verdict: `Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`,
+    limits: "The operator could work the number out before bets closed, but not change it." };
+  if (is === "late") return { from, beside,
+    verdict: `Checked in this browser: the proof fits ${number}. But your browser got the operator's key only after this round had asked for its number, so it can't rule out another one.`,
+    limits: "It has the key now, so it can check every later round in full." };
+  if (is === "open") return { beside, limits: "",
+    verdict: `Checked in this browser: the proof fits ${number}, but another number was possible. The table asks once for a round and without a seed, and this request was another.`,
+    from: "The operator's key, the table's address, the round, and the count and the seed of this request." };
+  return { from, beside: "", limits: "", verdict: `Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${number}.` };
 }
 
 const sha256 = async (...parts: (string | Uint8Array)[]) =>
@@ -126,6 +133,7 @@ export function openProofs(flyby: Flyby, app: string) {
     const { seed, count } = asked.fields;
     const { proof, value } = answered.fields;
     const digest = await digestOf(asked, answered);
+    const is = await check(round, number, table, asked, answered, operator);
     const all = {
       app, tag: String(round), count: String(count), seed: hex(seed), key: hex(operator),
       proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number, digest,
@@ -133,7 +141,7 @@ export function openProofs(flyby: Flyby, app: string) {
     return {
       round, number, digest, value: all.value,
       asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
-      is: await check(round, number, table, asked, answered, operator), isLate: asked.blockHeight <= read,
+      is: is === "only" && asked.blockHeight <= read ? "late" : is,
       all: JSON.stringify(all, null, 2),
     };
   }

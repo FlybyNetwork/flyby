@@ -80,7 +80,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
         : `The proof of round ${count(proven.round)} doesn't hold: it doesn't show that the ball had to land on ${proven.number}.`;
       limits.textContent = "";
     }
-    return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest)]
+    return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest), sayHeld(proven.is, proven.number).beside]
       : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof doesn't hold: ", code(proven.digest)]
       : is === "other" ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
       : ["Stellar holds the hash of the newest round only, and a newer round has ended since."];
@@ -126,10 +126,11 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       const end = closes(proven.round);
       about.textContent = `Round ${count(proven.round)}. Bets closed at ${clock(end)}.`;
       verdict.className = is === "only" ? "right" : is === "wrong" ? "wrong" : "";
-      [verdict.textContent, limits.textContent] = sayHeld(proven);
+      const said = sayHeld(is, it);
+      [verdict.textContent, limits.textContent] = [said.verdict, said.limits];
       fact("Asked", `${clock(end + asked.after, "ms")}, ${count(asked.after)} ms after bets closed, in block ${count(asked.block)}`);
       fact("Answered", `${clock(end + answered.after, "ms")}, ${count(answered.after - asked.after)} ms later, in block ${count(answered.block)}`);
-      fact("Follows from", "The operator's key, the table's address and the round. No bet has a part in it.");
+      fact("Follows from", said.from);
       fact("Value", code(value), `Its first 8 bytes as a number, divided by 37, leave ${it}`);
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
       copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser didn't allow it"));

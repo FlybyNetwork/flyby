@@ -41,10 +41,8 @@ let own: Sent | undefined;
 let gone: { id: string; at: number } | undefined;
 /** The coin in the air. The session says who has the other side. `sent` is when its stake went out, if this page sent it. */
 let air: { heads: boolean; stake: bigint; since: number; sent?: number; flip?: Flip } | undefined;
-/** The flip that this player's stake waited for, if this page saw it wait. */
-let met: string | undefined;
-/** Whom somebody chose to flip against before they were signed in. */
-let chosen: { rival: string; heads: boolean; stake: bigint } | undefined;
+/** Whom somebody pressed to flip against, until they are signed in and that press goes on. */
+let chosen: string | undefined;
 /** The last one that landed, until another stake is picked. */
 let last: Done | undefined;
 /** The same until the next one lands, also after a reload: it can be checked. */
@@ -160,10 +158,10 @@ function write(box: string, line: string[]) {
 const TITLE = document.title;
 /** Whoever waits for a person may be in another tab. */
 function title() {
-  if (isShared()) return "Waiting for a person: Coin flip";
-  const flip = air?.flip ?? last?.flip;
-  if (!flip || !(met === idOf(flip) || (sentFor(flip) ?? last?.sent)?.waits)) return TITLE;
-  return `${air ? "Somebody joined" : `You ${last!.won ? "won" : "lost"} ${xlm(flip.stake)} XLM`}: Coin flip`;
+  if (!air && isShared()) return "Waiting for a person: Coin flip";
+  const { flip } = air ?? last ?? {};
+  if (!flip?.rival) return TITLE;
+  return `${air ? "Your coin is in the air" : `You ${last!.won ? "won" : "lost"} ${xlm(flip.stake)} XLM`}: Coin flip`;
 }
 
 /** Who the last flip was against, how soon the session answered, and how many flips fit in a ledger of Stellar's. Before the
@@ -225,13 +223,21 @@ const rival = (heads: boolean, on: bigint) => {
 };
 /** What was pressed, for a page that starts over for whoever signs in. */
 function pressed(id: string) {
-  const other = rival(heads, stake);
-  chosen = other ? { rival: other, heads, stake } : undefined;
-  return JSON.stringify({ id, heads, stake: String(stake), rival: other });
+  chosen = id === "flip" ? rival(heads, stake) : undefined;
+  return JSON.stringify({ id, heads, stake: String(stake), rival: chosen });
 }
 /** What they pressed is not to be had any more. */
-const off = () => say("That changed while you logged in, so nothing was sent. Choose again.");
-signInFirst(signIn, document, "#flip, #wait", pressed, off);
+const off = () => {
+  chosen = undefined;
+  say("That changed while you logged in, so nothing was sent. Choose again.");
+};
+signInFirst({
+  get who() { return signIn.who; },
+  need: (wanted) => signIn.need(wanted).catch((why) => {
+    chosen = undefined;
+    throw why;
+  }),
+}, document, "#flip, #wait", pressed, off);
 
 /** Sees to it that whoever pressed has the stake. */
 async function pays(on: bigint) {
@@ -247,7 +253,7 @@ async function pays(on: bigint) {
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
 async function send(heads: boolean, stake: bigint, waits = false) {
   const [seed, before] = [randomSeed(), me.sent];
-  own = me.sent = me.note(heads, stake, seed, waits);
+  own = me.sent = me.note(heads, stake, seed);
   if (air) air.sent = performance.now();
   sending = true;
   try {
@@ -262,10 +268,12 @@ async function send(heads: boolean, stake: bigint, waits = false) {
 }
 
 async function toss(heads: boolean, on: bigint, isRide = false) {
-  await pays(on);
-  const was = { balance, last }, before = chosen;
+  const other = chosen ?? rival(heads, on);
   chosen = undefined;
-  if (before?.heads === heads && before.stake === on && before.rival !== rival(heads, on)) throw new Told("That person isn't waiting any more, so nothing was sent. Choose again.");
+  await pays(on);
+  const was = { balance, last };
+  // The money can take seconds, and the sign-in longer.
+  if (other && other !== rival(heads, on)) throw new Told("That person isn't waiting any more, so nothing was sent. Choose again.");
   if (!isRide) row = 0;
   const mine = air = { heads, stake: on, since: performance.now() } as NonNullable<typeof air>;
   turn++;
@@ -308,7 +316,6 @@ async function land({ flip, heads: up }: Landed) {
   }
   landing = flip;
   void me.ahead();
-  wasMet(flip);
   const mine = me.side(flip);
   const landedAt = performance.now(), since = air?.since ?? landedAt;
   const ms = air?.sent === undefined || !isOwn(flip) ? undefined : landedAt - air.sent;
@@ -461,11 +468,6 @@ const { again } = flyby.watch({
   },
 });
 
-/** Has the tab say that somebody joined, also if this browser did not send the stake that waited. */
-function wasMet(flip: Flip) {
-  if (seat && !seat.app && !air) met = idOf(flip);
-}
-
 /** Whether this page sent it. */
 const isOwn = (flip: Flip) => me.seedIn(flip) === own?.seed;
 
@@ -506,7 +508,6 @@ function up(flip: Flip) {
   // Also another tab's. What this page is sending gets refused, and then that one shows.
   if ((landing && idOf(flip) === idOf(landing)) || isOver(flip)) return;
   if (!air) {
-    wasMet(flip);
     // Somebody came for one who waited, or the page was opened just now. This page can't tell when it went up.
     air = { heads: me.side(flip), stake: flip.stake, since: performance.now() };
     [seat, last] = [undefined, undefined];
@@ -614,13 +615,13 @@ const wanted = signIn.wanted();
 if (wanted) {
   const { id, heads: one, stake: xlms, rival }: { id: string; heads: boolean; stake: string; rival?: string } = JSON.parse(wanted);
   [heads, stake, isWanted] = [one, BigInt(xlms), true];
-  if (rival) chosen = { rival, heads, stake };
+  chosen = rival;
   side(heads);
   amount(stake);
   coin.lay(heads);
   draw();
   readAll().then(() => pressAgain($(id), off)).catch(console.warn).finally(() => {
-    isWanted = false;
+    [isWanted, chosen] = [false, undefined];
     draw();
   });
 } else prepare();

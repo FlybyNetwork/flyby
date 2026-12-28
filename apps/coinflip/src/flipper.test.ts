@@ -109,11 +109,9 @@ test("against a person no number is the only one, whoever waited and whoever tos
   for (let n = 30; n < 36; n++) {
     const [ours, theirs] = [{ address: bytes(9), seed: bytes(1) }, { address: bytes(10), seed: bytes(n) }];
     // They waited and this player came, or both waited and the contract made this one the player, as `meet` does.
-    for (const waits of [false, true]) {
-      const { me, flip, heads, sent } = await flipped(t, { rival: theirs });
-      sides.add(heads);
-      assert.equal((await me.proof({ flip, heads }, { ...sent, waits, slot } as typeof sent)).is, "shared");
-    }
+    const first = await flipped(t, { rival: theirs });
+    sides.add(first.heads);
+    assert.equal((await first.me.proof(first, { ...first.sent, slot })).is, "shared");
     const { me, flip, heads, sent } = await flipped(t, { player: theirs, rival: ours });
     assert.equal((await me.proof({ flip, heads }, { ...sent, heads: false, slot })).is, "shared");
   }

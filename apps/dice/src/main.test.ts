@@ -73,7 +73,7 @@ let onResume: (() => void) | undefined;
 /** A roll is in the air when the page is opened. */
 let inAir = false;
 /** What the proof of a roll comes to. */
-let verdict = "same";
+let verdict: string | undefined = "same";
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
@@ -561,6 +561,14 @@ test("after a reload this tab's last roll can be checked if it was sent and no o
   await lands(6);
   await late();
   assert.deepEqual([slow.asked?.seed, isUp(6)], ["0c", true]);
+  // It was sent before the page had the operator's key.
+  sessionStorage.setItem("dice-last-roll", JSON.stringify({ delegation: "7", seed: "0d" }));
+  [inAir, verdict, isLast] = [false, undefined, true];
+  const blind = await load("blind");
+  await late();
+  await open();
+  assert.deepEqual([blind.asked?.seed, text("verdict")], ["0d", "Your browser hadn't got the operator's key before this roll, so it can't check it."]);
+  verdict = "same";
   isAway = false;
 });
 

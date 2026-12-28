@@ -79,7 +79,7 @@ let stellar: ({ number: bigint; flips: bigint; hash?: string; isRight?: boolean 
 /** The last flip as the browser keeps it. A reload finds it there. */
 let stored: object | undefined;
 /** How often what the next request would be known by was asked for, and what that takes. */
-let aheads = 0, readsAhead = Promise.resolve();
+let aheads = 0, readsAhead = Promise.resolve(), failsAhead = false;
 const orThrow = <T>(one: T | Error) => { if (one instanceof Error) throw one; return one; };
 let tosses = 0n;
 /** Another time for each toss. */
@@ -109,8 +109,8 @@ mock.module("./flipper.ts", { namedExports: {
     older = async () => left;
     readKey = async () => {};
     isAhead = false;
-    ahead = async () => { aheads++; this.isAhead = true; await readsAhead; };
-    note = (heads: boolean, stake: bigint, seed: Uint8Array, waits = false) => (this.isAhead = false, { heads, stake, seed: hex(seed), key: "key", waits, block: 1, since: Date.now() });
+    ahead = async () => { aheads++; this.isAhead = !failsAhead; await readsAhead; };
+    note = (heads: boolean, stake: bigint, seed: Uint8Array) => (this.isAhead = false, { heads, stake, seed: hex(seed), key: "key", block: 1, since: Date.now() });
     giveBack = async (_: Flip, app?: string) => { calls.push(app ? `give back ${app}` : "give back"); };
     proof = async (_: object, { seed }: { seed: string }) => { calls.push(`proof ${seed}`); const now = await proven; if (!now) throw new Error("enough"); return now; };
     onStellar = async () => (calls.push("stellar"), stellar.length ? orThrow(stellar.shift()) : { number: 1n, flips: 1n, isRight: true });
@@ -146,11 +146,15 @@ let hadFirst = false;
 const asked: string[] = [];
 const signIn = { who: undefined as object | undefined, wanted: (): string | undefined => undefined, need: async () => {}, onChange: (then: () => void) => { changed = then; }, money: async () => { if (!hadFirst) [hadFirst, held, isReady] = [!!asked.push("by itself"), 100n * X, true]; }, moneyAgain: async () => { asked.push("pressed"); isReady = true; } };
 let first: (id: string) => void, off: (id: string) => void;
+/** The sign-in that a press opens. */
+let asks: () => Promise<unknown>;
 const coin: string[] = [];
 /** How long the coin takes to come down. */
 let falls = Promise.resolve();
 mock.module("../../first.ts", { namedExports: { pressAgain: (button: Part, off: (id: string) => void) => (button.ariaDisabled === "true" ? off(button.id) : button.click()),
-  signInFirst: (_who: object, _in: object, _of: string, pressed: (id: string) => string, isOff: typeof off) => { [first, off] = [(id) => words.push(pressed(id)), isOff]; },
+  signInFirst: (gate: typeof signIn, _in: object, _of: string, pressed: (id: string) => string, isOff: typeof off) => {
+    [first, off, asks] = [(id) => words.push(pressed(id)), isOff, () => gate.need()];
+  },
 } });
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, pageOf: (address: string) => `https://stellar.test/${address}` } });
 mock.module("../../names.ts", { namedExports: { nameTag: (textContent: string) => Object.assign(new Part(), { textContent }) } });
@@ -282,7 +286,7 @@ test("whoever waits for a person is told who came, and can leave before", async 
   flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
   page.take([{ toss: flying }]);
   assert.match(part("#against span").textContent, /Against GBrival/);
-  assert.deepEqual([document.title, part("#share").hidden, part("#flip").hidden], ["Somebody joined: Coin flip", true, false]);
+  assert.deepEqual([document.title, part("#share").hidden, part("#flip").hidden], ["Your coin is in the air: Coin flip", true, false]);
   await fall(true);
   assert.deepEqual([document.title, text("fast")], ["You won 5 XLM: Coin flip", "Against GBrival."], "this page can't tell how long the answer took");
   assert.deepEqual([text("what"), kept], ["Won", undefined]);
@@ -293,7 +297,7 @@ test("of two who waited, the one whom the contract makes the player hears of it 
   const seed = Buffer.from((kept as { seed: string }).seed, "hex");
   [seats, flying] = [[], { player: { address: ME, seed }, rival: { address: RIVAL, seed: bytes(3) }, heads: true, stake: 5n * X, at: at() }];
   page.take([{ toss: flying }]);
-  assert.equal(document.title, "Somebody joined: Coin flip");
+  assert.equal(document.title, "Your coin is in the air: Coin flip");
   await fall(false);
   assert.deepEqual([document.title, text("fast")], ["You lost 5 XLM: Coin flip", "Against GBrival."]);
   await press("flip");
@@ -486,9 +490,77 @@ test("only a stake that somebody can join is offered as a link, and the tab tell
   await page.read().then(page.show);
   [seats, flying] = [[], { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
   page.take([{ toss: flying }]);
-  assert.equal(document.title, "Somebody joined: Coin flip");
+  assert.equal(document.title, "Your coin is in the air: Coin flip");
   await fall(true);
   assert.equal(document.title, "You won 5 XLM: Coin flip");
+});
+
+test("the tab says that the coin is up also if only a read tells of it, and if another stake of the player's still waits", async () => {
+  await calm();
+  const mine = (stake: bigint) => ({ player: ME, heads: true, stake });
+  seats = [mine(5n * X), mine(10n * X)];
+  await page.read().then(page.show);
+  assert.equal(document.title, "Waiting for a person: Coin flip");
+  [seats, flying] = [[mine(10n * X)], { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
+  for (let i = 0; i < 2; i++) {
+    await page.read().then(page.show);
+    assert.equal(document.title, "Your coin is in the air: Coin flip");
+  }
+  await fall(true);
+  assert.equal(document.title, "Waiting for a person: Coin flip");
+});
+
+test("the next count is read again as long as it isn't there", async () => {
+  await calm();
+  failsAhead = true;
+  await press("flip");
+  await fall(true);
+  const before = aheads;
+  await page.read().then(page.show);
+  assert.equal(aheads, before + 1);
+  failsAhead = false;
+  for (let i = 0; i < 3; i++) await page.read().then(page.show);
+  assert.equal(aheads, before + 2);
+});
+
+test("whoever is signed in and picked a person is not put against the bot while their money comes", async () => {
+  await calm();
+  isReady = false;
+  seats = [{ player: RIVAL, heads: false, stake: 5n * X }];
+  await page.read().then(page.show);
+  assert.match(text("against span"), /^Against .*, who waits on tails$/);
+  const { moneyAgain } = signIn;
+  let bring = () => {};
+  signIn.moneyAgain = () => new Promise((done) => { bring = () => done(); });
+  await press("flip");
+  [seats, isReady] = [[], true];
+  bring();
+  await settled();
+  signIn.moneyAgain = moneyAgain;
+  assert.deepEqual([calls, text("notice")], [[], "That person isn't waiting any more, so nothing was sent. Choose again."]);
+  await press("flip");
+  assert.deepEqual(calls, ["flip heads 5"]);
+  await fall(true);
+});
+
+test("a person picked in a press that came to nothing doesn't stand in the way of a later flip", async () => {
+  const { need } = signIn;
+  for (const end of [async () => {
+    signIn.need = async () => { throw new Error("closed"); };
+    await assert.rejects(asks(), /closed/);
+    signIn.need = need;
+  }, async () => off("flip")]) {
+    await calm();
+    seats = [{ player: RIVAL, heads: false, stake: 5n * X }];
+    await page.read().then(page.show);
+    first("flip");
+    await end();
+    seats = [];
+    await page.read().then(page.show);
+    await press("flip");
+    assert.deepEqual(calls, ["flip heads 5"]);
+    await fall(true);
+  }
 });
 
 test("the last flip can be checked until the next one lands, and says how soon it was answered", async (t) => {

@@ -104,6 +104,9 @@ test("the proof is of the last roll, and holds only with the face it had on the 
   faces = [last.face, before.face];
   game.asked = { ...roll, key: new Uint8Array(32).fill(4) };
   assert.equal((await proven()).is, "wrong");
+  // The page still has to know that it landed, and as what.
+  game.asked = { ...roll, key: undefined };
+  assert.deepEqual(await proven().then(({ face, isLast, is }) => [face, isLast, is]), [last.face, true, undefined]);
   // Asked for under another contract.
   game.asked = roll;
   last.asked.topics.app = last.answered.topics.app = new Uint8Array(32).fill(6);

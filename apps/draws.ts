@@ -17,11 +17,13 @@ export interface Slot {
 
 /** After this long without an answer the next try may ask. */
 const AHEAD_MS = 5000;
+/** A read that failed is tried once more after this long. */
+const AGAIN_MS = 2000;
 /** For a call that is only tried: the real one must not be known yet. */
 export const NO_SEED = new Uint8Array(32) as Asked["fields"]["seed"];
 
 /** What the request of a call would be known by. `tried` has the session run the call without keeping it, with `NO_SEED`. Nothing
- * if there is no answer. To read before the player presses: a press waits for nothing. */
+ * if there is no answer. */
 export async function nextRequest(tried: (signal: AbortSignal) => Promise<{ events: readonly Event[] }>): Promise<Slot | undefined> {
   try {
     const { events } = await tried(AbortSignal.timeout(AHEAD_MS));
@@ -29,6 +31,44 @@ export async function nextRequest(tried: (signal: AbortSignal) => Promise<{ even
     return ask && { tag: ask.tag, count: ask.count };
   } catch (e) {
     console.warn(e);
+  }
+}
+
+/** What the player's next request will be known by, read before they press: a press takes what is there and waits for nothing. */
+export class Ahead {
+  #tried;
+  #slot?: Slot;
+  #isReading = false;
+  /** Counts what makes an earlier read out of date. */
+  #turn = 0;
+  constructor(tried: Parameters<typeof nextRequest>[0]) {
+    this.#tried = tried;
+  }
+
+  /** Whether it is there, or on its way. */
+  get isRead() { return !!this.#slot || this.#isReading; }
+
+  /** To call as soon as another request can be made. */
+  async read(isAgain = false) {
+    const mine = this.know(undefined);
+    this.#isReading = true;
+    const slot = await nextRequest(this.#tried);
+    if (mine !== this.#turn) return;
+    [this.#slot, this.#isReading] = [slot, false];
+    if (!slot && !isAgain) setTimeout(() => mine === this.#turn && void this.read(true), AGAIN_MS);
+  }
+
+  /** For one that is known without a read. */
+  know(slot: Slot | undefined) {
+    [this.#slot, this.#isReading] = [slot, false];
+    return ++this.#turn;
+  }
+
+  /** It is good for one request. */
+  take() {
+    const slot = this.#slot;
+    this.know(undefined);
+    return slot;
   }
 }
 

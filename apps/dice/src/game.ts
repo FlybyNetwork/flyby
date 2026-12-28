@@ -7,7 +7,7 @@ import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
-import { checkDraw, nextRequest, NO_SEED } from "../../draws.ts";
+import { Ahead, checkDraw, NO_SEED } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
@@ -32,9 +32,11 @@ export class Game {
   /** The seed of the last roll in this game, and as they were before it, the operator's key and which request it would be,
    * unless they got no answer by then. */
   asked?: { seed: string; key?: Uint8Array; count?: bigint };
-  /** Which request the next roll will be, and the read of it that counts. */
-  #next?: bigint;
-  #reading?: object;
+  #next = new Ahead((signal) => {
+    void this.#readKey();
+    const { delegation } = this.#which;
+    return roll.view({ client: this.#flyby.client, address: this.#app, args: { delegation, seed: NO_SEED }, caller: this.#player.account.address, signal });
+  });
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -67,7 +69,10 @@ export class Game {
   /** The game that is open. A roll goes with the game it was in. */
   get delegation() { return this.#delegation; }
   set delegation(id) {
-    if (id !== this.#delegation) this.asked = this.#next = this.#reading = undefined;
+    if (id !== this.#delegation) {
+      this.asked = undefined;
+      this.#next.know(undefined);
+    }
     this.#delegation = id;
   }
 
@@ -86,7 +91,7 @@ export class Game {
     await this.#flyby.arrived(id);
     this.delegation = id;
     // The first of its tag, as nobody has rolled in it yet.
-    this.#next = 1n;
+    this.#next.know({ tag: id, count: 1n });
   }
 
   /** Goes on with a game that is still open. False once the score is home. */
@@ -102,7 +107,7 @@ export class Game {
     }
     if (!(await this.#flyby.arrived(held.delegation, isHome))) return false;
     this.delegation = held.delegation;
-    void this.#ahead();
+    void this.#next.read();
     return true;
   }
 
@@ -134,21 +139,12 @@ export class Game {
     }
   }
 
-  /** Reads what the proof of the next roll has to know from before it. */
-  async #ahead() {
-    const { delegation } = this.#which, mine = this.#reading = {};
-    this.#next = undefined;
-    void this.#readKey();
-    const next = await nextRequest((signal) => roll.view({ client: this.#flyby.client, address: this.#app, args: { delegation, seed: NO_SEED }, caller: this.#player.account.address, signal }));
-    if (this.#reading === mine) [this.#next, this.#reading] = [next?.tag === delegation ? next.count : undefined, undefined];
-  }
-
   /** Rolls. `asking` is told once `asked` is known, before anything is sent: with what is read by now, as a press waits for nothing. */
   async roll(asking: () => void) {
     const { delegation } = this.#which;
     const seed = randomSeed();
-    this.asked = { seed: hex(seed), key: this.#key, count: this.#next };
-    this.#next = this.#reading = undefined;
+    const slot = this.#next.take();
+    this.asked = { seed: hex(seed), key: this.#key, count: slot?.tag === delegation ? slot.count : undefined };
     asking();
     await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
@@ -167,7 +163,7 @@ export class Game {
       },
       show: ({ mark, now }) => {
         if (guess.isOld(mark)) return;
-        if (now && !now.rolling && this.#next === undefined && !this.#reading) void this.#ahead();
+        if (now && !now.rolling && !this.#next.isRead) void this.#next.read();
         show(now);
       },
       take: (events) => {
@@ -176,7 +172,7 @@ export class Game {
           const roll = RollEvent.decode(e);
           if (!roll || roll.topics.delegation !== this.delegation) continue;
           mine = true;
-          void this.#ahead();
+          void this.#next.read();
           landed(Number(roll.fields.face), Number(roll.fields.pot), Number(roll.fields.lost));
         }
         return mine;
@@ -185,12 +181,11 @@ export class Game {
   }
 
   /** The face that this page's last roll had on the session, the number behind it, what that `is`, wrong also if it says another
-   * face, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
+   * face and nothing if the page had no key before the roll, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
   async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
     const { seed, key, count } = this.asked;
-    if (!key) throw new Told("Your browser hadn't got the operator's key before this roll, so it can't check it.");
     const { delegation } = this.#which;
     const { client, status } = this.#flyby;
     const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
@@ -211,9 +206,9 @@ export class Game {
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
     const face = Number(landed.fields.face);
     const slot = count === undefined ? undefined : { tag: delegation, count };
-    const is = 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
+    const is = !key ? undefined : 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
     return {
-      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
+      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: key && hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
     };
   }
 

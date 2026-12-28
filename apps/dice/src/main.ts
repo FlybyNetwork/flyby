@@ -561,10 +561,11 @@ $("proof").addEventListener("beforetoggle", async (e) => {
       put(side, 0);
       draw();
     }
+    if (!is) return tell("Your browser hadn't got the operator's key before this roll, so it can't check it.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("sum").innerHTML = `The first eight digits, <b>${value.slice(0, 8)}</b>, are the number ${first.toLocaleString("en")}. Divided by 6, that leaves ${first % 6}. Add one for the roll: <b>${1 + first % 6}</b>.`;
     $("seed").textContent = seed;
-    $("key").textContent = key;
+    $("key").textContent = key!;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}`;
     tell(...sayDraw(is, `This ${side}`, "rolls"));
   } catch (why) {

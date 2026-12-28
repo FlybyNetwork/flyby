@@ -5,7 +5,7 @@ import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
-import { checkDraw, nextRequest, NO_SEED, type Slot } from "../../draws.ts";
+import { Ahead, checkDraw, NO_SEED, type Slot } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { past } from "../../past.ts";
 import { fund } from "../../storage.ts";
@@ -31,12 +31,9 @@ export interface Sent {
   /** What tells its flip from this player's others. */
   seed: string;
   /** The operator's key as it was before. One that is read after the flip proves less, so there is none if that got no answer. */
-  /** As read before. Nothing if that got no answer. */
   key?: string;
-  /** What its request would be known by, as read before. Nothing if that got no answer, or if it was sent to wait. */
+  /** What its request would be known by, as read before. Nothing if that got no answer. */
   slot?: Slot;
-  /** It was sent to wait for a person. */
-  waits?: boolean;
   /** A block from before, and the time by this device's clock. */
   block: number;
   since: number;
@@ -120,9 +117,11 @@ export class Flipper extends Account {
   #random;
   #home: string;
   #key?: Uint8Array;
-  /** What this player's next coin will be known by, and the read of it that counts. */
-  #next?: Slot;
-  #reading?: object;
+  /** Any side and stake do for that, but it takes money, and no coin in the air. */
+  #next = new Ahead((signal) => {
+    void this.readKey();
+    return flip.view({ ...this.#at, args: { heads: true, stake: STAKES[0]!, seed: NO_SEED, waits: false }, caller: this.address, signal });
+  });
   /** The newest block that `look` has seen. */
   #block = 0;
   /** Where stakes were kept for coins that are gone with their session. */
@@ -202,23 +201,13 @@ export class Flipper extends Account {
     return (await count.view({ ...this.#at, args: undefined })).value ?? undefined;
   }
 
-  /** Reads what the proof of the next flip has to know from before it. Any side and stake do for that, but it takes money, and
-   * no coin in the air. */
-  async ahead() {
-    const mine = this.#reading = {};
-    this.#next = undefined;
-    void this.readKey();
-    const next = await nextRequest((signal) => flip.view({ ...this.#at, args: { heads: true, stake: STAKES[0]!, seed: NO_SEED, waits: false }, caller: this.address, signal }));
-    if (this.#reading === mine) [this.#next, this.#reading] = [next, undefined];
-  }
-  /** Whether that is read, or on its way. */
-  get isAhead() { return !!this.#next || !!this.#reading; }
+  /** Reads what the proof of the next flip has to know from before it. */
+  ahead = () => this.#next.read();
+  get isAhead() { return this.#next.isRead; }
 
-  /** What to keep of a stake before it is sent, with what is read by now: the press waits for nothing. */
-  note(heads: boolean, stake: bigint, seed: Uint8Array, waits = false): Sent {
-    const slot = this.#next;
-    this.#next = this.#reading = undefined;
-    return { heads, stake, seed: hex(seed), key: this.#key && hex(this.#key), slot, waits, block: this.#block, since: Date.now() };
+  /** What to keep of a stake before it is sent. */
+  note(heads: boolean, stake: bigint, seed: Uint8Array): Sent {
+    return { heads, stake, seed: hex(seed), key: this.#key && hex(this.#key), slot: this.#next.take(), block: this.#block, since: Date.now() };
   }
 
   /** `waits` leaves the stake for a person if nobody is there with the same on the other side. */
