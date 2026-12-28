@@ -7,7 +7,7 @@ import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, 
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
-  type StellarSigner, toEngine,
+  type StellarSigner, toEngine, unpayable,
 } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
@@ -316,13 +316,15 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
-    /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one.
-     * An account that needs a memo, such as an exchange's, is refused. */
-    async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
+    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
+     * Throws `NotTaken` if the account has no trustline for the token, or does not exist and would get less than 1 XLM.
+     * With `check: false` that is not looked up, and the tokens wait until Stellar can pay them. */
+    async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
-      if (await needsMemo(status.network, to)) {
-        throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
-      }
+      const known = check && status.tokens.find((t) => t.engine === toBase58(token));
+      const [memo, why] = await Promise.all([needsMemo(status.network, to), known ? unpayable(status.network, known, to, amount) : undefined]);
+      if (memo) throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
+      if (why) throw new NotTaken(why);
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));
     },

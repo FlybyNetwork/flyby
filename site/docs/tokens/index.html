@@ -39,7 +39,7 @@ pub fn deposit(
 <pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
 fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
-<li>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and are tried again until it has one.</li>
+<li>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and a new account needs at least 1 XLM. <code>withdraw</code> checks both before it sends. A contract's <code>exit</code> can't, so check the address on your page first, or the payment is tried again until the account can take it.</li>
 <li>If the operator goes silent, deposits are stuck. They need its signature to leave.</li>
 </ul>
 </section>

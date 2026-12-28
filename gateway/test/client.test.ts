@@ -435,6 +435,86 @@ async function waiting(t: TestContext, look: () => Promise<bigint>) {
   return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
 }
 
+/** Cashes 0.6 out while Stellar answers with `says`, and returns what became of it: "sent", or why not. `asked` counts the looks. */
+async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), amount = 6_000_000n, memo = 0, options = {} as { check?: boolean } } = {}) {
+  const token = StrKey.encodeContract(new Uint8Array(32).fill(2));
+  const { url } = await gateway(t, () => {}, { operator: 3, tokens: [{ symbol: "TESTUSD", stellar: token, engine: toBase58(contract) }] });
+  const flyby = await openFlyby(url);
+  const seen = { asked: 0, ended: "" };
+  t.mock.method(stellar.Server.prototype, "getLedgerEntries", async () => ({ entries: Array(memo) }));
+  t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => {
+    seen.asked++;
+    const code = await says();
+    const all = { _parsed: true, id: "1", latestLedger: 1, events: [] };
+    return code ? { ...all, error: `HostError: Error(Contract, #${code})` } : {
+      ...all, minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(0n, { type: "i128" }) },
+    };
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Nothing after this matters here.
+  const wallet = { executeAndWait: () => new Promise(() => { seen.ended = "sent"; }) } as unknown as Wallet;
+  flyby.withdraw(wallet, contract, to, amount, options).catch((e) => { seen.ended = e instanceof NotTaken ? `not taken: ${e.message}` : e.message; });
+  const pass = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done));
+  };
+  await pass(0);
+  return { seen, pass };
+}
+const [NO_ACCOUNT, NO_TRUSTLINE] = [6, 13];
+
+test("a cash-out to an account without a trustline is not sent, and says what to do", async (t) => {
+  const { seen, pass } = await cashOut(t, async () => NO_TRUSTLINE);
+  assert.equal(seen.ended, "", "it looks again first");
+  await pass(5000);
+  assert.match(seen.ended, /^not taken: G\w+ has no trustline for TESTUSD, so nothing was sent. Its owner has to add one/);
+});
+
+test("a cash-out of less than 1 XLM to an account that does not exist is not sent, and one of 1 XLM is", async (t) => {
+  const { seen, pass } = await cashOut(t, async () => NO_ACCOUNT, { amount: 9_999_999n });
+  await pass(5000);
+  assert.match(seen.ended, /^not taken: G\w+ is not on Stellar yet, so nothing was sent. Send at least 1 XLM/);
+  t.mock.restoreAll();
+  t.mock.timers.reset();
+  assert.equal((await cashOut(t, async () => NO_ACCOUNT, { amount: 10_000_000n })).seen.ended, "sent");
+});
+
+test("a trustline that one server of Stellar's shows late does not stop a cash-out", async (t) => {
+  let code = NO_TRUSTLINE;
+  const { seen, pass } = await cashOut(t, async () => code);
+  code = 0;
+  await pass(5000);
+  assert.deepEqual(seen, { asked: 2, ended: "sent" });
+});
+
+test("a cash-out goes on at once if the account can be paid or Stellar's answer is an error, and after ten seconds without one", async (t) => {
+  for (const says of [async () => 0, async () => { throw new Error("offline"); }]) {
+    assert.equal((await cashOut(t, says)).seen.ended, "sent");
+    t.mock.restoreAll();
+    t.mock.timers.reset();
+  }
+  const { seen, pass } = await cashOut(t, () => new Promise(() => {}));
+  await pass(9999);
+  assert.equal(seen.ended, "");
+  await pass(1);
+  assert.equal(seen.ended, "sent");
+});
+
+test("a contract's account is not looked up, nor any with `check: false`, but one that needs a memo is still refused", async (t) => {
+  const cases: [Parameters<typeof cashOut>[2], RegExp][] = [
+    [{ to: StrKey.encodeContract(new Uint8Array(32).fill(4)) }, /^sent$/],
+    [{ options: { check: false } }, /^sent$/],
+    [{ options: { check: false }, memo: 1 }, /needs a memo/],
+  ];
+  for (const [given, ended] of cases) {
+    const { seen } = await cashOut(t, async () => NO_TRUSTLINE, given);
+    assert.match(seen.ended, ended);
+    assert.equal(seen.asked, 0);
+    t.mock.restoreAll();
+    t.mock.timers.reset();
+  }
+});
+
 test("who waits for a payout that a call did not make is told so", async (t) => {
   const { url } = await gateway(t, () => {}, { operator: 3, hub: StrKey.encodeContract(new Uint8Array(32).fill(1)), tokens: [{ stellar: "XLM", engine: toBase58(contract) }] });
   const flyby = await openFlyby(url);

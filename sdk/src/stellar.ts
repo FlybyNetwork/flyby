@@ -115,11 +115,39 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 /** What Stellar's own token contract says most. */
 const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
 
+/** The number of the error that a contract refused the call with, if one did. */
+const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+
+/** Why Stellar could not pay an account this much of a token yet, if so. Nothing if it takes over ten seconds to say:
+ * that must keep nobody from cashing out. */
+export async function unpayable(net: StellarNetwork, { symbol, stellar }: { symbol: string; stellar: string }, to: string, amount: bigint) {
+  // A contract's account needs neither.
+  if (!StrKey.isValidEd25519PublicKey(to)) return;
+  const look = async () => {
+    const { simulation } = await contract.AssembledTransaction.build({
+      ...readOptions(net), contractId: stellar, method: "balance", args: [new Address(to).toScVal()], parseResultXdr: scValToNative,
+    });
+    const code = simulation && "error" in simulation ? errorCode(simulation.error) : 0;
+    if (code === 13) return `${to} has no trustline for ${symbol}, so nothing was sent. Its owner has to add one on Stellar first`;
+    if (code === 6 && amount < 10_000_000n) return `${to} is not on Stellar yet, so nothing was sent. Send at least 1 XLM, which opens the account`;
+  };
+  const twice = async () => {
+    if (!(await look())) return;
+    // This server may not have heard yet of what was done a ledger ago.
+    await new Promise((done) => setTimeout(done, 5000));
+    return look();
+  };
+  return new Promise<string | undefined>((done) => {
+    const timer = setTimeout(done, 10_000, undefined);
+    void twice().catch(() => undefined).then(done).finally(() => clearTimeout(timer));
+  });
+}
+
 /** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */
 export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
   const error = simulation && "error" in simulation ? simulation.error : "";
-  const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+  const code = errorCode(error);
   // The first contract that says so is the one that refused: a token can, too.
   const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
   const by = refused?.contractId && StrKey.encodeContract(Uint8Array.from(String(refused.contractId).match(/../g)!, (byte) => parseInt(byte, 16)));
