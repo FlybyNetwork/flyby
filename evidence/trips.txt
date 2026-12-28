@@ -1,0 +1,40 @@
+28 December 2026, 22:26 UTC. Node on a busy Mac at a home, against our public session. It locks the counter of flyby.network/fly/ and brings
+it home with the calls that page makes. Each was asked for at a random moment, as ledgers close every five seconds. The page's own two
+ranges, 2 to 10 and 8 to 18 seconds, come from here.
+
+$ node evidence/trips.ts 30
+2026-12-28T22:25:57.223Z, https://session.flyby.network, hub CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X, counter CAH32SE7332GYTJ6CLE4VYUEEWFRH64MOJ5IITNXJWXPXQHNSC6FT7K4
+  1. locked in 5.9 s, home in 9.4 s
+  2. locked in 5.9 s, home in 8.0 s
+  3. locked in 5.9 s, home in 11.5 s
+  4. locked in 6.0 s, home in 14.9 s
+  5. locked in 3.4 s, home in 12.0 s
+  6. locked in 5.9 s, home in 11.5 s
+  7. locked in 1.8 s, home in 10.4 s
+  8. locked in 5.9 s, home in 14.9 s
+  9. locked in 5.9 s, home in 11.6 s
+ 10. locked in 5.9 s, home in 17.2 s
+ 11. locked in 6.0 s, home in 9.2 s
+ 12. locked in 6.0 s, home in 8.2 s
+ 13. locked in 9.4 s, home in 7.6 s
+ 14. locked in 5.9 s, home in 16.2 s
+ 15. locked in 2.0 s, home in 7.6 s
+ 16. locked in 6.1 s, home in 13.7 s
+ 17. locked in 3.6 s, home in 7.6 s
+ 18. locked in 3.5 s, home in 9.3 s
+ 19. locked in 6.2 s, home in 9.3 s
+ 20. locked in 9.4 s, home in 11.6 s
+ 21. locked in 1.9 s, home in 9.4 s
+ 22. locked in 5.9 s, home in 9.2 s
+ 23. locked in 5.9 s, home in 9.3 s
+ 24. locked in 3.9 s, home in 9.3 s
+ 25. locked in 3.4 s, home in 9.3 s
+ 26. locked in 9.4 s, home in 10.4 s
+ 27. locked in 5.9 s, home in 9.2 s
+ 28. locked in 6.0 s, home in 12.5 s
+ 29. locked in 6.0 s, home in 8.1 s
+ 30. locked in 2.2 s, home in 10.5 s
+
+30 of 30 rounds counted
+lock: least 1.8 s, median 5.9, nine of ten within 6.2, most 9.4
+home: least 7.6 s, median 9.4, nine of ten within 14.9, most 17.2

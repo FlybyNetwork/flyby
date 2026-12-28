@@ -219,6 +219,8 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   [shows it afterwards](https://flyby.network/docs/council/#witness).
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
+- **The engine** is a technology preview, and Thruput has only a development network so far. A session is one node of it, `thruput node`, which its
+  own help calls "a local development node".
 - **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).
 - **Passkey accounts:** the library behind them hasn't been audited.
 
