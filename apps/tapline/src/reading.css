@@ -94,3 +94,7 @@ details { border-block: 1px solid var(--line); }
 summary { padding: 0.8rem 0; color: var(--ink); cursor: pointer; }
 details > :last-child { margin-bottom: 1.2rem; }
 details .table { margin-top: 1.2rem; }
+
+#c-commits {
+  margin-top: 16px;
+}
