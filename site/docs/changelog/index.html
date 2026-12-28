@@ -32,6 +32,7 @@
 <li>In <a data-app="roulette">Roulette</a> you can take a chip back with Undo while bets are open. The contract's call is <code>take_back</code>, and it sends a <code>BackEvent</code>.</li>
 <li>Roulette's number no longer depends on the bets. Its record on Stellar now ends with the SHA-256 of the last ball's request and random value. <code>laid</code> also says how many players have a bet, and can be read until the next ball lands.</li>
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>
+<li><code>flyby.watch</code> takes <code>connected</code>, which runs when its stream starts and again after a break.</li>
 </ul>
 </section>
 <section id="27-december-2026">

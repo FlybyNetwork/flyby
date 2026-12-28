@@ -22,7 +22,7 @@
               <tr><td><code>record(app, key)</code></td><td>What the hub holds of a locked record: its <code>delegation</code>, <code>commits</code> and last <code>state</code>. Nothing once it's released</td></tr>
               <tr><td><code>arrived(delegation, left?)</code></td><td>Waits until a locked record is on the session. False if <code>left</code> says first that it was released</td></tr>
               <tr><td><code>hasRoom()</code></td><td>Throws while the session is nearly full. Ask before a lock, which would come straight back</td></tr>
-              <tr><td><code>watch({ contracts, read, show, take? })</code></td><td>Shows what <code>read</code> gives, now and after each event. Returns <code>again</code> and <code>stop</code></td></tr>
+              <tr><td><code>watch({ contracts, read, show, take?, connected? })</code></td><td>Shows what <code>read</code> gives, now and after each event. <code>connected</code> runs when the stream starts, and again after a break. Returns <code>again</code> and <code>stop</code></td></tr>
               <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it</td></tr>
             </tbody>
           </table>
