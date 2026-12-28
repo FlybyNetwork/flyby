@@ -21,7 +21,7 @@ const element = (id: string) => elements.get(id) ?? elements.set(id, anything())
 Object.assign(globalThis, {
   document: anything({ getElementById: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() } }), sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {},
   window: globalThis, location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
-  matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: (work: () => void) => ticks.push(work),
+  matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, devicePixelRatio: 1, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: (work: () => void) => ticks.push(work),
   addEventListener: (...given: Parameters<EventTarget["addEventListener"]>) => window.addEventListener(...given),
   fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)) }) }),
 });
@@ -71,13 +71,13 @@ async function open(name: string, visit: number) {
   [elements, ticks] = [new Map(), []];
   await import(`./${name}/src/main.ts?visit=${visit}`);
   await wait(50);
-  window.dispatchEvent(new Event("pointermove"));
+  window.dispatchEvent(Object.assign(new Event("pointermove"), { pointerId: 1 }));
   await wait(150);
 }
 
 /** What the browser kept of each app. */
 const kept = new Map<string, object>();
-for (const name of ["auction", "budget", "coinflip", "exchange", "predict", "stream"]) {
+for (const name of ["auction", "budget", "coinflip", "engulf", "exchange", "predict", "stream"]) {
   test(`${name}: whoever had their first money gets no more by opening the page again`, async () => {
     localStorage.setItem("flyby-signed-in", JSON.stringify({ address: Keypair.random().publicKey(), how: "wallet", id: "xbull" }));
     begin();

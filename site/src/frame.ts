@@ -46,7 +46,7 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Apps">
       <h2><a href="/apps/">Apps</a></h2>
       <a data-app="tapline">Tapline</a>
-      <a data-app="overgrow">Overgrow</a>
+      <a data-app="engulf">Engulf</a>
       <a data-app="exchange">Exchange</a>
       <a data-app="holdfast">Holdfast</a>
       <a data-app="roulette">Roulette</a>

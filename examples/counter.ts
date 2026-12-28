@@ -141,11 +141,14 @@ await step("  Cash 20 XLM out to a friend", async () => {
 });
 
 console.log(`\nHub ${hubId}\nApp ${appId}\nPlayer ${toBase58(me)}\n`);
-const { events } = await rpc.getEvents({
-  startLedger,
-  filters: [{ type: "contract", contractIds: [hubId] }],
-  limit: 100,
-});
+const events: Awaited<ReturnType<typeof rpc.getEvents>>["events"] = [];
+const [filters, limit] = [[{ type: "contract" as const, contractIds: [hubId] }], 100];
+for (let cursor: string | undefined, isLast = false; !isLast; ) {
+  const page = await rpc.getEvents(cursor ? { filters, limit, cursor } : { filters, limit, startLedger });
+  events.push(...page.events);
+  cursor = page.cursor;
+  isLast = page.events.length < limit;
+}
 const link = (tx: string) => (testnet ? `https://testnet.steexp.com/tx/${tx}` : tx);
 // A public session's hub serves other apps at the same time.
 const isOurs = (e: (typeof events)[number]) =>

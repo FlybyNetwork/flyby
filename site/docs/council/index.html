@@ -2,10 +2,9 @@
 <meta name="description" content="Let others run every block again, and have Stellar take nothing from an operator that they do not sign as well." />
 <article>
   <h1>A council</h1>
-  <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if they got the same result. Stellar then takes nothing the operator signs alone.</p>
+  <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
-    <p>Each member checks:</p>
     <ul>
       <li>The players' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
@@ -35,7 +34,7 @@
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
       </tbody>
     </table>
-    <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. With two or more members, an operator needs at least two dishonest ones to get two different histories signed. A council of one needs only that one.</p>
+    <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members, or the only one there is.</p>
     <ul>
       <li>A member watches one session for good. For a new one, empty its folder. <code>key.json</code> may stay.</li>
       <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed and could sign another history.</li>
@@ -46,7 +45,7 @@
     <h2>Downtime</h2>
     <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again, and the hub can't replace it. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>
     <ul>
-      <li>If too few are left for good, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>
       <li>While too few are up, play goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>

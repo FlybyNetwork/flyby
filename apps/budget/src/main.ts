@@ -11,7 +11,7 @@ import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Owner, START } from "./owner.ts";
+import { isWaiting, Owner, START } from "./owner.ts";
 import { newest, type Payment, PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
@@ -92,7 +92,9 @@ const { on, say, draw } = buttons(() => [
   $("left").textContent = xlm(now?.left ?? 0n);
   $("spent").textContent = xlm(now?.spent ?? 0n);
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  $("state").textContent = !now?.over ? (open && now!.left + now!.spent === 0n ? "Signed. Its time starts once you add the money." : "") : `The last one is over and spent ${xlm(now.spent)} XLM. ${
+  const isEmpty = open && isWaiting(now!);
+  $("until").textContent = isEmpty ? "Closes in" : "Ends in";
+  $("state").textContent = !now?.over ? (isEmpty ? "Signed. Its time starts once you add the money. If none comes, it closes." : "") : `The last one is over and spent ${xlm(now.spent)} XLM. ${
     put > now.spent ? `The other ${xlm(put - now.spent)} XLM goes to your Stellar account.` : ""}`;
   // What was said of it while it ran is no longer so.
   if (now?.over && RUNNING.includes($("notice").textContent)) $("notice").textContent = "";
@@ -265,6 +267,8 @@ on("open", "", async () => {
   say(`Signing the limits on Stellar: ${confirm(who)}`);
   const id = await me.open(who, perMinute, time);
   say("Putting the money in");
+  // Shown already if the money fails to go in: it waits for that, and a second one is not needed.
+  await again();
   await me.fund(id, amount);
   await again();
   start(id);
