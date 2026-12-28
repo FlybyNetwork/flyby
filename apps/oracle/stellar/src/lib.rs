@@ -5,16 +5,22 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, vec, Address, Bytes, BytesN, Env, Symbol,
-    Vec,
+    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN,
+    ContractExecutable, Env, Symbol, Vec,
 };
 
 #[cfg(test)]
 mod test;
 
-/// An asset's bytes in the record: its price, then the Unix second it is from.
-const PRICE: u32 = 16;
-/// The session saves at least this often, in seconds, while prices arrive.
+/// The bytes of a number in the record.
+const NUMBER: u32 = 8;
+/// The earlier minutes kept for each asset.
+const PAST: u32 = 9;
+/// An asset's numbers in the record: price, its Unix second, the low and high since an earlier
+/// second, that second, and the last price of each earlier minute with its second, newest first.
+/// A build with another count cannot use what this one stored: it needs a new contract, not `upgrade`.
+const NUMBERS: u32 = 5 + 2 * PAST;
+/// In seconds. The session saves more often than this while prices arrive.
 const RESOLUTION: u32 = 60;
 
 #[contracterror]
@@ -39,6 +45,19 @@ pub struct PriceData {
     pub timestamp: u64,
 }
 
+/// What the session saved last.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Save {
+    pub price: i128,
+    /// The exact Unix second of the price. It can be a few seconds ahead of the ledger's time.
+    pub second: u64,
+    /// The lowest and highest price posted from the second `since` up to this one.
+    pub low: i128,
+    pub high: i128,
+    pub since: u64,
+}
+
 #[contracttype]
 enum Key {
     Hub,
@@ -55,8 +74,8 @@ impl Oracle {
     /// `assets` in the order the session's contract has their feeds.
     pub fn __constructor(env: Env, hub: Address, owner: Address, assets: Vec<Symbol>) {
         let mut prices = Bytes::new(&env);
-        for _ in 0..assets.len() {
-            prices.extend_from_array(&[0; PRICE as usize]);
+        for _ in 0..assets.len() * NUMBERS {
+            prices.extend_from_array(&[0; NUMBER as usize]);
         }
         let storage = env.storage().instance();
         storage.set(&Key::Hub, &hub);
@@ -92,7 +111,17 @@ impl Oracle {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &record(&env));
-        env.storage().instance().set(&Key::Prices, &state);
+        // No session takes a record of another size, so one would end this contract.
+        if state.len() == stored(&env).len() {
+            env.storage().instance().set(&Key::Prices, &state);
+        }
+    }
+
+    /// Replaces this contract's code. The address and the prices stay.
+    pub fn upgrade(env: Env, wasm_hash: BytesN<32>) {
+        only_owner(&env);
+        let code = ContractExecutable::Wasm(wasm_hash);
+        env.deployer().update_current_contract(code);
     }
 
     pub fn base(env: Env) -> Asset {
@@ -115,34 +144,55 @@ impl Oracle {
         RESOLUTION
     }
 
+    /// The timestamp is the start of the price's minute.
     pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
-        let Asset::Other(name) = asset else {
-            return None;
-        };
-        let at = names(&env).first_index_of(&name)? * PRICE;
-        let on_session = hub(&env).record(&env.current_contract_address(), &record(&env));
-        let state = on_session.map_or_else(|| stored(&env), |r| r.state);
-        let price = number(&state, at)?;
-        let timestamp = number(&state, at + PRICE / 2)?;
-        (price > 0).then_some(PriceData {
-            price: price.into(),
-            timestamp,
-        })
+        Self::prices(env, asset, 1)?.first()
     }
 
-    /// Only the last price is kept, so there is none for a time before it, long after it, or yet to come.
+    /// The last price of the minute that `timestamp` is in. None if it is not kept, or yet to come.
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
-        let come = timestamp <= env.ledger().timestamp();
-        Self::lastprice(env, asset).filter(|last| {
-            let end = last.timestamp.saturating_add(RESOLUTION as u64);
-            come && (last.timestamp..end).contains(&timestamp)
-        })
+        if timestamp > env.ledger().timestamp() {
+            return None;
+        }
+        let kept = Self::prices(env, asset, 1 + PAST)?;
+        kept.iter().find(|p| p.timestamp == minute(timestamp))
     }
 
-    /// Only the last price is kept, however many `records` are asked for.
+    /// The last price of each of the latest minutes, newest first, ten at most. A minute that had
+    /// no price is left out.
     pub fn prices(env: Env, asset: Asset, records: u32) -> Option<Vec<PriceData>> {
-        let last = Self::lastprice(env.clone(), asset)?;
-        (records > 0).then(|| vec![&env, last])
+        let (state, start) = find(&env, asset)?;
+        let mut found = Vec::new(&env);
+        for i in 0..=PAST {
+            if found.len() >= records {
+                break;
+            }
+            let at = if i == 0 { start } else { start + 3 + 2 * i };
+            let price = number(&state, at)?;
+            let timestamp = minute(number(&state, at + 1)?);
+            // The session's clock can be ahead by seconds. A minute counts once the ledger is in it.
+            if price > 0 && timestamp <= env.ledger().timestamp() {
+                found.push_back(PriceData {
+                    price: price.into(),
+                    timestamp,
+                });
+            }
+        }
+        (!found.is_empty()).then_some(found)
+    }
+
+    /// The last price with its exact second, and how low and high it went since the save before.
+    pub fn last_save(env: Env, asset: Asset) -> Option<Save> {
+        let (state, start) = find(&env, asset)?;
+        let get = |i| number(&state, start + i);
+        let price = get(0)?;
+        (price > 0).then_some(Save {
+            price: price.into(),
+            second: get(1)?,
+            low: get(2)?.into(),
+            high: get(3)?.into(),
+            since: get(4)?,
+        })
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -180,11 +230,26 @@ fn stored(env: &Env) -> Bytes {
     env.storage().instance().get(&Key::Prices).unwrap()
 }
 
-fn number(state: &Bytes, at: u32) -> Option<u64> {
-    if state.len() < at + 8 {
+/// The newest record, and which of its numbers is the asset's first.
+fn find(env: &Env, asset: Asset) -> Option<(Bytes, u32)> {
+    let Asset::Other(name) = asset else {
+        return None;
+    };
+    let start = names(env).first_index_of(&name)? * NUMBERS;
+    let on_session = hub(env).record(&env.current_contract_address(), &record(env));
+    Some((on_session.map_or_else(|| stored(env), |r| r.state), start))
+}
+
+fn minute(second: u64) -> u64 {
+    second - second % u64::from(RESOLUTION)
+}
+
+fn number(state: &Bytes, index: u32) -> Option<u64> {
+    let at = index * NUMBER;
+    if state.len() < at + NUMBER {
         return None;
     }
-    let mut bytes = [0; 8];
-    state.slice(at..at + 8).copy_into_slice(&mut bytes);
+    let mut bytes = [0; NUMBER as usize];
+    state.slice(at..at + NUMBER).copy_into_slice(&mut bytes);
     Some(u64::from_be_bytes(bytes))
 }

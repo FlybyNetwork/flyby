@@ -5,6 +5,7 @@ use thruput_sdk::*;
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const BTC: u64 = 50_000_0000_0000;
 const XLM: u64 = 1100_0000;
+const BYTES: usize = 2 * NUMBERS * 8;
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -49,7 +50,7 @@ impl Session {
         })
         .assert_success();
         s.pass(10);
-        s.receive(1, HOME, 32).assert_success();
+        s.receive(1, HOME, BYTES).assert_success();
         s.pass(LOOK_MS as u64);
         s
     }
@@ -72,9 +73,13 @@ impl Session {
     }
 
     fn receive(&self, arrival: u64, app: StellarAddress, bytes: usize) -> TransactResult {
+        self.arrive(arrival, app, vec![0; bytes])
+    }
+
+    fn arrive(&self, arrival: u64, app: StellarAddress, state: Vec<u8>) -> TransactResult {
         self.run("operator", move || {
             let key = b"prices".as_slice().try_into().unwrap();
-            let state = vec![0; bytes].as_slice().try_into().unwrap();
+            let state = state.as_slice().try_into().unwrap();
             let none = [].as_slice().try_into().unwrap();
             port().receive(arrival, &who("oracle"), &app, key, state, none)
         })
@@ -92,24 +97,46 @@ impl Session {
         at
     }
 
-    /// Lets the timer run once. Returns what it saved, if it did.
-    fn tick(&self) -> Option<Vec<u64>> {
-        let ran = self.run("anyone", || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("oracle"), 1)
+    /// Lets the timer of the record run once. Returns what it saved, if it did.
+    fn tick_of(&self, record: u64) -> Option<Vec<u64>> {
+        let ran = self.run("anyone", move || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("oracle"), record)
         });
         ran.assert_success();
         self.pass(LOOK_MS as u64);
         saved(&ran)
     }
+
+    fn tick(&self) -> Option<Vec<u64>> {
+        self.tick_of(1)
+    }
 }
 
-/// Price and time of each asset in what was committed.
+/// The numbers in what was committed: `NUMBERS` for each asset.
 fn saved(result: &TransactResult) -> Option<Vec<u64>> {
     let events = result.filter_events::<CommitEvent>(&who("port"));
     assert!(events.len() <= 1);
     let commit = events.first()?.payload();
-    let numbers = commit.state.as_slice().as_chunks().0;
-    Some(numbers.iter().map(|n| u64::from_be_bytes(*n)).collect())
+    let numbers: Vec<u64> = (commit.state.as_slice().as_chunks().0.iter())
+        .map(|n| u64::from_be_bytes(*n))
+        .collect();
+    assert_eq!(numbers.len(), 2 * NUMBERS);
+    Some(numbers)
+}
+
+/// Price and time of each asset.
+fn last(saved: Option<Vec<u64>>) -> Option<Vec<u64>> {
+    saved.map(|n| {
+        n.chunks(NUMBERS)
+            .flat_map(|asset| [asset[0], asset[1]])
+            .collect()
+    })
+}
+
+/// The earlier minutes of bitcoin: price and time of each.
+fn past(saved: &[u64]) -> Vec<(u64, u64)> {
+    let pairs = saved[5..NUMBERS].chunks(2).map(|p| (p[0], p[1]));
+    pairs.filter(|p| p.0 > 0).collect()
 }
 
 #[test]
@@ -118,13 +145,13 @@ fn saves_the_first_prices_and_then_only_moves() {
     assert_eq!(s.tick(), None);
 
     let at = s.post(BTC, XLM);
-    assert_eq!(s.tick(), Some(vec![BTC, at, XLM, at]));
+    assert_eq!(last(s.tick()), Some(vec![BTC, at, XLM, at]));
     assert_eq!(s.tick(), None);
 
     s.post(BTC + BTC / 1000 - 1, XLM);
     assert_eq!(s.tick(), None);
     let at = s.post(BTC, XLM - XLM / 1000);
-    assert_eq!(s.tick(), Some(vec![BTC, at, XLM - XLM / 1000, at]));
+    assert_eq!(last(s.tick()), Some(vec![BTC, at, XLM - XLM / 1000, at]));
 }
 
 #[test]
@@ -150,11 +177,13 @@ fn a_feed_that_stopped_keeps_the_time_of_its_last_price() {
     s.pass(EVERY_S * 1000);
     assert_eq!(s.tick(), None);
 
-    s.run("operator", || FlybyFeedClient::new(&who("btc")).push(BTC, 0, u64::MAX))
-        .assert_success();
+    s.run("operator", || {
+        FlybyFeedClient::new(&who("btc")).push(BTC, 0, u64::MAX)
+    })
+    .assert_success();
     let at = s.second();
     s.pass(10);
-    assert_eq!(s.tick(), Some(vec![BTC, at, XLM, old]));
+    assert_eq!(last(s.tick()), Some(vec![BTC, at, XLM, old]));
 }
 
 #[test]
@@ -167,7 +196,7 @@ fn goes_home_with_what_it_last_saved_and_stops() {
     assert!(!s.run("anyone", release).is_success());
     let released = s.run("operator", release);
     released.assert_success();
-    assert_eq!(saved(&released), Some(vec![BTC, at, XLM, at]));
+    assert_eq!(last(saved(&released)), Some(vec![BTC, at, XLM, at]));
     s.pass(LOOK_MS as u64);
 
     assert_eq!(s.tick(), None);
@@ -183,13 +212,16 @@ fn takes_records_only_from_its_own_contract_and_of_the_right_size() {
     let stranger = StellarAddress::Contract([9; 32]);
     let forged = || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
         FlybyAppClient::new(&who("oracle")).flyby_receive(2, &HOME, key, state, data)
     };
     let forged = s.run("anyone", forged).assert_abort_as::<OracleError>();
     assert_eq!(forged, OracleError::NotAllowed);
-    assert!(!s.receive(2, stranger, 32).is_success());
-    assert!(!s.receive(2, HOME, 16).is_success());
+    assert!(!s.receive(2, stranger, BYTES).is_success());
+    assert!(!s.receive(2, HOME, BYTES / 2).is_success());
     let tick = || FlybyTickClient::new(&who("oracle")).flyby_tick(1);
     assert!(!s.run("anyone", tick).is_success());
 }
@@ -213,4 +245,80 @@ fn anyone_can_wake_an_oracle_whose_timer_died() {
     s.pass(1);
     assert_eq!(due(&s), second);
     assert!(!s.run("anyone", wake(2)).is_success());
+}
+
+#[test]
+fn saves_the_low_and_high_since_the_last_save() {
+    let s = Session::new();
+    let first = s.post(BTC, XLM);
+    let one = s.tick().unwrap();
+    assert_eq!(one[..5], [BTC, first, BTC, BTC, first - 59]);
+
+    s.post(BTC + 40, XLM);
+    s.post(BTC - 30, XLM);
+    let at = s.post(BTC + BTC / 1000, XLM);
+    let two = s.tick().unwrap();
+    assert_eq!(
+        two[..5],
+        [BTC + BTC / 1000, at, BTC - 30, BTC + BTC / 1000, first]
+    );
+
+    // They go back a minute at most.
+    s.pass(600_000);
+    let at = s.post(BTC, XLM);
+    let three = s.tick().unwrap();
+    assert_eq!(three[..5], [BTC, at, BTC, BTC, at - 59]);
+}
+
+#[test]
+fn keeps_the_last_price_of_each_of_nine_earlier_minutes() {
+    let s = Session::new();
+    let mut minutes: Vec<(u64, u64)> = Vec::new();
+    let mut n = 0;
+    while minutes.len() < 13 {
+        n += 1;
+        let price = BTC + n;
+        let at = s.post(price, XLM);
+        let Some(now) = s.tick() else { continue };
+        assert_eq!(now[..2], [price, at]);
+        if minutes.last().is_some_and(|last| last.1 / 60 == at / 60) {
+            minutes.pop();
+        }
+        let before: Vec<_> = minutes.iter().rev().take(PAST).copied().collect();
+        assert_eq!(past(&now), before);
+        minutes.push((price, at));
+    }
+    // No minute was missed.
+    assert!(minutes.windows(2).all(|m| m[1].1 / 60 == m[0].1 / 60 + 1));
+}
+
+#[test]
+fn a_silent_minute_leaves_a_gap() {
+    let s = Session::new();
+    let first = s.post(BTC, XLM);
+    s.tick().unwrap();
+    s.pass(180_000);
+    assert_eq!(s.tick(), None);
+    s.post(BTC + 1, XLM);
+    let now = s.tick().unwrap();
+    assert_eq!(past(&now), [(BTC, first)]);
+}
+
+#[test]
+fn the_next_session_goes_on_with_the_history() {
+    let s = Session::new();
+    s.post(BTC, XLM);
+    let mut state = s.tick().unwrap();
+    // This one came from a clock that was a day ahead.
+    let ahead = s.second() + 86_400;
+    (state[5], state[6]) = (state[0], state[1]);
+    (state[0], state[1]) = (1, ahead);
+    let earlier = (state[5], state[6]);
+    let bytes = state.iter().flat_map(|n| n.to_be_bytes()).collect();
+    s.arrive(2, HOME, bytes).assert_success();
+    s.pass(60_000);
+    let at = s.post(BTC, XLM);
+    let now = s.tick_of(2).unwrap();
+    assert_eq!(now[..5], [BTC, at, BTC, BTC, at]);
+    assert_eq!(past(&now), [earlier]);
 }

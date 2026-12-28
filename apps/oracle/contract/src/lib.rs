@@ -19,6 +19,13 @@ pub const MOVE: u64 = 1_000;
 /// Saves at least this often while prices arrive: soon enough to be on Stellar
 /// within the 60 seconds that it promises there.
 pub const EVERY_S: u64 = 45;
+/// The minutes kept for each asset, besides the one its last price is from.
+pub const PAST: usize = 9;
+/// The low and high go back this many seconds at most: longer than between two saves, and cheap to read.
+const REACH_S: u64 = 60;
+/// An asset in the record, all as big-endian u64: price, its Unix second, the low and high since
+/// an earlier second, that second, and the last price of each earlier minute, newest first.
+pub const NUMBERS: usize = 5 + 2 * PAST;
 const SECOND: u64 = 1_000_000_000;
 
 #[contract_exception]
@@ -44,10 +51,19 @@ pub struct Config {
 }
 
 /// A price as saved: eight decimals, and the Unix second it is from.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Price {
     price: u64,
     at: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Asset {
+    last: Price,
+    low: u64,
+    high: u64,
+    since: u64,
+    past: [Price; PAST],
 }
 
 #[thruput_sdk::storage]
@@ -58,27 +74,83 @@ pub struct Oracle {
     saved: Map<u64, Value<State>>,
 }
 
-fn decode(state: &State) -> Vec<Price> {
-    let half = |bytes: &[u8]| u64::from_be_bytes(bytes.try_into().unwrap());
-    let price = |bytes: &[u8; 16]| Price {
-        price: half(&bytes[..8]),
-        at: half(&bytes[8..]),
+fn decode(state: &State) -> Vec<Asset> {
+    let numbers = state.as_slice().as_chunks::<8>().0;
+    let number = |i: usize| u64::from_be_bytes(numbers[i]);
+    let price = |i: usize| Price {
+        price: number(i),
+        at: number(i + 1),
     };
-    state.as_slice().as_chunks().0.iter().map(price).collect()
+    let starts = (0..numbers.len()).step_by(NUMBERS);
+    let asset = |i: usize| Asset {
+        last: price(i),
+        low: number(i + 2),
+        high: number(i + 3),
+        since: number(i + 4),
+        past: core::array::from_fn(|n| price(i + 5 + 2 * n)),
+    };
+    starts.map(asset).collect()
 }
 
-fn encode(prices: &[Price]) -> State {
-    let mut bytes = Vec::with_capacity(prices.len() * 16);
-    for Price { price, at } in prices {
-        bytes.extend_from_slice(&price.to_be_bytes());
-        bytes.extend_from_slice(&at.to_be_bytes());
+fn encode(assets: &[Asset]) -> State {
+    let mut bytes = Vec::with_capacity(assets.len() * NUMBERS * 8);
+    for asset in assets {
+        let Asset {
+            last,
+            low,
+            high,
+            since,
+            past,
+        } = asset;
+        let head = [last.price, last.at, *low, *high, *since];
+        for number in head
+            .into_iter()
+            .chain(past.iter().flat_map(|p| [p.price, p.at]))
+        {
+            bytes.extend_from_slice(&number.to_be_bytes());
+        }
     }
     let state = bytes.as_slice().try_into().ok();
     state.or_throw(OracleError::BadState)
 }
 
-fn due(old: &Price, new: &Price) -> bool {
-    new.at >= old.at + EVERY_S || new.price.abs_diff(old.price) >= old.price.div_ceil(MOVE).max(1)
+impl Asset {
+    /// With what its feed has now. A feed that stopped keeps its last price and the time of it.
+    fn now(&self, feed: &Address<FlybyFeedClient>) -> Asset {
+        let feed = feed.client();
+        let Some(quote) = feed.quote() else {
+            return *self;
+        };
+        let (price, at) = (quote.price, *quote.at / SECOND);
+        if price == self.last.price && at == self.last.at {
+            return *self;
+        }
+        // From the second of the last save, as more prices may have come in the rest of it.
+        let since = self.last.at.clamp(at.saturating_sub(REACH_S - 1), at);
+        let range = feed.range(since, (at - since + 1) as u32);
+        let (low, high) = range.map_or((price, price), |r| (r.low, r.high));
+        // Only minutes before this one: a time that lies ahead came from a clock that was wrong.
+        let earlier = |p: &&Price| p.price > 0 && p.at / 60 < at / 60;
+        let mut past = [Price::default(); PAST];
+        let known = core::iter::once(&self.last).chain(&self.past);
+        for (slot, price) in past.iter_mut().zip(known.filter(earlier)) {
+            *slot = *price;
+        }
+        let last = Price { price, at };
+        Asset {
+            last,
+            low,
+            high,
+            since,
+            past,
+        }
+    }
+
+    fn due(&self, new: &Asset) -> bool {
+        let (old, new) = (self.last, new.last);
+        new.at.abs_diff(old.at) >= EVERY_S
+            || new.price.abs_diff(old.price) >= old.price.div_ceil(MOVE).max(1)
+    }
 }
 
 #[contract(throws = OracleError)]
@@ -119,7 +191,7 @@ impl FlybyApp for Oracle {
         ensure(config.port == get_caller(), OracleError::NotAllowed);
         ensure(*app == config.home, OracleError::Stranger);
         ensure(
-            state.as_slice().len() == config.feeds.len() * 16,
+            state.as_slice().len() == config.feeds.len() * NUMBERS * 8,
             OracleError::BadState,
         );
         self.saved.at_mut(&delegation).set_exclusive(&state);
@@ -150,16 +222,9 @@ impl FlybyTick for Oracle {
             return false;
         };
         let old = decode(&saved);
-        // A feed that stopped keeps its last price and the time of it.
-        let look = |(feed, old): (&Address<FlybyFeedClient>, &Price)| match feed.client().quote() {
-            Some(quote) => Price {
-                price: quote.price,
-                at: *quote.at / SECOND,
-            },
-            None => *old,
-        };
-        let new: Vec<Price> = config.feeds.iter().zip(&old).map(look).collect();
-        if old.iter().zip(&new).any(|(old, new)| due(old, new)) {
+        let look = |(feed, old): (&Address<FlybyFeedClient>, &Asset)| old.now(feed);
+        let new: Vec<Asset> = config.feeds.iter().zip(&old).map(look).collect();
+        if old.iter().zip(&new).any(|(old, new)| old.due(new)) {
             let state = encode(&new);
             self.saved.at_mut(&delegation).set_exclusive(&state);
             config.port.client().commit(delegation, state);

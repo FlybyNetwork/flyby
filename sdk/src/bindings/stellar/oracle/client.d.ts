@@ -1,4 +1,4 @@
-import { Asset, PriceData } from './types.js';
+import { Asset, PriceData, Save } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
@@ -15,7 +15,7 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * Only the last price is kept, so there is none for a time before it, long after it, or yet to come.
+     * The last price of the minute that `timestamp` is in. None if it is not kept, or yet to come.
      */
     price(args: {
         asset: Asset;
@@ -23,17 +23,33 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<PriceData | null>>;
     assets(options?: MethodOptions): Promise<AssembledTransaction<Array<Asset>>>;
     /**
-     * Only the last price is kept, however many `records` are asked for.
+     * The last price of each of the latest minutes, newest first, ten at most. A minute that had
+     * no price is left out.
      */
     prices(args: {
         asset: Asset;
         records: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Array<PriceData> | null>>;
+    /**
+     * Replaces this contract's code. The address and the prices stay.
+     */
+    upgrade(args: {
+        wasm_hash: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
     decimals(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
      * Takes the prices back from a session that did not answer `close`.
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
+    /**
+     * The last price with its exact second, and how low and high it went since the save before.
+     */
+    last_save(args: {
+        asset: Asset;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Save | null>>;
+    /**
+     * The timestamp is the start of the price's minute.
+     */
     lastprice(args: {
         asset: Asset;
     }, options?: MethodOptions): Promise<AssembledTransaction<PriceData | null>>;
@@ -69,8 +85,10 @@ export declare class Client extends ContractClient {
         price: (json: string) => AssembledTransaction<PriceData | null>;
         assets: (json: string) => AssembledTransaction<Asset[]>;
         prices: (json: string) => AssembledTransaction<PriceData[] | null>;
+        upgrade: (json: string) => AssembledTransaction<void>;
         decimals: (json: string) => AssembledTransaction<number>;
         rollback: (json: string) => AssembledTransaction<void>;
+        last_save: (json: string) => AssembledTransaction<Save | null>;
         lastprice: (json: string) => AssembledTransaction<PriceData | null>;
         resolution: (json: string) => AssembledTransaction<number>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -83,8 +101,10 @@ export declare class Client extends ContractClient {
         price: (json: string) => AssembledTransaction<PriceData | null>;
         assets: (json: string) => AssembledTransaction<Asset[]>;
         prices: (json: string) => AssembledTransaction<PriceData[] | null>;
+        upgrade: (json: string) => AssembledTransaction<void>;
         decimals: (json: string) => AssembledTransaction<number>;
         rollback: (json: string) => AssembledTransaction<void>;
+        last_save: (json: string) => AssembledTransaction<Save | null>;
         lastprice: (json: string) => AssembledTransaction<PriceData | null>;
         resolution: (json: string) => AssembledTransaction<number>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;

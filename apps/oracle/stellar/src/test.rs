@@ -6,6 +6,7 @@ use flyby_hub::{Bundle, Commit, FlybyHub, FlybyHubClient, Signature};
 use soroban_sdk::{
     symbol_short,
     testutils::{storage::Instance as _, Address as _, Ledger as _},
+    vec,
     xdr::ToXdr,
 };
 
@@ -78,12 +79,25 @@ impl World {
             .is_ok()
     }
 
-    fn saved(&self, numbers: [u64; 4]) -> Bytes {
+    /// A record with the price and second of each asset, and no more.
+    fn saved(&self, [btc, at, xlm, xlm_at]: [u64; 4]) -> Bytes {
+        self.record(&[btc, at, btc, btc, at], &[xlm, xlm_at, xlm, xlm, xlm_at])
+    }
+
+    /// A record with these first numbers of each asset, and zeros after them.
+    fn record(&self, btc: &[u64], xlm: &[u64]) -> Bytes {
         let mut state = Bytes::new(&self.chain);
-        for number in numbers {
-            state.extend_from_array(&number.to_be_bytes());
+        for asset in [btc, xlm] {
+            let numbers = asset.iter().chain(std::iter::repeat(&0));
+            for number in numbers.take(NUMBERS as usize) {
+                state.extend_from_array(&number.to_be_bytes());
+            }
         }
         state
+    }
+
+    fn at(&self, second: u64) {
+        self.chain.ledger().set_timestamp(second);
     }
 
     fn last(&self, name: &str) -> Option<(i128, u64)> {
@@ -99,46 +113,119 @@ fn prices_follow_the_session_and_come_home() {
     assert_eq!(w.last("BTC"), None);
     let session = w.open();
     assert_eq!(w.last("BTC"), None);
+    w.at(200);
 
     assert!(w.commit(session, 1, &w.saved([500, 60, 0, 0]), false));
     assert_eq!(w.last("BTC"), Some((500, 60)));
     assert_eq!(w.last("XLM"), None);
 
     w.oracle.close();
-    assert!(w.commit(session, 2, &w.saved([501, 61, 7, 62]), true));
-    assert_eq!(w.last("BTC"), Some((501, 61)));
-    assert_eq!(w.last("XLM"), Some((7, 62)));
+    assert!(w.commit(session, 2, &w.saved([501, 125, 7, 62]), true));
+    assert_eq!(w.last("BTC"), Some((501, 120)));
+    assert_eq!(w.last("XLM"), Some((7, 60)));
     assert_ne!(w.open(), session);
-    assert_eq!(w.last("XLM"), Some((7, 62)));
+    assert_eq!(w.last("XLM"), Some((7, 60)));
 }
 
 #[test]
 fn answers_as_other_oracles_do() {
     let w = world();
     let session = w.open();
-    assert!(w.commit(session, 1, &w.saved([500, 60, 7, 62]), false));
     let btc = Asset::Other(symbol_short!("BTC"));
-    let last = PriceData {
-        price: 500,
-        timestamp: 60,
-    };
     assert_eq!(w.oracle.base(), Asset::Other(symbol_short!("USD")));
-    assert_eq!(w.oracle.assets().first(), Some(btc.clone()));
-    assert_eq!(w.oracle.assets().len(), 2);
-    assert_eq!(w.oracle.price(&btc, &59), None);
-    w.chain.ledger().set_timestamp(100);
-    assert_eq!(w.oracle.price(&btc, &60), Some(last.clone()));
-    assert_eq!(w.oracle.price(&btc, &100), Some(last.clone()));
-    // Yet to come, and then too long after the price.
-    assert_eq!(w.oracle.price(&btc, &101), None);
-    w.chain.ledger().set_timestamp(1000);
-    assert_eq!(w.oracle.price(&btc, &119), Some(last.clone()));
-    assert_eq!(w.oracle.price(&btc, &120), None);
+    let xlm = Asset::Other(symbol_short!("XLM"));
+    assert_eq!(w.oracle.assets(), vec![&w.chain, btc.clone(), xlm]);
+    assert_eq!((w.oracle.decimals(), w.oracle.resolution()), (8, 60));
+
+    let state = w.record(&[500, 659, 480, 510, 600, 490, 595, 470, 421], &[7, 660]);
+    assert!(w.commit(session, 1, &state, false));
+    w.at(659);
+    let minute = |price, timestamp| PriceData { price, timestamp };
+    let kept = [minute(500, 600), minute(490, 540), minute(470, 420)];
+    assert_eq!(w.oracle.lastprice(&btc), Some(kept[0].clone()));
     assert_eq!(w.oracle.prices(&btc, &0), None);
-    assert_eq!(w.oracle.prices(&btc, &5), Some(vec![&w.chain, last]));
-    assert_eq!(w.last("ETH"), None);
+    assert_eq!(
+        w.oracle.prices(&btc, &2),
+        Some(vec![&w.chain, kept[0].clone(), kept[1].clone()])
+    );
+    assert_eq!(
+        w.oracle.prices(&btc, &50),
+        Some(Vec::from_array(&w.chain, kept.clone()))
+    );
+
+    for (second, found) in [(600, 0), (659, 0), (540, 1), (599, 1), (420, 2), (479, 2)] {
+        assert_eq!(w.oracle.price(&btc, &second), Some(kept[found].clone()));
+    }
+    // Yet to come, a minute without a price, and before all that is kept.
+    for second in [660, 480, 539, 419, 0, u64::MAX] {
+        assert_eq!(w.oracle.price(&btc, &second), None);
+    }
     let token = Asset::Stellar(w.hub.address.clone());
-    assert_eq!(w.oracle.lastprice(&token), None);
+    for unknown in [Asset::Other(symbol_short!("ETH")), token] {
+        assert_eq!(w.oracle.lastprice(&unknown), None);
+        assert_eq!(w.oracle.price(&unknown, &600), None);
+        assert_eq!(w.oracle.prices(&unknown, &5), None);
+        assert_eq!(w.oracle.last_save(&unknown), None);
+    }
+}
+
+#[test]
+fn tells_the_exact_second_and_the_low_and_high() {
+    let w = world();
+    let btc = Asset::Other(symbol_short!("BTC"));
+    assert_eq!(w.oracle.last_save(&btc), None);
+    let session = w.open();
+    let state = w.record(&[500, 659, 480, 510, 614], &[]);
+    assert!(w.commit(session, 1, &state, false));
+    let save = Save {
+        price: 500,
+        second: 659,
+        low: 480,
+        high: 510,
+        since: 614,
+    };
+    assert_eq!(w.oracle.last_save(&btc), Some(save));
+    assert_eq!(
+        w.oracle.last_save(&Asset::Other(symbol_short!("XLM"))),
+        None
+    );
+}
+
+#[test]
+fn a_minute_the_ledger_is_not_in_yet_waits() {
+    let w = world();
+    let session = w.open();
+    let state = w.record(&[500, 661, 480, 510, 614, 490, 640], &[7, 661]);
+    assert!(w.commit(session, 1, &state, false));
+    w.at(658);
+    assert_eq!(w.last("BTC"), Some((490, 600)));
+    assert_eq!(w.last("XLM"), None);
+    w.at(660);
+    assert_eq!(w.last("BTC"), Some((500, 660)));
+    assert_eq!(w.last("XLM"), Some((7, 660)));
+}
+
+#[test]
+fn ten_minutes_are_kept() {
+    let w = world();
+    let session = w.open();
+    let mut btc = std::vec![100, 6000, 100, 100, 6000];
+    for i in 1..=PAST as u64 {
+        btc.extend([100 - i, 6000 - 60 * i]);
+    }
+    assert!(w.commit(session, 1, &w.record(&btc, &btc), false));
+    w.at(6000);
+    for name in ["BTC", "XLM"] {
+        let asset = Asset::Other(Symbol::new(&w.chain, name));
+        let kept = w.oracle.prices(&asset, &100).unwrap();
+        assert_eq!(kept.len(), 10);
+        for (i, p) in kept.iter().enumerate() {
+            assert_eq!(
+                (p.price, p.timestamp),
+                (100 - i as i128, 6000 - 60 * i as u64)
+            );
+        }
+    }
 }
 
 #[test]
@@ -150,6 +237,7 @@ fn a_silent_session_leaves_the_last_price_and_its_time() {
     assert!(w.oracle.try_rollback().is_err());
     w.chain.ledger().set_sequence_number(ready);
     w.oracle.rollback();
+    w.at(1000);
     assert!(!w.commit(session, 2, &w.saved([1, 99, 1, 99]), true));
     assert_eq!(w.last("BTC"), Some((500, 60)));
 }
@@ -162,6 +250,19 @@ fn a_record_of_the_wrong_size_does_not_come_home() {
     let short = Bytes::from_array(&w.chain, &[1; 16]);
     assert!(!w.commit(session, 1, &short, true));
     assert_eq!(w.last("BTC"), None);
+
+    // Nor when the owner takes it back: the next session goes on with the one before.
+    assert!(w.commit(session, 1, &short, false));
+    assert_eq!(w.last("BTC"), None);
+    let ready = w.oracle.close();
+    w.chain.ledger().set_sequence_number(ready);
+    w.oracle.rollback();
+    let next = w.open();
+    let record = w.hub.record(&w.oracle.address, &record(&w.chain)).unwrap();
+    assert_eq!(
+        (record.delegation, record.state),
+        (next, w.record(&[], &[]))
+    );
 }
 
 #[test]
@@ -173,42 +274,10 @@ fn only_the_owner_moves_the_prices() {
     assert!(w.oracle.try_open(&w.operator, &id).is_err());
     assert!(w.oracle.try_close().is_err());
     assert!(w.oracle.try_rollback().is_err());
+    assert!(w.oracle.try_upgrade(&id).is_err());
     let state = w.saved([1, 1, 1, 1]);
     let home = w.oracle.try_flyby_undelegate(&record(&w.chain), &state);
     assert!(home.is_err());
-}
-
-mod reader {
-    use super::super::{Asset, OracleClient};
-    use soroban_sdk::{contract, contractimpl, Address, Env};
-
-    #[contract]
-    pub struct Reader;
-
-    #[contractimpl]
-    impl Reader {
-        pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {
-            let oracle = OracleClient::new(&env, &oracle);
-            let last = oracle.lastprice(&asset).unwrap();
-            assert!(last.timestamp + 180 >= env.ledger().timestamp());
-            amount * last.price / 10i128.pow(oracle.decimals())
-        }
-    }
-}
-
-#[test]
-fn another_contract_reads_a_price() {
-    let w = world();
-    let session = w.open();
-    let price = 50_000_0000_0000;
-    assert!(w.commit(session, 1, &w.saved([price, 60, 7, 62]), false));
-    let reader = reader::ReaderClient::new(&w.chain, &w.chain.register(reader::Reader, ()));
-    let btc = Asset::Other(symbol_short!("BTC"));
-    w.chain.ledger().set_timestamp(100);
-    assert_eq!(reader.worth(&w.oracle.address, &btc, &2), 100_000);
-    w.chain.ledger().set_timestamp(300);
-    let old = reader.try_worth(&w.oracle.address, &btc, &2);
-    assert!(old.is_err());
 }
 
 #[test]
@@ -223,4 +292,35 @@ fn reading_a_price_keeps_the_oracle_from_being_archived() {
     assert_eq!(left(), 0);
     w.last("BTC");
     assert_eq!(left(), 518_400);
+}
+
+#[test]
+fn the_next_session_goes_on_with_the_same_contract_and_its_prices() {
+    let w = world();
+    let old = w.open();
+    w.at(1000);
+    assert!(w.commit(
+        old,
+        1,
+        &w.record(&[500, 660, 480, 510, 614, 490, 640], &[7, 660]),
+        false
+    ));
+    let signers = w.hub.operator(&w.operator).signers;
+    let owner = Address::generate(&w.chain);
+    let next = World {
+        operator: w.hub.register_operator(&owner, &signers, &1),
+        ..w
+    };
+    let engine_app = BytesN::from_array(&next.chain, &[8; 32]);
+    assert!(next.oracle.try_open(&next.operator, &engine_app).is_err());
+    let ready = next.oracle.close();
+    next.chain.ledger().set_sequence_number(ready);
+    next.oracle.rollback();
+    let session = next.oracle.open(&next.operator, &engine_app);
+    assert_eq!(next.last("BTC"), Some((500, 660)));
+    let btc = Asset::Other(symbol_short!("BTC"));
+    assert_eq!(next.oracle.prices(&btc, &5).unwrap().len(), 2);
+
+    assert!(next.commit(session, 1, &next.saved([505, 900, 7, 900]), false));
+    assert_eq!(next.last("BTC"), Some((505, 900)));
 }

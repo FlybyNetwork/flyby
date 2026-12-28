@@ -3,7 +3,7 @@ import { contract } from "@stellar/stellar-sdk";
 import type { PriceSource } from "./prices.ts";
 
 /** Reflector's prices from outside Stellar, on testnet: https://reflector.network */
-const CONTRACT = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+export const REFLECTOR = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 const DECIMALS = 14;
 const ASK_MS = 60_000;
 /** It has a new price every five minutes. */
@@ -18,7 +18,7 @@ interface Reflector {
 let client: Promise<Reflector> | undefined;
 
 async function onStellar(symbol: string): Promise<Answer> {
-  client ??= contract.Client.from({ ...readOptions(NETWORKS.testnet), contractId: CONTRACT }).then(
+  client ??= contract.Client.from({ ...readOptions(NETWORKS.testnet), contractId: REFLECTOR }).then(
     (found) => found as unknown as Reflector,
   );
   client.catch(() => (client = undefined));

@@ -167,7 +167,7 @@ These are the main limits. The [security page](https://flyby.network/security/) 
 
 ## Repository
 
-- `stellar/`: the hub, the SDK and the counter on Stellar. Start with `stellar/hub/src/lib.rs`.
+- `stellar/`: the hub, the SDK, the counter and an example that reads prices. Start with `stellar/hub/src/lib.rs`.
 - `engine/`: the session's side, with tokens, timers and random values.
 - `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.
