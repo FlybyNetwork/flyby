@@ -44,7 +44,7 @@ import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
-import { XLM_LOW } from "../src/session.ts";
+import { giftsFor } from "../src/space.ts";
 import { Unsure } from "../src/stock.ts";
 
 const url = "http://127.0.0.1:9621";
@@ -95,6 +95,7 @@ before(async () => {
     isFull: () => false,
     waysOut: () => new Map(),
     names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
+    xlmLeft: async () => 1e6,
     faucet: async (to, _, own, _tokens, xlm) => (askers.push(own ? "own" : "stranger"), await fund(operator, to, 20n * TOKEN), !!xlm && xlm < 1000),
   };
   stop.unshift(await startServer(options));
@@ -335,12 +336,12 @@ test("one caller cannot take every stream", async () => {
       headers: { "x-forwarded-for": from },
       signal: stop.signal,
     });
-  const mine = await Promise.all(Array.from({ length: 51 }, () => open("4.4.4.4")));
-  assert.equal(mine.filter((r) => r.status === 200).length, 50);
+  const mine = await Promise.all(Array.from({ length: 251 }, () => open("4.4.4.4")));
+  assert.equal(mine.filter((r) => r.status === 200).length, 250);
   assert.equal(mine.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("5.5.5.5")).status, 200);
   // One home has all the addresses that share the first half.
-  const home = await Promise.all(Array.from({ length: 51 }, (_, i) => open(`2001:db8:0:1::${i + 1}`)));
+  const home = await Promise.all(Array.from({ length: 251 }, (_, i) => open(`2001:db8:0:1::${i + 1}`)));
   assert.equal(home.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("2001:db8::1:0:0:0:1")).status, 429);
   assert.equal((await open("2001:db8:0:2::1")).status, 200);
@@ -897,7 +898,7 @@ test("a name is set by its player, read with others in one request, and refused 
   assert.equal((await fetch(`${url}/names?of=${",".repeat(100)}`)).status, 400);
 });
 
-test("one address cannot empty the faucet of XLM, and 100 players behind one get theirs", async (t) => {
+test("one address cannot empty the faucet of XLM, and 200 players behind one get theirs", async (t) => {
   const gave = new Map<string, number>();
   let from = "";
   let gift = async () => true;
@@ -907,7 +908,7 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
     ...options,
     port: 9759,
     onError: (e) => failed.push(e),
-    limits: { callsPerSecond: 2000, faucetPerHour: 30 },
+    limits: { callsPerSecond: 2000, faucetPerHour: giftsFor("4G") },
     faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), xlm ? gift() : rest()),
   }));
   const engine = toBase58(operator.account.address);
@@ -921,12 +922,11 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
     return came;
   };
   // Those past it get the rest, and hear that no XLM came.
-  assert.deepEqual(await ask("4.1.1.1", 12, 1000), [...Array(10).fill(true), false, false]);
-  assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_LOW, "less than the faucet holds");
-  assert.deepEqual(await ask("4.1.1.2", 100, 100), Array(100).fill(true));
+  assert.deepEqual(await ask("4.1.1.1", 32, 1000), [...Array(30).fill(true), false, false]);
+  assert.deepEqual(await ask("4.1.1.2", 201, 100), [...Array(200).fill(true), 429]);
   // Anyone can rent a range that shares three parts.
-  assert.deepEqual(await ask("2001:db8:7:1::1", 6, 1000), Array(6).fill(true));
-  assert.deepEqual(await ask("2001:db8:7:2::1", 6, 1000), [...Array(4).fill(true), false, false]);
+  assert.deepEqual(await ask("2001:db8:7:1::1", 16, 1000), Array(16).fill(true));
+  assert.deepEqual(await ask("2001:db8:7:2::1", 16, 1000), [...Array(14).fill(true), false, false]);
   assert.deepEqual(await ask("2001:db8:8:1::1", 1, 1000), [true]);
   // What did not come is not counted, and what may have come is.
   gift = async () => false;
@@ -941,11 +941,77 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
   gift = async () => { throw new Unsure("Nobody knows"); };
   assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
   gift = async () => true;
-  assert.deepEqual(await ask("4.1.1.3", 6, 1000), [...Array(5).fill(true), false]);
+  assert.deepEqual(await ask("4.1.1.3", 26, 1000), [...Array(25).fill(true), false]);
   // One who asked for tokens alone has to look whether they came.
   rest = async () => { throw new NoAnswer("No answer to the call"); };
   assert.deepEqual(await ask("4.1.1.4", 1), [502]);
   assert.equal(failed.length, 30);
+});
+
+test("one address gets a quarter of what it finds in the faucet, so that others come too, also while it is small", async (t) => {
+  for (const [port, first, most] of [[9760, 18_000, 45], [9761, 80_000, 200], [9762, 180_000, 300]] as const) {
+    let left: number = first;
+    t.after(await startServer({
+      ...options, port, limits: { callsPerSecond: 2000, faucetPerHour: 200 },
+      xlmLeft: async () => left, faucet: async (_to, _stellar, _own, _tokens, xlm) => ((left -= xlm ?? 0), !!xlm),
+    }));
+    const engine = toBase58(operator.account.address);
+    const ask = async (who: string, xlm: number) => {
+      const answer = await fetch(`http://127.0.0.1:${port}/faucet`, { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens: 6, xlm }) });
+      return (await answer.json()).xlm;
+    };
+    const came = [];
+    for (let i = 0; i < 300; i++) came.push(await ask("4.2.0.1", 100));
+    assert.equal(came.filter(Boolean).length, most, `of ${first}`);
+    for (let i = 2; i < 12; i++) assert.equal(await ask(`4.2.0.${i}`, 1000), true, `another, of ${first}`);
+    // More came meanwhile.
+    left += 72_000;
+    if (most < 300) assert.equal(await ask("4.2.0.1", 1000), true);
+  }
+});
+
+test("an hour brings an address its XLM again, also if it asked while the faucet was low", async (t) => {
+  let left = 180_000;
+  let gives = async () => left;
+  const failed: unknown[] = [];
+  t.after(await startServer({
+    ...options, port: 9763, limits: { callsPerSecond: 2000, faucetPerHour: 2000 }, onError: (e) => failed.push(e),
+    xlmLeft: () => gives(), faucet: async (_to, _stellar, _own, _tokens, xlm) => !!xlm,
+  }));
+  const engine = toBase58(operator.account.address);
+  const ask = async (xlm = 1000) => {
+    const answer = await fetch("http://127.0.0.1:9763/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.1" }, body: JSON.stringify({ engine, tokens: 6, xlm }) });
+    return answer.ok ? (await answer.json()).xlm : answer.status;
+  };
+  const times = async () => {
+    for (let i = 0; ; i++) if (!(await ask())) return i;
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  assert.equal(await times(), 30);
+  t.mock.timers.tick(1_800_000);
+  left = 0;
+  assert.equal(await ask(), false);
+  left = 180_000;
+  t.mock.timers.tick(1_800_000);
+  assert.equal(await times(), 30);
+  // Nothing was sent when the session cannot say what is left.
+  gives = async () => { throw new Error("The engine did not answer"); };
+  assert.deepEqual([await ask(), failed.length], [424, 1]);
+});
+
+test("an address gets as many storage tokens an hour with more memory, though more at once", async (t) => {
+  t.after(await startServer({ ...options, port: 9764, limits: { callsPerSecond: 2000, faucetPerHour: giftsFor("4G") }, faucet: async () => false }));
+  const engine = toBase58(operator.account.address);
+  const times = async () => {
+    for (let i = 0; ; i++) {
+      const { status } = await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.2" }, body: JSON.stringify({ engine }) });
+      if (status === 429) return i;
+    }
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  assert.equal(await times(), 60);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(await times(), 30);
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {

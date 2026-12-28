@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { test } from "node:test";
-import { within } from "../src/within.ts";
+import { Turns } from "../src/turns.ts";
+import { answered, within } from "../src/within.ts";
 
 test("work ends when its time is over or all is stopped, and leaves nothing behind", async () => {
   const stop = new AbortController();
@@ -17,4 +18,14 @@ test("work ends when its time is over or all is stopped, and leaves nothing behi
   await assert.rejects(work, /enough/);
   await assert.rejects(within(stop.signal, 60_000, hangs), /enough/);
   assert.equal(getEventListeners(stop.signal, "abort").length, 0);
+});
+
+test("an engine that never answers holds up the next turn only so long", async () => {
+  const turns = new Turns(1, 1);
+  const start = Date.now();
+  const order = turns.run("", () => answered(new Promise<never>(() => {}), 100));
+  const commit = turns.run("", async () => Date.now() - start);
+  await assert.rejects(order, /No answer in 100 ms/);
+  assert(await commit < 2000);
+  assert.equal(await answered(Promise.resolve(7), 100), 7);
 });

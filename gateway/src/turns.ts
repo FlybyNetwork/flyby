@@ -12,8 +12,10 @@ export class Turns {
     this.#all = all;
   }
 
-  async run<T>(owner: string, work: () => Promise<T>): Promise<T> {
-    if (!this.#take(owner)) await new Promise<void>((go) => this.#waiting.push({ owner, go }));
+  /** Whoever waits gives up once `signal` says so. */
+  async run<T>(owner: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    if (!this.#take(owner)) await this.#turn(owner, signal);
     try {
       return await work();
     } finally {
@@ -25,6 +27,18 @@ export class Turns {
       const next = this.#waiting.findIndex((w) => this.#take(w.owner));
       if (next >= 0) this.#waiting.splice(next, 1)[0]!.go();
     }
+  }
+
+  #turn(owner: string, signal?: AbortSignal) {
+    return new Promise<void>((done, fail) => {
+      const leave = () => {
+        this.#waiting.splice(this.#waiting.indexOf(mine), 1);
+        fail(signal!.reason);
+      };
+      const mine = { owner, go: () => (signal?.removeEventListener("abort", leave), done()) };
+      this.#waiting.push(mine);
+      signal?.addEventListener("abort", leave, { once: true });
+    });
   }
 
   #take(owner: string) {

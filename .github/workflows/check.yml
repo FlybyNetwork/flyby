@@ -62,7 +62,7 @@ jobs:
       - run: >
           curl -sf --retry 60 --retry-delay 3 --retry-all-errors
           "http://127.0.0.1:8400/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
-      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/roulette.test.ts test/council.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts
+      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/roulette.test.ts test/tapline.test.ts test/council.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts
         working-directory: gateway
       # Our own build of the engine, once there is one to download: a repository variable names the archive and its hash.
       - if: vars.FLYBY_ENGINE_URL

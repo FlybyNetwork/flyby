@@ -44,6 +44,7 @@ if (process.send) {
     waysOut: () => new Map(),
     names: { of: () => ({}), set: async () => "", ban: () => {}, stop: async () => {} },
     faucet: async () => {},
+    xlmLeft: async () => 0,
   });
   process.on("message", () => process.send!(process.cpuUsage()));
   process.send("ready");

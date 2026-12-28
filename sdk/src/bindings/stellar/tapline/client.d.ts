@@ -1,6 +1,6 @@
-import { Totals } from './types.js';
+import { Totals, ContractEvent } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
-import { Address } from '@stellar/stellar-sdk';
+import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
     /**
      * Hands the record to a market on a session. The hub refuses one that is away already.
@@ -14,14 +14,25 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * As the market last wrote them. Nothing before the first time. While its record is lent to a session, they are
-     * in the hub's copy of that.
+     * The last that kept every rule. Nothing before the first time. Sent as a transaction, this keeps the contract
+     * for 30 more days.
      */
-    totals(options?: MethodOptions): Promise<AssembledTransaction<Result<Totals | null, Error>>>;
+    totals(options?: MethodOptions): Promise<AssembledTransaction<Totals | null>>;
     /**
-     * Takes the record back from a session that did not answer `close`.
+     * Takes the record back from a session that did not answer `close`. If it breaks a rule, the totals from before stay.
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
+    /**
+     * The market's totals, right after they were committed. An error here is a refusal: the hub's `ActionRan` event
+     * says so, and `totals` stays as it was.
+     */
+    flyby_action(args: {
+        app: string | Address;
+        data: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * The record comes home whatever it says. If it breaks a rule, the totals from before stay.
+     */
     flyby_undelegate(args: {
         key: Uint8Array;
         state: Uint8Array;
@@ -33,6 +44,7 @@ export declare class Client extends ContractClient {
     static deploy<T = Client>(args: {
         hub: string | Address;
         owner: string | Address;
+        dollar: string | Address;
     }, options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
         salt?: Uint8Array;
         address?: string;
@@ -48,16 +60,26 @@ export declare class Client extends ContractClient {
     readonly fromJson: {
         open: (json: string) => AssembledTransaction<bigint>;
         close: (json: string) => AssembledTransaction<number>;
-        totals: (json: string) => AssembledTransaction<Result<Totals | null, Error>>;
+        totals: (json: string) => AssembledTransaction<Totals | null>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
         open: (json: string) => AssembledTransaction<bigint>;
         close: (json: string) => AssembledTransaction<number>;
-        totals: (json: string) => AssembledTransaction<Result<Totals | null, Error>>;
+        totals: (json: string) => AssembledTransaction<Totals | null>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
+    /**
+     * Parse a raw contract event (topics + data) into a typed {@link ContractEvent}.
+     */
+    parseEvent(topics: xdr.ScVal[] | string[], data: xdr.ScVal | string): ContractEvent | undefined;
+    /**
+     * Build a topics filter row for the "Accepted" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    acceptedEventFilter(): string[];
 }

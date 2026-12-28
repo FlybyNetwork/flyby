@@ -11,7 +11,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tapline" />
     <meta property="og:title" content="Tapline: tap where the line goes next" />
-    <meta property="og:description" content="The real board, with test money on a test network." />
+    <meta property="og:description" content="Tap a square on Bitcoin's chart. If the line touches it, you win. Test money only." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -45,6 +45,10 @@
       </div>
     </main>
     <section id="dock" aria-label="Your game">
+      <div id="try" hidden>
+        <h2>Practice</h2>
+        <button id="real" type="button">Play with test dollars</button>
+      </div>
       <div id="stake">
         <h2 id="per">Stake</h2>
         <div id="stakes" role="radiogroup" aria-labelledby="per"></div>
@@ -67,9 +71,11 @@
     </section>
     <section id="out" role="dialog" aria-labelledby="sum" hidden>
       <h2 id="sum">Cash out</h2>
-      <p>It goes to <span id="to"></span>, the account you logged in with.</p>
+      <p id="where">It goes to <span id="to"></span>, the account you logged in with.</p>
       <button id="send" type="button">Send it</button>
       <button id="old" type="button" hidden></button>
+      <p id="away" hidden>That account has <b id="there"></b> on Stellar.</p>
+      <button id="back" type="button" hidden>Bring it back</button>
       <p id="step" role="status"></p>
       <button id="stay" type="button">Keep playing</button>
     </section>

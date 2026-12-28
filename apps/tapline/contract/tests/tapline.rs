@@ -280,7 +280,7 @@ fn port() -> FlybyPortClient {
 fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 72);
+        assert_eq!(state.len(), 136);
         std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
@@ -477,7 +477,10 @@ fn a_record_that_was_taken_back_is_told_again() {
     g.next_block();
     g.receive(2, HOME).assert_success();
     g.next_block();
-    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    let again = g.report();
+    assert_eq!(told(&again), [[1, 100, 100, FUND]]);
+    let (from, until, _) = proof(&again);
+    assert_eq!(from, until - PROVEN);
     assert!(told(&g.report()).is_empty());
 }
 
@@ -490,8 +493,135 @@ fn the_totals_say_since_when_they_count() {
     let first = g.report();
     let sent = first.filter_events::<CommitEvent>(&who("port"));
     let state = &sent[0].payload().state;
-    assert_eq!(state.as_slice()[64..], made.to_be_bytes());
+    assert_eq!(state.as_slice()[80..88], made.to_be_bytes());
     assert_eq!(g.totals().since, made);
+}
+
+/// From which second up to which one a report has prices, and their hash.
+fn proof(result: &TransactResult) -> (u64, u64, [u8; 32]) {
+    let sent = result.filter_events::<CommitEvent>(&who("port"));
+    let state = sent[0].payload().state.as_slice().to_vec();
+    let second = |at: usize| u64::from_be_bytes(state[at..at + 8].try_into().unwrap());
+    (second(88), second(96), state[104..].try_into().unwrap())
+}
+
+impl Game {
+    /// The hash as anyone can make it from what the feed says of each second.
+    fn hash(&self, from: u64, until: u64) -> [u8; 32] {
+        let bars = (from..until).map(|second| {
+            self.run("anyone", move || feed().range(second, 1))
+                .assert_return_as::<Option<Range>>()
+        });
+        let ends = bars.map(|bar| bar.map_or([0, 0], |bar| [bar.low, bar.high]));
+        let bytes: Vec<u8> = ends.flatten().flat_map(u64::to_be_bytes).collect();
+        self.run("anyone", move || *crypto::sha256(&bytes))
+            .assert_return_as()
+    }
+}
+
+#[test]
+fn each_report_has_a_hash_of_the_prices_since_the_last() {
+    let g = Game::kept();
+    let start = g.column * COLUMN;
+    let (from, until, hash) = proof(&g.report());
+    // It is made in second zero, which is not over.
+    assert_eq!((from, until), (start - PROVEN, start));
+    assert_eq!(hash, g.hash(from, until));
+
+    g.open(2);
+    let hit = ROW_NOW + 2;
+    g.tap("alice", 2, hit, 100, 0).assert_success();
+    g.price(9_500, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
+    g.price(11_100, PRICE);
+    g.settle("alice", 2, hit).assert_success();
+    g.next_block();
+    let (from, until, hash) = proof(&g.report());
+    assert_eq!((from, until), (start, start + 11));
+    assert_eq!(hash, g.hash(from, until));
+    // Another price in the second that touched her square gives another hash.
+    assert_ne!(hash, g.hash(from, until - 1));
+
+    // After a long silence, only the latest seconds.
+    g.run("owner", || app().withdraw(1)).assert_success();
+    g.price(1_000_000, PRICE);
+    let (from, until, _) = proof(&g.report());
+    assert_eq!((from, until), (start + 1000 - PROVEN, start + 1000));
+}
+
+#[test]
+fn a_column_that_paid_early_is_hashed_to_its_end() {
+    let g = Game::kept();
+    g.open(2);
+    let start = (g.column + 2) * COLUMN;
+    let hit = ROW_NOW + 2;
+    for name in ["alice", "bob"] {
+        g.tap(name, 2, hit, 100, 0).assert_success();
+    }
+    g.price(9_500, PRICE);
+    g.price(12_100, PRICE + 2 * ROW);
+    // Both in one block.
+    g.settle("alice", 2, hit).assert_success();
+    g.settle("bob", 2, hit).assert_success();
+    g.next_block();
+    // The second that decided it is not over yet, so its price is not in this one.
+    let (_, until, _) = proof(&g.report());
+    assert_eq!(until, start + 2);
+    assert!(!g.is_told());
+    g.price(13_000, PRICE);
+    assert!(told(&g.report()).is_empty(), "the column still runs");
+    assert!(!g.is_told());
+    g.price(15_000, PRICE);
+    let (from, until, hash) = proof(&g.report());
+    assert_eq!((from, until), (start + 2, start + COLUMN));
+    assert_eq!(hash, g.hash(from, until));
+    assert!(g.is_told());
+    assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn a_release_hashes_again_what_a_report_beside_it_had() {
+    let g = Game::kept();
+    let (_, until, _) = proof(&g.report());
+    let (from, last, hash) = proof(&g.release("owner", 1));
+    assert_eq!((from, last), (until - PROVEN, until));
+    g.next_block();
+    assert_eq!(hash, g.hash(from, last));
+}
+
+#[test]
+fn the_same_goes_to_the_contract_on_stellar_to_be_checked() {
+    let g = Game::kept();
+    let sent = g.report();
+    let commit = &sent.filter_events::<CommitEvent>(&who("port"))[0];
+    let action = &sent.filter_events::<ActionEvent>(&who("port"))[0];
+    assert_eq!(action.payload().contract, HOME);
+    let (state, data) = (&commit.payload().state, &action.payload().data);
+    assert_eq!(state.as_slice(), data.as_slice());
+}
+
+#[test]
+fn what_open_taps_could_win_is_owed() {
+    let g = Game::kept();
+    assert_eq!(g.totals().owed, 0);
+    g.open(2);
+    let (hit, miss) = (ROW_NOW + 2, ROW_NOW - 3);
+    g.tap("alice", 2, hit, 101, 0).assert_success();
+    g.tap("bob", 2, miss, 100, 0).assert_success();
+    g.next_block();
+    let [alice, bob] =
+        [("alice", hit), ("bob", miss)].map(|(name, row)| g.tap_of(name, 2, row).unwrap().payout);
+    let first = g.report();
+    let sent = first.filter_events::<CommitEvent>(&who("port"));
+    let owed: [u8; 16] = sent[0].payload().state.as_slice()[64..80]
+        .try_into()
+        .unwrap();
+    assert_eq!(i128::from_be_bytes(owed), alice + bob);
+    g.price(9_500, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
+    g.settle("alice", 2, hit).assert_success();
+    g.next_block();
+    assert_eq!(g.totals().owed, bob);
 }
 
 #[test]
@@ -825,7 +955,8 @@ fn the_next_column_is_closed_when_sales_end_five_seconds_ahead() {
     assert!(g.board(2).iter().all(|pays| *pays == 0));
     g.tap("bob", 2, row, 100, 0)
         .fails(TaplineError::ColumnClosed);
-    g.run("anyone", move || app().close(column)).assert_success();
+    g.run("anyone", move || app().close(column))
+        .assert_success();
     g.at(g.now.get() + COLUMN * SECOND);
     g.run("anyone", move || app().open(next))
         .fails(TaplineError::ColumnClosed);
@@ -1255,6 +1386,7 @@ fn play(mut seed: u64) {
             .sum();
         let rooms: i128 = (step / 20..step / 20 + 7).filter_map(|c| g.room(c)).sum();
         assert_eq!(g.balance("tapline"), g.free() + rooms + owed, "step {step}");
+        assert_eq!(g.totals().owed, owed, "step {step}");
         let players: i128 = PLAYERS.iter().map(|name| g.balance(name)).sum();
         assert_eq!(g.balance("tapline") + players, FUND * 4, "step {step}");
     }

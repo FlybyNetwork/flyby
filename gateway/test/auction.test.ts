@@ -22,7 +22,7 @@ import { startOpener } from "../../apps/auction/house/opener.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
-import { whole } from "./whole.ts";
+import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
