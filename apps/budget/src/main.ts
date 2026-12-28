@@ -14,7 +14,7 @@ import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place, START } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
-import { CLOSED_MS, clockOf, exact, PRICE, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
+import { CLOSED_MS, clockOf, exact, MOST_OPEN, PRICE, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -91,7 +91,14 @@ let pressedAt = -Infinity;
 $("open").addEventListener("click", (e) => { if (e.isTrusted) pressedAt = performance.now(); });
 /** Everything is ready, and waits for a press to ask for the passkey. */
 let isAsking = false;
-const isTooLate = ({ how }: SignedIn) => (isAsking = how === "passkey" && performance.now() - pressedAt > 2000);
+const isTooLate = ({ how }: SignedIn) => {
+  isAsking = how === "passkey" && performance.now() - pressedAt > 2000;
+  keepOpening(isAsking);
+  return isAsking;
+};
+/** Has the budget that they are opening until their passkey is asked for, so that a reload goes on with it. */
+const OPENING = `budget-opening-${contracts.app}`;
+const keepOpening = (isOpening: boolean) => isOpening ? sessionStorage.setItem(OPENING, JSON.stringify(FIELDS.map(value))) : sessionStorage.removeItem(OPENING);
 /** For whom the last press looked for an open budget, and when that was done: the press after `READY` has no time to look again. */
 let looked: { by: string; at: number } | undefined;
 const FRESH_MS = 30_000;
@@ -116,8 +123,8 @@ let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
-  ...(ready && left() > 0 && !isTheirs() && missing() ? ["add"] : []),
-  ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE) ? ["run"] : []),
+  ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
+  ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canBuy()) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
   ...(isOpen() ? ["end"] : []),
   ...(late() ? ["close"] : []),
@@ -138,6 +145,7 @@ const { on, say, draw } = buttons(() => [
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !isElsewhere() || isTheirs();
+  $("there").textContent = open ? "This budget pays a shop that isn't there any more. End it to get the rest back." : "This budget paid a shop that isn't there any more. What it bought doesn't show here.";
   $("run").textContent = isOn() ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs() || (isTaken && !isOn());
   $("pace").textContent = pace();
@@ -152,8 +160,9 @@ const { on, say, draw } = buttons(() => [
   $("got").textContent = sold?.count ? `This budget has bought ${all(sold)}.` : "";
   $("none").textContent = isAsked && !isShopOpen() ? "The shop is closed right now. This page keeps looking."
     : (now?.spent ?? 0n) < PRICE ? `Nothing bought yet.${open ? "" : " The program starts by itself once a budget is open."}`
-    : "The shop's answers aren't here yet. It keeps them for four days.";
-  $("none").hidden = (!!sold?.count && isShopOpen()) || !$("there").hidden;
+    : !isGivenUp() ? "The shop's answers aren't here yet."
+    : sold ? `The shop didn't answer ${counted(unanswered())} of this budget. They aren't paid back.` : "The shop has no answers for this budget. It keeps them for four days.";
+  $("none").hidden = (!!sold?.count && isShopOpen() && !isGivenUp()) || !$("there").hidden;
   board(amount, open ? now!.spent : 0n, can);
 
   // What makes no sense now is not there.
@@ -181,6 +190,16 @@ const isOurs = () => !!shown()?.key;
 /** Whether it pays another shop than this page's, whose answers are not here. */
 const isElsewhere = () => !!now && !!sign && toBase58(now.to) !== sign.address;
 const isShopOpen = () => !!sign && Math.abs(clock.now() - sign.at) < CLOSED_MS;
+const canBuy = () => isShopOpen() && !isElsewhere();
+const counted = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "payment" : "payments"}`;
+/** How many payments of the budget on show the shop has not answered, as far as this page has read. */
+const unanswered = () => Math.ceil(Number((now?.spent ?? 0n) - BigInt(sold?.paid ?? 0)) / Number(PRICE));
+/** When a payment or an answer was last seen here, or the shop opened. */
+let news = 0;
+const quiet = () => performance.now() - news;
+/** It is over, and its last answers don't come any more. */
+const isGivenUp = () => !!now?.over && unanswered() > 0 && isShopOpen() && quiet() > GIVES_UP_MS;
+const GIVES_UP_MS = 60_000;
 /** Whether it waits for its first money, which only the browser that opened it can put in. */
 const isTheirs = () => isOpen() && isWaiting(now!) && toBase58(now!.from) !== toBase58(me.address);
 
@@ -199,7 +218,10 @@ function pace() {
   if (!now || now.over) return why;
   paid = paid.filter(({ at }) => at > performance.now() - LEDGER_S * 1000);
   const { length } = paid.filter(({ id }) => id === session);
-  const count = `${length} ${length === 1 ? "payment" : "payments"} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
+  const count = `${counted(length)} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
+  if (isElsewhere()) return why;
+  if (isOn() && !isShopOpen()) return "The program pays nothing until the shop is back.";
+  if (isOn() && unanswered() >= MOST_OPEN && quiet() > 3000) return `The program waits until the shop has answered its last ${counted(unanswered())}.`;
   if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}It runs while this page is open.` : isTaken ? `${length ? `${count} ` : ""}${OTHER_TAB}` : why;
   if (isWaiting(now)) return "";
   if (length) return count;
@@ -272,7 +294,9 @@ function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
+  if (its !== was || found?.spent !== now?.spent) news = performance.now();
   [balance, ready, now, session] = [mine, approved && mine >= TOKEN, found, its];
+  if (isOn() && isElsewhere()) stop();
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
   if (now?.over && !checked.has(session!)) void compare(shown()!);
@@ -303,7 +327,13 @@ async function work(id: bigint) {
   const mine = (working = Symbol());
   // One that was stopped while it paid says nothing more.
   const isOn = () => running?.session === id && working === mine;
-  const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, now: clock.now });
+  // Whether one that is over can still be paid from is for the contract to say.
+  const may = async () => {
+    // In a hidden tab the browser may let a timer through only once a minute, and the last sign of life is too old by then.
+    if (!isShopOpen() && performance.now() - askedAt > 5000) await askShop();
+    return session === id && (!!now?.over || (canBuy() && unanswered() < MOST_OPEN));
+  };
+  const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, may, now: clock.now });
   // The last one here may still be asleep. A tab that was duplicated goes on by itself too, but one is enough.
   const before = spending;
   spending = before.then(async () => {
@@ -321,9 +351,14 @@ async function work(id: bigint) {
   await again();
 }
 
+let askedAt = -Infinity;
 async function askShop() {
+  askedAt = performance.now();
   try {
+    const wasOpen = isShopOpen();
     [sign, isAsked] = [await signAt("", contracts.app), true];
+    if (isShopOpen() && !wasOpen) news = performance.now();
+    if (isOn() && isElsewhere()) stop();
     draw();
   } catch (e) {
     // It counts as open for as long as it last said.
@@ -332,25 +367,23 @@ async function askShop() {
 }
 
 let isCollecting = false;
-/** Reads what the shop has answered, until it is all that the budget has paid for. Often at first, then now and then. */
+/** Reads what the shop has answered, until it is all that the budget has paid for: often while there is news, and else when called. */
 async function collect() {
   if (isCollecting) return;
   isCollecting = true;
-  for (let [tries, of] = [0, session]; now && session !== undefined && !isElsewhere() && BigInt(sold?.paid ?? 0) < now.spent; tries++) {
-    if (of !== session) [tries, of] = [0, session];
-    const got = await soldTo("", contracts.app, session).catch((e) => void console.warn("Could not read the shop's answers:", e));
-    if (of === session && got && got.paid !== sold?.paid) {
-      tries = 0;
-      write(got);
-    }
-    await new Promise((done) => setTimeout(done, tries < 20 ? 500 : 5000));
+  while (now && session !== undefined && !isElsewhere() && unanswered() > 0 && !isGivenUp()) {
+    const of = session;
+    const got = await soldTo("", contracts.app, of).catch((e) => void console.warn("Could not read the shop's answers:", e));
+    if (of === session && got && got.paid !== sold?.paid) write(got);
+    if (quiet() > 10_000) break;
+    await new Promise((done) => setTimeout(done, 500));
   }
   isCollecting = false;
 }
 /** Writes down the newest that it has got. */
 function write(got: Sold) {
   const before = sold?.block ? new Set(sold.bought.map(({ order }) => order)) : new Set();
-  sold = got;
+  [sold, news] = [got, performance.now()];
   for (const one of got.bought.slice(-SHOWN)) {
     if (before.has(one.order)) continue;
     const row = document.createElement("li");
@@ -367,6 +400,7 @@ const LOST_MS = 20_000;
 
 const { network, tokens } = flyby.status;
 const xlmOnStellar = tokens[0]!.stellar;
+const hasPasskey = () => signIn.who?.how === "passkey";
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 
 on("out", "Cashing out", async () => {
@@ -384,11 +418,16 @@ on("open", "", async () => {
   const agent = elsewhere();
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
+    keepOpening(true);
     try {
       await signIn.need(JSON.stringify(FIELDS.map(value)));
     } catch (e) {
-      if (e instanceof NotSignedIn) return "";
-      throw e;
+      if (!(e instanceof NotSignedIn)) throw e;
+      // Whoever made a passkey and only closed the view of their money goes on: nothing is signed before the next press.
+      if (!hasPasskey()) {
+        keepOpening(false);
+        return "";
+      }
     }
     await lookFor();
     if (isOpen()) return RUNS;
@@ -578,7 +617,7 @@ $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GAT
 signIn.onChange(() => void lookFor());
 setInterval(draw, 250);
 void askShop();
-const seeShop = () => { if (!document.hidden) void askShop(); };
+const seeShop = () => { if (!document.hidden || isOn()) void askShop().then(collect); };
 setInterval(seeShop, 10_000);
 document.addEventListener("visibilitychange", seeShop);
 // The other one may be closed, and then nothing else tells this one.
@@ -586,15 +625,19 @@ setInterval(() => void findTab(), 1000);
 $("notice").textContent = "";
 draw();
 
-// The page started over for whoever signed in, so what they pressed is pressed again.
-const wanted = signIn.wanted();
+// The page started over for whoever signed in, or was loaded again before their passkey was asked for. What they pressed is pressed again.
+if (!hasPasskey()) keepOpening(false);
+const wanted = signIn.wanted() ?? sessionStorage.getItem(OPENING) ?? undefined;
 if (wanted !== undefined) {
   // They may be watching their first money come, or close that.
-  const isIn = await signIn.need().then(lookFor).then(() => true, () => false);
+  const isIn = await signIn.need().then(() => true, hasPasskey);
+  if (isIn) await lookFor();
   // An older page may have kept fewer.
   (JSON.parse(wanted) as string[]).forEach((kept, i) => { $<HTMLInputElement>(FIELDS[i]!).value = kept; });
-  if (isOpen()) say(RUNS);
-  else if (isIn) $("open").click();
+  if (isOpen()) {
+    keepOpening(false);
+    say(RUNS);
+  } else if (isIn) $("open").click();
 }
 
 // A reload does not stop the program, as the budget's time runs on.
@@ -602,5 +645,5 @@ void lookFor().then(async () => {
   // Before that, a clock that is fast says the time is up.
   await clock.told();
   const { place } = me;
-  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place);
+  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && !isElsewhere() && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place);
 });

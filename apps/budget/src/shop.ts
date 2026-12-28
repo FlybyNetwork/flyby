@@ -30,6 +30,8 @@ export const payments = (client: Flyby["client"], app: ContractAddress, address:
 export interface Sign { app: string; address: string; at: number }
 /** One that said nothing for so long is closed. */
 export const CLOSED_MS = 45_000;
+/** Whoever has paid for so many that the shop has not answered pays no more until it does. */
+export const MOST_OPEN = 10;
 
 /** One second of Bitcoin's price, in dollars, and the order that paid for it. */
 export interface Bought { order: string; second: number; low: number; high: number }

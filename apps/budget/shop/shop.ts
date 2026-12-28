@@ -1,8 +1,9 @@
 // The shop's side: which second of the price a payment gets, and what is kept of it.
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { engineAddress, type Flyby } from "@flyby/sdk";
+import { save } from "../../saved.ts";
 import { type Payment, PRICE, type Sign, type Sold } from "../src/shop.ts";
 
 export interface Range { low: number; high: number }
@@ -14,7 +15,7 @@ export interface Feed {
   range(from: number, seconds: number): Promise<Range | undefined>;
 }
 
-/** So many answers are kept in a budget's file: a program that asks twice a second misses none. */
+/** So many answers are kept in a budget's file. A program that waits once `MOST_OPEN` payments are unanswered misses none. */
 const KEPT = 64;
 /** A longer time without prices ends the look back, in seconds. */
 const GAP = 600;
@@ -67,7 +68,7 @@ export async function next(feed: Feed, { first, last }: Pick<Sold, "first" | "la
   return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);
 }
 
-export const nothing = (): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: "-1", bought: [] });
+export const nothing = (block = -1n): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: String(block), bought: [] });
 
 /** Answers payments in the order they came, each once, also after it was started again. */
 export class Shop {
@@ -75,6 +76,8 @@ export class Shop {
   #files: Files;
   #sold = new Map<bigint, Sold>();
   #waiting = new Map<bigint, Payment[]>();
+  /** The newest block that had a payment. */
+  #seen = -1n;
 
   constructor(feed: Feed, files: Files) {
     this.#feed = keeping(feed);
@@ -86,8 +89,10 @@ export class Shop {
     return this.#waiting.size > 0;
   }
 
+  /** Those that it answered before are not taken again, also where a budget's file is gone. */
   take(paid: Payment[]) {
     for (const one of paid) {
+      if (one.block > this.#seen) this.#seen = one.block;
       const queue = this.#waiting.get(one.budget) ?? [];
       const last = queue.at(-1)?.block ?? BigInt(this.#of(one.budget).block);
       if (one.block <= last) continue;
@@ -97,31 +102,30 @@ export class Shop {
     }
   }
 
-  /** Answers what it can. What has no second left to sell waits for the next. */
+  /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
   async answer() {
     for (const [budget, queue] of this.#waiting) {
-      const sold = this.#of(budget);
-      let isNew = false;
-      try {
-        for (; queue.length; queue.shift()) {
-          const [{ order, amount, block }] = queue as [Payment];
-          if (amount >= PRICE) {
-            const found = await next(this.#feed, sold);
-            if (!found) break;
-            const [second, { low, high }] = found;
-            Object.assign(sold, {
-              first: Math.min(sold.first ?? second, second), last: Math.max(sold.last ?? second, second),
-              low: Math.min(sold.low, low), high: Math.max(sold.high, high), count: sold.count + 1,
-              bought: [...sold.bought, { order: String(order), second, low, high }].slice(-KEPT),
-            });
-          }
-          Object.assign(sold, { paid: String(BigInt(sold.paid) + amount), block: String(block) });
-          isNew = true;
+      let [sold, done] = [this.#of(budget), 0];
+      for (; done < queue.length; done++) {
+        const { order, amount, block } = queue[done]!;
+        if (amount >= PRICE) {
+          const found = await next(this.#feed, sold);
+          if (!found) break;
+          const [second, { low, high }] = found;
+          sold = {
+            ...sold, first: Math.min(sold.first ?? second, second), last: Math.max(sold.last ?? second, second),
+            low: Math.min(sold.low, low), high: Math.max(sold.high, high), count: sold.count + 1,
+            bought: [...sold.bought, { order: String(order), second, low, high }].slice(-KEPT),
+          };
         }
-      } finally {
-        if (isNew) this.#files.write(budget, sold);
+        sold = { ...sold, paid: String(BigInt(sold.paid) + amount), block: String(block) };
       }
+      if (!done) continue;
+      this.#files.write(budget, sold);
+      this.#sold.set(budget, sold);
+      queue.splice(0, done);
       if (!queue.length) this.#waiting.delete(budget);
+      this.#files.show(budget);
     }
   }
 
@@ -130,10 +134,17 @@ export class Shop {
     for (const budget of this.#sold.keys()) if (!this.#waiting.has(budget)) this.#sold.delete(budget);
   }
 
+  /** Notes that all it has seen is answered, before it drops files older than `ms`. */
+  drop(ms: number) {
+    if (this.isBehind) return;
+    if (this.#seen > this.#files.answered) this.#files.answered = this.#seen;
+    this.#files.drop(ms);
+  }
+
   #of(budget: bigint) {
     const known = this.#sold.get(budget);
     if (known) return known;
-    const sold = this.#files.read(budget) ?? nothing();
+    const sold = this.#files.read(budget) ?? nothing(this.#files.answered);
     this.#sold.set(budget, sold);
     return sold;
   }
@@ -149,7 +160,7 @@ const OLD_MS = 4 * 24 * 60 * MINUTE_MS;
 
 /** Answers whatever `look` finds, as soon as it hears of a payment, until the function that it gives is called. */
 export function open(
-  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve" | "drop">, look: () => Promise<Payment[]>,
+  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve">, look: () => Promise<Payment[]>,
   { report, alive }: { report(event: object): void; alive(at: number): void },
 ) {
   let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
@@ -175,9 +186,9 @@ export function open(
   const tidy = () => {
     shop.rest();
     files.serve(10 * MINUTE_MS);
-    files.drop(OLD_MS);
+    // Not before it has seen what was paid.
+    if (signed) shop.drop(OLD_MS);
   };
-  files.drop(OLD_MS);
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.
   alive(0);
@@ -197,41 +208,59 @@ export class Files {
   #kept: string;
   #page: string;
   #folder: string;
+  #noted: string;
 
   constructor(kept: string, page: string, served: string, app: string) {
     [this.#kept, this.#page, this.served, this.#folder] = [kept, page, served, join("shop", app)];
+    this.#noted = join(kept, `shop-answered-${app}.json`);
   }
 
   /** Leaves the shop's sign of life in the page's folder, and says in which file. */
   sign(sign: Sign) {
     const file = join(this.#page, "shop.json");
+    mkdirSync(this.#page, { recursive: true });
     put(file, JSON.stringify(sign));
     return file;
   }
 
+  /** The block up to which all payments are answered. It outlasts the budgets' files. */
+  get answered() {
+    return BigInt(parsed<{ block: string }>(this.#noted)?.block ?? -1);
+  }
+  set answered(block: bigint) {
+    save(this.#noted, { block: String(block) });
+  }
+
   read(budget: bigint): Sold | undefined {
-    try {
-      const sold = JSON.parse(readFileSync(join(this.#kept, this.#folder, `${budget}.json`), "utf8"));
-      // JSON has no Infinity.
-      return { ...sold, low: sold.low ?? Infinity };
-    } catch (e) {
-      // A power cut can leave one half written.
-      if ((e as NodeJS.ErrnoException).code === "ENOENT" || e instanceof SyntaxError) return undefined;
-      throw e;
-    }
+    const sold = parsed<Sold>(join(this.#kept, this.#folder, `${budget}.json`));
+    // JSON has no Infinity.
+    return sold && { ...sold, low: sold.low ?? Infinity };
   }
 
   write(budget: bigint, sold: Sold) {
-    for (const root of [this.#kept, ...this.#shown()]) put(join(root, this.#folder, `${budget}.json`), JSON.stringify(sold));
+    save(join(this.#kept, this.#folder, `${budget}.json`), sold);
+  }
+
+  /** Copies a budget's file to where pages and programs read it, with its date. */
+  show(budget: bigint) {
+    this.#copy(`${budget}.json`);
+  }
+  #copy(name: string) {
+    const file = join(this.#kept, this.#folder, name), text = readFileSync(file, "utf8"), { mtime } = statSync(file);
+    mkdirSync(this.#page, { recursive: true });
+    for (const root of this.#shown()) {
+      // One at a time: a page that is swapped for a new one at this moment is not to be made here.
+      for (const folder of [join(root, "shop"), join(root, this.#folder)]) if (!isThere(folder)) mkdirSync(folder);
+      const copy = join(root, this.#folder, name);
+      put(copy, text);
+      utimesSync(copy, mtime, mtime);
+    }
   }
 
   /** Copies what is new since `ms` ago once more: a page that was built meanwhile took older ones along, or none. */
   serve(ms: number) {
     const from = join(this.#kept, this.#folder);
-    for (const name of list(from)) {
-      if (Date.now() - statSync(join(from, name)).mtimeMs >= ms) continue;
-      for (const root of this.#shown()) put(join(root, this.#folder, name), readFileSync(join(from, name), "utf8"));
-    }
+    for (const name of list(from)) if (Date.now() - statSync(join(from, name)).mtimeMs < ms) this.#copy(name);
   }
 
   /** Drops what is older, of every contract that had its shop here. */
@@ -248,8 +277,16 @@ export class Files {
   }
 }
 
+function parsed<T>(file: string): T | undefined {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    // Older ones may be half written, by a power cut.
+    if ((e as NodeJS.ErrnoException).code === "ENOENT" || e instanceof SyntaxError) return undefined;
+    throw e;
+  }
+}
 function put(file: string, text: string) {
-  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.new`, text);
   renameSync(`${file}.new`, file);
 }

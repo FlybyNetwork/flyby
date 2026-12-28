@@ -48,8 +48,9 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>The contract only moves the money. Nothing makes the shop answer, and a payment that it doesn't answer isn't paid back.</li>
       <li>The prices are free to read on the session. The shop stands in for one that sells data.</li>
       <li>Anyone who knows a budget's number can read its file.</li>
-      <li>A file has the newest 64 answers, so a program has to read it in time. It goes after four days.</li>
-      <li>If the shop was away, it answers what was paid meanwhile, but no more than the newest 1,000 payments. If a budget has bought all seconds there are, the next payment waits for the next second.</li>
+      <li>The page's program and <code>agent.ts</code> pay only while the shop is open and has answered all but the last few payments, about ten. They go on by themselves.</li>
+      <li>A file has the newest 64 answers, and goes after four days. A program of your own that pays for more without waiting for them misses the older ones.</li>
+      <li>If the shop was away, it answers what was paid meanwhile, but no more than the newest 1,000 payments of all budgets. If a budget has bought all seconds there are, the next payment waits for the next second.</li>
       <li>What the shop earns stays on the session, with the key in <code>apps/budget/data</code>.</li>
     </ul>
   </section>

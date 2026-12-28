@@ -3,7 +3,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
-import { $, buttons } from "../../buttons.ts";
+import { $, buttons, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
@@ -84,8 +84,8 @@ const isUnpaid = () => !!now?.over && !put && !now.paid;
 const isUnseen = () => !!now?.over && !put && now.paid > 0n;
 /** Only the browser that opened it can put the first money in, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
-/** Whether whoever pays is also paid, as if no account is named. */
-const isSelf = () => (now && !now.over ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
+/** Whether whoever pays is also paid, as if no account is named. A stream that is over stays on show with its own two. */
+const isSelf = () => (now ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
 /** How much of what each stream paid out Stellar has, once that is known. */
 const arrived = new Map<bigint, bigint>();
 const landed = () => (now && arrived.get(now.id)) ?? 0n;
@@ -504,13 +504,18 @@ on("end", "Asking Stellar to end it", async () => {
   const who = await signIn.need();
   // Beside the request, as the device asks for a passkey only soon after the press.
   const stopping = isMine() && !paused
-    ? me.pause(id, true).then(again).then(() => true, (e) => (console.warn("Could not pause it:", e), false)) : Promise.resolve(false);
+    ? me.pause(id, true).then(again).then(() => true, (e) => (console.warn("Could not pause it:", e), e instanceof NoAnswer)) : Promise.resolve(false);
   say(`${isMine() ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
     await me.end(who);
   } catch (e) {
     // Without an answer it may end all the same, and then nothing more is to be earned.
-    if (await stopping && !(e instanceof NoAnswer)) await me.pause(id, false).then(again).catch((e) => console.warn("Could not go on:", e));
+    if (e instanceof NoAnswer || !(await stopping)) throw e;
+    await me.pause(id, false).catch((why) => {
+      console.warn("Could not go on:", why);
+      throw new Told(`${whyNot(e, REFUSED)} The pay may be paused now. If it is, press Go on.`);
+    });
+    await again().catch((why) => console.warn("Could not read the stream:", why));
     throw e;
   }
   say("Stellar has your request. Waiting for the session to act on it");

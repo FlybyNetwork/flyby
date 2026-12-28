@@ -65,6 +65,8 @@ let isFull = false;
 let isSilent = false;
 let openFails = new Error("not signed");
 let [endFails, pauseFails]: [Error | undefined, boolean] = [undefined, false];
+/** A pause lands and its answer is lost, or the call to go on gets none. */
+let [isLost, onFails] = [false, false];
 /** What this player has on the session, and what the faucet makes of it. */
 let mine = 5n * TOKEN;
 let topUp = async () => {};
@@ -117,8 +119,10 @@ mock.module("./payer.ts", { namedExports: {
     };
     pause = async (id: bigint, paused: boolean) => {
       if (pauseFails) throw new Error("No answer");
+      if (!paused && onFails) throw new NoAnswer("The session did not answer");
       did.push(`${paused ? "pause" : "go on"} ${id}`);
       stream = { ...stream, paused: paused ? at(0) : null };
+      if (paused && isLost) throw new NoAnswer("The session did not answer");
     };
     balance = async () => mine;
     takes = TOKEN;
@@ -295,7 +299,7 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
   t.mock.method(console, "warn", () => {});
   const before = stream;
   const ends = async (fails?: Error) => {
-    [stream, endFails, did.length] = [{ ...running(), over: false }, fails, 0];
+    [stream, endFails, did.length] = [{ ...running(), over: false, paused: null }, fails, 0];
     await look();
     part("end").press();
     await settled();
@@ -303,6 +307,12 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
   };
   assert.deepEqual(await ends(new Error("not signed")), ["pause 2", "end", "go on 2"]);
   assert.deepEqual(await ends(new NoAnswer("Stellar may have taken the call")), ["pause 2", "end"], "it may end all the same");
+  isLost = true;
+  assert.deepEqual(await ends(new Error("not signed")), ["pause 2", "end", "go on 2"], "it may be paused");
+  [isLost, onFails] = [false, true];
+  await ends(new Error("You did not approve it"));
+  assert.equal(part("notice").textContent, "You didn't approve it, so nothing was sent. The pay may be paused now. If it is, press Go on.");
+  onFails = false;
   pauseFails = true;
   assert.deepEqual(await ends(), ["end"]);
   assert.deepEqual(await ends(new Error("not signed")), ["end"], "there is nothing to undo");
@@ -462,6 +472,21 @@ test("whoever names nobody is told that they pay themselves, and one press names
   part("example").press();
   assert.notEqual(part("to").value, named);
   Object.assign(part("to"), { value: "" });
+});
+
+test("a stream that is over is told of with its own payer and worker, whatever the form says", async () => {
+  const before = stream;
+  for (const [to, named, says] of [[worker, "", "They earn"], [payer, worker, "You earn it too"]] as const) {
+    stream = { ...running(), to: toEngine(to), over: true, left: 0n, paid: 9n * TOKEN };
+    Object.assign(part("to"), { value: named });
+    place = { id: 40n, session: 41n };
+    await look();
+    assert.equal(part("worker").textContent, says);
+  }
+  place = undefined;
+  Object.assign(part("to"), { value: "" });
+  stream = before;
+  await look();
 });
 
 test("the page links what Stellar has of a stream, and looks for its end only once it is over", async (t) => {
