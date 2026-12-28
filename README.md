@@ -10,6 +10,12 @@ back when it's released.
 - We run a public session at <https://flyby.network>. You can [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
+## Check it yourself
+
+With Node 22.18 or newer, `npm install`, then `npm run example -- https://session.flyby.network`. It lends a counter to our public
+session, adds to it 120 times, takes it back, moves test XLM in and out, and links each transaction on Stellar. On 28 December 2026
+that took 22 seconds to install and 65 to run. [What it printed](evidence/example.txt).
+
 ## Run it
 
 You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`.
