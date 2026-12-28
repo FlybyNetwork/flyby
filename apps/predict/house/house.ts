@@ -1,16 +1,17 @@
 // A computer that bets on the smaller side of a round until both are equal, so that whoever is right gets double.
 
 import { randomBytes } from "node:crypto";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
-import { LEAST } from "../src/player.ts";
+import { COVER, type Pair, reply } from "../src/bet.ts";
 import { Predict } from "../src/predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
-/** The most it stakes on a round. */
-export const MOST = 200n * TOKEN;
-/** What it brings from Stellar when it has less than `MOST` left. */
+/** What it brings from Stellar when it has less than `COVER` left. */
 const PURSE = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
 /** Between two looks at its purse, as also one that fails may take from the faucet. */
@@ -27,16 +28,17 @@ interface Saved {
   stakes: { app: string; round: string }[];
 }
 
-type Pair = readonly [bigint, bigint];
-
-/** What it stakes on a round, and on which side: what the smaller one lacks. */
-export function reply([up, down]: Pair, [mineUp, mineDown]: Pair, balance: bigint) {
-  const lacks = up > down ? up - down : down - up;
-  const amount = [lacks, MOST - mineUp - mineDown, balance].reduce((least, one) => (one < least ? one : least));
-  return amount < LEAST ? undefined : { up: up < down, amount };
+/** Leaves its sign of life in the page's folder, and says in which file. */
+export function sign(page: URL, word: { app: string; bot: string; at: number }) {
+  const file = fileURLToPath(new URL("house.json", page));
+  mkdirSync(page, { recursive: true });
+  writeFileSync(`${file}.new`, JSON.stringify(word));
+  renameSync(`${file}.new`, file);
+  return file;
 }
 
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+/** `alive` is told whenever it has looked at the open round, and covers what it can. */
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, alive = () => {}) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), stakes: [] }));
   const store = () => save(file, saved);
@@ -62,7 +64,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   async function fill() {
     if (!saved.deposit) {
-      if ((await flyby.balance(coin, me)) >= MOST) return;
+      if ((await flyby.balance(coin, me)) >= COVER) return;
       await refill(status.network, owner.publicKey(), PURSE + 10n * TOKEN);
     }
     await flyby.deposit(owner, stellar, me, PURSE, {
@@ -73,7 +75,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       },
     });
     // Not more than before: after a restart it may have been there already.
-    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < MOST; await new Promise((done) => setTimeout(done, 500))) {
+    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < COVER; await new Promise((done) => setTimeout(done, 500))) {
       if (Date.now() > end) throw new Error("The deposit did not arrive");
     }
     await lasting(flyby);
@@ -128,11 +130,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       flyby.balance(coin, me),
     ]);
     const mark = reply(all.value as Pair, mine.value as Pair, balance);
-    if (!mark) return;
+    if (!mark) return alive();
     // Kept before it is sent, as a stake nobody remembers is never claimed.
     if (!saved.stakes.some((one) => one.app === app && one.round === String(round))) saved.stakes.push({ app, round: String(round) });
     store();
     await inTurn(() => run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake));
+    alive();
   }
 
   /** One thing after another, each by itself, so that one that fails keeps no other waiting. */
@@ -184,5 +187,5 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     unfollow();
     clearInterval(tick);
   };
-  return Object.assign(stop, { act });
+  return Object.assign(stop, { act, address: toBase58(me) });
 }
