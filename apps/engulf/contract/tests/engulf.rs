@@ -491,8 +491,8 @@ fn the_page_can_check_its_rules_against_these() {
 #[test]
 fn the_page_can_check_what_it_reads_against_this() {
     let s = Session::open(&NAMES);
-    // At the same time on every run: what is shipped takes longer to set up.
-    s.pass(60_000 - s.now.get() / 1_000_000 % 60_000);
+    // The news tell the time, and a session here starts at today's: always the same moment in 2030.
+    s.pass(1_900_000_000_000 - s.now.get() / 1_000_000);
     for (n, name) in NAMES.iter().enumerate() {
         s.enter(name, n as u32).assert_success();
     }
