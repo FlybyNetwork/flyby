@@ -8,7 +8,7 @@ import { Auction } from "./src/auction.ts";
 
 if (process.argv.includes("--replace")) {
   console.log("Let the running lots end before you replace the auction's contracts: nobody opens bids on the old ones.");
-  console.log("A contract that has a refund call gives the money of a bid that was never opened back only when asked. This version doesn't ask, so call refund for each such bidder yourself.");
+  console.log("If the old one has a refund call, bids that were never opened get their money back only that way: site/docs/operator/index.html#old-auction has the steps.");
 }
 await launch({
   stellar: "flyby_auction",

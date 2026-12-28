@@ -64,8 +64,41 @@
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
-      <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. If that one has a <code>refund</code> call, it gives the money of a bid that was never opened back only when asked. Nothing asks any more, so call it yourself for each such bidder.</li>
+      <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. Bids that were never opened there <a href="#old-auction">get their money back by hand</a>.</li>
     </ul>
+  </section>
+  <section id="old-auction">
+    <h2>Refunds on an old auction contract</h2>
+    <p>An auction contract that has a <code>refund</code> call keeps the money of a bid that was never opened until someone calls it. This version can't read such a contract, so use the code that deployed it. Wait until its last lot is over.</p>
+    <pre data-name="In the repository"><code>git worktree add ../flyby-old &lt;commit>
+cd ../flyby-old &amp;&amp; npm ci
+export VITE_GATEWAY=http://127.0.0.1:8787 AUCTION=&lt;address>
+node live/owed.ts auction=$AUCTION</code></pre>
+    <p>That shows what the contract still owes. <code>deploy.ts --replace</code> printed its address. Save this beside <code>package.json</code> there and run <code>node refund.mjs</code>:</p>
+    <pre data-name="refund.mjs"><code>import { randomBytes } from "node:crypto";
+import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { auction, Auction } from "./apps/auction/src/auction.ts";
+import { past } from "./apps/past.ts";
+
+const flyby = await openFlyby(process.env.VITE_GATEWAY);
+const { client } = flyby;
+const address = engineAddress(process.env.AUCTION);
+const { sale, bidOf, refund } = Auction.v0_1;
+const { BidEvent } = auction.v0_1;
+// Anyone may ask. The money goes to the bidder.
+const wallet = flyby.wallet(randomBytes(32));
+await flyby.faucet(wallet.account.address);
+const bids = await past(client, [BidEvent.filter({ addresses: [address] })], (event) => BidEvent.decode(event), () => false, Infinity);
+for (const { topics, fields: { bidder } } of bids) {
+  const args = { auction: topics.auction, bidder };
+  const [lot, bid] = await Promise.all([sale.view({ client, address, args: { auction: args.auction } }), bidOf.view({ client, address, args })]);
+  if (!lot.value?.over || !bid.value) continue;
+  await run(wallet, refund.invocation(address, gas(), args), refund);
+  console.log(`Refunded ${toBase58(bidder)} on lot ${args.auction}`);
+}
+process.exit();</code></pre>
+    <p>Run <code>owed.ts</code> again: it should owe nothing.</p>
   </section>
   <section id="names">
     <h2>Names</h2>
