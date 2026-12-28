@@ -409,7 +409,8 @@ export function startSignIn(options: SignInOptions): SignIn {
       return;
     }
     for (const tell of told) tell(who);
-    void settle(now, who!);
+    // Asked now, as they have a name of the usual kind before the money is there.
+    void settle(now, who!, offerName(() => now.dialog?.end()));
   }
 
   function begin(wanted?: string) {
@@ -474,7 +475,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
-  async function settle(now: NonNullable<typeof asking>, as: SignedIn) {
+  async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
     const isOpen = () => asking === now;
     const arrival = await options.arrival?.();
     if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
@@ -504,7 +505,6 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!isOpen()) return;
     now.isIn = as;
     if (!now.dialog) return closed();
-    const offer = offerName(now.dialog.end);
     if (offer) now.dialog.put(offer);
     else now.dialog.end();
   }

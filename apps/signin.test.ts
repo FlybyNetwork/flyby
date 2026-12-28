@@ -22,7 +22,7 @@ const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 /** The offer of a name, if one is made here. */
-let offers: ((done: () => void) => Element) | undefined;
+let offers: ((done: () => void) => Element | undefined) | undefined;
 const names = await import("./names.ts");
 modules.module("./names.ts", { namedExports: { ...names, offerName: (done: () => void) => offers?.(done) } });
 modules.module("./passkey.ts", { namedExports: {
@@ -388,19 +388,21 @@ test("the dialog shows the money come, and closes and goes on only once it is th
 test("the name is asked for after the money, and what they wanted goes on however that ends", async () => {
   slowly();
   for (const [account, ends] of [[address, (skip: () => void) => skip()], [another, () => dialog()!.close()]] as const) {
+    const { it, open } = money();
     let skip: (() => void) | undefined;
     offers = (done) => {
+      // They get a usual name by themselves meanwhile, and nobody who has one is asked.
+      if (it.asked) return undefined;
       skip = done;
       return Object.assign(new Element(), { tag: "div", className: "sign-view" });
     };
     makes = async () => wallet(account);
-    const { it, open } = money();
     const { signIn } = await open();
     let answer: unknown;
     void signIn.need().then((who) => { answer = who.address; });
     await press("Create New Passkey Wallet");
     await pass(5);
-    assert.deepEqual([skip, says(/Your test money/)], [undefined, true]);
+    assert.deepEqual([says(/Your test money/), answer], [true, undefined]);
     it.come();
     await pass(3);
     assert.ok(skip && dialog());
