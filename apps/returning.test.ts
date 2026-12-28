@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import * as trust from "./trust.ts";
@@ -249,4 +250,33 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   lands();
   await wait(200);
   assert.deepEqual([shown(), off(), isKept(), gifts.length], [["1,000.00", "5.00", "$105.00"], false, false, 0]);
+
+  // One that Stellar has and the session doesn't yet is gone on with, and is one line in the list.
+  let lines = 0;
+  Object.assign(element("log"), { prepend: () => void lines++ });
+  made.flyby.deposit = async (...given) => (given[4]!.set("signed"), "hash");
+  let isHere = false;
+  t.mock.method(Trader.prototype, "arrives" as never, (async () => { if (!isHere) throw new Error("The deposit has not arrived"); }) as never);
+  press("more");
+  await wait(100);
+  assert.deepEqual([lines, isKept()], [1, true]);
+  isHere = true;
+  window.dispatchEvent(new Event("focus"));
+  await wait(100);
+  assert.deepEqual([lines, isKept()], [1, false]);
+
+  // The money is here, and the exchange is only being let take it.
+  let allows = () => {};
+  let allowed = 0n;
+  t.mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: allowed }) as never);
+  made.flyby.approve = (async () => { await new Promise<void>((done) => (allows = done)); allowed = 10n ** 20n; }) as never;
+  await trade(16);
+  press("higher");
+  element("amount").value = "10";
+  submit();
+  await wait(100);
+  assert.deepEqual([element("head").textContent, element("notice").textContent], ["One moment", "Letting the exchange take what you trade."]);
+  allows();
+  await wait(200);
+  assert.deepEqual([element("head").textContent, element("notice").textContent, orders.length], ["Ready to trade", "Press Buy to send your order.", 1]);
 });

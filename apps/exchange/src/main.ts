@@ -18,7 +18,7 @@ import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
 import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, type Trade, withNew } from "./book.ts";
-import { type Candle, earlier, finder, followed, inParallel, joined, type Point, type Range } from "./candles.ts";
+import { type Candle, earlier, finder, followed, inParallel, joined, keptRanges, type Point } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
 import { Exchange, exchange } from "./exchange.ts";
@@ -445,7 +445,9 @@ const sayReady = () => say("Ready to trade", $<HTMLButtonElement>("send").disabl
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
-  if (!ready && (settingUp || isComing())) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
+  if (!ready && isComing()) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
+  // `finish` has said what it's at, and says when it's done.
+  if (!ready && settingUp) return;
   if (!ready) {
     say("One moment", "Your test XLM is on its way.");
     try {
@@ -782,6 +784,8 @@ async function finish() {
   if (ready) sayReady();
 }
 
+/** The line of each deposit, as one that is slow to arrive is gone on with several times. */
+const deposits = new Map<string, Node>();
 /** Brings more from Stellar, and lets them trade meanwhile. If a deposit is on its way, from this tab or any other, it goes on
  * with that one and asks for nothing. */
 async function bring() {
@@ -806,7 +810,8 @@ async function bring() {
       asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
       waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
       sent: (hash) => {
-        line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
+        line = deposits.get(hash) ?? log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
+        deposits.set(hash, line);
         go(DEPOSITING, "Stellar has it. It's in your balance in a few seconds.");
         showCards();
       },
@@ -870,7 +875,7 @@ async function followKept(flyby: Flyby, home: string) {
       });
       showKept();
     }
-    await new Promise((done) => setTimeout(done, 20_000));
+    await new Promise<unknown>((done) => (document.hidden ? addEventListener("visibilitychange", done, { once: true }) : setTimeout(done, 20_000)));
   }
 }
 
@@ -952,15 +957,10 @@ async function open() {
     const { events } = await client.getEvents({ filters: [PriceEvent.filter({ addresses: [feed] })], limit: most, start: { order: "descending", anchor: start } });
     return events.flatMap(({ event, blockHeight }) => point(event, Number(blockHeight)) ?? []);
   };
-  const ranges = new Map<string, Range | undefined>();
-  const range = async (second: number, seconds: number) => {
-    const at = `${second} ${seconds}`;
-    if (ranges.has(at)) return ranges.get(at);
+  const range = keptRanges(async (second, seconds) => {
     const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(second), seconds: BigInt(seconds) } });
-    const found = value ? { low: fromFeed(Number(value.low)), high: fromFeed(Number(value.high)) } : undefined;
-    ranges.set(at, found);
-    return found;
-  };
+    return value ? { low: fromFeed(Number(value.low)), high: fromFeed(Number(value.high)) } : undefined;
+  }, engineNow);
 
   async function connected() {
     void readBook();
