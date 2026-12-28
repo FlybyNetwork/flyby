@@ -1,11 +1,11 @@
-import { ARENA, radius, SEATS, type Spot, VIRUS } from "./rules.ts";
+import { ARENA, HITS, LEAVE_MS, radius, SEATS, type Spot, VIRUS } from "./rules.ts";
 import type { Scene, Shown } from "./sight.ts";
 
 /** The one colour, for what is this player's, or for who leads when nobody here plays. */
 export const HOT = "#7df07a";
-const GROUND = "#08090a", OUT = "#0f1011", GRID = "#17191c", WALL = "#4c5058", LINE = "#8a8f98", INK = "#f7f8f8", SOFT = "#b4b8c0";
+const GROUND = "#08090a", OUT = "#0f1011", GRID = "#141619", WALL = "#4c5058", LINE = "#8a8f98", INK = "#f7f8f8", SOFT = "#b4b8c0";
 /** The grid of the ground, in 16ths of a unit from the middle of one hexagon to the next. */
-const CELL = 100 * 16;
+const CELL = 64 * 16;
 export const letter = (seat: number) => String.fromCharCode(65 + seat);
 
 type Pen = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo">;
@@ -61,6 +61,9 @@ export interface Look {
   worth(p: Shown): string;
 }
 
+/** A ring that runs out from a place, with what came of it written above. */
+interface Wave { at: Spot; from: number; to: number; ms: number; since: number; text?: string; isHot: boolean }
+
 export class Painter {
   /** Points of the page to a 16th of a unit. */
   scale = 1 / 16;
@@ -73,6 +76,7 @@ export class Painter {
   private fills: CanvasPattern[] = [];
   private hotFill?: CanvasPattern;
   private isPlaced = false;
+  private waves: Wave[] = [];
   private drawnAt = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -95,6 +99,11 @@ export class Painter {
   /** Jumps to the next place that it is to look at. */
   cut() {
     this.isPlaced = false;
+  }
+
+  /** Marks a place on the ground, in the green of this player or in white. */
+  wave(at: Spot, from: number, to: number, { ms = 500, text, isHot = false }: { ms?: number; text?: string; isHot?: boolean } = {}) {
+    this.waves.push({ at, from, to, ms, text, isHot, since: performance.now() });
   }
 
   /** Looks at `at`, so that what is `big` across leaves enough around it. Everyone sees as much, whatever the shape of their screen. */
@@ -170,15 +179,48 @@ export class Painter {
       }
     }
     // Under a virus one can hide, so those smaller than it come first.
-    const isBig = (p: Shown) => p.radius > VIRUS;
-    for (const p of pieces) if (!isBig(p) && sees(p.at, p.radius)) this.cell(p, look, px);
+    const isBig = (p: Shown) => p.radius > VIRUS, isHot = (p: Shown) => p.seat === look.hot;
+    for (const p of pieces) if (!isBig(p) && !isHot(p) && sees(p.at, p.radius)) this.cell(p, look, px);
     for (const virus of viruses) if (sees(virus.at, 2 * VIRUS)) this.virus(virus, px);
-    // Whoever hides there still sees themselves.
-    g.globalAlpha = 0.65;
-    for (const p of pieces) if (!isBig(p) && p.seat === look.hot) this.cell(p, look, px);
-    g.globalAlpha = 1;
-    for (const p of pieces) if (isBig(p) && sees(p.at, p.radius)) this.cell(p, look, px);
+    for (const p of pieces) {
+      if (isBig(p) ? !sees(p.at, p.radius) : !isHot(p)) continue;
+      // Whoever hides there still sees themselves, and that they are hidden.
+      const isHidden = !isBig(p) && viruses.some((v) => Math.hypot(v.at.x - p.at.x, v.at.y - p.at.y) < VIRUS);
+      g.globalAlpha = isHidden ? 0.6 : 1;
+      this.cell(p, look, px);
+      g.globalAlpha = 1;
+    }
+    this.ripple(px);
     if (look.touch) this.touch(look.touch);
+  }
+
+  private ripple(px: number) {
+    const { g } = this, now = performance.now();
+    this.waves = this.waves.filter(({ since, ms }) => now - since < ms + 700);
+    for (const { at, from, to, ms, since, text, isHot } of this.waves) {
+      const part = Math.min(1, (now - since) / ms), out = 1 - (1 - part) ** 3;
+      if (part < 1) {
+        g.globalAlpha = 1 - part;
+        g.beginPath();
+        g.arc(at.x, at.y, from + (to - from) * out, 0, 2 * Math.PI);
+        g.strokeStyle = isHot ? HOT : INK;
+        g.lineWidth = 1.5 * px;
+        g.stroke();
+      }
+      if (text) {
+        const all = Math.min(1, (now - since) / (ms + 700));
+        g.globalAlpha = Math.min(1, 3 * (1 - all));
+        g.textAlign = "center";
+        g.font = `500 ${22 * px}px "Geist Mono Variable", ui-monospace, monospace`;
+        g.lineWidth = 5 * px;
+        g.strokeStyle = GROUND;
+        const y = at.y - Math.max(from, 40 * px) - (14 + 26 * (1 - (1 - all) ** 3)) * px;
+        g.strokeText(text, at.x, y);
+        g.fillStyle = isHot ? HOT : INK;
+        g.fillText(text, at.x, y);
+      }
+    }
+    g.globalAlpha = 1;
   }
 
   /** Hexagons, which stand still on the ground. */
@@ -219,12 +261,28 @@ export class Painter {
     if (p.safe) g.setLineDash([6 * px, 5 * px]);
     g.stroke();
     g.setLineDash([]);
-    if (p.leaving !== undefined) {
+    if (p.radius > 24 * px) {
       g.beginPath();
-      g.arc(0, 0, p.radius + 6 * px, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, p.leaving / 3000));
-      g.strokeStyle = isHot ? HOT : INK;
-      g.lineWidth = 3 * px;
+      g.arc(0, 0, p.radius - 5 * px, 0, 2 * Math.PI);
+      g.strokeStyle = isHot ? "#3d7a3c" : "#34363c";
+      g.lineWidth = px;
       g.stroke();
+    }
+    if (p.leaving !== undefined) {
+      // A mark for every tenth, and a ring that closes in on the cell.
+      const part = Math.min(1, p.leaving / LEAVE_MS), far = p.radius + (6 + 16 * (1 - part)) * px;
+      g.strokeStyle = isHot ? HOT : INK;
+      g.lineWidth = 7 * px;
+      g.setLineDash([1.5 * px, (2 * Math.PI * far) / 30 - 1.5 * px]);
+      g.globalAlpha *= 0.45;
+      g.beginPath();
+      g.arc(0, 0, far, -Math.PI / 2, 1.5 * Math.PI);
+      g.stroke();
+      g.globalAlpha /= 0.45;
+      g.beginPath();
+      g.arc(0, 0, far, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * part);
+      g.stroke();
+      g.setLineDash([]);
     }
     const size = Math.max(11 * px, p.radius * 0.42);
     if (p.radius > 13 * px) {
@@ -256,7 +314,7 @@ export class Painter {
     g.lineWidth = 1.5 * px;
     g.stroke();
     // One more ring for each shot that it has taken.
-    for (let i = 0; i <= hits; i++) {
+    for (let i = 0; i <= Math.min(hits, HITS - 1); i++) {
       g.beginPath();
       hexagon(g, at, VIRUS * (0.84 - i * 0.14), true);
       g.strokeStyle = i ? INK : WALL;
@@ -278,6 +336,45 @@ export class Painter {
     g.beginPath();
     g.arc(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, 14, 0, 2 * Math.PI);
     g.fill();
+  }
+}
+
+/** The whole arena in a small square: where everyone is, and who is this player. */
+export class Minimap {
+  private g: CanvasRenderingContext2D;
+  private size: number;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.size = canvas.width = canvas.height = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2)) || 200;
+    this.g = canvas.getContext("2d")!;
+  }
+
+  draw(pieces: Shown[], viruses: Scene["viruses"], side: number, hot?: number) {
+    const { g, size } = this, s = size / (2.36 * ARENA), px = (size / 100) / s;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, size, size);
+    g.setTransform(s, 0, 0, s, size / 2, size / 2);
+    g.lineWidth = px;
+    g.strokeStyle = "#34363c";
+    g.fillStyle = "#0f1011cc";
+    g.beginPath();
+    hexagon(g, { x: 0, y: 0 }, ARENA);
+    g.fill();
+    g.stroke();
+    if (side < ARENA) {
+      g.strokeStyle = INK;
+      g.beginPath();
+      hexagon(g, { x: 0, y: 0 }, side);
+      g.stroke();
+    }
+    g.fillStyle = WALL;
+    for (const { at } of viruses) g.fillRect(at.x - px, at.y - px, 2 * px, 2 * px);
+    for (const p of pieces) {
+      g.fillStyle = p.seat === hot ? HOT : LINE;
+      g.beginPath();
+      g.arc(p.at.x, p.at.y, Math.max(p.radius, (p.seat === hot ? 2.6 : 1.8) * px), 0, 2 * Math.PI);
+      g.fill();
+    }
   }
 }
 

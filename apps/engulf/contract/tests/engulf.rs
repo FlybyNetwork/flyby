@@ -382,6 +382,7 @@ fn the_page_can_check_its_rules_against_these() {
 #[test]
 fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     let s = Session::open(&NAMES);
+    s.fill_purse(SEATS as u64 + 2, "house");
     let mut dice = Dice(11);
     let mut wishes = [Wish::default(); SEATS];
     let (mut calls, mut paid, mut rounds) = (0, 0, 0);
@@ -389,6 +390,10 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         // Short rounds.
         if step % 150 == 100 {
             s.put(|_, clock, _| clock.ends = clock.ends.min(clock.at + 100));
+        }
+        if dice.roll(20) == 0 {
+            let amount = 1 + dice.roll(2 * STAKE);
+            s.run("house", move || game().give(amount)).assert_success();
         }
         // Not all in every step, as each is a call of its own.
         for _ in 0..2 {
@@ -442,6 +447,33 @@ fn a_stake_becomes_a_cell_and_comes_back_three_seconds_after_the_wish() {
     assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
     assert_eq!(s.standings(), vec![Winner { player: who("ann"), worth: (out.worth / CENT) as u32 }]);
     s.assert_whole();
+}
+
+#[test]
+fn what_the_house_gives_comes_up_as_dots() {
+    let s = Session::open(&["ann", "house"]);
+    fails(s.run("house", || game().give(0)), EngulfError::BadState);
+    s.run("house", || game().give(6 * STAKE)).assert_success();
+    s.pass(10);
+    assert_eq!((s.held("house"), s.books().waiting), (PURSE - 6 * STAKE as i128, 6 * STAKE));
+    s.assert_whole();
+    s.enter("ann", 0).assert_success();
+    for _ in 0..30 {
+        s.tick();
+        s.assert_whole();
+    }
+    assert_eq!(s.books().waiting, 0);
+    assert!(s.books().dots >= 20 * DOT);
+}
+
+#[test]
+fn a_gift_that_nobody_played_for_goes_back() {
+    let s = Session::open(&["house"]);
+    s.run("house", || game().give(STAKE)).assert_success();
+    s.pass(10);
+    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)).assert_success();
+    s.pass(10);
+    assert_eq!((s.held("house"), s.held("game")), (PURSE, 0));
 }
 
 #[test]
@@ -691,7 +723,7 @@ fn pieces_stay_apart_and_join_after_a_while() {
 }
 
 #[test]
-fn a_big_one_leaks_and_a_stake_does_not() {
+fn a_big_one_leaks_and_a_small_one_hardly_does() {
     let mut arena = Arena::new(1);
     let mut ground = Ground::new(vec![Dot::default(); DOTS]);
     for (id, worth, x) in [(0, 10 * STAKE, 0), (PIECES as u32, STAKE, 15_000)] {
@@ -703,7 +735,8 @@ fn a_big_one_leaks_and_a_stake_does_not() {
     }
     let worths = arena.worths();
     assert!(worths[0] < 10 * STAKE && worths[0] > 9 * STAKE, "{worths:?}");
-    assert!(worths[1] >= STAKE);
+    assert!((STAKE * 98 / 100..STAKE).contains(&worths[1]), "{worths:?}");
+    assert_eq!(arena.money() + ground.dots.iter().map(|d| d.worth as u64).sum::<u64>(), 11 * STAKE);
 }
 
 #[test]

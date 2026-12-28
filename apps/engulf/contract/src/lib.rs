@@ -103,6 +103,8 @@ pub struct Clock {
     pub owed: u64,
     /// Whoever was last owed something.
     pub last: Option<ContractAddress>,
+    /// How much of all that was ever given to the ground has come there.
+    pub given: u64,
 }
 
 #[contract_type]
@@ -177,6 +179,8 @@ pub struct Engulf {
     arena: Value<Bytes>,
     plots: Map<u32, Value<Bytes>>,
     owed: Map<ContractAddress, Balance>,
+    /// All that was ever given to the ground, and who gave last.
+    given: Value<(u64, ContractAddress)>,
     /// `ROW` bytes for each, best first, as kept on Stellar.
     standings: Value<State>,
 }
@@ -284,6 +288,9 @@ pub fn side(left: u64) -> i32 {
     arena::ARENA - arena::ARENA * (100 - DRAWN) / 100 * (gone / 10) / (DRAWS_MS as i32 / 10)
 }
 
+/// At a time, so that no sum can overflow.
+pub const MOST_GIVEN: u64 = 1000 * STAKE;
+
 impl Engulf {
     fn open_room(&self) -> Option<u64> {
         self.room.try_get().none_if_missing()
@@ -307,6 +314,16 @@ impl Engulf {
             decode_dots(self.plots.at(&n).get().as_slice(), &mut dots);
         }
         dots
+    }
+
+    fn given(&self) -> u64 {
+        self.given.try_get().none_if_missing().map_or(0, |(all, _)| all)
+    }
+
+    /// Takes what was given since the last time to the ground.
+    fn take_gifts(&self, clock: &mut Clock, arena: &mut Arena) {
+        let given = self.given();
+        arena.pool += given - core::mem::replace(&mut clock.given, given);
     }
 
     fn write_dots(&mut self, ground: &Ground) {
@@ -365,6 +382,7 @@ impl Engulf {
         let mut arena = self.arena();
         let seats = self.all_seats();
         let mut ground = Ground::new(self.dots());
+        self.take_gifts(&mut clock, &mut arena);
 
         let waits = |clock: &Clock, n: usize| seats[n].is_some_and(|s| s.life > clock.lives[n]);
         let is_waiting = (0..SEATS).any(|n| waits(&clock, n));
@@ -459,6 +477,7 @@ impl Engulf {
             queue: Vec::new(),
             owed: 0,
             last: None,
+            given: 0,
         });
         self.arena.set(&kept(Arena::new(*get_block_timepoint()).encode()));
         for n in 0..PLOTS as u32 {
@@ -499,7 +518,7 @@ impl Engulf {
         Books {
             arena: self.arena().money(),
             dots: self.dots().iter().map(|d| d.worth as u64).sum(),
-            waiting: (0..SEATS).filter(waits).count() as u64 * STAKE,
+            waiting: (0..SEATS).filter(waits).count() as u64 * STAKE + self.given() - clock.given,
             owed: clock.owed,
         }
     }
@@ -561,6 +580,16 @@ impl Engulf {
         self.seats.at_mut(&seat).set_exclusive(&mine);
     }
 
+    /// Adds the caller's money to what is strewn as dots, from the next step on. Nobody gets it back but by eating.
+    pub fn give(&mut self, amount: u64) {
+        ensure(self.open_room().is_some(), EngulfError::WrongRoom);
+        ensure(amount > 0 && amount <= MOST_GIVEN, EngulfError::BadState);
+        let giver = get_caller();
+        self.given.set_exclusive(&(self.given() + amount, giver));
+        let token = self.config.get().token;
+        token.client().transfer_from(&giver, &get_current_address(), amount as i128);
+    }
+
     /// Starts the timer, which stops by itself when nobody is there. Anyone may call this; a running one is left alone.
     pub fn wake(&mut self) {
         let room = self.open_room().or_throw(EngulfError::WrongRoom);
@@ -600,6 +629,7 @@ impl FlybyApp for Engulf {
         ensure(self.open_room() == Some(delegation), EngulfError::WrongRoom);
         let (mut clock, mut arena, seats) = (self.clock.get(), self.arena(), self.all_seats());
         let mut ground = Ground::new(self.dots());
+        self.take_gifts(&mut clock, &mut arena);
         let mut outs = arena.finish(&mut ground);
         let (all, pool) = (outs.iter().map(|o| o.worth).sum::<u64>().max(1), arena.pool);
         for out in &mut outs {
@@ -614,8 +644,9 @@ impl FlybyApp for Engulf {
                 self.owe(&mut clock, s.player, STAKE);
             }
         }
-        // What cannot be shared evenly goes to one of them, or to whoever got out last.
-        if let Some(last) = clock.last.filter(|_| arena.pool > 0) {
+        // What cannot be shared evenly goes to one of them, or to whoever got out last, or back to who gave it.
+        let last = clock.last.or_else(|| self.given.try_get().none_if_missing().map(|(_, giver)| giver));
+        if let Some(last) = last.filter(|_| arena.pool > 0) {
             self.owe(&mut clock, last, core::mem::take(&mut arena.pool));
         }
         while let Some(player) = clock.queue.pop() {

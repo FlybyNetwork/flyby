@@ -1,4 +1,5 @@
 import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk";
+import { Alone } from "../../alone.ts";
 import { $ } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { silent, whenClosing } from "../../closing.ts";
@@ -10,7 +11,7 @@ import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { Example } from "./example.ts";
 import { best, Game, type Gone } from "./game.ts";
-import { letter, Painter } from "./painter.ts";
+import { letter, Minimap, Painter } from "./painter.ts";
 import { Player, START } from "./player.ts";
 import { ARENA, BEAT_MS, between, FAR, length, middles, radius, SEATS, SHUT_MS, side, type Spot, STAKE, STILL, type Wish } from "./rules.ts";
 import { type Shown, Sight } from "./sight.ts";
@@ -27,6 +28,7 @@ const EPOCH = Date.UTC(2026, 0, 1);
 
 type Contracts = { hub: string; operator: number; app: string; home: string; bots: string[] };
 const panel = $("panel"), canvas = $<HTMLCanvasElement>("arena"), start = $<HTMLButtonElement>("play");
+const map = new Minimap($<HTMLCanvasElement>("map"));
 const painter = new Painter(canvas), sight = new Sight(), play = startSounds($<HTMLButtonElement>("mute"));
 
 let here!: (one: { flyby: Flyby; contracts: Contracts }) => void;
@@ -68,7 +70,8 @@ const game = new Game({
   round: (round, winner) => {
     if (!round.isOver) return isPlaying && play("in");
     void standings();
-    if (winner && !isPlaying) notice(`${winner.name === me?.name ? "You" : called(winner.name)} won the round with ${money(winner.worth)}`, 5500);
+    if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
+    else if (winner) notice(`${called(winner.name)} won the round with ${money(winner.worth)}`, 5500);
   },
 });
 const seat = () => game.seatOf(me?.name);
@@ -76,7 +79,19 @@ const worthOf = (of: number) => [...(game.frames.at(-1)?.pieces.values() ?? [])]
 
 /** Whether the player has a cell in the arena, as far as the page knows. */
 let isPlaying = false;
-let isEntering = false;
+let isEntering = false, isAlone = false;
+const alone = new Alone("engulf");
+let taking: Promise<boolean> | undefined;
+/** Asks again every second, until the other window is closed or its player is out. */
+function take() {
+  return (taking ??= alone.hold().then((has) => {
+    isAlone = has;
+    if (has) taking = undefined;
+    else setTimeout(() => { taking = undefined; show(); }, 1000);
+    show();
+    return has;
+  }));
+}
 let result: { title: string; line: string; isWon?: boolean } | undefined;
 
 // What the player wants, and what of it was sent.
@@ -108,8 +123,19 @@ function pulse(now: number) {
 /** Whether the pointer has moved by enough to say so. */
 const turns = (a: Spot, b: Spot) => length(between(a, b)) > 24 + 0.02 * length(a);
 
-const split = () => isPlaying && (want({ splits: number() }, true), play("split"));
-const shoot = () => isPlaying && (want({ shots: number() }, true), play("shoot"));
+const USED = "engulf-used-";
+/** With a keyboard, a key is shown until it was used once. */
+function used(key: "split" | "shoot") {
+  $(key).classList.add("used");
+  try {
+    localStorage.setItem(USED + key, "yes");
+  } catch {
+    // Then it is shown again next time.
+  }
+}
+for (const key of ["split", "shoot"] as const) $(key).classList.toggle("used", localStorage.getItem(USED + key) !== null);
+const split = () => isPlaying && (want({ splits: number() }, true), play("split"), used("split"));
+const shoot = () => isPlaying && (want({ shots: number() }, true), play("shoot"), used("shoot"));
 const leave = () => isPlaying && want({ leaves: !wish.leaves }, true);
 
 // Steering: where a mouse is, how far a finger has gone from where it came down, or the arrow keys.
@@ -167,11 +193,15 @@ function left({ name, why, by, worth }: Gone) {
   if (name !== me?.name) {
     if (why === "eaten" && isPlaying && eater === me?.name) {
       play("ate", { size: worth / STAKE });
+      if (followed) painter.wave(followed, radius(STAKE), 3 * radius(STAKE), { text: `+${money(worth)}`, isHot: true });
       notice(`You ate ${called(name)}`, 1800);
     }
     return;
   }
-  isPlaying = false;
+  isPlaying = isAlone = false;
+  alone.free();
+  // It is taken off the ground, or taken over.
+  if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
   const gain = worth - STAKE, change = `${gain < 0 ? "−" : "+"}${money(Math.abs(gain))}`;
   result = why === "eaten" ? { title: `${eater ? called(eater) : "Someone"} ate you`, line: "You had your stake in it." }
     : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: gain > 0 };
@@ -191,7 +221,8 @@ async function purse() {
 
 function show() {
   const of = seat(), isSeated = of >= 0, isIn = isSeated && !!game.sitters[of]?.isIn;
-  if (isIn && !isPlaying) {
+  if (isIn && !isAlone) void take();
+  if (isIn && !isPlaying && isAlone) {
     isPlaying = true;
     most = 0;
     result = undefined;
@@ -210,7 +241,7 @@ function show() {
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
     start.disabled = !me || !game.isRead || isFull || isSeated;
-    put("play", isFull ? `All ${SEATS} places taken` : isSeated ? "You are in the next round" : result ? "Play again for 5 XLM" : "Play for 5 XLM");
+    put("play", isFull ? `All ${SEATS} places taken` : isSeated ? (isIn ? "Playing in another window" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
   $("purse").hidden = !signIn.who || !(balance + owed);
   put("balance", `${xlm(balance + owed)} XLM`);
@@ -234,6 +265,7 @@ async function enter() {
   start.ariaBusy = "true";
   why();
   try {
+    if (!(await take())) throw new Error("You are playing in another window");
     if (owed) await me.collect();
     if (balance < BigInt(STAKE) || !(await me.approved())) {
       put("play", "Getting your test XLM");
@@ -307,7 +339,7 @@ async function standings() {
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
   $("best").hidden = !all.length;
-  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth * 100_000))));
+  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth))));
 }
 
 let example: Example | undefined, exampleSight: Sight | undefined, exampleAt = 0, isExample = false;
@@ -370,7 +402,10 @@ function frame() {
   // Beside the panel, or above it.
   const box = isPlaying ? undefined : panel.getBoundingClientRect();
   painter.middle = !box ? { x: 0, y: 0 } : box.width > innerWidth * 0.7 ? { x: 0, y: (box.top - innerHeight) / 2 } : { x: box.right / 2, y: 0 };
-  painter.draw(scene, { hot, side: reach, touch, worth: (p) => money(p.worth) });
+  // Green is this player, so who is only watched is not.
+  const mine = isPlaying || isExample ? hot : undefined;
+  painter.draw(scene, { hot: mine, side: reach, touch, worth: (p) => money(p.worth) });
+  map.draw(scene.pieces, scene.viruses, reach, mine);
   clock();
   ranking(now);
 }

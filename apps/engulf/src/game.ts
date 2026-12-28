@@ -50,6 +50,8 @@ export function unpack(time: number, bytes: Uint8Array): Frame {
 
 export interface Sitter { name: string; life: number; isIn: boolean }
 export interface Round { number: number; ends: number; isOver: boolean }
+/** The standings count in hundredths of an XLM. */
+const CENT = 100_000;
 export interface Gone { seat: number; name: string; why: "eaten" | "left" | "over"; by: number; worth: number }
 
 type Held = { event: Event; block: number }[];
@@ -157,7 +159,7 @@ export class Game {
     } else if (event.name === "RoundEvent") {
       const { round, ends, is_over, winner } = event.fields;
       this.round = { number: Number(round), ends: Number(ends), isOver: is_over };
-      this.#on.round?.(this.round, winner ? { name: toBase58(winner.player), worth: Number(winner.worth) } : undefined);
+      this.#on.round?.(this.round, winner ? { name: toBase58(winner.player), worth: Number(winner.worth) * CENT } : undefined);
     }
   }
 
@@ -199,7 +201,7 @@ export async function owedTo(flyby: Flyby, app: ContractAddress, player: Contrac
 /** The best players, best first, as the session has them. */
 export async function best(flyby: Flyby, app: ContractAddress) {
   const { value } = await standings.view({ client: flyby.client, address: app, args: undefined });
-  return value.map((w) => ({ name: toBase58(w.player), worth: Number(w.worth) }));
+  return value.map((w) => ({ name: toBase58(w.player), worth: Number(w.worth) * CENT }));
 }
 
 /** Someone who plays with a session key and nothing else. */

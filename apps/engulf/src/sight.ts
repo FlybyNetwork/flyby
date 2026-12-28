@@ -55,6 +55,8 @@ export class Sight {
   #gone: (Omit<Swallowed, "part"> & { since: number })[] = [];
   /** Own shots from the press on. */
   #fired: { shot: Shot; at: number }[] = [];
+  /** When a piece last ate another, and how much bigger that made it. */
+  #meals = new Map<number, { at: number; part: number }>();
   #behind = 100;
   #drawn = 0;
   #last: Shown[] = [];
@@ -174,7 +176,7 @@ export class Sight {
       }
     }
     const isShown = new Set(pieces.map((p) => p.id));
-    for (const id of this.#sizes.keys()) if (!isShown.has(id)) this.#sizes.delete(id);
+    for (const id of this.#sizes.keys()) if (!isShown.has(id)) this.#sizes.delete(id), this.#meals.delete(id);
     this.#last = pieces;
     pieces.sort((a, b) => a.worth - b.worth);
     return {
@@ -193,7 +195,10 @@ export class Sight {
     const seat = seatOf(p), r = radius(p.worth), was = this.#sizes.get(p.id) ?? r;
     const size = was + (r - was) * (1 - Math.exp(-passed / GROWS_MS)), player = frame.players.get(seat);
     this.#sizes.set(p.id, size);
-    return { id: p.id, seat, at, radius: size, worth: p.worth, safe: !!player?.safe, leaving: player?.leaving };
+    const meal = this.#meals.get(p.id), since = meal ? this.#drawn - meal.at : 1000;
+    // It gives a little, twice, and is still.
+    const gives = meal && since < 500 ? 1 + meal.part * Math.exp(-since / 110) * Math.sin(since / 38) : 1;
+    return { id: p.id, seat, at, radius: size * gives, worth: p.worth, safe: !!player?.safe, leaving: player?.leaving };
   }
 
   /** From one step to the next, for all but the player's own pieces. */
@@ -203,6 +208,7 @@ export class Sight {
       const big = [...now.pieces.values()].filter((o) => o.worth > p.worth && length(between(o.at, p.at)) < radius(o.worth) + radius(p.worth));
       const by = big.sort((a, b) => length(between(a.at, p.at)) - length(between(b.at, p.at)))[0];
       this.#gone.push({ at: p.at, radius: radius(p.worth), seat: seatOf(p), by: by?.id, since: at });
+      if (by) this.#meals.set(by.id, { at, part: Math.min(0.12, (0.3 * p.worth) / by.worth) });
     }
     for (const [n, dot] of now.dots) {
       const old = this.#dots[n]!;

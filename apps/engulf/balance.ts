@@ -1,6 +1,6 @@
 // Plays the game by itself and tells whether it is fair: node balance.ts [rounds] [question…]
 
-import { CARELESS, GOOD, type Temper, TEMPERS, think } from "./src/minds.ts";
+import { CARELESS, GOOD, NEW, SPARED_MS, type Temper, TEMPERS, think } from "./src/minds.ts";
 import { Arena, BEAT_MS, FAR, ROUND_MS, SEATS, side, STAKE, STILL, type Wish } from "./src/rules.ts";
 
 const [rounds = "200", ...asked] = process.argv.slice(2);
@@ -8,7 +8,7 @@ const N = Number(rounds);
 
 /** Whoever points anywhere and presses anything. */
 type Mind = Temper | "random" | "still";
-interface Player { mind: Mind; comes?: number; stake?: number; again?: boolean; leavesAt?: number }
+interface Player { mind: Mind; comes?: number; stake?: number; again?: boolean; isOurs?: boolean }
 
 interface Played {
   /** What each got out with, and what they put in, over all of their lives. */
@@ -20,15 +20,21 @@ interface Played {
   shares: number[];
   leaderEaten: number;
   eaten: number;
-  first?: number;
+  /** What each had half a minute after they first came, in parts of what they came with. */
+  grown: number[];
 }
 
+/** What the house adds to the ground in a round. */
+const HOUSE = Number(process.env.HOUSE ?? 30) * 10_000_000;
 const MINUTE = 60_000;
 function play(players: Player[], seed: number): Played {
   const arena = new Arena(BigInt(Math.floor(Math.random() * 2 ** 48)) * 2n + BigInt(seed % 2));
+  // The house fills up what the last round left.
+  arena.pool = HOUSE;
   const wishes: Wish[] = Array.from({ length: SEATS }, () => STILL), looks = Array<number>(SEATS).fill(0);
-  const got = players.map(() => 0), put = players.map(() => 0), lives = players.map(() => 0), backAt = players.map((p) => p.comes ?? 0);
+  const got = players.map(() => 0), put = players.map(() => 0), lives = players.map(() => 0), backAt = players.map((p) => p.comes ?? 0), cameAt = players.map(() => 0);
   const leaders: Played["leaders"] = [], shares: number[] = [];
+  const grown = players.map(() => 0);
   let leaderEaten = 0, eaten = 0;
   for (let now = 0; now < ROUND_MS; now += BEAT_MS) {
     const left = ROUND_MS - now, reach = side(left), worths = arena.worths();
@@ -38,6 +44,7 @@ function play(players: Player[], seed: number): Played {
         arena.enter(n, reach, p.stake);
         put[n]! += p.stake ?? STAKE;
         lives[n]!++;
+        cameAt[n] = now;
         wishes[n] = STILL;
         looks[n] = now;
         continue;
@@ -50,10 +57,12 @@ function play(players: Player[], seed: number): Played {
         wishes[n] = { aim: { x: Math.round(Math.cos(angle) * far), y: Math.round(Math.sin(angle) * far) }, splits: last.splits + (Math.random() < 0.04 ? 1 : 0), shots: last.shots + (Math.random() < 0.08 ? 1 : 0), leaves: false };
         looks[n] = now + 300 + Math.random() * 1200;
       } else {
-        wishes[n] = think(n, { ...arena, side: reach }, last, p.mind);
+        const spared = p.isOurs ? new Set(players.flatMap((o, i) => (!o.isOurs && now - cameAt[i]! < SPARED_MS ? [i] : []))) : undefined;
+        wishes[n] = think(n, { ...arena, side: reach, spared }, last, p.mind);
         looks[n] = now + p.mind.looks * (0.7 + 0.6 * Math.random());
       }
     }
+    for (const [n, p] of players.entries()) if (now === (p.comes ?? 0) + 30_000) grown[n] = lives[n] === 1 ? worths[n]! / (0.8 * STAKE) : 0;
     const top = worths.indexOf(Math.max(...worths));
     for (const out of arena.step(wishes, BEAT_MS, reach)) {
       if (out.why === "eaten") eaten++;
@@ -67,7 +76,7 @@ function play(players: Player[], seed: number): Played {
     shares.push(most / arena.money());
   }
   for (const out of arena.finish()) got[out.seat]! += out.worth;
-  return { got, put, lives, leaders, shares, leaderEaten, eaten };
+  return { got, put, lives, leaders, shares, leaderEaten, eaten, grown };
 }
 
 const percent = (part: number, all: number) => `${Math.round((100 * part) / all)}%`;
@@ -79,6 +88,11 @@ const best = (all: number[]) => all.indexOf(Math.max(...all));
 const longest = (shares: number[], share: number) => shares.reduce(([now, most], s) => (s > share ? [now! + 1, Math.max(most!, now! + 1)] : [0, most!]), [0, 0])[1]!;
 
 const questions: Record<string, () => string> = {
+  growth: () => ([["good", GOOD], ["a beginner's", NEW], ["careless", CARELESS]] as const).map(([name, mind]) => `after 30 s someone with ${name} play has, of what they came with: ${[0, 60_000, 120_000].map((comes) => {
+    const bots = many(() => [{ mind, comes }, ...Array.from({ length: 6 }, (_, i) => ({ mind: Object.values(TEMPERS)[i % 3]!, again: true, isOurs: true }))]).map((r) => r.grown[0]!);
+    const full = many(() => [{ mind, comes }, ...mixed(12).slice(1)]).map((r) => r.grown[0]!);
+    return `${comes / 1000} s into the round ${median(bots).toFixed(2)} among six bots (${percent(bots.filter((g) => g).length, N)} still there), ${median(full).toFixed(2)} among 11 others (${percent(full.filter((g) => g).length, N)})`;
+  }).join("; ")}`).join("\n"),
   skill: () => {
     const won = (a: Mind, b: Mind) => {
       const all = many(() => [{ mind: a }, { mind: b }]);
@@ -103,9 +117,9 @@ const questions: Record<string, () => string> = {
     const share = (n: number) => (all.reduce((sum, r) => sum + r.got[n]!, 0) / all.reduce((sum, r) => sum + r.put[n]!, 0)).toFixed(2);
     return `equal minds in one arena get back for each XLM: ${share(0)} with a stake of 10, ${share(2)} with 5, ${share(1)} with 1`;
   },
-  lives: () => (["good", "careless", "random"] as const).map((name) => {
-    const mind = { good: GOOD, careless: CARELESS, random: "random" as const }[name];
-    const all = many(() => [{ mind }, ...Array.from({ length: 6 }, (_, i) => ({ mind: Object.values(TEMPERS)[i % 3]!, again: true }))]);
+  lives: () => (["good", "beginner", "careless", "random"] as const).map((name) => {
+    const mind = { good: GOOD, beginner: NEW, careless: CARELESS, random: "random" as const }[name];
+    const all = many(() => [{ mind }, ...Array.from({ length: 6 }, (_, i) => ({ mind: Object.values(TEMPERS)[i % 3]!, again: true, isOurs: true }))]);
     const ten = Array.from({ length: Math.floor(N / 10) }, (_, i) => all.slice(10 * i, 10 * i + 10).reduce((sum, r) => sum + (r.got[0]! - r.put[0]!) / STAKE, 0) * 5);
     return `a newcomer with ${name} play against six bots, over 10 lives of 5 XLM: ${median(ten).toFixed(1)} XLM in the middle, from ${Math.min(...ten).toFixed(0)} to ${Math.max(...ten).toFixed(0)}; got out with more than the stake in ${percent(all.filter(({ got }) => got[0]! > STAKE).length, N)}, was eaten in ${percent(all.filter(({ got }) => !got[0]).length, N)}`;
   }).join("\n"),

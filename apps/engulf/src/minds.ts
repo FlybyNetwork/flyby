@@ -8,7 +8,11 @@ export interface Sight {
   viruses: readonly Pick<Virus, "at">[];
   dots: readonly Dot[];
   side: number;
+  /** Those that they leave alone. */
+  spared?: ReadonlySet<number>;
 }
+/** Our computer players leave whoever has just come alone for so long. */
+export const SPARED_MS = 20_000;
 
 export interface Temper {
   /** How near, beyond its edge, someone bigger may come before they run. */
@@ -21,16 +25,20 @@ export interface Temper {
   looks: number;
   /** How far off they point, in radians. */
   sways: number;
+  /** With so many stakes they take their money and go. */
+  content?: number;
 }
 
 /** They differ in what they dare, and all of them are slower than somebody who is awake. */
 export const TEMPERS: Record<string, Temper> = {
-  shy: { fear: 420, greed: 120, strikes: false, looks: 420, sways: 0.35 },
-  calm: { fear: 220, greed: 220, strikes: false, looks: 380, sways: 0.3 },
-  bold: { fear: 90, greed: 460, strikes: true, looks: 420, sways: 0.3 },
+  shy: { fear: 420, greed: 120, strikes: false, looks: 420, sways: 0.35, content: 1.7 },
+  calm: { fear: 220, greed: 220, strikes: false, looks: 380, sways: 0.3, content: 2.6 },
+  bold: { fear: 90, greed: 460, strikes: true, looks: 420, sways: 0.3, content: 4 },
 };
 /** Only for measuring: people who know what they do, and people who go for whatever is near. */
 export const GOOD: Temper = { fear: 300, greed: 380, strikes: true, looks: 150, sways: 0.05 };
+/** Somebody who plays for the first time: they run from what is near, late, and point roughly. */
+export const NEW: Temper = { fear: 130, greed: 260, strikes: false, looks: 450, sways: 0.35 };
 export const CARELESS: Temper = { fear: 0, greed: 500, strikes: false, looks: 400, sways: 0.4 };
 
 const far = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -59,6 +67,12 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
       pull(o.at, p.at, (6 * p.worth * (reach - gap)) / reach / first.worth);
     }
   }
+  for (const p of mine) {
+    for (const o of others) {
+      const gap = far(o.at, p.at) - radius(p.worth);
+      if (sight.spared?.has(seatOf(o)) && beats(p.worth, o.worth) && gap < 160 * 16) pull(o.at, p.at, 5);
+    }
+  }
   const r = radius(first.worth), isHurt = r * 10 >= VIRUS * 11;
   if (isHurt) {
     for (const v of sight.viruses) {
@@ -72,7 +86,7 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   let splits = last.splits, shots = last.shots;
   if (!isAfraid) {
     const prey = others
-      .filter((o) => beats(first.worth, o.worth) && far(o.at, first.at) - r < temper.greed * 16)
+      .filter((o) => !sight.spared?.has(seatOf(o)) && beats(first.worth, o.worth) && far(o.at, first.at) - r < temper.greed * 16)
       .sort((a, b) => b.worth / (far(b.at, first.at) + 1) - a.worth / (far(a.at, first.at) + 1))[0];
     if (prey) {
       pull(first.at, prey.at, 4);
@@ -108,5 +122,5 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   if (out + r > sight.side * 0.92) pull(middle, { x: 0, y: 0 }, isAfraid ? 3 : 1.5);
   if (!x && !y) [x, y] = [-middle.x || 1, -middle.y];
   const angle = Math.atan2(y, x) + (random() - 0.5) * 2 * temper.sways, reach = Math.min(FAR, ARENA / 2);
-  return { aim: { x: Math.round(Math.cos(angle) * reach), y: Math.round(Math.sin(angle) * reach) }, splits, shots, leaves: false };
+  return { aim: { x: Math.round(Math.cos(angle) * reach), y: Math.round(Math.sin(angle) * reach) }, splits, shots, leaves: all > (temper.content ?? Infinity) * STAKE };
 }

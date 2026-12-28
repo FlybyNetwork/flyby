@@ -1,6 +1,7 @@
 // A player's way into the arena from their browser: a key of their own, a seat, and a life.
 
 import { engineAddress, NoAnswer, NotTaken, openFlyby, pickRegion, refusal, type Region } from "@flyby/sdk";
+import { Alone } from "../../alone.ts";
 import { whenMoved } from "../../moved.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
 
@@ -16,18 +17,7 @@ function key() {
   return fresh;
 }
 
-let release: (() => void) | undefined;
-let freed: Promise<unknown> | undefined;
-/** Held while this window plays, as another one with the same key would steer the same player. */
-const alone = async () => {
-  if (!navigator.locks || release) return true;
-  // The browser takes a moment to free what this page let go of.
-  await freed;
-  return new Promise<boolean>((may) => (freed = navigator.locks.request("holdfast", { ifAvailable: true }, (lock) => {
-    may(Boolean(lock));
-    return lock && new Promise<void>((done) => (release = done));
-  })));
-};
+const alone = new Alone("holdfast");
 
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
 /** An arena of its own. `site` has that region's copy of this page, which says what runs there. */
@@ -84,8 +74,7 @@ async function pick(where: string | Arena[]): Promise<{ gateway: string; site: s
 /** Lets another window play, and this one start afresh. */
 function letGo() {
   opened = undefined;
-  release?.();
-  release = undefined;
+  alone.free();
 }
 
 /** A page that asks to get in again after this long without news has lost its session. */
@@ -118,7 +107,7 @@ function open(where: string | Arena[]): Opened {
 }
 
 async function begin(where: string | Arena[]) {
-  if (!(await alone())) throw new Error("You are playing in another window.");
+  if (!(await alone.hold())) throw new Error("You are playing in another window.");
   const { flyby, game, file, region } = await reach(where);
   const hear = new Set<Watcher>();
   const player = new Shooter(flyby, game.app, key());

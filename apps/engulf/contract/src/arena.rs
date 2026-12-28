@@ -55,12 +55,14 @@ const THROW: i32 = 500 * 16;
 /// Room for dots, and how many the arena fills up to from what lies in its pool.
 pub const DOTS: usize = 192;
 pub const STREWN: usize = 150;
-pub const DOT: u64 = STAKE / 250;
+pub const DOT: u64 = STAKE / 125;
 
 /// A piece with more than this many stakes leaks a share of what is above, twice a second.
 pub const LEAK_FROM: u64 = 2 * STAKE;
 pub const LEAK_MS: u32 = 500;
 pub const LEAK: u64 = 20;
+/// As often, every piece loses such a part of what it has above the least, and that comes up elsewhere as dots.
+pub const FADE: u64 = 200;
 
 #[contract_type]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -600,6 +602,9 @@ impl Arena {
         }
         self.leak = 0;
         for n in 0..self.pieces.len() {
+            let faded = self.pieces[n].worth.saturating_sub(LEAST) / FADE;
+            self.pieces[n].worth -= faded;
+            self.pool += faded;
             let piece = self.pieces[n];
             let lost = piece.worth.saturating_sub(LEAK_FROM) / LEAK;
             if lost < DOT / 10 {

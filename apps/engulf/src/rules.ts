@@ -30,10 +30,11 @@ export const HITS = 5;
 export const THROW = 500 * 16;
 export const DOTS = 192;
 export const STREWN = 150;
-export const DOT = STAKE / 250;
+export const DOT = STAKE / 125;
 export const LEAK_FROM = 2 * STAKE;
 export const LEAK_MS = 500;
 export const LEAK = 20;
+export const FADE = 200;
 
 export const BEAT_MS = 50;
 export const ROUND_MS = 180_000;
@@ -370,7 +371,11 @@ export class Arena {
     this.leaks += ms;
     if (this.leaks < LEAK_MS) return;
     this.leaks = 0;
-    for (const [n, piece] of this.pieces.entries()) {
+    for (const [n, whole] of this.pieces.entries()) {
+      // A little of every one goes back to the ground, wherever that may be.
+      const faded = int(Math.max(0, whole.worth - LEAST) / FADE), piece = { ...whole, worth: whole.worth - faded };
+      this.pool += faded;
+      this.pieces[n] = piece;
       const lost = int(Math.max(0, piece.worth - LEAK_FROM) / LEAK);
       if (lost < DOT / 10) continue;
       this.pieces[n] = { ...piece, worth: piece.worth - lost };

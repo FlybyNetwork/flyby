@@ -16,6 +16,7 @@ const __gh_entrypoints = {
       books: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e50093dd5a91c914")),
       collect: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2b42a16c9ec0d381")),
       enter: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4ece2b05db69ae8f")),
+      give: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("891bb49ac5a605ac")),
       ground: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("949ffdf85addc2b6")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a753d2225192df02")),
       owedTo: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("bddf1d665eb4ab9e")),
@@ -122,6 +123,11 @@ export namespace Engulf {
       seat: bigint;
     }
     export type EnterResult = void;
+
+    export interface GiveArgs {
+      amount: bigint;
+    }
+    export type GiveResult = void;
 
     export interface GroundArgs {
       half: bigint;
@@ -236,6 +242,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("enter"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("give"),
+          args: [
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -604,6 +618,34 @@ export const Engulf = {
       ],
       codecs: __gh_codecs,
     }),
+    give: __gh_client_contract.defineContractMethod<
+      Engulf.v0_1.GiveArgs,
+      Engulf.v0_1.GiveResult,
+      Engulf.v0_1.DeclaredException
+    >({
+      interfaceName: "Engulf",
+      interfaceVersion: "0.1.0",
+      abiName: "give",
+      publicName: "give",
+      entrypoint: __gh_entrypoints.Engulf.v0_1.give,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
+      args: [
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      throws: [
+        {
+          selector: 0xcc10ab21b9a03317n,
+          name: "EngulfError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     ground: __gh_client_contract.defineContractMethod<
       Engulf.v0_1.GroundArgs,
       Engulf.v0_1.GroundResult,
@@ -614,15 +656,15 @@ export const Engulf = {
       abiName: "ground",
       publicName: "ground",
       entrypoint: __gh_entrypoints.Engulf.v0_1.ground,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
       args: [
         {
           abiName: "half",
           publicName: "half",
-          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -642,15 +684,15 @@ export const Engulf = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Engulf.v0_1.initialize,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
       args: [
         {
           abiName: "config",
           publicName: "config",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -670,15 +712,15 @@ export const Engulf = {
       abiName: "owed_to",
       publicName: "owedTo",
       entrypoint: __gh_entrypoints.Engulf.v0_1.owedTo,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -698,10 +740,10 @@ export const Engulf = {
       abiName: "round",
       publicName: "round",
       entrypoint: __gh_entrypoints.Engulf.v0_1.round,
-      effect: spec.interfaces[0]!.methods[6]!.effect,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -721,10 +763,10 @@ export const Engulf = {
       abiName: "sitters",
       publicName: "sitters",
       entrypoint: __gh_entrypoints.Engulf.v0_1.sitters,
-      effect: spec.interfaces[0]!.methods[7]!.effect,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[7]!.return_type,
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -744,10 +786,10 @@ export const Engulf = {
       abiName: "standings",
       publicName: "standings",
       entrypoint: __gh_entrypoints.Engulf.v0_1.standings,
-      effect: spec.interfaces[0]!.methods[8]!.effect,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -767,40 +809,40 @@ export const Engulf = {
       abiName: "steer",
       publicName: "steer",
       entrypoint: __gh_entrypoints.Engulf.v0_1.steer,
-      effect: spec.interfaces[0]!.methods[9]!.effect,
+      effect: spec.interfaces[0]!.methods[10]!.effect,
       args: [
         {
           abiName: "seat",
           publicName: "seat",
-          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[0]!.ty,
         },
         {
           abiName: "call",
           publicName: "call",
-          type: spec.interfaces[0]!.methods[9]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[1]!.ty,
         },
         {
           abiName: "aim",
           publicName: "aim",
-          type: spec.interfaces[0]!.methods[9]!.args[2]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[2]!.ty,
         },
         {
           abiName: "splits",
           publicName: "splits",
-          type: spec.interfaces[0]!.methods[9]!.args[3]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[3]!.ty,
         },
         {
           abiName: "shots",
           publicName: "shots",
-          type: spec.interfaces[0]!.methods[9]!.args[4]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[4]!.ty,
         },
         {
           abiName: "leaves",
           publicName: "leaves",
-          type: spec.interfaces[0]!.methods[9]!.args[5]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[5]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[9]!.return_type,
+      returnType: spec.interfaces[0]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,
@@ -820,10 +862,10 @@ export const Engulf = {
       abiName: "wake",
       publicName: "wake",
       entrypoint: __gh_entrypoints.Engulf.v0_1.wake,
-      effect: spec.interfaces[0]!.methods[10]!.effect,
+      effect: spec.interfaces[0]!.methods[11]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[10]!.return_type,
+      returnType: spec.interfaces[0]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0xcc10ab21b9a03317n,

@@ -9,7 +9,7 @@ import { openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
 import { Cell, Game } from "../src/game.ts";
-import { TEMPERS, think } from "../src/minds.ts";
+import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, STILL, type Wish } from "../src/rules.ts";
 
 const CODE = new URL("../../../contracts/engine/engulf.rv32a", import.meta.url);
@@ -19,6 +19,9 @@ const COMPANY = 7;
 const STAYS_MS = 60_000;
 /** What the computers put in an hour at most, from the purse that they share. */
 const HOURLY = 600n * TOKEN;
+/** The house fills the ground up to this much at the start of each round with a person in it, and gives this much an hour at most. */
+const GROUND = 30n * TOKEN;
+const GIVEN_HOURLY = 600n * TOKEN;
 /** What a computer has at hand, and how much the purse takes from Stellar at once. */
 const POCKET = 25n * TOKEN;
 const PURSE = 500n * TOKEN;
@@ -54,6 +57,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   async function approve() {
     if (saved.approved === app) return;
     for (const { cell } of bots) await flyby.approve(cell.wallet, coin, at, 1_000_000n * TOKEN);
+    await flyby.approve(purse, coin, at, 1_000_000n * TOKEN);
     await lasting(flyby);
     saved.approved = app;
     store();
@@ -97,6 +101,27 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     isStocking = false;
   }
 
+  let gifts: { at: number; amount: bigint }[] = [], filled = 0;
+  /** What is lying about is told by the contract, so a round that began rich gets less. */
+  async function fill(round: number) {
+    if (filled === round) return;
+    filled = round;
+    try {
+      const { value } = await Engulf.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
+      const inCells = [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => sum + p.worth, 0);
+      const amount = GROUND - (value.arena + value.dots - BigInt(Math.round(inCells)));
+      gifts = gifts.filter((one) => Date.now() - one.at < 3_600_000);
+      const isSpent = gifts.reduce((sum, one) => sum + one.amount, amount) > GIVEN_HOURLY;
+      if (amount < TOKEN || isSpent) return isSpent ? report({ kind: "resting", why: "the house has given what it may in an hour" }) : undefined;
+      await run(purse, Engulf.v0_1.give.invocation(at, gas(), { amount }), Engulf.v0_1.give);
+      gifts.push({ at: Date.now(), amount });
+      report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
+    } catch (e) {
+      filled = 0;
+      report({ kind: "retrying", job: "fill", why: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   type Bot = (typeof bots)[number];
   /** One attempt at a time for each; a refused one is simply made again. */
   async function act(bot: Bot, work: () => Promise<unknown>, rest: number) {
@@ -113,12 +138,20 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   }
 
   const game = new Game();
+  /** When each person's life began. */
+  const came = new Map<string, number>();
   let personAt = Number.NEGATIVE_INFINITY;
   const turn = () => {
+    const left = game.round.ends - game.now();
     const people = game.sitters.filter((s) => s && !names.includes(s.name)).length;
     if (people) personAt = Date.now();
+    if (people && !game.round.isOver && left > 60_000) void fill(game.round.number);
+    const now = Date.now();
+    for (const s of game.sitters) if (s && !names.includes(s.name) && s.isIn && !came.has(`${s.name} ${s.life}`)) came.set(`${s.name} ${s.life}`, now);
+    for (const [life, since] of came) if (now - since > 600_000) came.delete(life);
+    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(`${s.name} ${s.life}`) ?? 0) < SPARED_MS ? [i] : [])));
     const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
-    const left = game.round.ends - game.now(), frame = game.frames.at(-1);
+    const frame = game.frames.at(-1);
     for (const [n, bot] of bots.entries()) {
       if (bot.isBusy || Date.now() < bot.next) continue;
       const seat = game.seatOf(bot.cell.name);
@@ -134,7 +167,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       // With nobody to play with they take their money and go.
       const isOver = n >= wanted;
       let wish: Wish = { ...bot.wish, leaves: isOver };
-      if (isIn && frame) wish = { ...think(seat, { pieces: [...frame.pieces.values()], viruses: frame.viruses, dots: game.dots, side: side(left) }, bot.wish, bot.temper), leaves: isOver };
+      if (isIn && frame) wish = { ...think(seat, { pieces: [...frame.pieces.values()], viruses: frame.viruses, dots: game.dots, side: side(left), spared }, bot.wish, bot.temper) };
+      wish.leaves ||= isOver;
       bot.wish = wish;
       void act(bot, () => bot.cell.steer(seat, ++bot.call, wish), isIn ? bot.temper.looks * (0.6 + 0.6 * Math.random()) : 2000);
     }
