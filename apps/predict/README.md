@@ -36,8 +36,11 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   middle of 1,035 cases, over 41 ms in one of 100, and 51 ms at worst. Anyone can run a timer once it is due, so it reads the newest
   price for 200 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and highest price
   counts. If there was none for 5 seconds, the stake goes back.
-- **Whoever sees the price first** has an edge: an exchange's price is known there before the session's feed brings it. So bets are small,
-  and it's test money.
+- **Whoever sees the price first** has an edge. The session's price is a fraction of a second behind the exchange it comes from. For
+  somebody who only looks at the board, up or down is even. A program that watches the exchange knows a little of what comes next. On
+  Binance's prices of 24 to 26 December 2026, with a feed 200 ms behind and a press of 100 ms, it would have been right in 59 to 67 of
+  100 bets, more the longer it waited for a big move. Letting each bet start a second after the press takes most of that away. Do that
+  where money is real. Here a bet starts at the price on the board, because it's test money.
 - **The bank** puts at most a tenth of what is free on one bet, and a quarter of all it has on the open bets of one side. A bet over
   that isn't taken. What was put into the bank stays there.
 - **Stellar** keeps what the operator signs, and doesn't check it. No player is in that record, and no other contract uses it yet.

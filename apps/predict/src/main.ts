@@ -31,6 +31,7 @@ const LATE_MS = 1500;
 const STAKES = [1, 5, 25];
 const MOST = 5;
 const NO_PRICE = "No live price right now";
+const EMPTY = "Our bank is nearly empty right now, so nothing was bet. It fills by itself, so try again in a minute.";
 const ONCE = "predict-same-told";
 
 const REFUSED = {
@@ -133,7 +134,8 @@ async function send(up: boolean) {
   const [amount, on] = [BigInt(stake) * TOKEN, stake];
   if (!ready || (balance < TOKEN && !inBets())) return bring();
   if (amount > balance) return notice(`You have ${xlm(balance)} XLM for a bet. ${balance < TOKEN ? "Wait for one to end." : "Bet less."}`);
-  if (amount > now[up ? "most_up" : "most_down"]) return notice(REFUSED[now[up ? "most_up" : "most_down"] < TOKEN ? "SideFull" : "TooLarge"]);
+  const [most, other] = up ? [now.most_up, now.most_down] : [now.most_down, now.most_up];
+  if (amount > most) return notice(most >= TOKEN ? REFUSED.TooLarge : other >= TOKEN ? REFUSED.SideFull : EMPTY);
   const mark = table.send(up, on, prices.at(-1)!, clock.now()), from = performance.now();
   balance -= amount;
   began(up);
@@ -190,6 +192,7 @@ function ended(bets: readonly (Bet | undefined)[]) {
 }
 /** Puts how a bet ended below the board. */
 function latest(bet: Bet) {
+  $("start").hidden = true;
   $("latest").prepend(Object.assign(document.createElement("span"), { className: bet.state, textContent: chip({ ...bet, why: undefined }).text }));
   while ($("latest").children.length > MOST) $("latest").lastElementChild!.remove();
 }
@@ -237,10 +240,8 @@ async function missed(ids: bigint[]) {
     for (const id of undone) table.undo(id);
     me.open = me.open.filter((id) => !settled.some(({ bet }) => bet.id === id) && !undone.includes(id));
     for (const bet of unseen.toReversed()) latest(bet);
-    if (unseen.length) {
-      $("start").hidden = true;
-      notice(away(unseen));
-    } else if (undone.length) notice("The session started over and undid a bet. Its stake is back.");
+    if (unseen.length) notice(away(unseen));
+    else if (undone.length) notice("The session started over and undid a bet. Its stake is back.");
     draw();
   } catch (e) {
     console.warn("Could not find how bets ended:", e);

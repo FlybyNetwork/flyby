@@ -196,6 +196,10 @@ test("nothing is sent that the page knows will be refused", async () => {
   at.market = { ...at.market, most_up: 0n };
   await again();
   await refuses(/^Our bank has as much on that side/);
+  at.market = { ...at.market, most_down: 0n };
+  await again();
+  await refuses(/^Our bank is nearly empty right now/);
+  at.market = { ...at.market, most_down: 100n * TOKEN };
   at.market = { ...at.market, most_up: 100n * TOKEN, is_open: false };
   await again();
   await refuses(/^The market takes no bets right now/);
