@@ -2,7 +2,7 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
-import { HEAL_MS, WINNERS } from "../../../src/game.ts";
+import { HEAL_MS, looked, WINNERS } from "../../../src/game.ts";
 import { wonRound } from "./firstWin.ts";
 import { called, machines } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
@@ -346,28 +346,6 @@ export class Delay {
       want = Math.max(BEHIND_MS, Math.min(MOST_BEHIND_MS, sorted[Math.floor(sorted.length * 0.95)]!));
     this.ms += Math.max(-ms / 40, Math.min(ms / 10, want - this.ms));
   }
-}
-
-/** How someone stood and looked at a moment, between the steps on either side of it. */
-export function looked(
-  { trail, yaw, pitch, stance }: Pick<Fighter, "trail" | "yaw" | "pitch" | "stance">,
-  then: number,
-): Look {
-  const steps = trail.filter((m) => m.look),
-    i = steps.filter((m) => m.time <= then).length - 1,
-    a = steps[Math.max(i, 0)],
-    b = steps[i + 1];
-  if (!a) return { yaw, pitch, stance };
-  if (!b || a === b) return a.look!;
-  const start = Math.max(a.time, b.time - GLIDE_MS),
-    part = Math.max(0, Math.min(1, (then - start) / Math.max(1, b.time - start)));
-  const [from, to] = [a.look!, b.look!],
-    turn = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw));
-  return {
-    yaw: from.yaw + turn * part,
-    pitch: from.pitch + (to.pitch - from.pitch) * part,
-    stance: part * 2 < 1 ? from.stance : to.stance,
-  };
 }
 
 interface Counts {

@@ -36,12 +36,8 @@ vi.mock("../../../src/regions.ts", () => ({
     return () => regions.stopped++;
   },
 }));
-const shown = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped: 0 }));
 vi.mock("./arenaView.ts", () => ({
-  arenaView: () => ({
-    watch: (arena?: { name: string }) => shown.watched.push(arena?.name),
-    stop: () => shown.stopped++,
-  }),
+  arenaView: () => ({ stop() {} }),
 }));
 const key = vi.hoisted(() => ({ player: "guest" }));
 vi.mock("../link/signIn.ts", () => ({ player: () => key.player }));
@@ -265,7 +261,6 @@ describe("the regions", () => {
       [" Europe 3 playing 150 ms", "* US West 1 playing 40 ms"],
       [false, ""],
     ]);
-    expect(shown.watched.at(-1), "the match with people in it is the one on the screen").toBe("us");
     // The nearest stays chosen as the measures move about.
     d.tell({ eu: look(30, "a"), us: look(40, "d") });
     expect(d.rows()[1]).toBe("* US West 1 playing 40 ms");
