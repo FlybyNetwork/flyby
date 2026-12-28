@@ -1036,6 +1036,11 @@ test("one address cannot empty the faucet of XLM, and 200 players behind one get
   assert.deepEqual(await ask("2001:db8:7:1::1", 16, 1000), Array(16).fill(true));
   assert.deepEqual(await ask("2001:db8:7:2::1", 16, 1000), [...Array(14).fill(true), false, false]);
   assert.deepEqual(await ask("2001:db8:8:1::1", 1, 1000), [true]);
+  // Its storage tokens are those of one address too, and it hears when there are more.
+  for (let i = 1; i <= 4; i++) assert.deepEqual(await ask(`2001:db8:9:${i}::1`, 50), Array(50).fill(false));
+  assert.deepEqual(await ask("2001:db8:9:5::1", 1), [429]);
+  const refused = await fetch("http://127.0.0.1:9759/faucet", { method: "POST", headers: { "x-forwarded-for": "2001:db8:9:6::1" }, body: JSON.stringify({ engine }) });
+  assert.match(await refused.text(), /^Too many faucet requests from your network, which has had its share for now\. Try again in 2 minutes$/);
   // What did not come is not counted, and what may have come is.
   gift = async () => false;
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));

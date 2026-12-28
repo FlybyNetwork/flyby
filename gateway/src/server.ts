@@ -419,9 +419,13 @@ export async function startServer(options: ServerOptions) {
         };
         const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
-        if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
-        // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const range = rangeOf(who);
+        const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
+        if (!gifts(range, size)) {
+          const minutes = Math.ceil(gifts.secondsTo(range, size) / 60);
+          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
+        }
+        // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
         // What did not come is not counted. What may have is.
         const giveBack = () => more && coins(range, -more, true);
@@ -765,7 +769,10 @@ function allowance(perSecond: number, most: number, times = 1) {
     for (const { key, rate, have } of all) left.set(key, { count: yes ? have - cost : have, at: now(), rate });
     return yes;
   };
-  return may;
+  return Object.assign(may, {
+    /** How long until it may again. */
+    secondsTo: (who: string, cost: number) => Math.max(...has(who).map(({ have, rate }) => (cost - have) / (perSecond * rate))),
+  });
 }
 
 /** Adds up something that each caller has going on. */
