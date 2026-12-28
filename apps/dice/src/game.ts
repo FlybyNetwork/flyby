@@ -24,6 +24,8 @@ const OFFER_S = 30;
 const BACK = 24;
 /** How many landings to look at for a roll of this tab, as others may have rolled in between. */
 const LANDINGS = 6;
+/** And how many requests, those of all players. */
+const REQUESTS = 50;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 /** A player's word that their best round goes under this account, as `keep` in stellar/src/lib.rs reads it. */
 export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
@@ -202,7 +204,7 @@ export class Game {
    * hasn't landed. */
   async proof({ delegation, seed, key, slot, since }: Rolled) {
     const { client, status } = this.#flyby;
-    const from = (blockHeight: bigint, order: "ascending" | "descending") => ({ start: { order, anchor: { kind: "atHeight", blockHeight } as const }, limit: 50 });
+    const from = (blockHeight: bigint, order: "ascending" | "descending") => ({ start: { order, anchor: { kind: "atHeight", blockHeight } as const }, limit: REQUESTS });
     const rolls = { event: RollEvent, addresses: [this.#app], topics: { delegation } };
     const random = { addresses: [engineAddress(status.random)], topics: { app: this.#app } };
     // Anybody can send the same seed in a game of theirs.
@@ -211,6 +213,7 @@ export class Game {
       client.getContractEvents({ ...rolls, ...from(since, "ascending"), limit: LANDINGS }),
       client.getContractEvents({ ...rolls, start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 1 }),
     ]);
+    let isCut = landings.events.length === LANDINGS;
     for (const landed of landings.events) {
       const [asks, answers] = await Promise.all([
         client.getContractEvents({ event: RandomRequestEvent, ...random, ...from(landed.blockHeight, "descending") }),
@@ -219,7 +222,10 @@ export class Game {
       const asked = asks.events.find(isIts);
       // It lands in the transaction that answers it.
       const answered = answers.events.find(({ blockHeight, fields }) => blockHeight === landed.blockHeight && fields.tag === delegation && fields.count === asked?.fields.count);
-      if (!asked || !answered) continue;
+      if (!asked || !answered) {
+        isCut ||= asks.events.length === REQUESTS;
+        continue;
+      }
       const { value } = answered.fields;
       // As `face` in contract/src/lib.rs.
       const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
@@ -231,7 +237,9 @@ export class Game {
       };
     }
     const asks = await client.getContractEvents({ event: RandomRequestEvent, ...random, ...from(since, "ascending") });
-    if (!asks.events.some(isIts)) throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
+    const isThere = asks.events.some(isIts);
+    if (isCut || !isThere && asks.events.length === REQUESTS) throw new Told("The page couldn't find this roll among so many others, so it can't check it.");
+    if (!isThere) throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
   }
 
   /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */

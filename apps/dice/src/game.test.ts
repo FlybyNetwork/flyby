@@ -144,6 +144,21 @@ test("any roll of the round is found, however many others came after it, and als
   assert.deepEqual([last.is, last.isLast], ["same", true]);
 });
 
+test("a roll that is out of the page's reach is not said to be in the air, or to be gone", async () => {
+  const mine = await rolled(9, 2n, 400n);
+  /** Other tabs' rolls in this game before it, and those of other players between its request and its landing. */
+  const among = async (tabs: number, players: number) => landedOn([
+    ...await Promise.all(Array.from({ length: tabs }, (_, i) => rolled(100 + i, 10n + BigInt(i), 200n + BigInt(i) * 10n))),
+    ...await Promise.all(Array.from({ length: players }, (_, i) => theirs(100 + i, 401n))), mine,
+  ]).game.proof(ROLL);
+  assert.equal((await among(5, 49))!.is, "same");
+  await assert.rejects(among(6, 0), /couldn't find this roll among so many others/);
+  await assert.rejects(among(0, 50), /couldn't find this roll among so many others/);
+  // It isn't there, but there is more than the page looked at.
+  const { game } = landedOn(await Promise.all(Array.from({ length: 50 }, (_, i) => theirs(100 + i, 401n))));
+  await assert.rejects(game.proof(ROLL), /couldn't find this roll among so many others/);
+});
+
 test("of all numbers that a seed and a key can give, only the one whose count was known before is the one", async () => {
   const faces = new Set<number>();
   for (let count = 1n; count <= 8n; count++) {

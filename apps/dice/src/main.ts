@@ -232,11 +232,11 @@ function topUp(e: unknown) {
   return "Getting your game ready";
 }
 
-/** A roll, and what the page knows of it: its face, what was banked before its round and which turn it was in, and whether the
- * page said how it landed. */
+/** A roll, and what the page knows of it: what was banked before its round and which turn it was in, once a read has shown that,
+ * its face, and whether the page said how it landed. */
 interface Thrown extends Rolled {
-  start: bigint;
-  turn: bigint;
+  start?: bigint;
+  turn?: bigint;
   face?: number;
   isTold?: boolean;
 }
@@ -254,58 +254,61 @@ function recalled(): Thrown[] {
 /** Those of the round that is on, as another tab may have begun it. */
 function ofRound(rolls: Thrown[]) {
   const { score, round, turns } = current();
-  return rolls.filter((roll) => roll.delegation === game.delegation && roll.start === score - round && roll.turn <= turns);
+  return rolls.filter((roll) => roll.delegation === game.delegation && (roll.start ??= score - round) === score - round && (roll.turn ??= turns) <= turns);
 }
 /** The open game. It can end in another tab while this page waits for something. */
 function current() {
   if (!now) throw new Told("Your game was ended in another tab. Roll to start a new one.");
   return now;
 }
+/** The last roll, until the page has said how it landed. */
+function untold() {
+  const roll = thrown.at(-1);
+  return roll && !roll.isTold && roll.delegation === game.delegation ? roll : undefined;
+}
 /** A roll sent just before a reload is on the session after this long, if it ever gets there. */
 const LATE_MS = 3000;
+/** A press waits no longer than this to hear how the last roll landed. */
+const WAIT_MS = 5000;
 /** The block of the last landing that the page showed. */
 let shownAt: bigint | undefined;
-/** What a roll took that nobody saw, until it is told. */
+/** What the page said of a pot that was lost unseen, since the last press. */
 let loss = "";
-/** Finds out how this tab's last roll landed, if the page didn't see it. */
-async function recall(isLate = false) {
-  const roll = thrown.at(-1);
-  if (!roll || roll.delegation !== game.delegation) return;
-  const found = await game.proof(roll).catch(console.warn);
-  if (!found) {
-    if (!isLate) setTimeout(() => recall(true).then(tellLoss), LATE_MS);
-    return;
-  }
-  const isNews = !roll.isTold && found.answered !== shownAt;
-  if (isNews) await again();
-  if (roll !== thrown.at(-1) || !now) return;
-  [roll.face, roll.isTold] = [found.face, true];
-  remember();
-  // Another tab may have rolled since.
-  if (found.isLast && !now.rolling) {
-    if (isNews && found.face === 1) {
-      rolls = [];
-      put(1, found.lost);
-      loss = `Your last roll was a one. ${took(found.lost)}. ${after()}`;
-    } else land(found.face);
-  }
-  draw();
+let looking: Promise<void> | undefined;
+/** Finds out how the last roll landed and says it, if the page didn't see it land. Each read of the game asks for this, and each press. */
+function lookUp(isLate = false) {
+  const roll = untold();
+  if (!roll || !now || now.rolling) return;
+  return looking ??= (async () => {
+    const found = await game.proof(roll).catch(console.warn);
+    if (!found) return void (isLate || setTimeout(() => lookUp(true), LATE_MS));
+    const { face: side, lost, isLast, answered } = found, isNews = answered !== shownAt;
+    if (isNews) await again();
+    roll.face = side;
+    // Another tab may have rolled since.
+    if (roll === untold() && isLast && now && !now.rolling) {
+      roll.isTold = true;
+      if (isNews && side === 1) {
+        rolls = [];
+        put(1, lost);
+        loss = `Your last roll was a one. ${took(lost)}. ${after()}`;
+        // Beside another notice it goes below that one. That of a press makes way.
+        if (rolling || [HELLO, STILL, ""].includes($("notice").textContent)) say(loss);
+        else more(heard(loss) || loss);
+      } else if (isNews && sent) {
+        put(side, 0);
+        say(heard(`${side}. The pot is ${now.pot}.`));
+      } else land(side);
+      [shownAt, sent] = [answered, 0];
+    }
+    remember();
+    draw();
+  })().finally(() => { looking = undefined; });
 }
-/** Beside another notice it goes below that one. A press tells it by itself. */
-function tellLoss() {
-  if (!loss || rolling) return;
-  if ([HELLO, STILL, ""].includes($("notice").textContent)) say(loss);
-  else more(heard(loss) || loss);
-  loss = "";
-}
-let [taken, takenOf]: [Promise<void>, bigint | undefined] = [Promise.resolve(), undefined];
-/** Takes up this tab's rolls of an open game, once. To wait for before another roll goes out. */
-function takeUp() {
-  if (takenOf !== game.delegation && now) {
-    [takenOf, thrown] = [game.delegation, ofRound(recalled())];
-    taken = recall();
-  }
-  return taken;
+/** Before a roll goes out: whether the player first has to hear of a pot that the last one took. */
+async function isLossNew() {
+  if (!loss && untold()) await Promise.race([lookUp(), new Promise((done) => setTimeout(done, WAIT_MS))]);
+  return !!loss;
 }
 let goingOn = false;
 /** After a reload, or on a later visit, an open game goes on with its pot. */
@@ -316,8 +319,6 @@ async function goOn() {
     if (!(await game.resume())) return;
     await again();
     if (!now) return;
-    void takeUp().then(tellLoss);
-    draw();
     if ($("notice").textContent === HELLO) say(STILL);
   } finally {
     goingOn = false;
@@ -404,6 +405,7 @@ on("roll", "Rolling", async () => {
   rolling = true;
   banking = undefined;
   const [had, isOpening] = [rolls, !now];
+  [loss, sent] = ["", 0];
   let before: Thrown[] | undefined;
   if (rolls.at(-1) === 1) rolls = [];
   const isNewRound = Number(now?.turns) === ROUND;
@@ -418,34 +420,35 @@ on("roll", "Rolling", async () => {
       draw();
       await opened;
     }
-    await takeUp();
     // The press was not meant to risk a pot that nobody saw, or to go on from a loss that nobody did.
-    if (loss || isOpening && (current().pot > 0n || current().rolling)) {
-      const lost = loss;
-      loss = "";
+    if (await isLossNew() || isOpening && (current().pot > 0n || current().rolling)) {
       land(face);
-      return lost || STILL;
+      return loss || STILL;
     }
     if (isOpening) say("Rolling");
     await getReady();
+    if (await isLossNew()) {
+      land(face);
+      return loss;
+    }
     current();
     sent = performance.now();
     await game.roll((roll) => {
-      const { score, round, turns } = current();
-      // The page may have read the game anew since the press.
-      const isOver = Number(turns) === ROUND;
       before = thrown;
-      thrown = [...(isNewRound || isOver ? [] : ofRound(thrown)), { ...roll, start: isOver ? score : score - round, turn: isOver ? 0n : turns }];
+      thrown = [...(isNewRound ? [] : ofRound(thrown)), roll];
       remember();
     });
     await again();
+    // Another tab may have ended the round before this roll.
+    if (now) thrown = ofRound(thrown);
+    remember();
   } catch (e) {
     if (!rolls.length) rolls = had;
     sent = 0;
     if (before && isSure(e)) {
       thrown = before;
       remember();
-    } else if (before) void recall().then(tellLoss);
+    }
     land(face);
     void again();
     return topUp(e);
@@ -541,9 +544,11 @@ function put(side: number, lost: number) {
   change = side > 1 ? `+${side}` : lost ? `−${lost}` : "1";
 }
 
+/** The game whose rolls before a reload were taken up. */
+let takenOf: bigint | undefined;
 const { again } = game.watch(guess, (side, pot, lost, block) => {
   // Of a game that is over for the player.
-  if (ending) return;
+  if (ending || block === shownAt) return;
   const roll = thrown.findLast(({ since }) => since < block);
   // Of a roll before this one. A read has shown the pot it left already.
   if (sent && roll !== thrown.at(-1)) {
@@ -556,8 +561,6 @@ const { again } = game.watch(guess, (side, pot, lost, block) => {
     [roll.face, roll.isTold] = [side, true];
     remember();
   }
-  // Another tab may have rolled it.
-  else void recall().then(tellLoss);
   shownAt = block;
   sent = 0;
   // The pot was empty before this one, as another tab banked it.
@@ -569,6 +572,8 @@ const { again } = game.watch(guess, (side, pot, lost, block) => {
   void again().then(() => now && !ending && say(`A one. ${took(lost)}. ${after()}`));
 }, (found) => {
   now = found;
+  if (now && takenOf !== game.delegation) [takenOf, thrown] = [game.delegation, ofRound(recalled())];
+  void lookUp();
   // Another tab may have ended the game.
   if (!now && !rolling) rolls = [];
   if (!now?.rolling) {

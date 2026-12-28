@@ -99,6 +99,10 @@ let isUnheard = false;
 let [refuses, isCutOff] = [false, false];
 /** How many reads of a proof fail. */
 let failing = 0;
+/** The page doesn't hear of the landing. */
+let isMissed = false;
+/** What a proof and the faucet wait for. */
+let [found, given]: [Promise<void> | undefined, Promise<void> | undefined] = [undefined, undefined];
 /** What the session says of the last roll, if it has landed. */
 let proven: number | undefined;
 /** No other tab rolled after it. */
@@ -113,7 +117,7 @@ mock.module("./game.ts", { namedExports: {
     constructor() { games.push(this); }
     isFunded = false;
     delegation = 7n;
-    fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
+    fund = async () => { if (!this.isFunded) calls.push("fund"); await given; this.isFunded = true; };
     start = async (step: (what: string) => void) => {
       calls.push("start");
       step("Locking your record on Stellar");
@@ -127,11 +131,13 @@ mock.module("./game.ts", { namedExports: {
     };
     proof = async (roll: Rolled) => {
       checked.push(roll.face);
+      const isNewest = roll.seed === seed, face = isNewest ? proven : roll.face ?? 6;
+      const proof = { face, lost: tookAway, isLast: isLast && isNewest, value: "00", first: face! - 1, seed: roll.seed, key: "05", asked: 1n, answered: isNewest ? mineAt : 2n, is: verdict };
+      // It is what the session said before the wait.
+      await found;
       if (failing && failing--) throw new Error("No answer");
       if (isUnsent) throw new Told("The session never got it.");
-      if (roll.seed === seed && !proven) return;
-      const face = roll.seed === seed ? proven! : roll.face ?? 6;
-      return { face, lost: tookAway, isLast: isLast && roll.seed === seed, value: "00", first: face - 1, seed: roll.seed, key: "05", asked: 1n, answered: roll.seed === seed ? mineAt : 2n, is: verdict };
+      return face ? proof : undefined;
     };
     roll = async (asking: (roll: object) => void) => {
       calls.push("roll");
@@ -149,6 +155,7 @@ mock.module("./game.ts", { namedExports: {
       const lost = next === 1 ? state!.pot : 0n;
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
       state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n) };
+      if (isMissed) return;
       if (!isCutOff) landed(next, Number(pot), Number(lost), mineAt);
       else throw new NoAnswer("It may have run");
     };
@@ -636,7 +643,7 @@ test("a one that took the pot during a reload is told, and once", () => withLoss
   kept7({ seed: "0e" });
   await load("lost-in-air");
   [proven, state] = [1, { ...lies, turns: 2n, pot: 0n, rolling: false }];
-  await late();
+  await look();
   assert.equal(text("notice"), LOSS);
   // Nothing was lost.
   [proven, lies] = [4, { ...lies!, pot: 25n }];
@@ -701,6 +708,101 @@ test("a one whose answer is lost is told as well", () => withLoss(async () => {
   assert.deepEqual([text("notice"), text("more")], [LOSS.replace("Your last roll was a", "A").replace("8 turns", "7 turns"), ""]);
 }));
 
+test("a loss whose landing the page missed is told with the next read, and before another roll", () => withLoss(async () => {
+  const START = { ...lies!, pot: 21n };
+  const away = (name: string) => { lies = { ...START }; sessionStorage.removeItem(PLACE); return load(name); };
+  const lost = LOSS.replace("8 turns", "7 turns");
+  // The call was answered.
+  await away("missed");
+  [isMissed, next] = [true, 1];
+  await press("roll");
+  assert.deepEqual([text("notice"), isUp(1), sides[0]!.textContent, keeps()], [lost, true, "−21", [1]]);
+  // Its event comes after all.
+  landed(1, 0, 21, mineAt);
+  await settled();
+  assert.equal(text("notice"), lost, "it is told once");
+  [next, proven, state] = [3, 3, { ...state!, pot: 21n }];
+  await press("roll");
+  assert.deepEqual([text("said"), isUp(3), keeps()], ["3. The pot is 24.", true, [1, 3]]);
+  isMissed = false;
+  // It was not, and the line stays down for both looks.
+  await away("line-down");
+  [isCutOff, next, proven, failing] = [true, 1, 1, 2];
+  await press("roll");
+  isCutOff = false;
+  const retries = () => timers.filter(({ ms }) => ms === 3000).length;
+  const had = retries();
+  await late();
+  assert.deepEqual([text("more") === lost, retries()], [false, had], "from here on it waits for a read");
+  await look();
+  assert.equal(text("more"), lost);
+  // Pressed again before the look is through.
+  await away("pressed-again");
+  const slow = later();
+  [isCutOff, found] = [true, slow.promise];
+  await press("roll");
+  [isCutOff, calls.length, next] = [false, 0, 5];
+  part("#roll").click();
+  await settled();
+  slow.resolve();
+  await settled();
+  found = undefined;
+  assert.deepEqual([calls, text("notice"), keeps()], [[], lost, [1]]);
+  proven = 5;
+  await press("roll");
+  assert.deepEqual([calls, text("said"), keeps()], [["roll"], "5. The pot is 5.", [1, 5]], "the next press rolls");
+}));
+
+test("a loss found while a press waits for tokens is told, and nothing rolls", () => withLoss(async () => {
+  kept7({ seed: "0b" });
+  // Also those of the press itself.
+  failing = 2;
+  await load("tokens");
+  const tokens = later();
+  [given, calls.length] = [tokens.promise, 0];
+  part("#roll").click();
+  await settled();
+  assert.deepEqual([calls, text("notice")], [["fund"], "Getting your game ready"]);
+  await late();
+  tokens.resolve();
+  await settled();
+  given = undefined;
+  assert.deepEqual([calls, text("notice"), keeps()], [["fund"], LOSS, [1]]);
+  [next, proven] = [5, 5];
+  await press("roll");
+  assert.deepEqual([calls, text("said")], [["fund", "roll"], "5. The pot is 5."]);
+}));
+
+test("a press waits 5 seconds for a look that hangs, and the loss is not told of a newer roll", () => withLoss(async () => {
+  kept7({ seed: "0b" });
+  const slow = later();
+  found = slow.promise;
+  await load("hangs");
+  calls.length = 0;
+  part("#roll").click();
+  await settled();
+  // Once at the press, and once after it has its tokens.
+  for (let i = 0; i < 2; i++) {
+    assert(!calls.includes("roll"));
+    [next, proven] = [5, 5];
+    timers.findLast(({ ms }) => ms === 5000)!.then();
+    await settled();
+  }
+  assert.equal(calls.at(-1), "roll");
+  slow.resolve();
+  await settled();
+  found = undefined;
+  assert.deepEqual([text("said"), text("notice"), text("more").includes("gone")], ["5. The pot is 5.", "", false]);
+}));
+
+test("a loss that another tab rolled on from is not kept as told", () => withLoss(async () => {
+  isLast = false;
+  kept7({ seed: "0b" });
+  await load("rolled-on");
+  assert.equal(text("notice"), "Your game is still open.");
+  assert.deepEqual([keeps(), sessionStorage.getItem(PLACE)!.includes("isTold")], [[1], false]);
+}));
+
 test("each roll of the round can be checked, and a new round begins a new list", async () => {
   [home, opens] = [later<boolean>(), later()];
   await press("home");
@@ -758,6 +860,14 @@ test("each roll of the round can be checked, and a new round begins a new list",
   await look();
   await roll(4);
   assert.deepEqual(keeps(), [4]);
+  // Or banks the last turn, which this page doesn't hear of.
+  state = { ...state!, turns: 9n, pot: 5n };
+  await look();
+  await roll(4);
+  state = { ...state!, score: state!.score + state!.pot, turns: 10n, round: state!.round + state!.pot, pot: 0n };
+  await roll(5);
+  await roll(6);
+  assert.deepEqual(keeps(), [5, 6]);
   proven = undefined;
 });
 
