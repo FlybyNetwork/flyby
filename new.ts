@@ -25,7 +25,7 @@ if (why) fail(why);
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
     recursive: true,
-    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots"].includes(basename(path)) && !basename(path).startsWith(".env"),
+    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)) && !basename(path).startsWith(".env"),
   });
 const change = (file: string, ...changes: [from: string, to: string][]) => {
   const path = join(app, file);

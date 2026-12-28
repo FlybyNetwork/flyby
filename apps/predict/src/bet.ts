@@ -1,13 +1,21 @@
 // What a bet pays, and what the page says of it.
 
 import { TOKEN } from "@flyby/sdk";
-import { xlm } from "../../money.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import type { predict } from "./predict.ts";
 
 /** As in contract/src/lib.rs. */
 export const LEAST = TOKEN / 10n;
 /** The most that our computer stakes on a round. */
 export const COVER = 200n * TOKEN;
+
+/** What somebody typed as their bet. A comma before one or two digits is a decimal one; `1,000` may mean either, so it's asked again. */
+export function amountIn(text: string) {
+  const plain = text.replace(/^(\s*\d*),(\d{1,2}\s*)$/, "$1.$2");
+  if (!/^\s*(\d+\.?\d*|\.\d+)\s*$/.test(plain)) throw new Told("Type an amount such as 1000 or 2.5.");
+  if (Number(plain) > 1_000_000_000) throw new Told("That's too much. Type a smaller amount.");
+  return typed(plain);
+}
 
 /** On up and on down. */
 export type Pair = readonly [bigint, bigint];
@@ -43,15 +51,20 @@ const says = (what: string, bet: bigint, isUp: boolean, pots: Pair) => {
   return `${what} gets ${xlm(right)} if it ${isUp ? "rises" : "falls"}${wrong ? `, or ${xlm(wrong)} back` : ""}`;
 };
 
-/** What a bet that is typed pays if it goes on this side and nobody else bets any more but our computer. */
-export function promise(isUp: boolean, bet: bigint, pots: Pair, house?: House) {
+/** What the bets of somebody who has both sides pay in all. */
+export const together = (isUp: boolean, mine: Pair, pots: Pair, your = "Your") =>
+  `${your} ${xlm(mine[0] + mine[1])} on both sides gets ${xlm(worth(pots, mine, isUp))} if it ${isUp ? "rises" : "falls"}`;
+
+/** What a bet that is typed pays if it goes on this side and nobody else bets any more but our computer. `mine` is there already. */
+export function promise(isUp: boolean, bet: bigint, pots: Pair, house?: House, mine = NONE) {
   const after = add(pots, isUp, bet);
   const answer = house && reply(after, house.stake, house.has);
   const all = answer ? add(after, answer.up, answer.amount) : after;
+  if (mine[isUp ? 1 : 0]) return together(isUp, add(mine, isUp, bet), all, "With this, your");
   return all[isUp ? 1 : 0] ? says(xlm(bet), bet, isUp, all) : `${xlm(bet)} comes back unless somebody bets on ${isUp ? "down" : "up"}`;
 }
 
-/** What a bet that is there pays as the round stands. */
+/** What a bet that is there, with none on the other side, pays as the round stands. */
 export const standing = (isUp: boolean, bet: bigint, pots: Pair) =>
   pots[isUp ? 1 : 0] ? says(`Your ${xlm(bet)}`, bet, isUp, pots) : `Nobody covers your ${xlm(bet)} yet`;
 
@@ -67,13 +80,14 @@ export function size(gained: bigint) {
   return much < TOKEN / 100n ? "less than 0.01" : xlm(much);
 }
 
-/** How all these bets ended, in one sentence. `named` gives a round's time, and `isAway` says that nobody looked. */
-export function outcome(bets: Ended[], named: (round: bigint) => string, isAway: boolean) {
+/** How all these bets ended, in one sentence. `named` gives the time of a bet's round, if it's known, and `isAway` says that nobody looked. */
+export function outcome(bets: Ended[], named: (bet: Ended) => string | undefined, isAway: boolean) {
   const gained = bets.reduce((sum, { staked, amount }) => sum + amount - staked, 0n);
   const how = gained > 0n ? "won" : gained < 0n ? "lost" : "";
   const sum = how && `you ${how} ${size(gained)} XLM`;
+  const at = bets.length === 1 && named(bets[0]!), on = at ? ` on ${at}` : "";
   const said = bets.length === 1
-    ? (sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`)
+    ? (sum ? `${sum}${on}` : `your bet${on} came back`)
     : `${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;
   return { gained, how, text: isAway ? `While you were away, ${said}` : said[0]!.toUpperCase() + said.slice(1) };
 }
