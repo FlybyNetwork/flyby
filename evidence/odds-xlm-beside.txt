@@ -1,0 +1,12 @@
+28 December 2026, Apple M1 Max: the two squares beside the price, on the ten hours of 27 December, 00:31 to 10:33 UTC.
+"±" is one standard error, with the taps of a minute counted as one.
+
+$ gunzip -c evidence/xlm-prices.csv.gz > /tmp/xlm.csv
+$ node evidence/beside.ts /tmp/xlm.csv
+10.0 hours of prices, rows of $0.00005, 200 thousandths more, sales end 1 s ahead
+0.0 s before sales end: 111.2 back of 100, ±5.2 (4189 taps, which paid 9.3 times the stake on average)
+0.5 s before sales end: 111.3 back of 100, ±5.2 (4258 taps, which paid 9.1 times the stake on average)
+1.0 s before sales end: 101.8 back of 100, ±4.6 (4373 taps, which paid 8.9 times the stake on average)
+2.0 s before sales end: 106.6 back of 100, ±4.8 (4752 taps, which paid 8.6 times the stake on average)
+3.0 s before sales end:  96.5 back of 100, ±4.1 (5007 taps, which paid 8.3 times the stake on average)
+4.0 s before sales end:  95.6 back of 100, ±4.0 (5077 taps, which paid 7.8 times the stake on average)

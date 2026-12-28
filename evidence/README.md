@@ -29,6 +29,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
 | On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC, played again on 28 December |
+| The two squares beside XLM's price, tapped just before sales end, gave back 111 of every 100 | [odds-xlm-beside.txt](odds-xlm-beside.txt), made by [beside.ts](beside.ts) | The commands are in the file | The same ten hours |
 | One round of Up or down in ten ends where it started, 45 in 100 on the quietest day, and 5 in 100 if rounds took 30 seconds | [rounds.txt](rounds.txt), made by [rounds.py](rounds.py) | `python3 evidence/rounds.py FOLDER`. It needs numpy and fetches 91 days of prices from Binance | Apple M1 Max, 28 December 2026, on prices from 25 September to 24 December |
 | The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 28 December 2026 |
 | Tests hold the hub's rules | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | Apple M1 Max, 27 December 2026 |
@@ -219,6 +220,7 @@ check works, and not that somebody independent did it. It uses ports 9861 to 986
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
   one second ahead. All ten hours gave back 85.0%, give or take 1.7, and the first eight 83.8%. It's one night of prices. The file
   also has the runs with the smaller squares of before, which gave back 87.9%, and 88.6% over all ten hours.
+  That's the average. The two squares beside the price gave back 111.2%, give or take 5.2, to whoever tapped them just before sales end.
 - **The hub**, before it had `change_signers` and `accept_signers`. Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
   sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.
 - **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
