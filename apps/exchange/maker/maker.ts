@@ -46,6 +46,8 @@ interface Saved {
   approved?: string;
   /** Of a book of its own: the contract on Stellar that its record is from. */
   home?: string;
+  /** The book that has had that record. */
+  lent?: string;
   /** The deposit under way, so that a restart does not make a second one. */
   deposit?: string;
   /** What the book was made from. */
@@ -74,6 +76,13 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     return { stellar: seed(), engine: seed() };
   });
   const store = () => save(file, saved);
+  let last: Promise<unknown> = Promise.resolve();
+  /** One transaction of `owner` after the other, as two at once would have the same number. */
+  const inTurn = <T>(send: () => Promise<T>) => {
+    const sent = last.then(send);
+    last = sent.catch(() => {});
+    return sent;
+  };
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const me = wallet.account.address;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
@@ -186,13 +195,13 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { base: needsBase, quote: needsQuote } = scarce(price, { base: Number(b) / LOT, quote: Number(q) }, settings, stock);
     if (needsBase || saved.deposit) {
       if (!saved.deposit) await gather(status.network, owner, stock.base);
-      const hash = await flyby.deposit(owner, found[0]!.stellar, me, stock.base, {
+      const hash = await inTurn(() => flyby.deposit(owner, found[0]!.stellar, me, stock.base, {
         get: () => saved.deposit,
         set: (xdr) => {
           saved.deposit = xdr;
           store();
         },
-      });
+      }));
       for (const end = Date.now() + 90_000; (await flyby.balance(base, me)) < stock.base; await sleep(200)) {
         if (Date.now() > end) throw new Error("The deposit did not arrive");
       }
@@ -329,7 +338,14 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   })();
 
   // A book from before there was a record goes on without one.
-  const endSaves = saved.home ? startSaver(flyby, wallet, app, saved.home, stellarOf(flyby, owner, saved.home, app), report, isAlone) : undefined;
+  const endSaves = saved.home ? startSaver(flyby, {
+    wallet, app, home: saved.home, stellar: stellarOf(flyby, owner, saved.home, app, inTurn), isAlone, report,
+    hadIt: saved.lent === saved.app,
+    came: () => {
+      saved.lent = saved.app;
+      store();
+    },
+  }) : undefined;
 
   return {
     app,

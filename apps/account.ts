@@ -23,7 +23,7 @@ const SLOW_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
 /** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
-const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
+export const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
   if (navigator.locks) return navigator.locks.request(name, work);
   const mine = last.then(work);
   last = mine.catch(() => {});

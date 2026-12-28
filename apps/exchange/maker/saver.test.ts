@@ -18,7 +18,7 @@ mock.module("@flyby/sdk", {
 const { isDue, startSaver } = await import("./saver.ts");
 
 type Kept = Parameters<typeof isDue>[0];
-const tally = { trades: 0n, last: 0n, at: 0n, high: 0n, low: 0n, lots: 0n };
+const tally = { trades: 0n, last: 0n, at: 0n, from: 0n, high: 0n, low: 0n, lots: 0n };
 let market: { -readonly [K in keyof Kept]: Kept[K] };
 Object.assign(Exchange.v0_1.kept, { view: async () => ({ value: market }) });
 
@@ -33,15 +33,20 @@ test("after a trade the market is saved within about a minute, and in ten withou
 });
 
 /** Runs a saver on a clock of its own. */
-function start(t: TestContext, lent: () => boolean, isAlone?: () => boolean) {
+function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean } = {}) {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 1) });
-  const asked = { opened: 0, renewed: 0 };
+  const asked = { opened: 0, renewed: 0, came: 0 };
   const said: string[] = [];
   const flyby = { client: {}, hasRoom: async () => {}, record: async () => (lent() ? {} : undefined) } as unknown as Flyby;
-  const stop = startSaver(flyby, {} as never, new Uint8Array(32) as ContractAddress, "home", {
-    open: async () => void asked.opened++,
-    renew: async () => void asked.renewed++,
-  }, (e) => said.push(String(e.kind)), isAlone);
+  const stop = startSaver(flyby, {
+    wallet: {} as never, app: new Uint8Array(32) as ContractAddress, home: "home", hadIt: false, came: () => void asked.came++,
+    report: (e) => said.push(String(e.kind)), ...more,
+    stellar: {
+      isClosing: async () => more.isClosing?.() ?? false,
+      open: async () => void asked.opened++,
+      renew: async () => void asked.renewed++,
+    },
+  });
   t.after(() => {
     stop();
     mock.timers.reset();
@@ -71,11 +76,41 @@ test("it lends the record once, and saves while there is something to tell", asy
   market.tally = { ...tally, lots: 1n };
   await wait(20);
   assert.equal(saves, 2);
+  // Its owner took it home, and a maker that starts later leaves it there too.
+  isLent = false;
+  market.record = undefined as never;
+  await wait(4000);
+  assert.deepEqual([asked.opened, asked.came], [1, 1]);
+});
+
+test("a record that was here before, or that a session about to end would get, is not lent", async (t) => {
+  market = { tally, record: undefined as never };
+  const before = start(t, () => false, { hadIt: true });
+  await before.wait(4000);
+  assert.equal(before.asked.opened, 0);
+  mock.timers.reset();
+  let closing = true;
+  const { asked, wait } = start(t, () => false, { isClosing: () => closing });
+  await wait(1000);
+  assert.equal(asked.opened, 0);
+  closing = false;
+  await wait(125);
+  assert(asked.opened > 0);
+});
+
+test("a session that did not answer for an hour gets its save within two minutes of its answer", async (t) => {
+  market = { tally: { ...tally, lots: 5n }, record: { delegation: 1n, saved: 0n } };
+  [saves, refuses] = [0, true];
+  const { wait } = start(t, () => true);
+  await wait(3600);
+  refuses = false;
+  await wait(125);
+  assert.equal(saves, 1);
 });
 
 test("with nobody there it saves what was traded once, and then nothing until somebody comes", async (t) => {
   let rests = true;
-  const { wait } = start(t, () => true, () => rests);
+  const { wait } = start(t, () => true, { isAlone: () => rests });
   market = { tally: { ...tally, lots: 5n }, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
   saves = 0;
   await wait(3600);

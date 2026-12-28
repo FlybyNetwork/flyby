@@ -115,3 +115,21 @@ test("a limit price far through the market says so, and one beside it does not",
   assert.match(farOf(false, 9_700, 10_000), /2% below the best offer/);
   for (const quiet of [farOf(true, 10_200, 10_000), farOf(true, 5_000, 10_000), farOf(false, 20_000, 10_000), farOf(true, 10_300)]) assert.equal(quiet, "");
 });
+
+test("what is put in later is no gain, and a cash-out that is under way keeps its word", () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (at: string) => kept.get(at) ?? null, setItem: (at: string, to: string) => void kept.set(at, to), removeItem: (at: string) => void kept.delete(at) };
+  const putIn = startPutIn(() => "me", () => storage);
+  putIn.add(50);
+  assert.equal(putIn.change(100), undefined, "of one of whom nothing is known, nothing is told");
+  putIn.begin(0, 0)(100);
+  putIn.add(50);
+  assert.equal(putIn.change(160), 10);
+  const settle = putIn.begin(160);
+  putIn.add(50);
+  // 100 left, and the 50 that are still to come are told with what there is.
+  settle(60 + 50);
+  assert.equal(putIn.change(60 + 50), 10);
+  putIn.add(NaN);
+  assert.equal(putIn.change(110), undefined);
+});

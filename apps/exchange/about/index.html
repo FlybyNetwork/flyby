@@ -67,13 +67,13 @@
         </div>
       </section>
 
-      <section id="record">
+      <section id="record" hidden>
         <h2>The record on Stellar</h2>
         <div>
           <p>The market saves itself on Stellar about once a minute while people trade, and every ten minutes when somebody is there but nobody trades. With nobody there it waits. No order waits for that. Another contract on Stellar can call <code>market()</code> and gets:</p>
           <ul class="facts">
             <li>The last price and when that was, the best offers and the number of trades so far.</li>
-            <li>The highest price, the lowest and the volume since the save before.</li>
+            <li>The highest price, the lowest and the volume, and since when they are counted. That is the save before, or a later one that never reached Stellar because the next was faster.</li>
             <li>The XLM and TESTUSD that the market holds, and what its open offers would take back.</li>
           </ul>
           <p>Stellar has the operator's word for all this, and no proof. Don't settle anything by the last price either: one person with two accounts can set it with a small trade.</p>
@@ -117,7 +117,7 @@
           <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back. A promise 0.1% away from the best price counts for half, 0.2% away for a third, and so on.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
           <div><dt>0.2%</dt><dd>How far a market order may go past the last offer it would take, if the best offers move first. The worst price on the page has it in already.</dd></div>
-          <div><dt>1</dt><dd>Call in a block that can change the book. So everybody together gets about a hundred orders and cancellations a second at most.</dd></div>
+          <div><dt>1</dt><dd>Call in a block that can change the book. All orders and cancellations wait for a block of their own.</dd></div>
         </dl>
       </section>
 

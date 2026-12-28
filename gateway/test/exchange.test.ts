@@ -56,7 +56,10 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   const app = await deploy(session.wallet, engineCode("exchange"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), link }));
   const at = { client, address: app };
-  const stop = startSaver(flyby, session.wallet, app, home, stellarOf(flyby, owner, home, app), (e) => console.log(JSON.stringify(e)));
+  const stop = startSaver(flyby, {
+    wallet: session.wallet, app, home, hadIt: false, came: () => {}, report: (e) => console.log(JSON.stringify(e)),
+    stellar: { ...stellarOf(flyby, owner, home, app), isClosing: async () => false },
+  });
   t.after(stop);
 
   const traders = [0, 1].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32))));

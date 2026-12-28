@@ -1,6 +1,8 @@
-import { type ContractSigner, engineAddress, type Flyby, gas, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, gas, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { type rpc, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, TooLittle } from "../../account.ts";
+import { Account, inTurn, TooLittle } from "../../account.ts";
 import type { Arrival } from "../../arrival.ts";
 import type { SignedIn } from "../../signin.ts";
 import { WalletError } from "../../wallet.ts";
@@ -99,25 +101,50 @@ export class Trader extends Account {
     const { hub, operator } = this.flyby.status;
     const place = `exchange-more-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
     return {
+      place,
       get: () => localStorage.getItem(place),
       set: (xdr?: string) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
     };
   }
 
-  /** Whether `bringMore` was approved, and Stellar has not said yet that it has it. */
+  /** Whether `bringMore` was approved, and has not been seen on the session yet. */
   get isMoreComing() {
     return !!this.more.get();
   }
 
-  /** Deposits once more, for one who has money here. The transaction is kept until Stellar has it: pressing again, or after a
-   * reload, goes on with that one and makes no second. With `isResuming` it asks for nothing. */
-  async bringMore(who: SignedIn, sent: Sent, isResuming = false, fill = refill) {
+  /** Deposits once more, for one who has money here. The transaction is kept until the session has it: pressing again, or
+   * after a reload, goes on with that one and makes no second. With `isResuming` it asks for nothing. Tabs do it one after the
+   * other, so `came` hears of each deposit once. Returns whether this tab saw one through. */
+  async bringMore(who: SignedIn, sent: Sent, came: () => Promise<void>, isResuming = false, fill = refill) {
     const signer = await who.signer();
     const { network, tokens } = this.flyby.status;
-    if (!this.more.get() && !("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
-    const hash = await this.flyby.deposit(isResuming ? silent(signer) : signer, tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, this.more);
-    this.more.set();
-    sent(hash);
+    const { more } = this;
+    let isDone = false;
+    await inTurn(more.place, async () => {
+      if (isResuming && !more.get()) return;
+      if (!more.get() && !("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
+      const hash = await this.flyby.deposit(isResuming ? silent(signer) : signer, tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, more);
+      sent(hash);
+      await this.arrives(hash);
+      await came();
+      more.set();
+      isDone = true;
+    });
+    return isDone;
+  }
+
+  /** Waits until the session has the deposit that Stellar has in this transaction. */
+  private async arrives(hash: string) {
+    const { network, port } = this.flyby.status;
+    const { returnValue } = (await openRpc(network).getTransaction(hash)) as rpc.Api.GetSuccessfulTransactionResponse;
+    // The hub numbers what comes to a session, and the session takes it in that order.
+    const arrival = scValToNative(returnValue!) as bigint;
+    const call = { client: this.flyby.client, address: engineAddress(port), args: undefined };
+    for (const end = Date.now() + 90_000; ; await new Promise((done) => setTimeout(done, 300))) {
+      const { value, stateBlockHeight } = await FlybyPort.v0_1.nextArrival.view(call);
+      if (value > arrival) return this.changed(stateBlockHeight);
+      if (Date.now() > end) throw new Error("The deposit has not arrived");
+    }
   }
 
   cashOutDollars(to: string, paid?: () => void) {

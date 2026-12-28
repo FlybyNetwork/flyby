@@ -57,7 +57,7 @@ export namespace exchange {
 
     export interface Record { "delegation": bigint; "saved": bigint; }
 
-    export interface Tally { "trades": bigint; "last": bigint; "at": bigint; "high": bigint; "low": bigint; "lots": bigint; }
+    export interface Tally { "trades": bigint; "last": bigint; "at": bigint; "from": bigint; "high": bigint; "low": bigint; "lots": bigint; }
 
     export interface BookEvent extends __gh_client_contract.DecodedContractEvent<
       "BookEvent",
@@ -440,6 +440,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("trades"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("last"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("high"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("low"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lots"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },

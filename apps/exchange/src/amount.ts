@@ -104,6 +104,14 @@ export function startPutIn(place: () => string | undefined, storage: () => Pick<
   };
   return {
     change,
+    /** They put in more, in dollars. While what `begin` returned is still to be called, that one tells of it. */
+    add(worth: number) {
+      const at = place();
+      const kept = at === undefined ? null : storage().getItem(at);
+      if (at === undefined || kept === null) return;
+      if (Number.isFinite(worth)) storage().setItem(at, String(Number(kept) + worth));
+      else storage().removeItem(at);
+    },
     /** Call it with what the player has, and what it returns with what they have once the money has moved: that is no change.
      * `unknown` is the change of one of whom nothing is kept, and without it that stays so. */
     begin(now: number, unknown?: number) {

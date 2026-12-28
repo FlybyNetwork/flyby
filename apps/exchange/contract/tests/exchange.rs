@@ -614,7 +614,7 @@ fn it_is_set_up_once_and_only_soundly() {
     assert_eq!((config.lot, config.least), (LOT as u64, 5));
 
     exchange::register_mock_contract(&m.env).deploy_contract_to(&who("another"));
-    for (quote, lot) in [("base", 1), ("quote", 0)] {
+    for (quote, lot) in [("base", 1), ("quote", 0), ("quote", 3)] {
         let result = m.run("mallory", move || {
             ExchangeClient::new(&who("another")).initialize(
                 &Address::new(who("base")),
@@ -714,11 +714,13 @@ fn whole(price: i128) -> i128 {
 #[test]
 fn stellar_gets_the_market_once_a_minute() {
     let m = Market::new();
+    let began = m.kept().tally.from;
+    assert!((1..=m.now() as u64).contains(&began));
     m.save_in(100).fails(ExchangeError::WrongRecord);
     m.place("alice", sell(12, 50));
     m.place("bob", buy(12, 10));
     m.receive(ID, HOME, vec![]).assert_success();
-    let came = m.kept().record.unwrap().saved;
+    assert!(m.kept().record.unwrap().saved > began);
     m.save_in(50).fails(ExchangeError::TooSoon);
     m.place("alice", sell(9, 5));
     m.place("bob", buy(9, 5));
@@ -734,7 +736,8 @@ fn stellar_gets_the_market_once_a_minute() {
     m.env.advance_block();
     let (times, amounts) = sent(&m.save_in(60));
     let Kept { tally, record } = m.kept();
-    assert_eq!(times, [record.unwrap().saved, came, 2, tally.at]);
+    // The trade from before the record came counts too, and `from` is not later than it.
+    assert_eq!(times, [record.unwrap().saved, began, 2, tally.at]);
     let (held, owed) = (40 * LOT + 1, 8 * 30 + 10 * 7);
     assert_eq!(amounts[..3], [whole(9), whole(12), whole(9)]);
     assert_eq!(amounts[3..6], [15 * LOT, whole(8), whole(12)]);

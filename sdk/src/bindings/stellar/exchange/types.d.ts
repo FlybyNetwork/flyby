@@ -24,7 +24,8 @@ export interface Market {
      */
     bid: bigint;
     /**
-     * Since when `high`, `low` and `volume` are counted.
+     * Since when `high`, `low` and `volume` are counted. A save that the next one overtook never came here, and then this
+     * is later than the `at` before.
      */
     from: bigint;
     high: bigint;
@@ -40,7 +41,7 @@ export interface Market {
     quote_held: bigint;
     quote_owed: bigint;
     /**
-     * All trades there ever were.
+     * All trades so far, without those that a rollback lost.
      */
     trades: bigint;
     /**

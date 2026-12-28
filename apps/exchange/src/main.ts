@@ -626,7 +626,7 @@ function showCards() {
   // Without XLM they can still buy some, but may rather bring more.
   $("bring").hidden = !who || !(settingUp || (isLooked && !arriving && !isAdding && (ready || trader?.wasHere) && money.xlm < TOKEN && !mine.length));
   $("purse").hidden = !who || !isLooked;
-  $("more").hidden = !ready || !$("bring").hidden;
+  $("more").hidden = $("brings").hidden = !ready || !$("bring").hidden;
   $("holds").hidden = !ready;
   // What they pressed goes in after the deposit, so there is nothing to choose meanwhile.
   $("ticket").hidden = settingUp;
@@ -637,7 +637,7 @@ function showCards() {
   const held = document.activeElement;
   $("cash").hidden = !ready || !money.xlm;
   $("cash-dollars").hidden = !ready || !money.dollars;
-  if (held instanceof HTMLButtonElement && held.hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
+  if (held instanceof HTMLElement && held.hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
   if (!who || $("bring").hidden) return;
   $("bringing").textContent = settingUp ? "Setting up" : "Deposit again to trade on";
   $("from").textContent = brief(who.address);
@@ -840,24 +840,16 @@ async function addMore(isResuming = false) {
     if (!isResuming) await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, (text) => go(HEAD, `${text}.`));
     if (!isResuming) go(HEAD, `Approve ${START.toLocaleString("en")} test XLM ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`);
     let line: Node | undefined;
-    await trader.bringMore(who, (hash) => {
+    const isMine = await trader.bringMore(who, (hash) => {
       line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
-      // What they put in is no gain once it is here.
-      const now = all();
-      putIn.begin(now)(now + START * LOTS_PER_XLM * (prices.at(-1)?.price ?? NaN));
-    }, isResuming);
-    go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
-    for (let [was, end] = [money.xlm, Date.now() + (isResuming ? 20_000 : 90_000)]; ; was = money.xlm) {
-      await new Promise((done) => setTimeout(done, 500));
+      go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
+    }, async () => {
       await look().catch(console.warn);
-      if (money.xlm - was >= (BigInt(START) * TOKEN) / 2n) break;
-      if (Date.now() < end) continue;
-      // One from before a reload may have been here already.
-      if (isResuming) break;
-      throw new Error("The deposit has not arrived");
-    }
+      // What they put in is no gain.
+      putIn.add(START * LOTS_PER_XLM * (prices.at(-1)?.price ?? NaN));
+    }, isResuming);
     if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
-    go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
+    if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
   } catch (e) {
     console.warn(e);
     if (!(isResuming && e instanceof WalletError)) go("Not finished", whyNot(e));
@@ -888,6 +880,7 @@ let keptAt: { tx?: (hash: string) => string | undefined; home?: string } = {};
 
 /** Reads it from Stellar now, and again while the page is looked at: it changes once a minute at most. */
 async function followKept(flyby: Flyby, home: string) {
+  $("keeping").hidden = false;
   keptAt = { tx: (hash) => explorer(flyby, "tx", hash), home: explorer(flyby, "contract", home) };
   for (;;) {
     if (!document.hidden) {
@@ -969,7 +962,9 @@ async function open() {
     ]);
     const side = (levels: { price: bigint; lots: bigint }[]) => levels.map((l) => ({ price: Number(l.price), lots: Number(l.lots) }));
     [bids, asks] = [side(value.bids), side(value.asks)];
-    ours = { bids: side(makers.value.bids), asks: side(makers.value.asks) };
+    // Those whose time is over are still in there, but nobody can take them.
+    const lasting = (orders: { price: bigint; lots: bigint; until: bigint }[]) => side(orders.filter((o) => !o.until || Number(o.until) * 1000 > engineNow()));
+    ours = { bids: lasting(makers.value.bids), asks: lasting(makers.value.asks) };
     isBookRead = true;
     showNow();
   }, 80);
@@ -1090,11 +1085,17 @@ async function open() {
         if ($("head").textContent === "Cashing out") say("Cashed out", `${sum} is back in your account on Stellar.`);
       };
       let line: Node | undefined;
-      const sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
+      let sent = 0n;
+      guess.begin();
+      try {
+        sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
+        money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
+      } finally {
+        guess.end();
+      }
       const sum = `${count(units(sent), 2)} ${symbol}`;
       line = log(`${sum} on its way back to Stellar`, account);
       say("Cashing out", `${sum} is on its way to ${brief(who.address)} on Stellar.`);
-      money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
       settle(all());
       drawMine();
     } catch (e) {

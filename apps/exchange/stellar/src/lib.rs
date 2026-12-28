@@ -23,9 +23,10 @@ pub enum Error {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Market {
     pub at: u64,
-    /// Since when `high`, `low` and `volume` are counted.
+    /// Since when `high`, `low` and `volume` are counted. A save that the next one overtook never came here, and then this
+    /// is later than the `at` before.
     pub from: u64,
-    /// All trades there ever were.
+    /// All trades so far, without those that a rollback lost.
     pub trades: u64,
     /// When the newest trade was.
     pub last_at: u64,

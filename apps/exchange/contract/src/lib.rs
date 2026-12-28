@@ -92,12 +92,13 @@ pub struct Record {
 #[contract_type]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
-    /// All trades, with those that the record had when it came.
+    /// All trades, with those that the record had when it came. A rollback on Stellar loses those since the last save.
     pub trades: u64,
     /// The price of the newest one and its second in Unix time, or 0.
     pub last: u64,
     pub at: u64,
-    /// Since the last save, and 0 without a trade.
+    /// The second since when the three below are counted. They are 0 without a trade.
+    pub from: u64,
     pub high: u64,
     pub low: u64,
     pub lots: u64,
@@ -115,8 +116,8 @@ impl Tally {
     }
 
     /// Goes on after a save.
-    fn start_over(&mut self) {
-        (self.high, self.low, self.lots) = (0, 0, 0);
+    fn start_over(&mut self, now: u64) {
+        (self.from, self.high, self.low, self.lots) = (now, 0, 0, 0);
     }
 }
 
@@ -454,7 +455,7 @@ impl Exchange {
     }
 
     /// The market as Stellar gets it, in the tokens' smallest units. What is counted from save to save starts again.
-    fn sum_up(&mut self, from: u64, now: u64) -> State {
+    fn sum_up(&mut self, now: u64) -> State {
         let config = self.config.get();
         let mut book = self.book.get();
         let lot = config.lot as i128;
@@ -469,6 +470,7 @@ impl Exchange {
             trades,
             last,
             at,
+            from,
             high,
             low,
             lots,
@@ -492,7 +494,7 @@ impl Exchange {
             bytes.extend_from_slice(&amount.to_be_bytes());
         }
         if lots > 0 {
-            book.tally.start_over();
+            book.tally.start_over(now);
             self.book.set_exclusive(&book);
         }
         let state = bytes.as_slice().try_into().ok();
@@ -538,7 +540,10 @@ impl Exchange {
             self.config.try_get().none_if_missing().is_none(),
             ExchangeError::AlreadyInitialized,
         );
-        let sound = (1..=MOST_PRICE).contains(&lot) && (1..=MOST_LOTS).contains(&least);
+        // In another lot a price would lose some on its way through Stellar.
+        let sound = (1..=MOST_PRICE).contains(&lot)
+            && WHOLE % lot as i128 == 0
+            && (1..=MOST_LOTS).contains(&least);
         ensure(
             sound && base.address() != quote.address(),
             ExchangeError::BadConfig,
@@ -556,7 +561,10 @@ impl Exchange {
                 bids: Vec::new(),
                 asks: Vec::new(),
             },
-            tally: Tally::default(),
+            tally: Tally {
+                from: now(),
+                ..Tally::default()
+            },
         });
     }
 
@@ -582,7 +590,7 @@ impl Exchange {
         let record = self.record().or_throw(ExchangeError::WrongRecord);
         let now = now();
         ensure(now >= record.saved + SAVE_S, ExchangeError::TooSoon);
-        let state = self.sum_up(record.saved, now);
+        let state = self.sum_up(now);
         let Record { delegation, .. } = record;
         self.record.set_exclusive(&Record {
             delegation,
@@ -711,8 +719,8 @@ impl FlybyApp for Exchange {
             ExchangeError::NotAllowed,
         );
         let record = self.record().filter(|r| r.delegation == delegation);
-        let from = record.or_throw(ExchangeError::WrongRecord).saved;
-        let state = self.sum_up(from, now());
+        ensure(record.is_some(), ExchangeError::WrongRecord);
+        let state = self.sum_up(now());
         let mut book = self.book.get();
         book.tally.trades = 0;
         self.book.set_exclusive(&book);
