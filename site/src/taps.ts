@@ -1,31 +1,45 @@
 export const WAITING = "Waiting for the session";
 const SLOW_MS = 2000;
 
-/** Makes calls and says on this line what becomes of them, above what stood there. Several may be out at once. */
-export function tapsOn(line: { textContent: string | null }) {
-  let [mine, under] = ["", ""];
-  let [calls, failedAt, slow] = [0, 0, 0];
-  /** Somebody else may have written there since. */
-  const isMine = () => mine !== "" && line.textContent === mine;
-  const say = (text: string) => {
-    if (!isMine()) under = line.textContent ?? "";
-    line.textContent = mine = text;
-  };
-  return async (work: () => Promise<unknown>, why: (e: unknown) => string) => {
-    const number = ++calls;
-    let isSlow = false;
-    const timer = setTimeout(() => {
-      [isSlow, slow] = [true, slow + 1];
-      say(WAITING);
-    }, SLOW_MS);
-    const failed = await work().then(() => undefined, why);
-    clearTimeout(timer);
-    if (isSlow) slow--;
-    if (failed !== undefined) {
-      failedAt = calls;
-      return say(failed);
-    }
-    // An answer to a call from before a failure doesn't make that good.
-    if (isMine() && (mine === WAITING ? !slow : number > failedAt)) line.textContent = under;
+/** The only one to write on this line. It keeps what the page is at, which tap failed and which ones wait too long, and works out from
+ * them what to say, so none of them wipes out another. */
+export function noticeOn(line: { textContent: string | null }) {
+  let doing = "";
+  let failed: { after: number; why: string } | undefined;
+  let taps = 0;
+  const slow = new Set<number>();
+  function draw() {
+    // One that waits since before the failure is no news.
+    const isNews = failed && [...slow].every((tap) => tap <= failed!.after);
+    const text = isNews ? failed!.why : slow.size ? WAITING : doing;
+    // Said again, a screen reader would read it out again.
+    if (line.textContent !== text) line.textContent = text;
+  }
+  return {
+    /** What the page is at from here on, or how that ended. */
+    say(text: string) {
+      doing = text;
+      draw();
+    },
+    /** The same for something new that the visitor began, who has read what stood there. */
+    begin(text: string) {
+      [doing, failed] = [text, undefined];
+      draw();
+    },
+    /** Makes a call, and says if it takes long or fails. Several may be out at once. */
+    async tap(work: () => Promise<unknown>, why: (e: unknown) => string) {
+      const tap = ++taps;
+      const timer = setTimeout(() => {
+        slow.add(tap);
+        draw();
+      }, SLOW_MS);
+      const wrong = await work().then(() => undefined, why);
+      clearTimeout(timer);
+      slow.delete(tap);
+      if (wrong !== undefined) failed = { after: taps, why: wrong };
+      // An answer to a call from before a failure doesn't make that good.
+      else if (failed && tap > failed.after) failed = undefined;
+      draw();
+    },
   };
 }
