@@ -77,7 +77,7 @@ impl Standings {
         env.storage().instance().set(&Key::Standings, &state);
     }
 
-    /// The best players, best first, as of the last finished round.
+    /// The best players, best first, as the session last committed them.
     pub fn standings(env: Env) -> Result<Vec<Winner>, Error> {
         let record = hub(&env).record(&env.current_contract_address(), &room(&env));
         decode(&env, &record.map_or_else(|| stored(&env), |r| r.state))

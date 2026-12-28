@@ -18,7 +18,7 @@ export interface Client {
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * The best players, best first, as of the last finished round.
+     * The best players, best first, as the session last committed them.
      */
     standings(options?: MethodOptions): Promise<AssembledTransaction<Result<Array<Winner>, Error>>>;
     flyby_undelegate(args: {
