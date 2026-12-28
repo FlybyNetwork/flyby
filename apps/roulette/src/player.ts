@@ -339,6 +339,6 @@ export function whyNot(name: string, back: string) {
   if (name.includes("SpotFull")) return `The others have bet all that the bank covers there. ${isBack}: try another spot.`;
   if (name.includes("TooMuch")) return `That is over the most for one spot. ${isBack}.`;
   if (name.includes("BankTooSmall")) return `The bank is too small to open a round right now. ${isBack}: try again in a round or two.`;
-  if (name.includes("WrongTable")) return `The table is not open right now. ${isBack}.`;
-  return `That bet was not taken. ${isBack}.`;
+  if (name.includes("WrongTable")) return `The table isn't open right now. ${isBack}.`;
+  return `That bet wasn't taken. ${isBack}.`;
 }
