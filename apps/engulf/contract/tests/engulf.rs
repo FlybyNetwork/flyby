@@ -129,7 +129,7 @@ impl Session {
     }
 
     fn steer_in(&self, life: u32, name: &str, seat: u32, call: u32, wish: Wish) -> TransactResult {
-        let Wish { aim, splits, shots, leaves } = wish;
+        let Wish { aim, splits, shots, leaves, .. } = wish;
         let steered = self.run(name, move || game().steer(seat, life, call, aim, splits, shots, leaves));
         self.pass(1);
         steered
@@ -218,11 +218,57 @@ fn a_full_arena_fits_in_the_memory_of_a_call() {
         } else {
             assert!(s.sitters().iter().flatten().count() == SEATS && parts.len() > 1);
         }
+        if !ends {
+            s.pass(STOPPED_MS + 10);
+            s.run("pat", || game().leave()).assert_success();
+            s.pass(5);
+        }
         for seat in 0..2 {
             let bytes: BytesM<1000> = s.run("anyone", move || game().ground(seat)).assert_return_as();
             assert_eq!(ends, bytes.as_slice().is_empty());
         }
         s.release().assert_success();
+    }
+}
+
+#[test]
+fn the_largest_way_home_fits_in_a_call_too() {
+    let waiting: Vec<String> = (0..SEATS).map(|n| format!("waiting {n}")).collect();
+    let all: Vec<&str> = NAMES.into_iter().chain(waiting.iter().map(|name| name.as_str())).collect();
+    let s = Session::open(&all);
+    for (n, name) in NAMES.iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+    }
+    s.tick();
+    crowd(&s, 1);
+    // The books have to be whole here, as all of it is paid.
+    let Books { arena, dots, waiting: waits, owed } = s.books();
+    let more = arena + dots + waits + owed - s.held("game") as u64;
+    let gives = |name: &'static str| s.run(name, move || token().transfer(&who("game"), (more / 16 + 1) as i128)).assert_success();
+    for name in NAMES {
+        gives(name);
+        s.pass(5);
+    }
+    s.put(move |arena, clock, _| {
+        arena.pool += (more / 16 + 1) * 16 - more;
+        clock.ends = clock.at + 10;
+    });
+    s.assert_whole();
+    assert_eq!(Session::outs(&s.tick()).len(), SEATS);
+    for (n, name) in waiting.iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+    }
+    // The step that ended the round has paid one, and nobody has been paid since.
+    let books = s.books();
+    assert!(books.waiting == SEATS as u64 * STAKE && books.owed > 14 * STAKE, "{books:?}");
+    let released = s.release();
+    released.assert_success();
+    s.pass(10);
+    assert_eq!(Session::outs(&released).len(), SEATS);
+    assert_eq!((s.held("game"), s.held("house")), (0, (books.arena + books.dots) as i128));
+    for name in &waiting {
+        let name: &'static str = name.clone().leak();
+        assert_eq!(s.held(name), PURSE);
     }
 }
 
@@ -440,6 +486,76 @@ fn the_page_can_check_its_rules_against_these() {
     assert_eq!(rows, std::fs::read_to_string(file).unwrap());
 }
 
+/// `src/game.test.ts` reads the news of this step, and has to find in it what the contract has.
+/// `ROWS=1 cargo test -p engulf` writes them anew.
+#[test]
+fn the_page_can_check_what_it_reads_against_this() {
+    let s = Session::open(&NAMES);
+    for (n, name) in NAMES.iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+    }
+    s.tick();
+    crowd(&s, 1);
+    s.put(|arena, _, _| {
+        arena.lives[3].safe = 0;
+        for id in 0..arena.pieces.len() {
+            arena.pieces[id].lunges *= (id % 5 == 0) as u32;
+            arena.pieces[id].apart *= (id % 3 == 0) as u32;
+        }
+        for (n, virus) in arena.viruses.iter_mut().enumerate() {
+            *virus = Virus { at: Spot { x: 20_000 - n as i32, y: -19_000 }, hits: n as u32 % 4, ..*virus };
+        }
+        for (n, shot) in arena.shots.iter_mut().enumerate() {
+            shot.way = Spot { x: 9000 - n as i32 * 1000, y: 500 };
+        }
+    });
+    s.steer("bob", 1, 300, Wish { leaves: true, ..aim(-900, 700) });
+    s.tick();
+    let look = || {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let to = seen.clone();
+        s.put(move |arena, _, dots| *to.lock().unwrap() = Some((arena.clone(), dots.clone())));
+        seen.lock().unwrap().take().unwrap()
+    };
+    let before = look();
+    let step = s.tick();
+    let (arena, dots) = look();
+    let mut rows = String::new();
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    for event in step.events_from(&who("game")) {
+        let (topics, data) = event.serialized_event.split_at(32 * event.num_topics as usize);
+        rows += &format!("event {} {}\n", hex(topics), hex(data));
+    }
+    for (n, life) in arena.lives.iter().enumerate() {
+        let leaving = life.leaving.map_or("stays".to_string(), |ms| (ms / 20 * 20).to_string());
+        rows += &format!("player {n} {} {} {leaving}\n", if n == 1 { 300 % 256 } else { 0 }, life.safe.div_ceil(100) * 100);
+    }
+    for p in &arena.pieces {
+        rows += &format!("piece {} {} {} {} {}\n", p.id, p.at.x, p.at.y, p.worth / 100 * 100, p.apart == 0);
+    }
+    for p in arena.pieces.iter().filter(|p| p.lunges > 0) {
+        rows += &format!("lunge {} {} {} {}\n", p.id, p.lunge.x, p.lunge.y, p.lunges / 2 * 2);
+    }
+    for v in &arena.viruses {
+        rows += &format!("virus {} {} {}\n", v.at.x, v.at.y, v.hits);
+    }
+    for shot in &arena.shots {
+        rows += &format!("shot {} {} {} {} {}\n", shot.from.x, shot.from.y, shot.way.x, shot.way.y, shot.left / 2 * 2);
+    }
+    for (n, dot) in dots.iter().enumerate().filter(|(n, dot)| before.1[*n] != **dot) {
+        rows += &format!("dot {n} {} {} {}\n", dot.at.x, dot.at.y, dot.worth / 100 * 100);
+    }
+    for kind in ["piece", "lunge", "virus", "shot", "dot"] {
+        assert!(rows.contains(&format!("\n{kind} ")), "there is no {kind} to read");
+    }
+    assert!(rows.matches("event").count() > 1, "it fits in one part");
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/told.txt");
+    if std::env::var("ROWS").is_ok() {
+        std::fs::write(file, &rows).unwrap();
+    }
+    assert_eq!(rows, std::fs::read_to_string(file).unwrap());
+}
+
 #[test]
 fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     let s = Session::open(&NAMES);
@@ -620,6 +736,105 @@ fn whoever_falls_silent_is_paid_after_fifteen_seconds() {
     assert!((15_000..15_300).contains(&took), "{took}");
     s.tick();
     assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
+}
+
+#[test]
+fn silence_ends_nobodys_first_seconds() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    let start = s.now.get();
+    // Ann sits on bob, who says nothing, and nothing goes on for a while, as when the gateway starts again.
+    face(&s, 60_000_000, 30_000_000);
+    s.put(|arena, _, _| arena.lives[1].safe = SAFE_MS);
+    s.pass(SILENT_MS);
+    let mut out = None;
+    while out.is_none() {
+        let life = s.sitters()[0].unwrap().life;
+        s.steer_in(life, "ann", 0, ((s.now.get() - start) / 1_000_000) as u32, aim(0, 0)).assert_success();
+        out = Session::outs(&s.tick()).first().copied();
+    }
+    let out = out.unwrap();
+    assert_eq!((out.seat, out.why), (1, Why::Left));
+}
+
+#[test]
+fn whoever_is_in_an_arena_that_stopped_can_go_without_a_step() {
+    let s = Session::open(&["ann", "bob", "cat", "dan"]);
+    let leaves = |name: &str| {
+        let left = s.run(name, || game().leave());
+        s.pass(5);
+        left
+    };
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    face(&s, 60_000_000, 20_000_000);
+    s.put(|arena, clock, _| {
+        arena.lives[1].safe = SAFE_MS;
+        clock.ends = clock.at + SHUT_MS;
+    });
+    s.enter("cat", 2).assert_success();
+    s.tick();
+    fails(leaves("ann"), EngulfError::NotStopped);
+    s.pass(STOPPED_MS - 100);
+    fails(leaves("ann"), EngulfError::NotStopped);
+    s.pass(100);
+    fails(leaves("dan"), EngulfError::NotAllowed);
+    // Two in one block do not see each other, so one of them is sent again.
+    let both = [s.run("ann", || game().leave()), s.run("cat", || game().leave())];
+    s.pass(5);
+    assert_eq!(both.each_ref().map(|ran| ran.is_success()), [true, false]);
+    let [out] = Session::outs(&both[0])[..] else { panic!() };
+    assert_eq!((out.seat, out.why), (0, Why::Left));
+    assert!(out.worth > 59_000_000);
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), worth: (out.worth / CENT) as u32 }]);
+    assert_eq!(s.end_of("ann").map(|end| end.out), Some(out));
+    fails(leaves("ann"), EngulfError::NotAllowed);
+    s.assert_whole();
+    leaves("cat").assert_success();
+    assert_eq!(s.held("cat"), PURSE, "a stake that waits comes back whole");
+    s.assert_whole();
+    // Then it goes on, for whoever stayed.
+    s.enter("dan", 2).assert_success();
+    s.tick();
+    assert!(s.sitters()[1].is_some_and(|s| s.is_in) && s.sitters()[0].is_none());
+    fails(leaves("bob"), EngulfError::NotStopped);
+    s.assert_whole();
+}
+
+#[test]
+fn a_timer_that_was_given_up_is_started_again_and_one_that_runs_is_left_alone() {
+    let s = Session::open(&["ann"]);
+    s.enter("ann", 0);
+    s.tick();
+    let due = || s.run("anyone", || FlybyTasksClient::new(&who("tasks")).task(&who("game"), ROOM)).assert_return_as::<Option<Task>>().unwrap().due;
+    let was = due();
+    for (after, is_new) in [(STOPPED_MS - 100, false), (300, true)] {
+        s.pass(after);
+        s.run("bob", || game().wake()).assert_success();
+        s.pass(5);
+        assert_eq!(*due() > *was, is_new);
+    }
+}
+
+#[test]
+fn whoever_is_eaten_is_told_of_all_they_lost_in_that_step() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    face(&s, 60_000_000, 9_000_000);
+    s.put(|arena, _, _| {
+        let piece = arena.pieces[1];
+        arena.pieces.push(Piece { id: piece.id + 1, worth: 4_000_000, at: Spot { x: -80, y: 0 }, apart: 9000, ..piece });
+        arena.pool -= 4_000_000;
+    });
+    let out = s.tick_to_out();
+    assert_eq!((out.why, out.worth), (Why::Eaten, 13_000_000));
+    s.assert_whole();
 }
 
 #[test]

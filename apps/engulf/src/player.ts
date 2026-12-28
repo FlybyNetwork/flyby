@@ -3,7 +3,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { calls, endOf, keptOf, methods, owedTo } from "./game.ts";
 import type { Held } from "./life.ts";
-import type { Wish } from "./rules.ts";
+import { STAKE, type Wish } from "./rules.ts";
 
 /** Test XLM to begin with. */
 export const START = 100;
@@ -15,7 +15,7 @@ export class Player extends Account {
 
   constructor(flyby: Flyby, app: string) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
-    super(flyby, engineAddress(app), { name: "engulf", start: BigInt(START) * TOKEN, spends: [token] });
+    super(flyby, engineAddress(app), { name: "engulf", start: BigInt(START) * TOKEN, least: BigInt(STAKE), spends: [token] });
   }
 
   protected override async inPlay() {
@@ -37,4 +37,7 @@ export class Player extends Account {
   collect = () => this.call(calls.collect(this.app, this.address), methods.collect).catch((e) => {
     if ((e as Error).message !== "NothingOwed") throw e;
   });
+  /** Gets out of an arena that has stopped, and is paid at once. */
+  leave = () => this.call(calls.leave(this.app), methods.leave);
+  wake = () => run(this.wallet, calls.wake(this.app), methods.wake, 3000);
 }

@@ -7,6 +7,8 @@ export interface Held { seat: number; life: number }
 export interface Kept { life: number; call: number; wish: Wish }
 
 export class Life {
+  /** The seat, from the stake on: it may still wait for a round. */
+  sits?: Held;
   /** None while nobody here plays. */
   held?: Held;
   wish: Wish = STILL;
@@ -18,17 +20,17 @@ export class Life {
   async take({ seat, life }: Held, read: (seat: number) => Promise<Kept | undefined>) {
     const was = this.isNew ? { life, call: 0, wish: { ...STILL, aim: this.wish.aim } } : await read(seat);
     if (was?.life !== life) return false;
-    Object.assign(this, { held: { seat, life }, call: was.call, wish: was.wish });
+    Object.assign(this, { sits: { seat, life }, held: { seat, life }, call: was.call, wish: was.wish });
     return true;
   }
 
-  /** Whether the life is over that somebody still plays here, by who sits in its seat now. */
+  /** Whether the life is over that somebody still plays or waits with here, by who sits in its seat now. */
   isGone(sitters: readonly ({ life: number } | undefined)[]) {
-    return !!this.held && sitters[this.held.seat]?.life !== this.held.life;
+    return !!this.sits && sitters[this.sits.seat]?.life !== this.sits.life;
   }
 
   end() {
-    this.held = undefined;
+    this.sits = this.held = undefined;
     this.isNew = false;
     this.wish = { ...STILL, aim: this.wish.aim };
   }

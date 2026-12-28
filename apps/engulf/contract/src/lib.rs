@@ -26,8 +26,9 @@ type Bytes = BytesM<4096>;
 pub const BEAT_MS: u32 = 50;
 /// A step makes up for no more than this, however late it is.
 const LATE_MS: u64 = 200;
-/// A tick this late has been given up by the operator, though its task still stands.
-pub const GIVEN_UP_MS: u64 = 60_000;
+/// Without a step for this long the arena has stopped, as in a session with no room left or if the operator gave up on
+/// its timer: players may `leave` it, and `wake` starts another timer.
+pub const STOPPED_MS: u64 = 10_000;
 pub const ROUND_MS: u64 = 180_000;
 pub const REST_MS: u64 = 6000;
 /// Nobody comes in this close to the end of a round: they wait for the next.
@@ -57,6 +58,8 @@ pub enum EngulfError {
     SeatTaken = 6,
     AlreadyIn = 7,
     NothingOwed = 8,
+    /// The arena goes on, so whoever wants out has to say so with `steer`.
+    NotStopped = 9,
 }
 
 #[contract_type]
@@ -455,8 +458,8 @@ impl Engulf {
                 if let Some(s) = seat.filter(|_| clock.here >> n & 1 == 1) {
                     // Nobody can work out what comes next before the calls of this very step.
                     arena.random ^= (s.aim.x as u64) << 32 ^ s.aim.y as u64 ^ now << 8;
-                    let leaves = s.leaves || now >= s.at.max(began) + SILENT_MS;
-                    wishes[n] = Wish { aim: s.aim, splits: s.splits, shots: s.shots, leaves };
+                    let is_silent = now >= s.at.max(began) + SILENT_MS;
+                    wishes[n] = Wish { aim: s.aim, splits: s.splits, shots: s.shots, leaves: s.leaves, is_silent };
                 }
             }
             arena.random |= 1;
@@ -638,14 +641,38 @@ impl Engulf {
         token.client().transfer_from(&giver, &get_current_address(), amount as i128);
     }
 
-    /// Starts the timer, which stops by itself when nobody is there. Anyone may call this; a running one is left alone.
+    /// Starts the timer, which stops by itself when nobody is there. Anyone may call this; one that runs is left alone.
     pub fn wake(&mut self) {
         let room = self.open_room().or_throw(EngulfError::WrongRoom);
         let tasks = self.config.get().tasks;
         let task = tasks.client().task(&get_current_address(), room);
-        if task.is_none_or(|t| millis() > *t.due / 1_000_000 + GIVEN_UP_MS) {
+        if task.is_none_or(|t| millis() > *t.due / 1_000_000 + STOPPED_MS) {
             tasks.client().schedule(room, BEAT_MS, u32::MAX);
         }
+    }
+
+    /// Takes the caller out of an arena that has stopped and pays them at once, or gives back the stake they wait with.
+    pub fn leave(&mut self) {
+        let (mut clock, seats) = (self.clock.get(), self.all_seats());
+        ensure(millis() > clock.at + STOPPED_MS, EngulfError::NotStopped);
+        let player = get_caller();
+        let sits = |n: &usize| {
+            let is_mine = |s: Seat| s.player == player && (clock.here >> n & 1 == 1 || s.life > clock.lives[*n]);
+            seats[*n].is_some_and(is_mine)
+        };
+        let n = (0..SEATS).find(sits).or_throw(EngulfError::NotAllowed);
+        if clock.here >> n & 1 == 1 {
+            let mut arena = self.arena();
+            let outs = arena.take(n, Why::Left).into_iter().collect();
+            self.settle(&mut clock, &seats, outs);
+            self.arena.set_exclusive(&kept(arena.encode()));
+        } else {
+            self.give_back(&mut clock, &seats, n);
+        }
+        if let Some(player) = clock.queue.pop() {
+            self.pay(&mut clock, player);
+        }
+        self.clock.set_exclusive(&clock);
     }
 
     /// Pays a player what a step could not. Anyone may call this.

@@ -38,3 +38,12 @@ test("a life that ended while nobody heard is known by its seat", async () => {
   life.end();
   assert.deepEqual([life.held, life.wish.leaves, life.wish.splits], [undefined, false, 0]);
 });
+
+test("a stake that waits is a life too, and its end is known by its seat", () => {
+  const life = new Life();
+  life.sits = { seat: 2, life: 1 };
+  assert.equal(life.isGone([undefined, undefined, { life: 1 }]), false);
+  assert.ok(life.isGone([]));
+  life.end();
+  assert.equal(life.isGone([]), false);
+});

@@ -76,5 +76,5 @@ test("a gift that is late is asked for again on a person's press only, and on ev
       assert.match(code, /signIn\.moneyAgain/, `${main}: once a gift is lost, no press gets another`);
     }
   }
-  assert.deepEqual(pages.sort(), ["auction", "budget", "coinflip", "exchange", "predict", "stream"]);
+  assert.deepEqual(pages.sort(), ["auction", "budget", "coinflip", "engulf", "exchange", "predict", "stream"]);
 });

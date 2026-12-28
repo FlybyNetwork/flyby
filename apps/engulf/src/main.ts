@@ -1,4 +1,4 @@
-import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
@@ -6,7 +6,6 @@ import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
 import { whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
-import { patient } from "../../patient.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
@@ -60,7 +59,11 @@ function notice(text: string, ms = 2500) {
 }
 
 const game = new Game({
-  step: (frame) => sight.step(frame, game.now() - performance.now()),
+  step: (frame) => {
+    sight.step(frame, game.now() - performance.now());
+    // A hidden page draws nothing, and its timers rest for a minute at a time. The news still comes.
+    if (document.hidden) pulse(performance.now());
+  },
   connected: () => {
     sight.reset(game.dots);
     if (life.isGone(game.sitters)) void missed();
@@ -81,6 +84,8 @@ const life = new Life();
 /** Whether the player has a cell in the arena, as far as the page knows. */
 const isPlaying = () => !!life.held;
 let isEntering = false, isAlone = false, isElsewhere = false;
+/** Whether the session takes money in, and whether the arena has stopped with this player in it. */
+let isOpen = true, isStuck = false;
 const alone = new Alone("engulf");
 let taking: Promise<boolean> | undefined;
 /** Asks again every second, until the other window is closed or its player is out. */
@@ -169,7 +174,33 @@ function shoot() {
   play("shoot");
   used("shoot");
 }
-const leave = () => isPlaying() && want({ leaves: !life.wish.leaves }, true);
+const leave = () => isPlaying() && (want({ leaves: !life.wish.leaves }, true), void unstick());
+
+/** Nothing at all comes from the session. */
+const isQuiet = () => game.quiet() > 2500;
+let wokenAt = Number.NEGATIVE_INFINITY, isUnsticking = false;
+/** Without steps nobody is let out by the timer. They can go by themselves, also from a session with no room left. */
+async function unstick() {
+  const was = isStuck;
+  isStuck = !!me && seat() >= 0 && !isElsewhere && !isQuiet() && game.isStopped();
+  if (isStuck !== was) show();
+  if (was && !isStuck) notice("", 0);
+  if (!isStuck || isUnsticking) return;
+  isUnsticking = true;
+  try {
+    if (life.wish.leaves) return await me!.leave();
+    if (!was && isPlaying()) notice("The arena has stopped. Cash out to get your XLM at once.", 0);
+    // The timer may only have been dropped.
+    if (performance.now() - wokenAt < 10_000) return;
+    wokenAt = performance.now();
+    await me!.wake();
+  } catch (e) {
+    console.warn("The arena stands still:", e);
+  } finally {
+    isUnsticking = false;
+  }
+}
+setInterval(() => void unstick(), 2000);
 
 // Steering: where a mouse is, how far a finger has gone from where it came down, or the arrow keys.
 let pointer: Spot | undefined, touch: { id: number; from: Spot; to: Spot } | undefined;
@@ -223,10 +254,10 @@ for (const [id, does] of [["split", split], ["shoot", shoot], ["leave", leave]] 
 
 /** The life ended while the page had no connection, as in a locked phone. */
 async function missed() {
-  const held = life.held;
+  const held = life.sits;
   const end = await me!.end().catch((e) => void console.warn("How it ended was not read:", e));
   // Its news may have come after all.
-  if (!held || life.held !== held) return;
+  if (!held || life.sits !== held) return;
   if (end?.life === held.life && end.seat === held.seat) return left(end, end.eater);
   stop();
   result = { title: "Your cell is gone", line: "The page had no connection when it happened. What you got out with is in your balance." };
@@ -275,6 +306,7 @@ async function purse() {
 
 function show() {
   const of = seat(), isSeated = of >= 0, isIn = isSeated && !!game.sitters[of]?.isIn;
+  if (isSeated) life.sits ??= { seat: of, life: game.sitters[of]!.life };
   if (isIn && !isAlone) void take();
   if (isIn && !isPlaying() && isAlone && !isBeginning) void begin(of);
   $("panel").hidden = isPlaying();
@@ -284,8 +316,9 @@ function show() {
   put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
-    start.disabled = !me || !game.isRead || isFull || isSeated;
-    put("play", isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
+    const goesBack = isStuck && !isIn;
+    start.disabled = !me || !game.isRead || (isSeated ? !goesBack : isFull || !isOpen);
+    put("play", goesBack ? `Get your ${STAKE / Number(TOKEN)} XLM back` : !isSeated && !isOpen ? "The arena is closed" : isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
   $("purse").hidden = !signIn.who;
   put("balance", `${xlm(balance + owed)} XLM`);
@@ -301,7 +334,7 @@ const REFUSED = {
   AlreadyIn: "You are in already, maybe from another window.",
   WrongRoom: "The arena is closed right now, so nothing was sent.",
 };
-async function enter() {
+async function enter(money: typeof signIn.money) {
   if (isEntering || !me) return;
   try {
     await signIn.need("play");
@@ -320,7 +353,7 @@ async function enter() {
     if (owed) await me.collect();
     if (balance < BigInt(STAKE) || !(await me.approved())) {
       put("play", "Getting your test XLM");
-      await patient(() => me!.start(() => {}, () => {}), (text) => why(text));
+      await money((text) => why(text));
       why();
       await purse();
     }
@@ -347,7 +380,11 @@ async function enter() {
     show();
   }
 }
-start.onclick = () => void enter();
+start.onclick = () => {
+  if (!isStuck) return void enter(signIn.moneyAgain);
+  life.wish = { ...life.wish, leaves: true };
+  void unstick();
+};
 
 $("home").onclick = async () => {
   const button = $<HTMLButtonElement>("home"), { flyby } = await joined;
@@ -469,12 +506,12 @@ function frame() {
 }
 
 function clock() {
-  const { round } = game, left = round.ends - game.now(), isQuiet = game.isRead && !isExample && game.quiet() > 2500;
+  const { round } = game, left = round.ends - game.now(), isLost = game.isRead && !isExample && isQuiet();
   const isRunning = game.isRead && !isExample && round.ends > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
-  put("left", !isRunning || isQuiet ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
-  put("phase", trouble || (!game.isRead ? "Connecting" : isQuiet ? "No connection. Trying again" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
+  put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+  put("phase", trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : isStuck ? "Stopped" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);
   if (!isPlaying() && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
   else if ($("why").textContent!.startsWith("This round") && (round.isOver || left > SHUT_MS)) why();
@@ -494,7 +531,7 @@ for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
-    whenClosing(flyby);
+    whenClosing(flyby, (open) => { isOpen = open; show(); });
     me = new Player(flyby, contracts.app);
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;
@@ -515,5 +552,5 @@ signIn.onChange(() => void purse());
 // What was pressed before the page started over for whoever signed in.
 if (signIn.wanted()) {
   for (let i = 0; i < 100 && !game.isRead; i++) await new Promise((done) => setTimeout(done, 100));
-  void enter();
+  void enter(signIn.money);
 }

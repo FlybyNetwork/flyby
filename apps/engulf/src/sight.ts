@@ -8,6 +8,8 @@ import {
 
 /** How long it takes until most of a wrong guess is made good. */
 const MENDS_MS = 140;
+/** Steps that wait to be drawn: far more than ever do on a page that is seen. */
+const KEPT = 40;
 /** How long a cell takes to get to its new size. */
 const GROWS_MS = 110;
 /** How long what was eaten is still seen, on its way into who ate it. */
@@ -104,6 +106,11 @@ export class Sight {
   /** A step has come. `ahead` is how far the session's clock is ahead of the page's. */
   step(frame: Frame, ahead: number) {
     this.#frames.push(frame);
+    // A hidden page draws nothing, and what it missed is not shown later.
+    if (this.#frames.length > KEPT) {
+      this.#frames.shift();
+      for (const [n, dot] of this.#frames[0]!.dots) this.#dots[n] = dot;
+    }
     const byte = this.seat === undefined ? undefined : frame.players.get(this.seat)?.call;
     if (byte === undefined) return;
     const acked = this.#sent.findLast(({ call }) => (call & 255) === byte);

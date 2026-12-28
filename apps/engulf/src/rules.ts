@@ -16,6 +16,8 @@ export const SAFE_MS = 20_000;
 const PLACES = 24;
 export const LEAVE_MS = 3000;
 export const SILENT_MS = 12_000;
+/** Without a step for this long the arena has stopped, and its players may go at once. */
+export const STOPPED_MS = 10_000;
 export const LUNGE_MS = 450;
 export const LUNGE = 200 * 16;
 export const APART_MS = 8000;
@@ -312,7 +314,7 @@ export class Arena {
   }
 
   #eat(): Out[] {
-    const outs: Out[] = [], radii = this.pieces.map((p) => radius(p.worth));
+    const outs: Out[] = [], lost = new Map<number, number>(), radii = this.pieces.map((p) => radius(p.worth));
     const order = this.pieces.map((_, n) => n).sort((a, b) => this.pieces[b]!.worth - this.pieces[a]!.worth);
     for (const [i, a] of order.entries()) {
       const one = this.pieces[a]!;
@@ -325,7 +327,8 @@ export class Arena {
         if (!covers(radii[a]!, radii[b]!, square(one.at, other.at))) continue;
         this.pieces[a] = { ...this.pieces[a]!, worth: this.pieces[a]!.worth + other.worth };
         this.pieces[b] = { ...other, worth: 0 };
-        if (!this.pieces.some((p) => p.worth && seatOf(p) === of)) outs.push({ seat: of, why: "eaten", by: seatOf(one), worth: other.worth });
+        lost.set(of, (lost.get(of) ?? 0) + other.worth);
+        if (!this.pieces.some((p) => p.worth && seatOf(p) === of)) outs.push({ seat: of, why: "eaten", by: seatOf(one), worth: lost.get(of)! });
       }
     }
     this.pieces = this.pieces.filter((p) => p.worth);

@@ -2,13 +2,13 @@
 // that the game needs no host; this only adds computer players while a person is there. They stake test XLM of their own.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, refill, refusal, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
-import { openRoom, type Room } from "../../room.ts";
+import { closeRoom, openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
-import { Cell, Game, keptOf } from "../src/game.ts";
+import { calls, Cell, Game, keptOf, methods } from "../src/game.ts";
 import { Life } from "../src/life.ts";
 import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
@@ -26,6 +26,8 @@ const GIVEN_HOURLY = 600n * TOKEN;
 /** What a computer has at hand, and how much the purse takes from Stellar at once. */
 const POCKET = 25n * TOKEN;
 const PURSE = 500n * TOKEN;
+/** Between two looks at what the session says of itself, and at whether the arena has stopped. */
+const LOOK_MS = 10_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
 
 /** In the token's smallest unit, as text for the file. */
@@ -104,29 +106,29 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       if (!isSent) return report({ kind: "resting", why: "the computers have put in what they may in an hour" });
     }
   }
-  /** Sends money that counts for the hour. Without an answer it may have gone, so only a refusal takes it back. */
+  /** Sends money that counts for the hour, unless it certainly did not go. Without an answer it may have. */
   async function send(on: "pocketed" | "given", amount: bigint, most: bigint, work: () => Promise<unknown>) {
     const undo = spend(saved, on, amount, most);
     if (!undo) return false;
     store();
     await work().catch((e) => {
-      if (refusal(e)) undo(), store();
+      if (refusal(e) || e instanceof NotTaken) undo(), store();
       throw e;
     });
     return true;
   }
   let isStocking = false;
   async function keepStocked() {
-    if (isStocking) return;
+    if (isStocking || isShut) return;
     isStocking = true;
     await stock().catch((e) => report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) }));
     isStocking = false;
   }
 
-  let filled = 0;
+  let filled = 0, fillsAt = 0;
   /** What is lying about is told by the contract, so a round that began rich gets less. */
   async function fill(round: number) {
-    if (filled === round) return;
+    if (filled === round || Date.now() < fillsAt) return;
     filled = round;
     try {
       const { value } = await Engulf.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
@@ -137,7 +139,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       if (!isGiven) return report({ kind: "resting", why: "the house has given what it may in an hour" });
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {
-      filled = 0;
+      [filled, fillsAt] = [0, Date.now() + 10_000];
       report({ kind: "retrying", job: "fill", why: e instanceof Error ? e.message : String(e) });
     }
   }
@@ -162,6 +164,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const came = new Map<string, number>();
   let personAt = Number.NEGATIVE_INFINITY;
   const turn = () => {
+    // Whoever falls silent is paid, and in a session with no room left nothing would come of it.
+    if (isShut) return;
     const left = game.round.ends - game.now();
     const people = game.sitters.filter((s) => s && !names.includes(s.name)).length;
     if (people) personAt = Date.now();
@@ -199,13 +203,31 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     }
   };
 
+  /** The session is about to end, or has no room left. */
+  let isShut = false;
+  async function look() {
+    try {
+      const { closing, full } = await (await fetch(`${flyby.url}/status`)).json() as Flyby["status"];
+      isShut = !!(closing || full);
+      // That pays everyone who is in the arena, and nobody gets in any more.
+      if (closing && (await closeRoom(flyby, saved))) report({ kind: "closing" });
+      // The gateway drops a timer that was refused too often.
+      if (!isShut && game.isStopped()) await run(purse, calls.wake(at), methods.wake);
+    } catch (e) {
+      report({ kind: "retrying", job: "look", why: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   const unfollow = game.follow(flyby, at);
   const timer = setInterval(() => game.isRead && turn(), 50);
+  await look();
   await keepStocked();
+  const looking = setInterval(look, LOOK_MS);
   const stocking = setInterval(keepStocked, 5000);
   const stop = () => {
     unfollow();
     clearInterval(timer);
+    clearInterval(looking);
     clearInterval(stocking);
   };
   return { app, home, code, bots: names, stop };

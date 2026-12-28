@@ -188,3 +188,24 @@ test("whoever sits in the player's seat after them is not steered by them", () =
   const [other] = sight.scene(1590, 0, 0).pieces;
   assert.deepEqual(other?.at, { x: 0, y: 4000 });
 });
+
+test("a hidden page keeps only the last steps, and what lies about is right when it is seen again", () => {
+  const arena = new Arena(5n), sight = new Sight(), dots: Dot[] = [], eaten: number[] = [];
+  let changed: [number, Dot][] = [];
+  arena.changed = (n, dot) => (changed.push([n, dot]), (dots[n] = dot));
+  arena.enter(0, ARENA);
+  arena.enter(1, ARENA);
+  arena.pool += 20 * STAKE;
+  const steps = 2000, swims = (n: number) => Array.from({ length: SEATS }, (_, seat) => ({ ...STILL, aim: { x: Math.round(9000 * Math.cos(n / 60 + 3 * seat)), y: Math.round(9000 * Math.sin(n / 60 + 3 * seat)) } }));
+  for (let n = 1; n <= steps; n++) {
+    arena.step(swims(n), BEAT_MS, ARENA);
+    sight.step(frameOf(arena, n * BEAT_MS, Array(SEATS).fill(0), changed), 0);
+    eaten.push(changed.filter(([, dot]) => !dot.worth).length);
+    changed = [];
+  }
+  const { swallowed } = sight.scene((steps + 5) * BEAT_MS, 0, 0), sum = (some: number[]) => some.reduce((a, b) => a + b, 0);
+  assert.ok(sum(eaten) > 10 + sum(eaten.slice(-40)), "nothing was eaten that it could have kept");
+  assert.ok(swallowed.length <= sum(eaten.slice(-40)), `${swallowed.length} are shown to be eaten now`);
+  const at = (all: readonly Dot[]) => all.filter((dot) => dot?.worth).map((dot) => `${dot.at.x} ${dot.at.y} ${dot.worth}`).sort();
+  assert.deepEqual(at(sight.scene((steps + 10) * BEAT_MS, 0, 0).dots), at(dots));
+});

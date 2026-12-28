@@ -25,11 +25,15 @@ class Part {
 }
 const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
+let beat = () => {};
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
+const page = { hidden: false, getElementById: part, querySelector: () => null, createElement: () => new Part() };
 Object.assign(globalThis, {
-  document: { getElementById: part, querySelector: () => null, createElement: () => new Part() },
+  document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
   addEventListener: () => {}, requestAnimationFrame: () => 0, innerWidth: 1440, innerHeight: 900,
+  // By hand, and what other parts do now and then not at all.
+  setInterval: (work: () => void, ms: number) => void (ms === 2000 && (beat = work)),
   fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: [] }) }),
 });
 
@@ -37,7 +41,7 @@ const [ME, BOB] = ["me", "bob"];
 /** The session. */
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
-let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined;
+let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
 const calls: string[] = [];
 mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
@@ -46,6 +50,8 @@ mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: 
     game = this;
   }
   override follow = () => () => {};
+  override isStopped = () => isStopped;
+  override quiet = () => 0;
 } } });
 mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   name = ME;
@@ -55,6 +61,8 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   keptOf = async () => kept;
   end = async () => ended;
   collect = async () => { calls.push("collect"); };
+  leave = async () => { calls.push("leave"); };
+  wake = async () => { calls.push("wake"); };
   enter = async (seat: number) => {
     calls.push("enter");
     if (refuse) throw new Error(refuse);
@@ -68,11 +76,12 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
   free = () => void (isHeld = false);
 } } });
 let signedIn!: { stays(): string | undefined };
-mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), onChange() {}, wanted: () => undefined }) } });
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
 mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
-mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing() {} } });
+let heard!: (isOpen: boolean) => void;
+mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => void (heard = to) } });
 mock.module("../../moved.ts", { namedExports: { whenMoved() {} } });
 mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: () => new Part() } });
 const sdk = await import("@flyby/sdk");
@@ -90,6 +99,12 @@ async function reconnect(sitters: [number, real.Sitter][]) {
   on.seats!();
   on.connected!();
   await settled();
+}
+/** The news that the player in the first seat is out. */
+function out(why: real.Gone["why"]) {
+  game.sitters[0] = undefined;
+  on.out!({ seat: 0, name: ME, why, by: 0, worth: STAKE });
+  on.seats!();
 }
 async function press() {
   part("play").onclick!();
@@ -158,4 +173,79 @@ test("what the page thought was owed is asked again before it is collected", asy
   owed = 0n;
   await press();
   assert.deepEqual(calls, ["enter"]);
+});
+
+test("a stake that waited and is gone after a lost connection is told, and leaves the way free", async () => {
+  for (const [why, by, title] of [["back", 0, "Your stake is back"], ["eaten", 3, "bob ate you"]] as const) {
+    await reconnect([]);
+    await press();
+    assert.ok(isHeld && part("play").textContent === "You are in the next round");
+    ended = { seat: 0, life: 1, name: ME, why, by, worth: STAKE, eater: BOB };
+    await reconnect([]);
+    assert.ok(isOver());
+    assert.equal(part("title").textContent, title);
+  }
+});
+
+test("who has less than the stake gets test money at the press", async () => {
+  await reconnect([]);
+  balance = BigInt(STAKE) - 1n;
+  calls.length = 0;
+  await press();
+  assert.deepEqual(calls, ["money", "enter"]);
+  out("back");
+});
+
+test("an arena that stopped is woken, and lets its players out without a step", async () => {
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  isStopped = true;
+  calls.length = 0;
+  beat();
+  await settled();
+  assert.deepEqual(calls, ["wake"]);
+  assert.match(part("notice").textContent, /has stopped/);
+  part("leave").onclick!({});
+  await settled();
+  assert.equal(calls.at(-1), "leave");
+  out("left");
+  await settled();
+  assert.ok(part("play").disabled === false);
+
+  // So does one whose player waits, whose button is the only one there is.
+  isStopped = false;
+  beat();
+  await press();
+  assert.ok(part("play").disabled);
+  isStopped = true;
+  beat();
+  await settled();
+  assert.deepEqual([part("play").disabled, part("play").textContent], [false, "Get your 5 XLM back"]);
+  calls.length = 0;
+  await press();
+  assert.deepEqual(calls, ["leave"]);
+  out("back");
+  isStopped = false;
+  beat();
+});
+
+test("nobody puts money into a session that takes none", async () => {
+  await reconnect([]);
+  heard(false);
+  assert.deepEqual([part("play").disabled, part("play").textContent], [true, "The arena is closed"]);
+  heard(true);
+  assert.equal(part("play").disabled, false);
+});
+
+test("a hidden page still says that its player is there", async () => {
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  const frame = { time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] };
+  await new Promise((done) => setTimeout(done, 1050));
+  calls.length = 0;
+  on.step!(frame);
+  assert.equal(calls.length, 0, "a page that is seen does so as it draws");
+  page.hidden = true;
+  on.step!(frame);
+  assert.equal(calls.length, 1);
 });

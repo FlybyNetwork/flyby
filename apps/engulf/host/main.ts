@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { topUp } from "../../saved.ts";
+import { WAYS_OUT } from "../src/game.ts";
 import { startHost } from "./host.ts";
 
 const { values } = parseArgs({
@@ -20,7 +21,7 @@ const { stop, ...game } = await startHost(flyby, join(values.dir, `host-${flyby.
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game }));
+writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game, waysOut: WAYS_OUT }));
 log({ kind: "ready", ...game });
 const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

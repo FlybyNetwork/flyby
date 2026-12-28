@@ -4,9 +4,9 @@ import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { decodeEvent, Engulf } from "./engulf.ts";
 import type { Held, Kept } from "./life.ts";
-import { type Dot, DOTS, type Piece, seatOf, SEATS, type Spot, STAKE, type Wish } from "./rules.ts";
+import { type Dot, DOTS, type Piece, seatOf, SEATS, type Spot, STAKE, STOPPED_MS, type Wish } from "./rules.ts";
 
-const { collect, endOf: ended, enter, ground, owedTo: owed, round, seatOf: kept, sitters, standings, steer } = Engulf.v0_1;
+const { collect, endOf: ended, enter, ground, leave, owedTo: owed, round, seatOf: kept, sitters, standings, steer, wake } = Engulf.v0_1;
 type Event = NonNullable<ReturnType<typeof decodeEvent>>;
 
 /** A piece as a step tells it. `worth` is exact to a hundred of the smallest unit, as a radius is. */
@@ -84,6 +84,7 @@ export class Game {
   late = 0;
   #ahead = Number.NEGATIVE_INFINITY;
   #heard = performance.now();
+  #stepped = Number.POSITIVE_INFINITY;
   #held?: Early;
   #parts: Uint8Array[] = [];
   readonly #on: Watcher;
@@ -100,6 +101,12 @@ export class Game {
   /** For how long the session has not shown that it goes on. */
   quiet() {
     return performance.now() - this.#heard;
+  }
+
+  /** Whether somebody sits there and yet no step comes, as in a session with no room left. */
+  isStopped() {
+    // A little longer than the contract asks, whose clock is the session's.
+    return this.sitters.some(Boolean) && performance.now() - this.#stepped > STOPPED_MS + 500;
   }
 
   seatOf(name?: string) {
@@ -137,6 +144,7 @@ export class Game {
         const [number, ends, isOver] = now.value as unknown as [bigint, bigint, boolean];
         this.round = { number: Number(number), ends: Number(ends), isOver };
         this.isRead = true;
+        this.#stepped = performance.now();
         const first = Math.min(...halves.map((half) => Number(half.stateBlockHeight)));
         for (const { event, block } of held) if (block > first) this.#take(event);
         this.#on.seats?.();
@@ -163,6 +171,8 @@ export class Game {
       this.step(unpack(Number(time), bytes));
     } else if (event.name === "SeatEvent") {
       const { seat, life, player } = event.fields;
+      // The first starts the steps.
+      if (!this.sitters.some(Boolean)) this.#stepped = performance.now();
       this.sitters[Number(seat)] = { name: toBase58(player), life: Number(life), isIn: false };
       this.#on.seats?.();
     } else if (event.name === "OutEvent") {
@@ -179,7 +189,8 @@ export class Game {
 
   /** Takes in a step, from the session or from a game that the page makes up. */
   step(frame: Frame) {
-    const lead = frame.time - performance.now();
+    this.#stepped = performance.now();
+    const lead = frame.time - this.#stepped;
     // News is never early. What is lost of an old lead comes back slowly, as clocks drift.
     this.#ahead = Math.max(lead, Number.isFinite(this.#ahead) ? this.#ahead - 0.02 : lead);
     this.late = Math.max(this.#ahead - lead, this.late * 0.985);
@@ -204,8 +215,12 @@ export const calls = {
       seat: BigInt(seat), life: BigInt(life), call: BigInt(call), aim: { x: BigInt(Math.round(aim.x)), y: BigInt(Math.round(aim.y)) }, splits: BigInt(splits), shots: BigInt(shots), leaves,
     }),
   collect: (app: ContractAddress, player: ContractAddress) => collect.invocation(app, gas(), { player }),
+  leave: (app: ContractAddress) => leave.invocation(app, gas()),
+  wake: (app: ContractAddress) => wake.invocation(app, gas()),
 };
-export const methods = { enter, steer, collect };
+export const methods = { enter, steer, collect, leave, wake };
+/** The calls that bring a player's money out of a session with no room left. */
+export const WAYS_OUT = [leave, collect].map((method) => toBase58(method.entrypoint));
 
 /** What the contract still owes a player, as a payment was refused. */
 export async function owedTo(flyby: Flyby, app: ContractAddress, player: ContractAddress) {

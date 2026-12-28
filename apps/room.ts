@@ -65,6 +65,8 @@ export async function openRoom(
   const home = new Standings({ ...options, contractId: saved.home });
   const engine_app = Buffer.from(engineAddress(saved.app));
   const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
+  // It is home already, and nobody could play for long.
+  if (!record.result && flyby.status.closing) return { home: saved.home, app: saved.app, code: saved.hash };
   const delegation =
     record.result?.delegation ??
     (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
@@ -75,4 +77,13 @@ export async function openRoom(
   }
   if (!record.result) report({ kind: "opened", delegation: Number(delegation) });
   return { home: saved.home, app: saved.app, code: saved.hash };
+}
+
+/** Asks for the room back from a session that is about to end. Tells whether it still had to be asked. */
+export async function closeRoom({ status: { network, hub } }: Pick<Flyby, "status">, { stellar, home }: Room) {
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(stellar, "hex"));
+  const { result: record } = await openHub(network, hub, owner).record({ app: home!, key: Buffer.from("room") });
+  if (!record || record.rollback_from !== undefined) return false;
+  await (await new Standings({ ...clientOptions(network, owner), contractId: home! }).close()).signAndSend();
+  return true;
 }

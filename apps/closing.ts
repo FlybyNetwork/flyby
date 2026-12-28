@@ -11,8 +11,8 @@ const AWAY = "The session isn't answering. This page keeps trying, and what it s
 const FULL = "This session is nearly full. For now it only lets money out: cash-outs, and in some apps a call like a refund.";
 
 /** Says so on top of the page while the session does not answer or has no more room, and once it is about to end, as what is left in it
- * then stays there. */
-export function whenClosing({ url }: Pick<Flyby, "url">) {
+ * then stays there. `heard` is told whether it still takes money in. */
+export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boolean) => {}) {
   let bar: HTMLElement | undefined;
   let missed = 0;
   const check = async () => {
@@ -20,6 +20,7 @@ export function whenClosing({ url }: Pick<Flyby, "url">) {
       .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
       .catch(() => undefined);
     missed = now ? 0 : missed + 1;
+    if (now) heard(!now.closing && !now.full);
     setTimeout(check, now ? 60_000 : 5000);
     // One lost answer is no news.
     if (missed === 1) return;

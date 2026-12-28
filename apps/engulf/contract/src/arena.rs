@@ -120,6 +120,8 @@ pub struct Wish {
     pub splits: u32,
     pub shots: u32,
     pub leaves: bool,
+    /// Taken out like one who leaves, but nobody may eat a newcomer for it.
+    pub is_silent: bool,
 }
 
 /// What the arena remembers of whoever sits in a seat.
@@ -162,6 +164,7 @@ pub struct Out {
     pub seat: u32,
     pub why: Why,
     pub by: u32,
+    /// What they get or, if they were eaten, what they lost in that step.
     pub worth: u64,
 }
 
@@ -435,7 +438,7 @@ impl Arena {
             }
             let acts = life.splits < splits || life.shots < shots || wish.leaves;
             let safe = if acts { 0 } else { life.safe.saturating_sub(ms) };
-            let leaving = wish.leaves.then(|| life.leaving.map_or(0, |since| since + ms));
+            let leaving = (wish.leaves || wish.is_silent).then(|| life.leaving.map_or(0, |since| since + ms));
             self.lives[n] = Life { splits, shots, safe, leaving };
         }
         self.go(&targets, ms, side);
@@ -513,6 +516,7 @@ impl Arena {
 
     fn eat(&mut self, radii: &[i32]) -> Vec<Out> {
         let mut outs = Vec::new();
+        let mut lost = [0; SEATS];
         // The biggest first, so that of a chain the end gets it all.
         let mut order: Vec<usize> = (0..self.pieces.len()).collect();
         order.sort_unstable_by_key(|n| (core::cmp::Reverse(self.pieces[*n].worth), *n));
@@ -533,8 +537,9 @@ impl Arena {
                 self.pieces[a].worth += other.worth;
                 self.pieces[b].worth = 0;
                 let of = seat(&other);
+                lost[of] += other.worth;
                 if !self.pieces.iter().any(|p| p.worth > 0 && seat(p) == of) {
-                    outs.push(Out { seat: of as u32, why: Why::Eaten, by: seat(&one) as u32, worth: other.worth });
+                    outs.push(Out { seat: of as u32, why: Why::Eaten, by: seat(&one) as u32, worth: lost[of] });
                 }
             }
         }
@@ -651,7 +656,7 @@ impl Arena {
     }
 
     /// Takes all pieces of a player out.
-    fn take(&mut self, of: usize, why: Why) -> Option<Out> {
+    pub fn take(&mut self, of: usize, why: Why) -> Option<Out> {
         let worth = self.worths()[of];
         self.pieces.retain(|p| seat(p) != of);
         self.lives[of] = Life::default();
