@@ -7,6 +7,7 @@ import type { SettingsStore } from "../core/settings.ts";
 import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 import { gameFilm } from "./film.ts";
+import { goIn, loadAs, visit } from "./visit.ts";
 import type { Winners } from "./winners.ts";
 
 const CSS = `
@@ -162,44 +163,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 export const isHandheld = () =>
   !matchMedia("(any-pointer: fine)").matches || /iPhone|Android.+Mobile/.test(navigator.userAgent);
 
-/** Whether an address opens the front door: ?door anywhere, and any address but play's. */
-export function doorAsked(search: string): boolean {
-  const query = new URLSearchParams(search);
-  return query.has("door") || !query.has("play");
-}
-
-const part = (k: string, v: string) =>
-  v ? `${encodeURIComponent(k)}=${encodeURIComponent(v)}` : encodeURIComponent(k);
-/** The address's parts to carry on: not a page, the server, or a name an old link may hold. */
-const rest = (search: string) =>
-  [...new URLSearchParams(search)]
-    .filter(([k]) => !["play", "door", "online", "name", "credits", "idle"].includes(k))
-    .map(([k, v]) => part(k, v));
-
-/** Where Play goes: the server the door was opened with, with the rest of the address. */
-export function playSearch(search: string): string {
-  return `?${["play", part("online", new URLSearchParams(search).get("online") || "flyby"), ...rest(search)].join("&")}`;
-}
-
 /** What the door and the game say when the server freed the seat for no input from the player (CLOSE.IDLE). */
 export const IDLE_REMOVED = "You were removed from the match for being idle";
 
-/** Where leaving a match goes: the front door, with the rest of the address the game was opened at and a named server, so
- *  Play goes back to it; `why`: the door says the seat was freed for being idle. */
-export function doorSearch(search: string, why?: "idle"): string {
-  const server = new URLSearchParams(search).get("online");
-  return `?${["door", ...(why === "idle" ? [why] : []), ...(server ? [part("online", server)] : []), ...rest(search)].join("&")}`;
-}
-
-/** Where the lobby's play is going: the door's address as the play page's (so play loads behind it), with `door` kept so a
- *  reload comes back to the door. */
-export function lobbySearch(search: string): string {
-  return `?${["door", "play", part("online", new URLSearchParams(search).get("online") || "flyby"), ...rest(search)].join("&")}`;
-}
-
 /** The door as drawn. While play loads behind it, `hold` greys the buttons, under the loading bar once given; `ready`
- *  lets them be pressed; a press then adds the match's address to the history, without a reload (Back reloads the door),
- *  and resolves `entered`; `fail` shows why loading stopped. `close` takes the door and its menu away. */
+ *  lets them be pressed; a press then goes in without a reload (visit.ts) and resolves `entered`; `fail` shows why loading stopped. `close` takes the door and its menu away. */
 export interface Door {
   /** Where the sign-in stands. */
   account: HTMLElement;
@@ -209,7 +177,7 @@ export interface Door {
   /** What is wrong with the player's setup, beside the matches or under them in a narrow window, until `dismissed` by its button. */
   warn(found: readonly { title: string; step: string }[], dismissed: () => void): void;
   close(): void;
-  entered: Promise<string>;
+  entered: Promise<void>;
 }
 /** The menu over the door (its settings page, or Credits), made on its first opening, on the page's one settings store. */
 let doorSettings: {
@@ -231,25 +199,22 @@ async function doorMenu(back: HTMLElement, store: Promise<SettingsStore>): Promi
   return doorSettings;
 }
 
-/** Draws the front door; `go` opens the game at a query string, `settings` the settings page, `credits` the Credits
- *  panel, opened at once for ?credits, the address older pages' Credits button opens. Both open on `kept`, the page's
- *  settings, which play uses too. */
+/** Draws the front door; `go` opens the game, `settings` the settings page, `credits` the Credits panel, opened at once if
+ *  `creditsAsked`. Both open on `kept`, the page's settings, which play uses too. */
 export function frontDoor(
   kept: Promise<SettingsStore>,
-  go: (search: string) => void = (search) => {
-    location.search = search;
-  },
+  go: () => void = () => loadAs({ play: true }),
   settings: (back: HTMLElement) => void = (back) => void doorMenu(back, kept).then((m) => m.show("settings")),
   credits: (back: HTMLElement) => void = (back) => void doorMenu(back, kept).then((m) => m.credits()),
   arenas = ARENAS,
   signing?: (button: HTMLElement) => Promise<SignIn>,
+  creditsAsked = false,
 ): Door {
   document.head.append(el("style", {}, CSS));
-  const query = new URLSearchParams(location.search);
   let held = false,
     left = false,
     enter = go,
-    entered: (search: string) => void = () => {};
+    entered: () => void = () => {};
   // The browser's own fetch, taken before the game's, which asks again by itself for seconds after an error (core/download.ts).
   const net = fetch;
   const voice = el("p", { class: "hf-voice", role: "status" });
@@ -386,7 +351,7 @@ export function frontDoor(
     el("h1", {}, "A shooter in your browser"),
     el("p", { class: "hf-lead" }, "Eight players, first to 20 kills. Every step and every shot is a call to a contract, and the winners are kept on Stellar."),
     offer,
-    ...(query.has("idle") ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
+    ...(visit().idle ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
     ...(handheld ? [el("p", {}, "You need a mouse and a keyboard to play. Open it on a computer."), send] : []),
     ...(regions || !handheld
       ? [
@@ -406,9 +371,11 @@ export function frontDoor(
     e.preventDefault();
     if (held || handheld) return;
     leave();
-    const region = regions?.region();
-    if (region) keep(region.name, !willed(arenas));
-    enter(playSearch(location.search));
+    const region = regions?.region(),
+      nearest = !!region && !willed(arenas);
+    enter();
+    // After that, so that it stands in the match's address and the door's stays as it was.
+    if (region) keep(region.name, nearest);
   });
   const account = el("button", { type: "button", class: "hf-sign" });
   signing?.(account).then(
@@ -478,18 +445,16 @@ export function frontDoor(
   for (const t of gestures) document.body.addEventListener(t, music);
   play.focus();
   if (handheld) tellWinners();
-  if (query.has("credits")) credits(open);
+  if (creditsAsked) credits(open);
   return {
     account,
     hold: (bar) => {
       load.replaceChildren(bar ?? el("p", {}, "Loading the game…"));
       grey(true);
-      // A history entry of its own: Back from the match loads the door again.
-      enter = (search) => {
+      enter = () => {
         grey(true);
-        history.pushState(history.state, "", search);
-        addEventListener("popstate", () => location.reload(), { once: true });
-        entered(search);
+        goIn();
+        entered();
       };
     },
     ready: () => {

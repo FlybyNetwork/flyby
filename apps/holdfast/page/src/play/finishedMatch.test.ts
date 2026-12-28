@@ -11,11 +11,9 @@ const memory = () => {
     removeItem: (k: string) => void m.delete(k),
   };
 };
-const PLAY = "?play&online&match=ffa&tester=bob&name=bob",
-  T = 1_800_000_000_000;
+const T = 1_800_000_000_000;
 const summary = { result: { text: "2nd of 12", tone: "level" }, next: 9, tables: [], guns: [] } as unknown as Summary;
 const over = (o: Partial<Finished> = {}): Finished => ({
-  where: " ffa",
   release: "r1",
   next: T + 9000,
   match: 4,
@@ -26,22 +24,20 @@ const over = (o: Partial<Finished> = {}): Finished => ({
 });
 
 describe("the finished match kept for a player who reloads in the break", () => {
-  it("is there for the same match while its break or the load after it runs, and for no other", () => {
+  it("is there while its break or the load after it runs, and in no other build", () => {
     const store = memory();
     keepFinished(over(), store);
-    expect(finishedFor(PLAY, "r1", T + 3000, store)).toEqual(over());
+    expect(finishedFor("r1", T + 3000, store)).toEqual(over());
     // The load outlasts the 10 s break: the result still shows as the next match gets under way.
-    expect(finishedFor(PLAY, "r1", T + 40_000, store)).toEqual(over());
-    expect(finishedFor(PLAY, "r1", T + 10 * 60_000, store)).toBeNull();
-    expect(finishedFor("?play&online&name=bob", "r1", T, store)).toBeNull();
-    expect(finishedFor("?door&match=ffa", "r1", T, store)).toBeNull();
-    expect(finishedFor(PLAY, "r2", T, store)).toBeNull();
+    expect(finishedFor("r1", T + 40_000, store)).toEqual(over());
+    expect(finishedFor("r1", T + 10 * 60_000, store)).toBeNull();
+    expect(finishedFor("r2", T, store)).toBeNull();
   });
   it("is nothing where nothing is kept, or what is kept cannot be read", () => {
     const store = memory();
-    expect(finishedFor(PLAY, "r1", T, store)).toBeNull();
-    store.setItem("holdfast.finished", '{"where":" ff');
-    expect(finishedFor(PLAY, "r1", T, store)).toBeNull();
+    expect(finishedFor("r1", T, store)).toBeNull();
+    store.setItem("holdfast.finished", '{"next":" ff');
+    expect(finishedFor("r1", T, store)).toBeNull();
   });
   it("is written as the end is heard and again with its gun table, and forgotten once a match is played", () => {
     const put: (Finished | null)[] = [],
@@ -75,7 +71,7 @@ describe("the finished match kept for a player who reloads in the break", () => 
       [-60_000, true],
       [-60_001, false],
     ] as const) {
-      expect(finishedFor(PLAY, "r1", f.next + at, store) !== null, `${at} ms`).toBe(there);
+      expect(finishedFor("r1", f.next + at, store) !== null, `${at} ms`).toBe(there);
       expect(lostView(f, f.next + at) !== null, `lost link, ${at} ms`).toBe(there);
     }
   });
@@ -93,7 +89,7 @@ describe("the finished match kept for a player who reloads in the break", () => 
 describe("the result over the loading screen", () => {
   const shown: (Summary | null)[] = [];
   let clear = 0;
-  /** A page opened at PLAY with `f` kept: its loading screen's parts by selector, and the module as that page loads it. */
+  /** A page opened with `f` kept: its loading screen's parts by selector, and the module as that page loads it. */
   const page = async (f: Finished | null = over({ release: "?" })) => {
     vi.resetModules();
     vi.useFakeTimers({ now: T });
@@ -129,7 +125,6 @@ describe("the result over the loading screen", () => {
       querySelectorAll: () => boot.asks,
     };
     vi.stubGlobal("document", { getElementById: () => boot, querySelector: () => null });
-    vi.stubGlobal("location", { search: PLAY });
     vi.stubGlobal("sessionStorage", store);
     return { boot, store, ...(await import("./finishedMatch.ts")) };
   };

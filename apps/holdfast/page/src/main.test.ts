@@ -6,7 +6,6 @@ const LOST = "The game could not load. Check your internet connection, then try 
 const door = vi.hoisted(() => ({ hold: vi.fn(), fail: vi.fn() }));
 vi.mock("./errorsFirst", () => ({}));
 vi.mock("./play/frontDoor.ts", () => ({
-  doorAsked: (search: string) => search === "?door",
   frontDoor: () => door,
   isHandheld: () => phone.is,
 }));
@@ -44,7 +43,8 @@ const note = (e: unknown) => void thrown.push(e);
 
 /** The page's entry run at `search`, the game's code coming in as `game` does. */
 async function entry(search: string, game: () => Promise<object>) {
-  vi.stubGlobal("location", { search, href: `https://game.test/${search}`, origin: "https://game.test" });
+  vi.stubGlobal("location", { search, pathname: "/", hash: "", href: `https://game.test/${search}`, origin: "https://game.test" });
+  history.replaceState(null, "");
   vi.doMock("./game.ts", game);
   await import("./main.ts");
 }
@@ -57,6 +57,9 @@ beforeEach(() => {
   released.now = false;
   boot = new El();
   vi.stubEnv("DEV", false);
+  const entry = { state: null as unknown, replaceState: (state: unknown) => void (entry.state = state) };
+  vi.stubGlobal("history", entry);
+  vi.stubGlobal("addEventListener", () => {});
   vi.stubGlobal("document", { createElement: () => new El(), getElementById: () => boot });
   vi.stubGlobal(
     "PerformanceObserver",
@@ -101,13 +104,13 @@ describe("the page before the game's code has come", () => {
 
   it("a match's address opened without an account stays there", async () => {
     vi.resetModules();
-    const replace = vi.fn(),
+    const reload = vi.fn(),
       start = vi.fn();
-    vi.stubGlobal("location", { search: "?play", replace });
+    vi.stubGlobal("location", { search: "?play", pathname: "/", hash: "", reload });
     vi.doMock("./game.ts", async () => ({ start }));
     await import("./main.ts");
     await vi.advanceTimersByTimeAsync(100);
-    expect([start.mock.calls.length, replace.mock.calls.length]).toEqual([1, 0]);
+    expect([start.mock.calls.length, reload.mock.calls.length]).toEqual([1, 0]);
   });
 
   it("fails code that stalls, at the door and with none, and does not start it when it comes late", async () => {

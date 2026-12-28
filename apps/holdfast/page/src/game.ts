@@ -18,7 +18,8 @@ import { surfaceMaterial } from "./render/materials.ts";
 import { boxGeo } from "./world/geo.ts";
 import { castStatic, mergeStatic } from "./world/merge.ts";
 import { areaOver, hiddenFrom, skipInside, viewStretch } from "./world/unseen.ts";
-import { lobbySearch, type Door } from "./play/frontDoor.ts";
+import type { Door } from "./play/frontDoor.ts";
+import { visit } from "./play/visit.ts";
 import { fetchMatchEarly, playMode, type Play } from "./play/playMode.ts";
 import { cameBackTo, showFinished } from "./play/finishedMatch.ts";
 import { loadingTips, TIP_MS, tipAt } from "./play/loadingTips.ts";
@@ -80,12 +81,7 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
   servePacks(slimPin, dropHung(net), fetchAgain(net));
   onPackSpans(loadSpan);
   unpackIn(() => new Worker(new URL("./core/packWorker.ts", import.meta.url), { type: "module" }));
-  // The front door is drawn already by main.ts: play loads behind it at the play page's address, and its button goes in
-  // once play is ready.
-  if (door) history.replaceState(history.state, "", lobbySearch(location.search));
-  if (!/[?&]online=/.test(location.search))
-    history.replaceState(null, "", `${location.pathname}${location.search}&online=flyby`);
-  const one = new URLSearchParams(location.search);
+  // The front door is drawn already by main.ts: play loads behind it, and its button goes in once play is ready.
   // The packs unpack beside the start of the graphics and the world setup, and what the match reads besides follows on the
   // same line. A failure is reported where play asks for them.
   if (navigator.gpu) void packsReady().then(fetchMatchEarly, () => {});
@@ -114,10 +110,10 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
   // Auto: a card not yet scored is drawn at medium behind the loading screen and scored before play; not where ?preset=
   // sets what is drawn. Numbered, so that a card scored by an older check is scored again.
   const card = `2 ${gpu.name}`;
-  const auto = autoDue(settings.value.video, card) && !one.has("preset");
+  const auto = autoDue(settings.value.video, card) && !visit().preset;
   let score = auto && !gpu.fallback;
   if (score) settings.showTier("medium", true);
-  visitTier(settings, location.search);
+  visitTier(settings, visit().preset);
   let loadedWith = loadedFrom(settings.value);
   // What is being got ready, on the loading screen; the wait lets the screen show it before the work blocks.
   const bootEl = document.getElementById("boot");
@@ -361,10 +357,10 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
     door.ready();
     progress = new LoadProgress(phases.slice(gate), "soldier and guns", 0, performance.now());
     progress.bytes(packs.got, packs.total, packs.firstAt, performance.now());
-    entered = door.entered.then(async (search) => {
+    entered = door.entered.then(async () => {
       // What was built at load from a setting changed at the door, or a newer release than this page: play is loaded afresh.
       if (loadedFrom(settings.value) !== loadedWith || (await updatedSinceLoad())) {
-        location.replace(search);
+        location.reload();
         return new Promise(() => {});
       }
       if (gone() || quit.signal.aborted) return;
