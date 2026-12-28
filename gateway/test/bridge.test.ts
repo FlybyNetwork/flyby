@@ -731,9 +731,38 @@ test("a payment that was too small for a new account goes at once when more is o
   payments.owe([cashOut("new", 13n, 1n)]);
   assert.equal(payments.unpaid().size, 0);
   payments.failed(out, true);
+  const more = payments.next(false)!;
+  assert.deepEqual(more, cashOut("new", 13n), "that one may be enough");
+  payments.failed(more, true);
   assert.equal(payments.next(false), undefined);
   t.mock.timers.tick(600_000);
   assert.deepEqual(payments.next(false), cashOut("new", 13n));
+});
+
+test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const isBusy of [false, true]) {
+    const payments = new Payments(owing([cashOut("never", 5n), cashOut("later", 5n)]));
+    t.after(() => payments.close());
+    for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
+    let [never, later] = [0, 0];
+    let paid = 0;
+    for (let turn = 1; turn <= 2000 && !paid; turn++) {
+      t.mock.timers.tick(1000);
+      if (isBusy) payments.owe([cashOut("other", BigInt(turn), 1n)]);
+      payments.owe([cashOut("never", 5n + BigInt(turn), 1n)]);
+      const out = payments.next(turn % 2 === 1)!;
+      if (out.to === "never") never++;
+      if (out.to === "later") later++;
+      // Its account can take the money from here on.
+      if (out.to === "other" || (out.to === "later" && turn > 1000)) payments.paid(out);
+      else payments.failed(out, true);
+      if (out.to === "later" && turn > 1000) paid = turn;
+    }
+    assert.ok(paid && paid <= 1650, `paid at turn ${paid}, after ${later} tries`);
+    assert.ok(never > later);
+    assert.equal(payments.health().failed, 1);
+  }
 });
 
 test("those who wait for a cash-out are owed it, but for one that may have been paid", (t) => {

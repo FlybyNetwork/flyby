@@ -58,13 +58,13 @@ export class Payments {
     const put = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, since, due, refusals) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
       ON CONFLICT DO UPDATE SET total = excluded.total, amount = excluded.amount, size = excluded.size,
-        due = CASE WHEN refusals > 0 THEN 0 ELSE due END`);
+        due = CASE WHEN refusals > 0 THEN MIN(due, excluded.since) ELSE due END`);
     this.#db.exec("BEGIN");
     try {
       for (const out of outs) {
         const old = this.#find(out);
         // Totals only grow, so the last one covers every exit before it. What Stellar refused may be enough now, as a new
-        // account takes 1 XLM to open, so it is due at once. It still counts as refused, or a few could keep everyone else waiting.
+        // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
         put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now());
@@ -137,7 +137,9 @@ export class Payments {
   failed(out: CashOut, refused: boolean) {
     const row = this.#find(out);
     const before = refused ? row?.refusals : row && row.tries - 1;
-    const wait = Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
+    // What came during a refused try may be enough, as in `owe`.
+    const hasMore = refused && !!row && BigInt(row.total) > out.total;
+    const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, due = ? ${WHICH}`)
       .run(Number(refused), Number(refused), Date.now() + wait, ...which(out));
