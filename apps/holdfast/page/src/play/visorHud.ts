@@ -141,6 +141,7 @@ ${Array.from({ length: FEED_FITS[1] - FEED_FITS[0] + 1 }, (_, i) => FEED_FITS[0]
 .hf-v .score .ahead .lead{display:block}
 .hf-v .score .c0{color:var(--acc)}
 .hf-v [data-r=goal]::first-letter{text-transform:uppercase}
+.hf-v [data-r=goal]:empty{display:none}
 .hf-v .behind.sh{opacity:.72}
 .hf-v .tag{display:none}
 `;
@@ -246,7 +247,7 @@ function topCentre(): string {
     `<div class="a sh n" data-r="clock" style="left:842px;top:${f2(72.5 - 0.2 * 26)}px;transform:translateX(-50%);font-size:26px;letter-spacing:-.03em"></div>`,
   );
   s.add(
-    `<div class="a sh" data-r="goal" style="left:842px;top:112px;transform:translateX(-50%);font-size:max(14px,calc(12px / var(--hf-s,1)));font-weight:400"></div>`,
+    `<div class="a sh" data-r="goal" style="left:840px;top:103px;transform:translateX(-50%);padding:6px 10px;background:${TINT};font-size:max(14px,calc(12px / var(--hf-s,1)));font-weight:400"></div>`,
   );
   return p.html() + `<div class="score" data-r="score">${s.html()}</div>`;
 }

@@ -6,9 +6,10 @@ import { Match } from "../../../src/game.ts";
 import { around, between, EVERY_MS, type Recorded, Recorder, type Scene, type Trace } from "../../../src/replay.ts";
 import type { Game } from "../../../src/session.ts";
 import { called, machines } from "../link/names.ts";
+import { clock } from "../net/scoreboard.ts";
 import { drawDock, type Frame, framed, onFrame, type Spot } from "./dockDrawing.ts";
 
-export const BEHIND_MS = 10_000;
+const BEHIND_MS = 10_000;
 const FRAME_MS = 33,
   SHOT_MS = 450,
   FALL_MS = 1800,
@@ -27,15 +28,11 @@ interface Showing {
 }
 
 const metres = (p: readonly number[]): Spot => [p[0] / 100, p[1] / 100, p[2] / 100];
-export const clock = (ms: number) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
 const day = (on: string) =>
   new Date(`${on}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** Those on the score list, best first, by seat. */
-export const ranked = (names: (string | null)[], kills: readonly number[]) =>
+const ranked = (names: (string | null)[], kills: readonly number[]) =>
   names.flatMap((name, seat) => (name ? [{ name, seat, kills: kills[seat] ?? 0 }] : [])).sort((a, b) => b.kills - a.kills || a.seat - b.seat);
 
 /** One region's match, as it comes in. */
@@ -146,7 +143,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
       most = board[0]?.kills || Number.POSITIVE_INFINITY;
     title.textContent = now.title;
     list.classList.toggle("on", now.isLive);
-    time.textContent = clock(now.ends - now.at);
+    time.textContent = clock(Math.max(0, Math.ceil((now.ends - now.at) / 1000)));
     const text = JSON.stringify(board);
     if (text !== said) {
       said = text;

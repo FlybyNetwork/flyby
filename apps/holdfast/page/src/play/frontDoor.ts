@@ -43,7 +43,7 @@ const CSS = `
 .hf-door .hf-load [role=alert]{color:var(--loss)}
 .hf-door .hf-failed{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
 .hf-door .hf-voice{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.hf-door .hf-stage{position:absolute;inset:0 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
+.hf-door .hf-stage{position:absolute;inset:28px 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
 .hf-door .hf-stage.on{opacity:1}
 .hf-door .hf-stage canvas{position:absolute;inset:0;width:100%;height:100%}
 .hf-door .hf-list{position:absolute;top:20px;right:24px;width:248px}
@@ -51,7 +51,7 @@ const CSS = `
 .hf-door .hf-list.on p span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--live)}
 .hf-door .hf-list b{font:400 13px/1.45 var(--mono);color:var(--text)}
 .hf-door .hf-list ol{margin:0;padding:0;list-style:none}
-.hf-door .hf-list li{display:flex;align-items:center;gap:10px;height:28px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
+.hf-door .hf-list li{display:flex;align-items:center;gap:10px;height:25px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
 .hf-door .hf-list li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hf-door .hf-list li i{width:9px;font:400 12px/1 var(--mono);color:var(--soft)}
 .hf-door .hf-list li.best :is(span,b){color:var(--live)}
@@ -68,7 +68,7 @@ const CSS = `
 .hf-door .hf-warn button:hover{border-color:var(--soft)}
 .hf-door .hf-warn[hidden]{display:none}
 @media (max-height:760px){.hf-door h1{font-size:36px}.hf-door .hf-lead{margin-top:8px}.hf-door .hf-where{margin-top:14px}}
-@media (max-height:800px){.hf-door .hf-list li{height:24px}.hf-door .hf-list li:nth-child(n+5){display:none}}
+@media (max-height:800px){.hf-door .hf-list li:nth-child(n+5){display:none}}
 @media (max-width:1100px){.hf-door .hf-list{display:none}}
 /* what a phone gets, and a narrow window */
 @media (max-width:760px),(pointer:coarse){
