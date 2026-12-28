@@ -3,7 +3,7 @@ import { isCrowded, NotTaken, openHub, type Status } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
-import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
+import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showDraws } from "./draws.ts";
@@ -22,7 +22,6 @@ let shown = PAGE;
 let ledger = 0;
 let status: Status | undefined;
 let hub: Hub | undefined;
-let named = false;
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -50,7 +49,7 @@ function draw() {
     .reverse()
     .map((e) => ({
       // Names come later than the first events.
-      id: `${named} ${e.id}`,
+      id: `${known.size} ${e.id}`,
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
     }));
   if (rows.length === 0) {
@@ -218,9 +217,6 @@ onSession((s, crowded) => {
   status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
-  void learnNames(status).then(() => {
-    named = true;
-    draw();
-  }, (e) => console.warn("Names are missing:", e));
+  for (const learn of [learnNames, learnApps]) learn(status).then(draw, (e) => console.warn("Names are missing:", e));
   void readHub(status, take);
 });
