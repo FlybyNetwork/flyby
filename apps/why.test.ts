@@ -26,7 +26,7 @@ test("what the engine, Stellar or a wallet says is never shown as it is", () => 
 
 test("whatever Stellar or its faucet did, it is said in words with something to do next", () => {
   const said = [
-    [new Error("Friendbot did not answer in 30 seconds"), /test faucet didn't answer.*Try again/],
+    [new Error("Friendbot did not answer, though asked four times"), /test faucet didn't answer.*Try again/],
     [new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed"), /very busy.*Try again later/],
     [new Error("The transaction 1f2e did not land in time"), /too slow or busy, so nothing was sent. Try again/],
     [new Error("Stellar cannot say whether the transaction 1f2e landed"), /Look at what you have/],

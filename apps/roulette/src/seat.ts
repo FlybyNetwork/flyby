@@ -65,6 +65,6 @@ export async function tappedBefore(
 
 async function stands({ round, spot }: Tap, isOpen: (round: number) => Promise<boolean>, say: (text: string) => void) {
   if (await isOpen(round)) return true;
-  say(`You are in, but bets on that round have closed. Tap ${spoken(spot)} again to bet on the next one.`);
+  say(`You're logged in, but bets on that round have closed. Tap ${spoken(spot)} again to bet on the next one.`);
   return false;
 }
