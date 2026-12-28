@@ -41,8 +41,8 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
 }
 
 /** What a template's page does with its buttons: one at a time, and each only while
- * `works` says it makes sense. `drawn` is called after each change of that. For `refused` see `whyNot`. */
-export function buttons(works: () => string[], drawn: () => void, refused?: Record<string, string>) {
+ * `works` says it makes sense. `drawn` is called after each change of that, and told whether one is at work. For `refused` see `whyNot`. */
+export function buttons(works: () => string[], drawn: (busy: boolean) => void, refused?: Record<string, string>) {
   let busy = false;
   const say = (text: string) => { $("notice").textContent = text; };
 
@@ -51,7 +51,7 @@ export function buttons(works: () => string[], drawn: () => void, refused?: Reco
     for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
     // A page that fails to draw itself does not take its buttons along.
     try {
-      drawn();
+      drawn(busy);
     } catch (e) {
       console.error(e);
     }

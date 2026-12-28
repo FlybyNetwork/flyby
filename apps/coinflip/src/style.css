@@ -44,7 +44,7 @@ button:hover { border-color: var(--soft); }
 .main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
 /* After a while only, or a quick answer makes them flicker. */
 #buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
-.quiet, nav button, #wait { color: var(--soft); border-color: transparent; }
+.quiet, nav button, #take, #wait { color: var(--soft); border-color: transparent; }
 
 
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
@@ -89,7 +89,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #buttons button { min-width: 0; padding: 0; }
 #ride:not([aria-disabled="true"]) { color: var(--mine); border-color: var(--mine); }
 #against { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; min-height: 44px; }
-#wait { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
+:is(#take, #wait) { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #notice { max-width: 36rem; min-height: 1.5em; color: var(--ink); text-wrap: balance; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }

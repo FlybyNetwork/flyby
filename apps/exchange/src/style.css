@@ -273,7 +273,7 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   #asks button:nth-child(-n + 4), #bids button:nth-child(n + 5) { display: none; }
   #ticket { padding-bottom: 0; }
   #side { order: -2; }
-  #send { order: 2; position: sticky; z-index: 2; bottom: 0; box-shadow: 0 0 0 0.6rem var(--bg); }
+  #send { order: 2; position: sticky; z-index: 2; bottom: 0.6rem; margin-bottom: 0.6rem; box-shadow: 0 0 0 0.6rem var(--bg); }
   #terms { order: 1; }
   #rule { order: 3; padding-top: 0.6rem; }
 }

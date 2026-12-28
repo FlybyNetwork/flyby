@@ -1,5 +1,72 @@
 28 December 2026, Apple M1 Max: the squares that are sold now, $0.00005 tall, with sales that end one second ahead.
 
+All ten hours:
+
+$ gunzip -c ../../evidence/xlm-prices.csv.gz > /tmp/xlm.csv
+$ node backtest/replay.ts /tmp/xlm.csv
+agreed, rows of 0.00005 dollars, 200 thousandths more, 10.0 hours. Squares on sale: 24 on average; none 1% of the time
+all                                  85.0% back ±1.7  (289090 bets in 598 minutes)
+pays 1.05 to 1.5                     86.0% back ±1.1  (46874 bets in 598 minutes)
+pays 1.5 to 3                        87.6% back ±1.4  (72829 bets in 598 minutes)
+pays 3 to 8                          81.8% back ±2.4  (84870 bets in 598 minutes)
+pays 8 to 25.01                      85.5% back ±4.6  (84517 bets in 598 minutes)
+starts in 1 to 5 s                  102.8% back ±3.3  (13687 bets in 597 minutes)
+starts in 5 to 10 s                  88.8% back ±2.3  (24186 bets in 598 minutes)
+starts in 10 to 15 s                 83.6% back ±1.9  (31337 bets in 598 minutes)
+starts in 15 to 25 s                 83.0% back ±1.8  (78464 bets in 597 minutes)
+starts in 25 to 41 s                 84.1% back ±1.8  (141416 bets in 597 minutes)
+the leader went 0.5+ bp, with it     99.8% back ±3.6  (34813 bets in 595 minutes)
+   and among the soonest on sale    133.5% back ±7.1  (2652 bets in 567 minutes)
+the leader went 1+ bp, with it      100.3% back ±4.5  (16683 bets in 542 minutes)
+   and among the soonest on sale    136.9% back ±9.7  (1291 bets in 470 minutes)
+the leader went 2+ bp, with it       91.7% back ±9.2  (3459 bets in 217 minutes)
+   and among the soonest on sale    141.5% back ±20.8  (280 bets in 182 minutes)
+5 s moves of 0 to 0.2 bp             96.0% back ±16.3  (2649 bets in 29 minutes)
+5 s moves of 0.2 to 0.5 bp           85.0% back ±2.8  (79767 bets in 372 minutes)
+5 s moves of 0.5 to 1 bp             86.4% back ±2.3  (140950 bets in 501 minutes)
+5 s moves of 1 to 99 bp              81.6% back ±3.1  (65724 bets in 231 minutes)
+if such columns were void            85.0% back ±1.7  (289090 bets in 598 minutes)
+if prices ended after a second      140.4% back ±1.1  (289090 bets in 598 minutes)
+   after two                        144.8% back ±1.3  (289090 bets in 598 minutes)
+
+Sales that end 1 s before a column
+everyone                             85.0% back ±1.7  (289090 bets in 598 minutes)
+on the nearest                      100.5% back ±2.9  (17948 bets in 598 minutes)
+who sees the leader first            99.8% back ±3.6  (34813 bets in 595 minutes)
+   on the nearest                   133.5% back ±7.1  (2652 bets in 567 minutes)
+   and only at moves of 1 bp        136.9% back ±9.7  (1291 bets in 470 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 51449, least 40000; 0 of 28656 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 48843, least 39360; 0 of 30610 taps refused, 0 columns not opened
+
+Sales that end 2 s before a column
+everyone                             84.8% back ±1.7  (286151 bets in 598 minutes)
+on the nearest                       96.8% back ±2.7  (19513 bets in 598 minutes)
+who sees the leader first            99.1% back ±3.6  (34351 bets in 595 minutes)
+   on the nearest                   128.3% back ±6.8  (2803 bets in 575 minutes)
+   and only at moves of 1 bp        134.1% back ±9.6  (1361 bets in 480 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 50494, least 40000; 0 of 28656 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 48546, least 40000; 0 of 30648 taps refused, 0 columns not opened
+
+Sales that end 3 s before a column
+everyone                             84.5% back ±1.7  (282851 bets in 598 minutes)
+on the nearest                       93.1% back ±2.6  (21131 bets in 598 minutes)
+who sees the leader first            98.6% back ±3.6  (33812 bets in 595 minutes)
+   on the nearest                   122.1% back ±6.5  (2962 bets in 581 minutes)
+   and only at moves of 1 bp        132.9% back ±9.3  (1440 bets in 487 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 52933, least 39991; 0 of 28656 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 51342, least 39790; 0 of 30676 taps refused, 0 columns not opened
+
+Sales that end 5 s before a column
+everyone                             84.1% back ±1.6  (275403 bets in 598 minutes)
+on the nearest                       88.8% back ±2.3  (24186 bets in 598 minutes)
+who sees the leader first            97.4% back ±3.7  (32717 bets in 595 minutes)
+   on the nearest                   116.7% back ±5.9  (3218 bets in 583 minutes)
+   and only at moves of 1 bp        118.6% back ±8.2  (1545 bets in 497 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 52012, least 40000; 0 of 28656 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 51987, least 40000; 0 of 30732 taps refused, 0 columns not opened
+
+The first eight of them:
+
 $ gunzip -c ../../evidence/xlm-prices.csv.gz > /tmp/xlm.csv; head -n 169277 /tmp/xlm.csv > /tmp/xlm-8h.csv
 $ node backtest/replay.ts /tmp/xlm-8h.csv
 agreed, rows of 0.00005 dollars, 200 thousandths more, 8.0 hours. Squares on sale: 24 on average; none 1% of the time

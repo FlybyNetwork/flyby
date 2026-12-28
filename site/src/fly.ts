@@ -144,7 +144,7 @@ let spare: Trip | undefined;
 let hadSpare = false;
 
 type Contracts = Awaited<ReturnType<typeof ownContracts>>;
-const LOOKING = "Looking for the counter you locked";
+const LOOKING = "Looking for the counter you started";
 
 /** The counter that this browser locked before a reload, or in another tab. */
 function earlier(flyby: Flyby, contracts: Contracts) {
@@ -176,7 +176,7 @@ async function goOn(flying: Trip, contracts: Contracts) {
   hero.change(String(onSessionNow));
   // How many ledgers closed since it left is not known.
   leftAt = Infinity;
-  log("Your counter is still locked", String(onSessionNow));
+  log("Your counter is still on Flyby", String(onSessionNow));
   return where;
 }
 
@@ -187,7 +187,7 @@ function pickUp(flying: Trip, contracts: Contracts) {
     LOOKING,
     async () => {
       const where = await goOn(flying, contracts);
-      if (where === "not yet") throw new Error("Your counter was not locked");
+      if (where === "not yet") throw new Error("Your counter didn't start");
       if (where !== "never") return;
       forget(flying);
       [trip, onStellar] = [undefined, 0n];
@@ -214,21 +214,21 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (where === "up" || where === "home") return;
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
-      $("notice").textContent = "Locking the counter on Stellar, which takes a ledger or two";
+      $("notice").textContent = "Locking it on Stellar, so that only Flyby can change it. This takes 5 to 10 seconds";
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       await flyby.hasRoom();
       // From here on it may be locked, whatever the answer is.
       if (!keep(contracts, trip)) {
         trip = undefined;
-        throw new Error("Another tab has just locked a counter");
+        throw new Error("Another tab has just started a counter");
       }
       hero.leave(String(onStellar));
       await trip.handOver();
       keep(contracts, trip, true);
       aboard(trip);
       leftAt = ledger;
-      log("Counter locked", spent(performance.now() - start));
+      log("Your counter is on Flyby", spent(performance.now() - start));
       $("add").focus({ preventScroll: true });
     },
     (e) => {
@@ -242,7 +242,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
 function commit(flying: Trip) {
   const start = performance.now();
   return step(
-    "Writing the count to Stellar. You can keep adding",
+    "Saving the count on Stellar. You can keep adding",
     async () => {
       onStellar = await flying.commit();
       log(`Stellar now holds ${onStellar}`, spent(performance.now() - start));
@@ -254,7 +254,7 @@ function commit(flying: Trip) {
 function bringHome(flying: Trip) {
   const start = performance.now();
   return step(
-    "Releasing it. Stellar gets the last count in one of its next ledgers",
+    "Sending the total back to Stellar. This takes 5 to 10 seconds",
     async () => {
       $("aboard").inert = true;
       hero.settle();
@@ -273,7 +273,7 @@ function landed(count: bigint, start?: number) {
   onStellar = count;
   forget(trip!);
   hero.land(String(count));
-  log(`Released with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
+  log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
   // Stellar closes a ledger about every five seconds. For a few calls the way there and back takes as long.
   if (calls >= 10) log(`On Stellar alone, one a ledger, your ${calls} calls take about`, spent(calls * 5000));
@@ -282,7 +282,7 @@ function landed(count: bigint, start?: number) {
   $("aboard").inert = false;
   $("aboard").hidden = true;
   $("go").hidden = false;
-  $("go").textContent = "Lock another";
+  $("go").textContent = "Start another";
   // On a page that has only just opened, nobody is at the controls yet.
   if (wasAboard) $("go").focus({ preventScroll: true });
 }

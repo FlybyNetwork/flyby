@@ -37,7 +37,7 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Explore">
       <h2>Explore</h2>
       <a href="/docs/concepts/">How a session works</a>
-      <a href="/fly/">Counter demo</a>
+      <a href="/fly/">Try it live</a>
       <a href="/use/">Use cases</a>
       <a href="/explorer/">Explorer</a>
       <a href="/prices/">Live prices</a>
