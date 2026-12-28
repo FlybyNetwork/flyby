@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-const LOOK_MS = 150;
+/** The first who comes waits for this look. */
+const RESTING_MS = 50;
+const AWAKE_MS = 500;
 const ANSWER_MS = 3000;
 
 /** Looks all the time whether the session rests, as nobody is there. A session that does not say so counts as awake.
@@ -14,7 +16,7 @@ export function watchRest(gateway: string, open: () => boolean = () => false) {
         .then((r) => r.json() as Promise<{ resting?: boolean }>)
         .catch(() => undefined);
       rests = status?.resting === true;
-      await sleep(LOOK_MS, undefined, { ref: false });
+      await sleep(rests ? RESTING_MS : AWAKE_MS, undefined, { ref: false });
     }
   })();
   return { rests: () => rests, stop: () => void (stopped = true) };

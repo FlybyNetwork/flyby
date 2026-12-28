@@ -18,19 +18,19 @@ test("a program sleeps only when the session says it rests, and says when someth
   const rest = watchRest(`http://127.0.0.1:${(server.address() as { port: number }).port}`, () => open);
   t.after(rest.stop);
   assert.equal(rest.rests(), false);
-  await sleep(500);
+  await sleep(700);
   assert.deepEqual([rest.rests(), asked], [true, "/status"]);
   open = true;
-  await sleep(500);
+  await sleep(700);
   assert.equal(asked, "/status?open");
   answer = "{}";
-  await sleep(500);
+  await sleep(700);
   assert.equal(rest.rests(), false);
   answer = '{"resting":true}';
-  await sleep(500);
+  await sleep(700);
   assert.equal(rest.rests(), true);
   // One that cannot be asked is not known to rest.
   answer = undefined;
-  await sleep(500);
+  await sleep(700);
   assert.equal(rest.rests(), false);
 });

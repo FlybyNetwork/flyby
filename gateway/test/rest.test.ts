@@ -2,30 +2,38 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { connect, deploy, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
+import { ERC20 as NativeToken } from "@thruputchain/client/contracts";
+import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
+import { connect, deploy, gas, NETWORKS, openFlyby, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { Counter, FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { watchRest } from "../../apps/rest.ts";
+import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
 import { PAIRS } from "../../apps/tapline/src/market.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
+import { Journal } from "../src/journal.ts";
+import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { startPace } from "../src/pace.ts";
 import { postPrices, together } from "../src/prices.ts";
-import { TORN } from "../src/server.ts";
+import { startServer, TORN } from "../src/server.ts";
 import { startServices } from "../src/services.ts";
 
 /** Longer than the minute of unbroken prices that Tapline asks for. */
 const RESTS_MS = 70_000;
 const COLUMN = 5;
+const COLUMNS = 8n;
+const ROWS = 11n;
 
 /** Asks again if a new block came in the middle of a view, as the gateway does. */
 async function whole<T>(view: () => Promise<T>): Promise<T> {
@@ -49,7 +57,7 @@ async function translated(url: string) {
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, stop: () => server.close() };
 }
 
-test("after a long rest the first visitor plays at once, at a price of now, and timers ran on time meanwhile", { timeout: 240_000 }, async (t) => {
+test("after a long rest the first visitor plays at once, at a price of now, and timers ran on time meanwhile", { timeout: 900_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-rest-"));
   const ends: (() => unknown)[] = [() => rmSync(dir, { recursive: true, force: true })];
   t.after(async () => {
@@ -58,7 +66,9 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
   const node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: 9716, blockMs: 10 });
   ends.push(node.stop);
-  const client = await connect(node.url), wallet = openWallet(client, signer), me = wallet.account.address;
+  const journal = new Journal(join(dir, "journal.db"), node.url);
+  ends.push(() => journal.close());
+  const client = await connect(node.url, { fetch: journal.fetch }), wallet = openWallet(client, signer), me = wallet.account.address;
   const put = (name: string, first?: (at: ContractAddress) => Parameters<typeof run>[1]) => deploy(wallet, engineCode(name), 100n * TOKEN, first);
   const newFeed = () => put("flyby_feed", (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }));
   const [feed, other] = [await newFeed(), await newFeed()];
@@ -98,7 +108,30 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   await run(wallet, Counter.v0_1.countEvery.invocation(counter, gas(), { delegation: 1n, ms: 5000n, times: 1000n }));
   const counted = async () => Number((await whole(() => Counter.v0_1.count.view({ client, address: counter, args: { delegation: 1n } }))).value);
 
-  for (const end = Date.now() + 20_000; !pace.resting(); await sleep(50)) assert(Date.now() < end, "it never rests");
+  const url = "http://127.0.0.1:9715";
+  const [btc, usd] = [feed, dollar].map((at) => toBase58(at));
+  ends.push(await startServer({
+    host: "127.0.0.1", port: 9715, node: node.url, journal, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
+    status: {
+      network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [{ symbol: "TESTUSD", stellar: "", engine: usd! }], feeds: [{ name: PAIRS.btc.feed, engine: btc! }],
+      tasks: "", random: "", keys: "", blockMs: 10,
+    },
+    room: () => ({ freeGb: 42, memory: 0.1 }), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
+    isLow: () => false, isFull: () => false, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
+  }));
+  // Tapline's own keeper opens the columns and settles, as it does in a session.
+  const [seed, file] = [randomBytes(32), join(dir, "keeper.json")];
+  await run(wallet, NativeToken.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver: openWallet(client, Ed25519Signer.fromSeed(seed)).account.address, amount: 1000n * TOKEN }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: seed.toString("hex"), app: toBase58(market), funded: true }));
+  let bets = () => 0;
+  const rest = watchRest(url, () => bets() > 0);
+  ends.push(rest.stop);
+  const trouble: unknown[] = [];
+  const keeper = await startKeeper(await openFlyby(url, { background: true }), { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, isAlone: rest.rests, report: (e) => trouble.push(e) });
+  ends.push(keeper.stop);
+  bets = keeper.openTaps;
+
+  for (const end = Date.now() + 90_000; !rest.rests(); await sleep(50)) assert(Date.now() < end, "it never rests");
   await sleep(2000);
   const { since } = await quote();
   const before = { block: await height(), count: await counted(), at: Date.now() };
@@ -118,35 +151,39 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const ticks = (await counted()) - before.count;
   assert(Math.abs(ticks - seconds / 5) <= 1.5, `${ticks} ticks in ${seconds} s`);
 
-  /** Opens a column, as the keeper does once somebody is there, and taps in it. */
-  const play = async () => {
-    const column = BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 3);
-    await run(wallet, Tapline.v0_1.open.invocation(market, gas(), { column }), Tapline.v0_1.open);
-    const from = (await quote()).price / row - 5n;
-    const { value: board } = await whole(() => Tapline.v0_1.board.view({ client, address: market, args: { column, columns: 1n, row: from, rows: 11n } }));
-    // The likeliest one, as those at the edge go off sale when the price moves.
-    const pays = board.map(Number), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
-    assert(best >= 0, "no square is on sale");
-    await run(wallet, Tapline.v0_1.tap.invocation(market, gas(), { column, row: from + BigInt(best), stake: TOKEN / 10n, least: 0n }), Tapline.v0_1.tap);
-  };
-  const visits: { woke: number; age: number; took: number; awake: number }[] = [];
-  for (let i = 0; i < 5; i++) {
+  /** Comes to the page, looks at the board as often as it does, and taps the likeliest square once there is one. */
+  const visit = async () => {
     const from = Date.now();
-    // Two come at once, and one of them never does anything.
-    await Promise.all([pace.called(), pace.called()]);
-    const woke = Date.now() - from, age = await ageOf();
-    await play();
-    const took = Date.now() - from;
-    // The same again without a rest before it, in the next column.
-    for (const end = Date.now() + COLUMN * 1000; Date.now() < end; await sleep(200)) await pace.called();
-    const again = Date.now();
-    await play();
-    visits.push({ woke, age, took, awake: Date.now() - again });
-    for (const end = Date.now() + 20_000; !pace.resting(); await sleep(50)) assert(Date.now() < end, "it never rests again");
-    await sleep(COLUMN * 1000);
+    const reader = await connect(`${url}/rpc`), player = openWallet(reader, signer);
+    let age: number | undefined;
+    for (;; await sleep(200)) {
+      const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
+      const { value: board } = await Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } });
+      age ??= await ageOf();
+      const pays = board.map(Number), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
+      assert(Date.now() - from < 10_000, "no square is on sale");
+      if (best < 0) continue;
+      const square = { column: column + BigInt(best) / ROWS, row: row + (BigInt(best) % ROWS), stake: TOKEN / 10n, least: 0n };
+      await run(player, Tapline.v0_1.tap.invocation(market, gas(), square), Tapline.v0_1.tap);
+      return { took: Date.now() - from, age };
+    }
+  };
+  const visits: { took: number; age: number }[] = [];
+  for (let i = 0; i < 10; i++) {
+    // Two come at once, and one of them leaves again.
+    const [one] = await Promise.all([visit(), fetch(`${url}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: {} }) })]);
+    visits.push(one);
+    assert(keeper.openTaps() === 1 || (await sleep(500), keeper.openTaps() === 1), "the keeper knows of the bet");
+    for (const end = Date.now() + 90_000; !rest.rests(); await sleep(50)) {
+      assert(Date.now() < end, "it never rests again");
+      assert(!pace.resting() || !keeper.openTaps(), "it rests with a bet open");
+    }
   }
+  if (trouble.length) t.diagnostic(`the keeper: ${JSON.stringify(trouble).slice(0, 600)}`);
   t.diagnostic(`visits in ms: ${JSON.stringify(visits)}`);
-  const middle = (of: "age" | "took") => visits.map((v) => v[of]).sort((a, b) => a - b)[2]!;
-  assert(middle("age") < 500 && middle("took") < 1000, JSON.stringify(visits));
+  const sorted = (of: "age" | "took") => visits.map((v) => v[of]).sort((a, b) => a - b);
+  // Sessions rest on our own engine only. The stock one, on a computer that does other things too, is held to the middle.
+  const held = node.onDemand ? 9 : 5;
+  assert(sorted("took")[held]! < 1000 && sorted("age")[held]! < 500, JSON.stringify(visits));
   assert.deepEqual(errors, []);
 });
