@@ -564,7 +564,7 @@ function follow(
   page?.addEventListener("visibilitychange", () => (turn.abort(), goOn()), { signal: stop.signal });
   let refusals = 0;
   // It may be another network, which refused nothing.
-  if (page) addEventListener("online", () => (refusals = 0, goOn()), { signal: stop.signal });
+  if (page) globalThis.addEventListener?.("online", () => (refusals = 0, goOn()), { signal: stop.signal });
   let failed = false;
   let pause = 500;
   let failedAt = Number.NEGATIVE_INFINITY;
