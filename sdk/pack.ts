@@ -1,9 +1,8 @@
-// The SDK as one file that npm installs from an address: compiled, with types, without the bindings of the apps in this repository, and
-// with a project for `npx` to copy.
+// The SDK as one file that npm installs from an address: compiled, with types, and with a project for `npx` to copy.
 // The site's build serves it as /flyby-sdk.tgz. Usage: node sdk/pack.ts <folder>
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NAME } from "./src/create.ts";
@@ -21,9 +20,7 @@ export function pack() {
       "--target", "es2024", "--lib", "es2024,dom,dom.iterable,dom.asynciterable", "--module", "nodenext", "--types", "node",
       "--rootDir", "sdk/src", "--outDir", join(at, "dist"), ...sources,
     ], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
-    for (const name of readdirSync(join(root, bindings, "stellar"))) {
-      if (!existsSync(join(root, "apps", name))) cpSync(join(root, bindings, "stellar", name), join(at, "dist/bindings/stellar", name), { recursive: true });
-    }
+    cpSync(join(root, bindings, "stellar"), join(at, "dist/bindings/stellar"), { recursive: true });
     const { private: _, exports: __, ...about } = JSON.parse(readFileSync(join(root, "sdk/package.json"), "utf8"));
     writeFileSync(join(at, "package.json"), JSON.stringify({
       ...about,

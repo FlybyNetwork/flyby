@@ -96,7 +96,7 @@ function own(out: string) {
   }
   change("../why.ts", [`import { WalletError } from "./wallet.ts";\n`, ""], ["  if (e instanceof WalletError) return ALONE;\n", ""]);
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
-  for (const file of [...both, "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file));
+  for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
   writeFileSync(join(out, "contracts/sources.txt"), "");
   for (const side of ["engine", "stellar"]) {
     const path = join(out, side, "Cargo.toml");
@@ -117,7 +117,12 @@ function own(out: string) {
     ["&& vite", `&& VITE_GATEWAY=${SESSION} vite`],
   );
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const scripts = { contracts: `sh contracts/build.sh ${name}`, dev: `npm run dev -w @flyby/${name}`, check: "tsc" };
+  const scripts = {
+    setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
+    contracts: `sh contracts/build.sh ${name}`,
+    dev: `npm run dev -w @flyby/${name}`,
+    check: "tsc",
+  };
   writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, overrides, devDependencies }, null, 2)}\n`);
 }
 

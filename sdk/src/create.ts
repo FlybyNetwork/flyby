@@ -40,6 +40,7 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 \`stellar\` 30 or newer: brew install stellar-cli, or https://developers.stellar.org/docs/tools/cli
 
   cd ${name}
+  npm run setup          once: the session's compiler, which takes some minutes
   npm run contracts      builds them, and again after you change them
   npm run dev            deploys them to our session and Stellar testnet, and serves the page
 
