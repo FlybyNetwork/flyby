@@ -272,7 +272,7 @@ const LATE_MS = 3000;
 const WAIT_MS = 5000;
 /** The block of the last landing that the page showed. */
 let shownAt: bigint | undefined;
-/** What the page said of a pot that was lost unseen, since the last press. */
+/** What the page said of a one since the last press, which stops that press if it hasn't sent its roll. */
 let loss = "";
 let looking: Promise<void> | undefined;
 /** Finds out how the last roll landed and says it, if the page didn't see it land. Each read of the game asks for this, and each press. */
@@ -310,6 +310,8 @@ async function isLossNew() {
   if (!loss && untold()) await Promise.race([lookUp(), new Promise((done) => setTimeout(done, WAIT_MS))]);
   return !!loss;
 }
+/** The loss, if the notice doesn't say it already, as a screen reader would say it twice. */
+const unsaid = () => ($("notice").textContent === loss ? "" : loss);
 let goingOn = false;
 /** After a reload, or on a later visit, an open game goes on with its pot. */
 async function goOn() {
@@ -423,13 +425,13 @@ on("roll", "Rolling", async () => {
     // The press was not meant to risk a pot that nobody saw, or to go on from a loss that nobody did.
     if (await isLossNew() || isOpening && (current().pot > 0n || current().rolling)) {
       land(face);
-      return loss || STILL;
+      return loss ? unsaid() : STILL;
     }
     if (isOpening) say("Rolling");
     await getReady();
     if (await isLossNew()) {
       land(face);
-      return loss;
+      return unsaid();
     }
     current();
     sent = performance.now();
@@ -569,7 +571,15 @@ const { again } = game.watch(guess, (side, pot, lost, block) => {
   play(face === 1 ? "gone" : "landed", { face });
   if (side > 1) return say(heard(`${side}. The pot is ${pot}.`));
   // Only the session knows the turn, as another tab may have played too.
-  void again().then(() => now && !ending && say(`A one. ${took(lost)}. ${after()}`));
+  const one = `A one. ${took(lost)}.`;
+  loss = one;
+  void again().then(() => {
+    if (!now || ending) return;
+    const text = `${one} ${after()}`;
+    // A press since then has seen it.
+    if (loss) loss = text;
+    say(text);
+  });
 }, (found) => {
   now = found;
   if (now && takenOf !== game.delegation) [takenOf, thrown] = [game.delegation, ofRound(recalled())];

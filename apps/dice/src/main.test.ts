@@ -7,12 +7,16 @@ import { Told } from "../../money.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
-  textContent = "";
+  #text = "";
+  get textContent() { return this.#text; }
+  set textContent(text: string) { this.texts.push(this.#text = text); }
   innerHTML = "";
   hidden = false;
   disabled = false;
   ariaDisabled = "false";
   dataset = {};
+  /** What was written into it, one after another. */
+  texts: string[] = [];
   style = {};
   #classes = new Set<string>();
   classList = {
@@ -667,6 +671,7 @@ test("a press right after a reload tells the loss before it rolls, and keeps the
   for (const name of ["before", "while"]) {
     [calls.length, state, next] = [0, name === "before" ? { ...lies! } : undefined, 5];
     isAway = name === "while";
+    part("#notice").texts.length = 0;
     kept7({ seed: "0a", face: 4, isTold: true }, { seed: `0b${name}` });
     const page = `./main.ts?press-${name}`;
     await import(page);
@@ -675,6 +680,7 @@ test("a press right after a reload tells the loss before it rolls, and keeps the
     await settled();
     assert.deepEqual([calls.includes("roll"), text("notice"), keeps(), isThere()], [false, LOSS, [4, 1], true], name);
     assert.notEqual(text("more"), LOSS, "once");
+    assert.equal(part("#notice").texts.filter((said) => said === LOSS).length, 1, name);
     proven = 5;
     await press("roll");
     assert.deepEqual([calls.includes("roll"), keeps()], [true, [4, 1, 5]], name);
@@ -751,6 +757,20 @@ test("a loss whose landing the page missed is told with the next read, and befor
   proven = 5;
   await press("roll");
   assert.deepEqual([calls, text("said"), keeps()], [["roll"], "5. The pot is 5.", [1, 5]], "the next press rolls");
+}));
+
+test("a one that lands while a press waits stops that press", () => withLoss(async () => {
+  kept7({ seed: "0b" });
+  const slow = later();
+  [found, calls.length] = [slow.promise, 0];
+  await load("lands-now");
+  part("#roll").click();
+  await settled();
+  landed(1, 0, 21, mineAt);
+  slow.resolve();
+  await settled();
+  found = undefined;
+  assert.deepEqual([calls, text("notice"), keeps()], [[], LOSS.replace("Your last roll was a", "A"), [1]]);
 }));
 
 test("a loss found while a press waits for tokens is told, and nothing rolls", () => withLoss(async () => {
