@@ -4,8 +4,8 @@ import { $, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
-import { whenMoved } from "../../moved.ts";
-import { nameOf, nameTag } from "../../names.ts";
+import { type Names, whenMoved } from "../../moved.ts";
+import { nameOf } from "../../names.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
@@ -90,14 +90,18 @@ const alone = new Alone("engulf");
 let taking: Promise<boolean> | undefined;
 /** Asks again every second, until the other window is closed or its player is out. */
 function take() {
-  return (taking ??= alone.hold().then((has) => {
+  if (taking) return taking;
+  const mine: Promise<boolean> = alone.hold().then((has) => {
+    // Their life ended before the browser answered.
+    if (taking !== mine) return has;
     isAlone = has;
     isElsewhere = !has;
     if (has) taking = undefined;
-    else setTimeout(() => { taking = undefined; show(); }, 1000);
+    else setTimeout(() => { if (taking === mine) taking = undefined, show(); }, 1000);
     show();
     return has;
-  }));
+  });
+  return (taking = mine);
 }
 let result: { title: string; line: string; isWon?: boolean } | undefined;
 
@@ -200,7 +204,28 @@ async function unstick() {
     isUnsticking = false;
   }
 }
-setInterval(() => void unstick(), 2000);
+
+/** What the page's file names now, once that is another arena, and when this player was last out. */
+let newer: Names | undefined, outAt = Number.NEGATIVE_INFINITY, isMoving = false;
+/** Goes over to it once nothing of this player is left in the old one. In another session nothing can be. */
+async function moveOn() {
+  if (!newer || isMoving || isEntering || $<HTMLButtonElement>("home").disabled) return;
+  isMoving = true;
+  try {
+    const { status } = (await joined).flyby;
+    if (newer.hub === status.hub && newer.operator === status.operator) {
+      // The payment comes a step or a few later, and how it went is to be read.
+      if (!game.isRead || seat() >= 0 || performance.now() - outAt < 5000) return;
+      if (await me!.owed()) await me!.collect();
+    }
+    location.reload();
+  } catch (e) {
+    console.warn("Not over to the new arena yet:", e);
+  } finally {
+    isMoving = false;
+  }
+}
+setInterval(() => (void unstick(), void moveOn()), 2000);
 
 // Steering: where a mouse is, how far a finger has gone from where it came down, or the arrow keys.
 let pointer: Spot | undefined, touch: { id: number; from: Spot; to: Spot } | undefined;
@@ -235,6 +260,8 @@ addEventListener("keydown", (e) => {
   if (!isPlaying() || e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
   const does = { " ": split, w: shoot, c: leave }[e.key.toLowerCase()];
   if (!does && !(e.key in ARROWS)) return;
+  // Whoever goes through the page by keyboard presses a button with it.
+  if (e.key === " " && (e.target as Element).closest("button, a, input")) return;
   e.preventDefault();
   if (e.key in ARROWS) {
     pointer = undefined;
@@ -246,6 +273,10 @@ addEventListener("keyup", (e) => {
   if (held.delete(e.key) && held.size) steer();
 });
 addEventListener("blur", () => held.clear());
+// After a mouse has pressed a button, the keys are for the arena again. A keyboard's press has no `detail`.
+addEventListener("click", (e) => {
+  if (e.detail && isPlaying() && (e.target as Element).closest("button")) canvas.focus({ preventScroll: true });
+});
 for (const [id, does] of [["split", split], ["shoot", shoot], ["leave", leave]] as const) {
   // At the press, not when the finger is lifted.
   $(id).onpointerdown = (e) => { e.preventDefault(); does(); };
@@ -264,7 +295,9 @@ async function missed() {
   void purse();
 }
 function stop() {
-  isAlone = false;
+  isAlone = isElsewhere = false;
+  taking = undefined;
+  outAt = performance.now();
   if (isStuck) isStuck = false, notice("", 0);
   life.end();
   sight.end();
@@ -318,9 +351,10 @@ function show() {
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
     const goesBack = isStuck && isSeated && !isIn;
-    start.disabled = !me || !game.isRead || (isSeated ? !goesBack : isFull || !isOpen);
-    put("play", goesBack ? `Get your ${STAKE / Number(TOKEN)} XLM back` : !isSeated && !isOpen ? "The arena is closed" : isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
+    start.disabled = !me || !game.isRead || (isSeated ? !goesBack : isFull || !isOpen || !!newer);
+    put("play", newer && !isSeated ? "Opening the new version" : goesBack ? `Get your ${STAKE / Number(TOKEN)} XLM back` : !isSeated && !isOpen ? "The arena is closed" : isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
+  $("back").hidden = !isSeated || isIn || isElsewhere || isStuck || isEntering;
   $("purse").hidden = !signIn.who;
   put("balance", `${xlm(balance + owed)} XLM`);
 }
@@ -385,6 +419,23 @@ start.onclick = () => {
   if (!isStuck) return void enter();
   life.wish = { ...life.wish, leaves: true };
   void unstick();
+};
+
+/** Takes a stake back that waits for the next round. */
+$("back").onclick = async () => {
+  const of = seat(), sitter = game.sitters[of], button = $<HTMLButtonElement>("back");
+  if (!sitter || sitter.isIn) return;
+  button.disabled = true;
+  // If the round begins first, the page reads this wish and goes on with it.
+  life.isNew = false;
+  try {
+    const kept = await me!.keptOf(of);
+    await me!.steer({ seat: of, life: sitter.life }, (kept?.life === sitter.life ? kept.call : 0) + 1, { ...STILL, leaves: true });
+  } catch (e) {
+    why(whyNot(e, REFUSED), true);
+  } finally {
+    button.disabled = false;
+  }
 };
 
 $("home").onclick = async () => {
@@ -528,7 +579,14 @@ sight.onBite = () => {
   play("dot", { row: bitten });
 };
 requestAnimationFrame(frame);
-whenMoved("/game.json", () => location.reload());
+whenMoved("/game.json", function moved(now) {
+  newer = now;
+  // While somebody plays on, the next session may come.
+  whenMoved("/game.json", moved, now.app);
+  if (seat() >= 0) notice("A new version is ready. It opens once you're out.", 8000);
+  show();
+  void moveOn();
+});
 for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();

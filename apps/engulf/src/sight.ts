@@ -186,7 +186,7 @@ export class Sight {
           // On at once by the wish of now, and by and by to where the session will have it.
           const on = gone({ ...p, at: was, lunges: 0 }, target, passed, side).at;
           const flown = p.lunges ? lunged(p.lunge, LUNGE_MS, Math.min(LUNGE_MS, p.lunges + passed), p.lunges) : { x: 0, y: 0 };
-          at = mix(plus(on, flown), p.at, 1 - Math.exp(-passed / (p.lunges ? MENDS_MS : MENDS_MS)));
+          at = mix(plus(on, flown), p.at, 1 - Math.exp(-passed / MENDS_MS));
         }
         this.#own.set(p.id, at);
         pieces.push(this.#show({ ...p, joins: !p.apart }, at, latest, passed));
