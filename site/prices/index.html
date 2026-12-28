@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby prices</title>
-    <meta name="description" content="A price that moves with every block of a session, and a slower copy any Stellar contract can read. You can watch both live." />
+    <meta name="description" content="A price that can change with every block of a session, and a slower copy any Stellar contract can read. You can watch both live." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby prices" />
-    <meta property="og:description" content="A price that moves with every block of a session, and a slower copy any Stellar contract can read. You can watch both live." />
+    <meta property="og:description" content="A price that can change with every block of a session, and a slower copy any Stellar contract can read. You can watch both live." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -23,7 +23,7 @@
         <div class="moments" id="feeds"></div>
         <dl>
           <div class="fast"><dt>On the session</dt><dd><b id="fast">–</b><small id="fast-note">Looking for the session</small></dd></div>
-          <div class="slow"><dt>On Stellar</dt><dd><b id="slow">–</b><small id="slow-note">Asking the contract</small></dd></div>
+          <div class="slow"><dt>On Stellar <a id="home" hidden></a></dt><dd><b id="slow">–</b><small id="slow-note">Asking the contract</small></dd></div>
         </dl>
         <svg id="lines" viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="The last minute of both prices"><path id="stair" /><path id="run" /></svg>
         <p class="scale"><span>A minute ago</span><span id="span"></span><span>Now</span></p>
@@ -38,6 +38,7 @@
         <div>
           <h2>On Stellar</h2>
           <p>Our oracle writes a price when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as Reflector does.</p>
+          <p id="used" hidden>A small contract checks it against Reflector's before using it. <a>One of its transactions</a></p>
           <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
         </div>
       </section>

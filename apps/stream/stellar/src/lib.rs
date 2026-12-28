@@ -10,9 +10,9 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-/// The longest a stream can run, in seconds: 3 days. Its money is in the session, which an operator
-/// replaces now and then.
-const LONGEST: u64 = 259_200;
+/// The longest a stream can run, in seconds. With the ten minutes that it waits for its first money that is
+/// 3 days: its money is in the session, which an operator replaces now and then.
+const LONGEST: u64 = 258_600;
 /// As in the contract on the session.
 const MOST: i128 = 1 << 50;
 
@@ -36,6 +36,8 @@ pub struct Stream {
     pub per_second: i128,
     /// The seconds it runs, once money is put in on the session.
     pub time: u64,
+    /// Who puts the first money in on the session, which starts the time.
+    pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The stream's number on that session.
@@ -83,6 +85,7 @@ impl Streams {
         to: Address,
         per_second: i128,
         time: u64,
+        from: BytesN<32>,
     ) -> Result<u64, Error> {
         payer.require_auth();
         if per_second <= 0 || per_second > MOST {
@@ -95,12 +98,13 @@ impl Streams {
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         let id = Self::streams(env.clone());
         env.storage().instance().set(&Key::Streams, &(id + 1));
-        let mut data = Bytes::from_array(&env, &per_second.to_be_bytes());
+        let mut data = Bytes::from(from.clone());
+        data.extend_from_array(&per_second.to_be_bytes());
         data.extend_from_array(&time.to_be_bytes());
-        let from = payer.clone().to_xdr(&env);
+        let paying = payer.clone().to_xdr(&env);
         // Accounts and contracts differ in length.
-        data.push_back(from.len() as u8);
-        data.append(&from);
+        data.push_back(paying.len() as u8);
+        data.append(&paying);
         data.append(&to.clone().to_xdr(&env));
         let session = hub(&env).delegate(
             &env.current_contract_address(),
@@ -115,6 +119,7 @@ impl Streams {
             to,
             per_second,
             time,
+            from,
             operator,
             session,
             over: false,

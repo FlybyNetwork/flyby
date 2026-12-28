@@ -70,7 +70,7 @@ export class Owner extends Account {
     const from = await who.signer();
     const key = this.#key;
     const home = this.#home(from);
-    const terms = { owner: who.address, agent: new Program(this.flyby, this.app, key).address, per_minute: perMinute, time: BigInt(time) };
+    const terms = { owner: who.address, agent: new Program(this.flyby, this.app, key).address, per_minute: perMinute, time: BigInt(time), from: this.address };
     await this.flyby.hasRoom();
     const tx = await home.open(terms);
     this.#key = fresh();
@@ -104,6 +104,19 @@ export class Owner extends Account {
     const { id, owner } = this.place!;
     const from = owner ? await who.signer() : this.stellar;
     (await sendAs(await this.#home(from).end({ id }), from)).unwrap();
+  }
+
+  /** What went into the last one, seen while it ran: the session forgets that once it is over. */
+  get put() {
+    return BigInt(localStorage.getItem(this.#putAt) ?? 0);
+  }
+  set put(amount: bigint) {
+    localStorage.setItem(this.#putAt, String(amount));
+  }
+
+  /** Another session, or the same after its contracts were replaced, uses the same numbers for its own. */
+  get #putAt() {
+    return `budget-put-${this.#contract}-${this.flyby.status.operator}-${this.place?.session}`;
   }
 
   get #saved() {

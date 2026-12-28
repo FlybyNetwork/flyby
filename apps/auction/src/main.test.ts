@@ -98,7 +98,6 @@ mock.module("./bidder.ts", { namedExports: {
     has = () => true;
     hasSeen = (id: bigint) => seen.has(id);
     see = (id: bigint) => void seen.add(id);
-    start = async () => { await arrival(); funded = true; };
     tend = async (auction: bigint) => {
       tended.push(auction);
       return dueAt;
@@ -110,7 +109,14 @@ mock.module("./bidder.ts", { namedExports: {
     };
   },
 } });
-const signIn = { who: {} as object | undefined, wanted: () => undefined, onChange() {} };
+/** How the money was asked for, and by what. */
+const asked: string[] = [];
+let bringing: Promise<void> | undefined;
+const bring = (how: string) => async () => {
+  asked.push(how);
+  await (bringing ??= arrival().then(() => { funded = true; }).finally(() => { bringing = undefined; }));
+};
+const signIn = { who: {} as object | undefined, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn: class extends Error {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app },
@@ -137,6 +143,22 @@ Object.assign(sales, { 11: { ...open(true), ends: at(-3_600_000), best }, 12: op
 others["11"] = [{ name: "You", isMine: true, amount: 36n * TOKEN }];
 await import("./main.ts");
 await settled();
+
+test("the page brings the first money by itself, and only a press asks for more", async () => {
+  assert.deepEqual(asked, ["by itself"]);
+  arrive();
+  await settled();
+  funded = false;
+  await again();
+  assert.deepEqual(asked.splice(0), ["by itself"]);
+  const pressed = press(part("#start"));
+  await settled();
+  assert.deepEqual(asked.splice(0), ["pressed"]);
+  arrive();
+  await pressed;
+  funded = false;
+  await again();
+});
 
 test("whoever left before the end comes back to what they won, what it costs and what comes back", async () => {
   assert.deepEqual([part("#title").textContent, part("#clock").textContent], ["Lot 1", "You won"]);

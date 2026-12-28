@@ -80,11 +80,11 @@ const signIn = startSignIn({
     const given = trader!.arrival($("have"));
     return {
       ...given,
-      bring: async (at) => {
+      bring: async (...how) => {
         arriving = true;
         const settle = putIn.begin(all(), 0);
         try {
-          await given.bring(at);
+          await given.bring(...how);
         } finally {
           arriving = false;
         }
@@ -423,16 +423,16 @@ async function press(order: NewOrder, cost?: number) {
     if (!(e instanceof NotSignedIn)) say("No answer", "The exchange isn't answering, so nothing was sent. Try again in a moment.");
     return;
   }
-  await supply(order);
+  await supply(order, signIn.moneyAgain);
 }
 
 /** Has them get test money if they have none to trade with, and goes on with the last order that they pressed meanwhile. */
-async function supply(order: NewOrder) {
+async function supply(order: NewOrder, money: typeof signIn.money) {
   wanted = order;
   if (!ready) {
     say("One moment", "Your test XLM is on its way.");
     try {
-      await signIn.money((text) => say("One moment", `${text}.`));
+      await money((text) => say("One moment", `${text}.`));
       await look();
     } catch (e) {
       console.warn(e);
@@ -454,7 +454,7 @@ async function pressedBefore() {
     if (Date.now() > end) return void (wanted = undefined);
     await new Promise((done) => setTimeout(done, 100));
   }
-  if (wanted === order && !settingUp) await supply(order);
+  if (wanted === order && !settingUp) await supply(order, signIn.money);
 }
 
 /** Goes on with what was pressed before the player could trade. */

@@ -18,6 +18,7 @@ export interface Client {
         to: string | Address;
         per_second: bigint;
         time: bigint;
+        from: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     stream(args: {
         id: bigint;

@@ -34,7 +34,8 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   const [{ source, args }] = asked as [(typeof asked)[0]];
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
-  assert.deepEqual(args.slice(2), [5n, 40n]);
+  assert.deepEqual(args.slice(2, 4), [5n, 40n]);
+  assert.deepEqual(Uint8Array.from(args[4] as Uint8Array), Uint8Array.from(me.address), "only this player's money starts it");
   // Stellar was not asked to open that one, so the program that is ready stays.
   await assert.rejects(me.open(who, 5n, 40), /far enough/);
   assert.deepEqual(asked[1]!.args[1], args[1]);
@@ -67,4 +68,17 @@ test("of a budget kept here and one that an old tab still kept as before, the la
   localStorage.setItem(place, JSON.stringify({ id: "2", session: "1", key: [7] }));
   assert.equal(me.place!.id, 10n);
   assert.equal(localStorage.getItem(place), null);
+});
+
+test("what went into the last one is kept apart for each session, which all count from one", () => {
+  const { flyby } = session();
+  const next = { ...flyby, status: { ...flyby.status, operator: 2 } } as typeof flyby;
+  const contracts = { home, app: toBase58(address(1)) };
+  const saved = JSON.stringify({ id: "11", session: "6", key: [7] });
+  localStorage.setItem(`${place}-${toBase58(address(2))}`, saved);
+  localStorage.setItem(`budget-open-${home}-2-${toBase58(address(2))}`, saved);
+  const [me, there] = [new Owner(flyby, contracts), new Owner(next, contracts)];
+  assert.equal(me.place!.session, there.place!.session);
+  me.put = 5n;
+  assert.deepEqual([me.put, there.put], [5n, 0n]);
 });

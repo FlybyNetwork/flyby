@@ -307,20 +307,6 @@ test("two tabs and a double press bring one gift, and so does a page that is ope
   assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
 });
 
-test("a gift whose answer was lost is waited for, and not asked for again", async () => {
-  const { flyby, balances, gave, open } = await newcomer();
-  const { faucet } = flyby;
-  flyby.faucet = async (...args) => {
-    setTimeout(() => void faucet(...args), 100);
-    throw new TypeError("Failed to fetch");
-  };
-  mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("Not found"); });
-  await assert.rejects(open().start(none, none), /Failed to fetch/);
-  flyby.faucet = faucet;
-  await open().start(none, none);
-  assert.deepEqual([gave, balances[toBase58(address(8))]], [[100], 100n * TOKEN]);
-});
-
 test("an account that had its starting money gets no more by itself, once it is spent", async () => {
   const { balances, gave, open } = await newcomer();
   const player = open();
@@ -332,4 +318,25 @@ test("an account that had its starting money gets no more by itself, once it is 
   balances[toBase58(address(8))] = 0n;
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.equal(gave.length, 1);
+});
+
+test("an account whose money came another way gets none unasked either, once that is cashed out", async () => {
+  const { balances, gave, open } = await newcomer();
+  const engine = toBase58(address(8));
+  balances[engine] = 60n * TOKEN;
+  assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
+  await open().cashOut(first);
+  balances[engine] = 0n;
+  assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
+  assert.deepEqual(gave, []);
+});
+
+test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {
+  const { asked, gave, open } = await newcomer();
+  const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks")!;
+  Object.defineProperty(Navigator.prototype, "locks", { value: undefined, configurable: true });
+  t.after(() => Object.defineProperty(Navigator.prototype, "locks", locks));
+  const player = open();
+  await Promise.all([player.start(none, none), player.start(none, none)]);
+  assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
 });

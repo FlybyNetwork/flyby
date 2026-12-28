@@ -4,7 +4,7 @@ import type { Flyby } from "@flyby/sdk";
 import { $ } from "../../buttons.ts";
 import { brief } from "../../who.ts";
 import { type Kept, readKept } from "./kept.ts";
-import { isKept, openProofs, type Proven } from "./proof.ts";
+import { besideKept, openProofs, type Proven } from "./proof.ts";
 import { called, closes, toneOf } from "./table.ts";
 
 export interface Latest {
@@ -72,14 +72,17 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
 
   /** Says whether Stellar holds the hash that this browser makes of a round's request and proof. */
   function compare(proven: Proven, kept: Kept) {
-    const isSame = isKept(proven, kept);
-    if (isSame === false) {
+    const is = besideKept(proven, kept);
+    if (is === "other" || is === "unproven") {
       verdict.className = "wrong";
-      verdict.textContent = `Stellar and the session do not agree on round ${count(proven.round)}: its request and proof do not give the hash that Stellar holds.`;
+      verdict.textContent = is === "other"
+        ? `Stellar and the session do not agree on round ${count(proven.round)}: its request and proof do not give the hash that Stellar holds.`
+        : `The proof of round ${count(proven.round)} does not hold: it does not show that the ball had to land on ${proven.number}.`;
       limits.textContent = "";
     }
-    return isSame ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest)]
-      : isSame === false ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
+    return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest)]
+      : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof does not hold: ", code(proven.digest)]
+      : is === "other" ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
       : ["It holds the hash of the newest round only, and that is another one by now."];
   }
 
@@ -134,7 +137,8 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
       copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser did not allow it"));
       fact("Proof", copy);
-      if (proven.round === latest.round) await onStellar(proven, isOurs);
+      // The newest one that is out. Stellar holds it until the ball that runs now gets there.
+      if (i === (isOut(latest.round) ? 0 : 1)) await onStellar(proven, isOurs);
     } catch (e) {
       console.warn("Could not read the round:", e);
       if (isOurs()) verdict.textContent = "The session did not answer. Open it again in a moment.";

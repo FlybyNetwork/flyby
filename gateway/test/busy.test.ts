@@ -49,5 +49,5 @@ test("a friendbot that says nothing is not waited for without end", { timeout: 1
   mock.method(AbortSignal, "timeout", () => real.call(AbortSignal, 50));
   t.after(() => mock.restoreAll());
   const net = { ...NETWORKS.local, friendbot: `http://127.0.0.1:${(http.address() as AddressInfo).port}` };
-  await assert.rejects(friendbot(net, Keypair.random().publicKey()), { name: "TimeoutError" });
+  await assert.rejects(friendbot(net, Keypair.random().publicKey()), /did not answer/);
 });

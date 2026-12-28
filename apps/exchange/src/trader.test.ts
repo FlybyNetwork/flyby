@@ -94,19 +94,24 @@ test("the first test money comes once, and not to one who has dollars or offers,
     return !!amount;
   };
   const isHere = () => new Trader(flyby, address(1)).arrival({} as HTMLElement).isHere();
+  /** Whether it is, and still is once that is gone. The next looks as if nothing ever was. */
+  const andStays = async (gone: () => void) => {
+    const was = await isHere();
+    gone();
+    const still = await isHere();
+    for (const key of Object.keys(localStorage)) if (key.includes("-given-")) localStorage.removeItem(key);
+    assert.equal(await isHere(), false);
+    return [was, still];
+  };
   assert.equal(await isHere(), false);
   balances[DOLLAR] = TOKEN;
-  assert.equal(await isHere(), true);
-  balances[DOLLAR] = 0n;
+  assert.deepEqual(await andStays(() => { balances[DOLLAR] = 0n; }), [true, true]);
   offers([{}]);
-  assert.equal(await isHere(), true);
-  offers([]);
+  assert.deepEqual(await andStays(() => offers([])), [true, true]);
   const open = closing(flyby);
   await assert.rejects(trader.bring(who, none, none), /gone/);
-  assert.equal(await isHere(), true);
   open();
-  trader["kept"](first).set();
-  assert.equal(await isHere(), false);
+  assert.deepEqual(await andStays(() => trader["kept"](first).set()), [true, true]);
   await trader.arrival({} as HTMLElement).bring(none);
   assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
   balances[XLM] = 0n;

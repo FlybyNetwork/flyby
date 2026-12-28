@@ -3,7 +3,7 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { blocksIn, type Client, connect, gas, isCrowded, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
+import { blocksIn, type Client, connect, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
@@ -235,7 +235,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
      * funded test account on Stellar. Asking for fewer `tokens` than the usual 20 counts
      * for less of what a network address may ask for in an hour. `xlm` asks for that much test XLM on the session at
      * once, 1 to 1000. Returns whether it came: the faucet can be out of it, or your address may have had its share for
-     * the hour, and a deposit from Stellar always works. */
+     * the hour, and a deposit from Stellar always works. Throws
+     * `NoAnswer` if nobody knows what came: look at the balance before you ask again. */
     async faucet(engine: ContractAddress, stellar?: string, tokens?: number, xlm?: number) {
       const answer = await fetch(`${url}/faucet`, {
         method: "POST",
@@ -243,6 +244,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         signal: AbortSignal.timeout(60_000),
       });
       if (answer.status === 507 || answer.status === 429) throw new NotTaken(await answer.text());
+      if (answer.status === 502) throw new NoAnswer(`No answer from the faucet: ${await answer.text()}`);
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
       return ((await answer.json()) as { xlm?: boolean }).xlm === true;
     },

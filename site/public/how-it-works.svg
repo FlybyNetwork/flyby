@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 676" width="1000" height="676" role="img" aria-labelledby="name">
+  <title id="name">How Flyby works</title>
+  <style>
+    text { font-family: "Geist Variable", Geist, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 17px; fill: #b4b8c0; }
+    .name { font-size: 21px; font-weight: 600; fill: #f7f8f8; }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .layer { fill: #0f1011; stroke: #212327; }
+    .box { fill: #08090a; stroke: #4a4d55; stroke-width: 1.25; }
+    .maybe { stroke-dasharray: 5 5; }
+    .way { fill: none; stroke: #8a8f98; stroke-width: 1.5; marker-end: url(#tip); }
+    .back { stroke: #fdda24; marker-end: url(#hot); }
+    marker path { fill: none; stroke: #8a8f98; stroke-width: 1.5; }
+    #hot path { stroke: #fdda24; }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2 1l6.5 4L2 9" /></marker>
+    <marker id="hot" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M2 1l6.5 4L2 9" /></marker>
+  </defs>
+  <rect x=".5" y=".5" width="999" height="675" rx="14" fill="#08090a" stroke="#212327" />
+
+  <rect class="layer" x="32" y="180" width="244" height="320" rx="10" />
+  <text class="name" x="48" y="212">Stellar</text>
+  <text x="48" y="237">a ledger about every 5 s</text>
+  <rect class="box" x="48" y="262" width="212" height="76" rx="6" />
+  <text class="name mid" x="154" y="295">Your contract</text>
+  <text class="mid" x="154" y="320">owns the record</text>
+  <rect class="box" x="48" y="403" width="212" height="76" rx="6" />
+  <text class="name mid" x="154" y="436">Hub</text>
+  <text class="mid" x="154" y="461">holds records, tokens</text>
+
+  <rect class="layer" x="724" y="32" width="244" height="468" rx="10" />
+  <text class="name" x="740" y="64">Session</text>
+  <text x="740" y="89">aims for 10 ms blocks</text>
+  <rect class="box" x="740" y="110" width="212" height="98" rx="6" />
+  <text class="name mid" x="846" y="142">Services</text>
+  <text class="mid" x="846" y="167">prices, timers,</text>
+  <text class="mid" x="846" y="189">random numbers</text>
+  <rect class="box" x="740" y="262" width="212" height="76" rx="6" />
+  <text class="name mid" x="846" y="295">Session contract</text>
+  <text class="mid" x="846" y="320">changes the record</text>
+  <rect class="box" x="740" y="403" width="212" height="76" rx="6" />
+  <text class="name mid" x="846" y="436">Port</text>
+  <text class="mid" x="846" y="461">the hub’s other half</text>
+
+  <rect class="box maybe" x="420" y="262" width="160" height="76" rx="6" />
+  <text class="name mid" x="500" y="295">Council</text>
+  <text class="mid" x="500" y="320">optional</text>
+  <rect class="box" x="420" y="392" width="160" height="98" rx="6" />
+  <text class="name mid" x="500" y="424">Gateway</text>
+  <text class="mid" x="500" y="449">the operator</text>
+  <text class="mid" x="500" y="471">runs it and signs</text>
+  <rect class="box" x="420" y="568" width="160" height="76" rx="6" />
+  <text class="name mid" x="500" y="601">App’s page</text>
+  <text class="mid" x="500" y="626">the player signs</text>
+
+  <path class="way" d="M130 338V402" />
+  <text class="end" x="118" y="376">lock</text>
+  <path class="way" d="M178 403V339" />
+  <text x="190" y="376">release</text>
+
+  <path class="way" d="M260 428H419" />
+  <text class="mid" x="348" y="417">records, deposits</text>
+  <path class="way back" d="M420 454H261" />
+  <text class="mid" x="348" y="477">signed commits</text>
+
+  <path class="way" d="M580 428H739" />
+  <text class="mid" x="652" y="417">records</text>
+  <path class="way back" d="M740 454H581" />
+  <text class="mid" x="652" y="477">commits</text>
+
+  <path class="way" d="M822 403V339" />
+  <text class="end" x="810" y="376">records</text>
+  <path class="way back" d="M870 338V402" />
+  <text x="882" y="376">commits</text>
+
+  <path class="way" d="M822 262V209" />
+  <text class="end" x="810" y="241">asks</text>
+  <path class="way" d="M870 208V261" />
+  <text x="882" y="241">answers</text>
+
+  <path class="way" d="M500 338V391" />
+  <text x="512" y="370">signs too</text>
+
+  <path class="way" d="M480 568V491" />
+  <text class="end" x="468" y="534">calls</text>
+  <path class="way" d="M520 490V567" />
+  <text x="532" y="534">state</text>
+
+  <path class="way" d="M178 479V588a6 6 0 0 0 6 6H419" />
+  <text class="mid" x="330" y="583">cash-outs</text>
+  <path class="way" d="M420 620H136a6 6 0 0 1-6-6V480" />
+  <text class="mid" x="330" y="643">deposits</text>
+</svg>

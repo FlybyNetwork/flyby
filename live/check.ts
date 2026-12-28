@@ -101,4 +101,6 @@ await moves("Tapline's keeper", VITE_TAPLINE!);
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
 else await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
 await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);
-await moves("Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");
+// Those of this code may not play at a table that was kept from before it.
+if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");
+else await moves("Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");
