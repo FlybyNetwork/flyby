@@ -1,6 +1,8 @@
 // The header and footer every page shares. Plain strings, so the build can
 // write them into the pages and the browser can add them in development.
 
+import { CELL } from "../../apps/cell.ts";
+
 const MARK = `<svg width="19" height="22" viewBox="9 5 48 56" aria-hidden="true"><circle cx="33" cy="29" r="6.8" /><path pathLength="1" d="M13 57V29a20 20 0 0 1 20-20h20" /></svg>`;
 
 export const HEADER = `<header class="top">
@@ -46,7 +48,7 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Apps">
       <h2><a href="/apps/">Apps</a></h2>
       <a data-app="tapline">Tapline</a>
-      <a data-app="engulf">Engulf</a>
+      <a data-app="engulf">${CELL}</a>
       <a data-app="exchange">Exchange</a>
       <a data-app="holdfast">Holdfast</a>
       <a data-app="roulette">Roulette</a>

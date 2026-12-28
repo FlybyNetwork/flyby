@@ -122,10 +122,12 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 Our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](evidence/pace.txt)).
 With 200 players at once a fresh session made 73 to 81, and with nobody there it makes one or two.
 
-With our engine, beside the nine apps we had on 26 and 27 December:
+With our engine, on the server that runs our apps:
 
-- A call from the same server was signed, run and confirmed in 15 ms at the median.
-- A tap on Tapline from a home took 67 ms at the median and 124 ms at worst. Of 40 clicks 38 were confirmed; the page said why of the other two.
+- A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)). Of 40 clicks 38 were
+  confirmed, and the page said why of the other two.
+- A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
+  ([27 December](evidence/one-player.txt)).
 
 On a fresh session, for players on the same server (medians, with the 95th percentile in brackets):
 
@@ -147,6 +149,7 @@ The timings with our engine are from before its patch 21 in `fast-engine/hogd`. 
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
+- **The session** runs Thruput's open-source engine on one node. The hub, the port, the gateway and the SDKs are Flyby's own.
 - **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the record's operator,
   in order, once each.
 - **The port** is the hub's other half, on the session. Your contract there gets records and commits them through it.
@@ -172,7 +175,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
 
 ## Trust
 
-The main limits are here, and all that we know of on the [security page](https://flyby.network/security/).
+The main limits are here, and more are on the [security page](https://flyby.network/security/). Each app's own are on its pages.
 
 - **The operator** orders the calls, signs the commits, sets the clock and posts [the prices](https://flyby.network/docs/prices/).
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
@@ -200,8 +203,6 @@ The main limits are here, and all that we know of on the [security page](https:/
 - History is never trimmed: about 2 GB a day idle ([measured](evidence/at-rest.txt)), 4 GB an hour in use, more with
   many calls. At full speed, [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
-- Each new session starts a new record of Exchange's market at a new address on Stellar, and the old one goes on answering. Readers
-  have to check its `at`, and look the address up again.
 - Tapline and Exchange are for test money. Single bets and offers stay on the session. Totals reach Stellar,
   Tapline's with a hash of the prices that decided its bets, Exchange's with the last price and the best offers. Tapline's odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
