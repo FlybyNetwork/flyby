@@ -261,7 +261,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
   }, ROUND_MS);
   const saver = setInterval(store, 5000);
-  let kept = false;
+  /** The number that its record goes by on the session, once that has it. */
+  let kept: bigint | undefined;
   let telling = false;
   let refused = 0;
   let rest = 0;
@@ -275,10 +276,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (telling || rest-- > 0) return;
     telling = true;
     try {
-      if (!kept) {
-        const home = await keepOnStellar(flyby, wallet, app, saved, store);
-        kept = true;
-        report({ kind: "kept", home });
+      // Its owner can call it home while nobody plays. Lent again only after the next bet, that one's prices may be too old to hash.
+      if (kept !== undefined && !(await flyby.arrived(kept, async () => true))) kept = undefined;
+      if (kept === undefined) {
+        kept = await keepOnStellar(flyby, wallet, app, saved, store);
+        report({ kind: "kept", home: saved.home });
       }
       const isEmpty = !!options.ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
       if ((await Tapline.v0_1.isTold.view({ ...view, args: undefined })).value) isOver = isEmpty;
@@ -292,10 +294,10 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // The record went home, so it has to be handed over again.
-      if (why.includes("WrongRecord")) kept = false;
+      if (why.includes("WrongRecord")) kept = undefined;
       // Each time later, up to an hour: a hand-over costs a transaction on Stellar.
       clearInterval(retrying);
-      if (!kept) rest = Math.min(2 ** refused++, 60) - 1;
+      if (kept === undefined) rest = Math.min(2 ** refused++, 60) - 1;
       else if (!isClosed) retrying = setInterval(() => void tell(), RETRY_MS);
       report({ kind: "retrying", job: "tell Stellar", why });
     } finally {
@@ -337,7 +339,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       };
       // A contract that is being made on Stellar would not be written down otherwise.
       await told();
-      if (kept) void tell();
+      if (kept !== undefined) void tell();
       await told();
       store();
       isClosed = true;
@@ -428,7 +430,7 @@ async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, 
   const left = async () => (await flyby.record(home, RECORD))?.delegation !== delegation;
   // A server of Stellar's that is behind does not know a new one yet, and would say that it left.
   if (!(await flyby.arrived(delegation, isNew ? undefined : left))) throw new Error("The session sent the record home");
-  return home;
+  return delegation;
 }
 
 const ownerOf = (saved: Saved) => Keypair.fromRawEd25519Seed(Buffer.from(saved.owner!, "hex"));

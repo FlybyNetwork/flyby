@@ -21,12 +21,14 @@ async function totals() {
   const rows = [...document.querySelectorAll("#totals tbody tr")];
   await Promise.all((await MARKETS).map(async (market, i) => {
     // One board that can't be read says nothing about the other.
-    const { home, totals, note } = await (async () => look(flyby, market && engineAddress(market.app)))().catch((e) => {
+    const { home, shown, note } = await (async () => {
+      const { totals, ...rest } = await look(flyby, market && engineAddress(market.app));
+      return { ...rest, shown: totals ? rowsOf(totals) : [] };
+    })().catch((e) => {
       console.warn(e);
-      return { home: undefined, totals: undefined, note: "the totals couldn't be read. Load the page again to retry." };
+      return { home: undefined, shown: [], note: "the totals couldn't be read. Load the page again to retry." };
     });
     const cells = rows.map((row) => row.querySelectorAll("td")[i]!);
-    const shown = totals ? rowsOf(totals) : [];
     cells.forEach((cell, n) => (cell.textContent = shown[n] ?? "–"));
     if (home) cells.at(-1)!.replaceChildren(stellarLink((await flyby).status, home));
     const said = $(i ? "t-xlm" : "t-btc");
@@ -56,7 +58,7 @@ async function bet() {
   try {
     const isXlm = new URLSearchParams(location.search).get("board") === "xlm";
     const pair = isXlm ? PAIRS.xlm : PAIRS.btc;
-    const [{ engineAddress, openFlyby }, { homeOf }, { check }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
+    const [{ engineAddress, openFlyby }, { homeOf }, { check, saysOf }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
     const flyby = await openFlyby(GATEWAY, { background: true });
     const market = (await MARKETS)[isXlm ? 1 : 0];
     if (!market) return none("This page doesn't know where that board is.");
@@ -64,7 +66,8 @@ async function bet() {
     const app = engineAddress(market.app);
     const [home, { value: { row: height, feed } }] = await Promise.all([homeOf(flyby, app), Tapline.v0_1.config.view({ client: flyby.client, address: app, args: undefined })]);
     if (!home) return none("That market has no contract on Stellar, so there is nothing to compare with.");
-    const { bars, end, commits, isWhole, isSoon } = await check(flyby, { feed, home, height }, { column, row });
+    const checked = await check(flyby, { feed, home, height }, { column, row });
+    const { bars, end, commits } = checked;
     const price = (units: bigint) => `$${(Number(units) / 1e8).toLocaleString("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits })}`;
     $("c-bars").replaceChildren(...bars.map(({ second, low, high }) => {
       const line = document.createElement("tr");
@@ -72,16 +75,11 @@ async function bet() {
       line.append(...[new Date(second * 1000).toLocaleTimeString("en-GB"), ...cells].map((textContent) => Object.assign(document.createElement("td"), { className: "n", textContent })));
       return line;
     }));
-    if (!end) return none("The session doesn't have the prices of all five seconds, so there is nothing to compare. It keeps them for a week, and a new session starts without them.");
     const square = `${price(BigInt(row) * height)} to ${price(BigInt(row + 1) * height)}`;
     const result = { won: "touched", lost: "missed", back: "returned" };
     const isAgreed = told === end;
-    const facts = [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`];
-    if (commits.some(({ isSame, isOld }) => !isSame && !isOld)) facts.push("They are not the prices that went to Stellar: the hashes differ.");
-    else if (commits.some(({ isOld }) => isOld)) facts.push("They are too old to check: their hash on Stellar covers seconds from before them too, and the session keeps prices for a week.");
-    else if (isWhole) facts.push("Their hash is on Stellar, and it is the same.");
-    else facts.push(isSoon ? "Not all of them are on Stellar yet. Load the page again in a minute or two." : "Stellar has no hash of all five seconds that this page could find.");
-    says.textContent = facts.join(" ");
+    const facts = end ? [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`] : [];
+    says.textContent = [...facts, saysOf(checked)].join(" ");
     const isTest = flyby.status.network.passphrase.startsWith("Test");
     $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame, isOld }) => {
       const item = document.createElement("li");

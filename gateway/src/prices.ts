@@ -8,8 +8,8 @@ import type { Pace } from "./pace.ts";
 export const PRICE = 100_000_000;
 /** An unchanged price is posted again this often, so readers can tell it is live. */
 const REPEAT_MS = 100;
-/** For a slower feed. Under half a second, as a post can be late by a whole block. */
-export const EACH_SECOND_MS = 400;
+/** For a slower feed. Its price is looked at each 100 ms or a little later, and has to be posted within half a second. */
+export const EACH_SECOND_MS = 350;
 /** After this long without a word the last price is not posted again. A contract sees only when
  * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in the second before a column that it sells nothing in. */
 export const SILENT_MS = 500;

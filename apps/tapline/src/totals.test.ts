@@ -83,6 +83,8 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
     ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false, now: NOW }))],
     ["not lent", /doesn't have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false, now: NOW }))],
     ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isLent: true, now: NOW }))],
+    // The five fields of before, as today's client reads them: by their place.
+    ["an older contract", /older one, which this page can't read/, await look(session, app, async () => ({ totals: { from: 5n, held: 4n, owed: 3n, paid: 2n, prices: 1n } as never, isLent: true, now: NOW }))],
     ["Stellar is down", /Stellar didn't answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
     ["no session", /session didn't answer/, await look(Promise.reject(new Error("offline")), app)],
     ["no such board", /doesn't know where that board is/, await look(session, undefined)],

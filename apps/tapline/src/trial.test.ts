@@ -70,6 +70,16 @@ test("a square goes by the prices that a broken stream missed", () => {
   assert.equal(trial.bets.running.length, 1);
 });
 
+test("a touch in the second that the page's clock hasn't come to is asked for", () => {
+  const { trial, hold } = round();
+  trial.tap(C, SQUARE, 340);
+  hold(-1, 1);
+  // The session is at 2.05 seconds already.
+  const seconds = trial.missed(into(1.95));
+  assert.deepEqual(seconds, [0, 1, 2].map((second) => C * COLUMN + second));
+  assert.deepEqual(trial.caughtUp(seconds, [{ second: C * COLUMN + 2, low: FAR, high: INSIDE }]).map(({ paid }) => paid), [17]);
+});
+
 test("of two broken streams the first one's prices don't end a square before the second one's are here", () => {
   const { trial, hold } = round();
   trial.tap(C, SQUARE, 340);

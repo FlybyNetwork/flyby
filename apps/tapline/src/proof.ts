@@ -37,6 +37,8 @@ export interface Checked {
   isWhole: boolean;
   /** Not all are there, but may still come. */
   isSoon: boolean;
+  /** The bet is older than the prices that the feed keeps. */
+  isPast: boolean;
 }
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -144,5 +146,16 @@ export async function check(
     commits: compared,
     isWhole,
     isSoon: !isWhole && now < until + SOON_SECONDS,
+    isPast: from < now - KEPT,
   };
+}
+
+/** What a check shows of the session's prices, in words. */
+export function saysOf({ end, commits, isWhole, isSoon, isPast }: Pick<Checked, "end" | "commits" | "isWhole" | "isSoon" | "isPast">) {
+  if (commits.some(({ isSame, isOld }) => !isSame && !isOld)) return "The session's prices are not the ones that went to Stellar: the hashes differ.";
+  if (!end && isPast) return "The session keeps prices for a week, and these five seconds are older, so there is nothing to compare.";
+  if (commits.some(({ isOld }) => isOld)) return "They are too old to check: their hash on Stellar covers seconds from before them too, and the session keeps prices for a week.";
+  if (isWhole) return "Their hash is on Stellar, and it is the same.";
+  if (isSoon) return `${end ? "Not all of them are" : "The session has no prices of these five seconds, and their hash isn't"} on Stellar yet. Look again in a minute or two.`;
+  return `${end ? "" : "The session has no prices of these five seconds. "}Stellar has no hash of all five seconds that could be found.`;
 }

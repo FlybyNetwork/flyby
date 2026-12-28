@@ -326,6 +326,8 @@ async function keeping(t: TestContext, saved: object) {
     free: 5n, told: false,
     /** Stellar's server does not know of a new record yet. */
     isBehind: false, slow: 0,
+    /** The record goes home as the next report is on its way. */
+    leaves: false,
   };
   const did = (call: string) => calls.filter((name) => name === call).length;
   t.mock.method(onStellar, "make", async () => {
@@ -359,6 +361,8 @@ async function keeping(t: TestContext, saved: object) {
         if (world.fails) throw new Error("not now");
         if (name === "report") {
           await new Promise((done) => setTimeout(done, world.slow));
+          if (world.leaves) world.lent = world.here = undefined;
+          world.leaves = false;
           if (world.here === undefined) throw new Error("WrongRecord");
           world.told = true;
         }
@@ -367,6 +371,7 @@ async function keeping(t: TestContext, saved: object) {
     }),
     record: async (home: string) => (assert.equal(home, HOME), world.lent === undefined || world.isBehind ? undefined : { delegation: world.lent }),
     arrived: async (delegation: bigint, left?: () => Promise<boolean>) => {
+      if (world.here === delegation) return true;
       if (world.refuses) world.lent = undefined;
       if (await left?.()) return false;
       if (world.refuses) throw new Error("This is taking longer than it should");
@@ -468,12 +473,22 @@ test("a record that goes home while the keeper runs is lent again", async (t) =>
   const { did, kept, world, begin, settled, minutes } = await keeping(t, { ...OWNER, home: HOME });
   await begin();
   assert.deepEqual([did("lend"), did("report")], [1, 1]);
-  world.lent = world.here = undefined;
+  world.leaves = true;
   settled();
   await minutes(2);
   assert.deepEqual([did("lend"), did("report"), kept()], [2, 3, 2]);
   await minutes();
   assert.equal(did("report"), 3);
+});
+
+test("a record that goes home while nobody plays is lent again within a minute", async (t) => {
+  const { did, kept, world, begin, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  await begin();
+  await minutes(2);
+  assert.deepEqual([did("lend"), kept()], [1, 1]);
+  world.lent = world.here = undefined;
+  await minutes();
+  assert.deepEqual([did("lend"), did("report"), kept()], [2, 1, 2]);
 });
 
 test("a new record counts as lent while Stellar's server is behind", async (t) => {

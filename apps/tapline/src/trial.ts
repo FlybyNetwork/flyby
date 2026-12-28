@@ -42,10 +42,11 @@ export class Trial {
     return this.ended();
   }
 
-  /** The stream broke. Returns the seconds so far of columns with open squares, for `caughtUp`. */
+  /** The stream broke. Returns the seconds so far of columns with open squares, for `caughtUp`, and the next one: the
+   * page's clock is a little behind the session's. */
   missed(now: number) {
     const columns = [...new Set(this.bets.running.map(({ column }) => column))];
-    return (this.behind = columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => second * 1000 <= now));
+    return (this.behind = columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => (second - 1) * 1000 <= now));
   }
 
   /** What the feed has of the seconds from `missed`. Returns the squares that ended, once the latest break is made up for. */

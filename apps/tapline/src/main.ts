@@ -172,7 +172,7 @@ const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   chip.setAttribute("title", `Key ${i + 1}`);
 });
 addEventListener("keydown", (e) => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || (e.target as Element).closest("input, dialog")) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || (e.target as Element).closest("input, dialog") || $("stake").hidden) return;
   $("stakes").children[["1", "2", "3"].indexOf(e.key)]?.dispatchEvent(new MouseEvent("click"));
 });
 // Another tab, or the page they come back from, may have changed it.
@@ -625,11 +625,11 @@ async function open() {
     const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(second), seconds: 1n } });
     return value ? [{ second, low: Number(value.low), high: Number(value.high) }] : [];
   }))).flat();
-  /** The seconds of the running column, of which this page may have missed some. */
+  /** The seconds of the running column, of which this page may have missed some, and one more as its clock is a little behind. */
   const recall = async () => {
     const now = Math.floor(engineNow() / 1000);
     const from = columnAt(now * 1000) * COLUMN;
-    for (const { second, low, high } of await barsOf(Array.from({ length: now - from + 1 }, (_, i) => from + i))) if (bets.recall(second, low, high).length) showMoney();
+    for (const { second, low, high } of await barsOf(Array.from({ length: now - from + 2 }, (_, i) => from + i))) if (bets.recall(second, low, high).length) showMoney();
   };
   /** The same for the practice squares, which no contract settles meanwhile. */
   const catchUp = async () => {
