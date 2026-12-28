@@ -150,17 +150,33 @@ export class Path {
     if (this.#stood && !stands) this.#corners.push(this.#last);
     const landed = stands && !this.#stood;
     this.#stood = stands;
-    if (!this.#dock.passes(this.#corners.at(-1) ?? this.sent, now)) {
-      // Rounding can put a place just inside a wall, where the next tick is not.
-      if (!this.#dock.passes(this.#last, now)) {
-        this.lost++;
-        return;
-      }
-      this.#corners.push(this.#last);
+    const way = this.#way(now);
+    // Rounding can put a place just inside a wall, where the next tick is not.
+    if (!way.length) {
+      this.lost++;
+      return;
+    }
+    for (const to of way) {
+      if (!this.#dock.passes(this.#corners.at(-1) ?? this.sent, to)) this.#corners.push(this.#last);
+      this.#last = to;
     }
     this.lost = 0;
-    this.#last = now;
-    if (landed) this.#corners.push(now);
+    if (landed) this.#corners.push(this.#last);
+  }
+
+  /** As the player's page has it (link.ts `Path`): a climb leans into the wall before the feet are over it, and to the
+   *  contract it goes straight up, and then across. */
+  #way(at: Point): Point[] {
+    const last = this.#last,
+      ok = (a: Point, b: Point) => this.#dock.passes(a, b),
+      up = { ...last, z: at.z },
+      over = { ...at, z: last.z };
+    if (ok(this.#corners.at(-1) ?? this.sent, at) || ok(last, at)) return [at];
+    if (ok(last, up)) {
+      if (ok(up, at)) return [up, at];
+      if (at.z > last.z) return [up];
+    }
+    return ok(last, over) && ok(over, at) ? [over, at] : [];
   }
 
   /** The places to send now, in order. */
