@@ -479,6 +479,26 @@ test("a full lot takes no press, and another one is offered at once", async () =
   others["11"] = [];
 });
 
+test("whoever signs in for a bid while the lot fills up hears that it is full, and one that ended closed", async (t) => {
+  for (const [ends, says] of [[60_000, "Lot 1 has as many bids as it can take."], [-1000, "Bidding on Lot 1 closed before your bid was in."]] as const) {
+    [sales["11"], others["11"], signIn.who] = [open(), [], undefined];
+    await choose("Lot 1");
+    part("#amount").value = "10";
+    const button = Object.assign(part("#bid"), { id: "bid", ariaDisabled: "false" });
+    t.mock.method(signIn, "need", async () => {
+      [sales["11"], others["11"]] = [{ ...open(), ends: at(ends) }, Array.from({ length: 150 }, (_, i) => ({ name: `a${i}`, isMine: false }))];
+      await again();
+      [button.ariaDisabled, signIn.who] = ["true", {}];
+    }, { times: 1 } as never);
+    on.click!({ target: { closest: () => button }, stopPropagation() {}, preventDefault() {} });
+    await settled();
+    assert.equal(part("#notice").textContent, says);
+    button.ariaDisabled = "false";
+  }
+  others["11"] = [];
+  await again();
+});
+
 test("whoever sells is told that it was too late to call a lot off, also if nobody bought it", async (t) => {
   t.mock.method(signIn, "need", async () => ({ how: "wallet", signer: async () => ({}) }) as never);
   sells = true;

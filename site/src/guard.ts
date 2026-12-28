@@ -9,6 +9,12 @@ const UNIT = 1e14;
 
 export interface Row { name: string; address: string; price?: number; seconds?: number; note: string }
 
+/** With as many digits as a price of the size `like` has. */
+export const dollars = (price: number, like = price) => {
+  const digits = like < 10 ? 5 : 2;
+  return `$${price.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+};
+
 const clock = (ms: number) => {
   const at = new Date(ms);
   const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
