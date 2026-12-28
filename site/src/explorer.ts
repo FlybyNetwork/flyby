@@ -96,14 +96,14 @@ function facts(title: string, rows: [string, string][], note = "") {
 async function lookUp() {
   if (!contract || !hub || !status) return;
   const asked = contract;
-  const title = known.get(asked) ?? asked;
+  const title = () => known.get(asked) ?? asked;
   if (asked === status.hub) {
     return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. All its events are below.");
   }
   if (status.tokens.some((t) => t.stellar === asked)) {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
     if (asked !== contract) return;
-    return facts(`${title}, held by the hub for this operator`, [
+    return facts(`${title()}, held by the hub for this operator`, [
       ["Deposited", tokens(pool.deposited)],
       ["Paid out", tokens(pool.paid)],
       ["Most it may hold", tokens(pool.cap)],
@@ -119,7 +119,7 @@ async function lookUp() {
   if (asked !== contract) return;
   const away = records.filter((r) => r != null);
   facts(
-    title,
+    title(),
     away.map((r) => [
       `Record ${r.delegation}`,
       `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
@@ -128,6 +128,13 @@ async function lookUp() {
       ? "The hub has no events for this contract in the last hour."
       : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
   );
+}
+
+/** Shows a name that came after what it is the name of. */
+function named() {
+  draw();
+  const title = $("found").querySelector("h3");
+  if (title?.textContent === contract) title.textContent = known.get(contract) ?? contract;
 }
 
 function choose(address: string) {
@@ -217,6 +224,8 @@ onSession((s, crowded) => {
   status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
-  for (const learn of [learnNames, learnApps]) learn(status).then(draw, (e) => console.warn("Names are missing:", e));
+  const missing = (e: unknown) => console.warn("Names are missing:", e);
+  learnNames(status).then(named, missing);
+  learnApps(status, named).catch(missing);
   void readHub(status, take);
 });

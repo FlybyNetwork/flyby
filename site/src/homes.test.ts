@@ -13,11 +13,15 @@ test("a contract has the name of the app that says it's its own, whichever other
     "https://tapline/market-xlm.json": { hub: at("H"), home: at("X") },
   };
   t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.startsWith("https://budget")) return new Promise<Response>(() => {});
     if (url.startsWith("https://dice")) throw new TypeError("Failed to fetch");
     return says[url] ? Response.json(says[url]) : new Response("<!doctype html>", { status: 404 });
   });
   const apps = Object.fromEntries(["roulette", "engulf", "tapline", "dice", "budget"].map((name) => [name, `https://${name}`]));
-  assert.deepEqual([...await homes(apps, at("H"))].sort(), [[at("A"), "engulf"], [at("G"), "engulf"], [at("R"), "roulette"], [at("X"), "tapline"]]);
+  const found: [string, string][] = [];
+  void homes(apps, at("H"), (address, app) => found.push([address, app]));
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(found.sort(), [[at("A"), "engulf"], [at("G"), "engulf"], [at("R"), "roulette"], [at("X"), "tapline"]]);
 });
 
 test("every app writes the file that it is asked for", () => {

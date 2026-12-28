@@ -36,8 +36,11 @@ export async function learnNames(status: Status) {
 }
 
 /** Our own apps go by the names that the foot of the page has. */
-export async function learnApps({ hub }: Status) {
-  for (const [address, app] of await homes(APPS, hub)) known.set(address, document.querySelector(`footer [data-app="${app}"]`)!.textContent!);
+export function learnApps({ hub }: Status, learned: () => void) {
+  return homes(APPS, hub, (address, app) => {
+    known.set(address, document.querySelector(`footer [data-app="${app}"]`)!.textContent!);
+    learned();
+  });
 }
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;

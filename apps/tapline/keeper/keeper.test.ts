@@ -455,6 +455,10 @@ test("a market's contract on Stellar is made and its record lent once, and then 
   // A restart finds all of it done.
   await begin();
   assert.deepEqual([did("make"), did("lend"), did("report"), kept()], [1, 1, 5, 2]);
+  world.refuses = true;
+  world.lent = undefined;
+  assert.equal((await begin()).home(), HOME, "said whether or not its record is lent");
+  assert.equal(kept(), 2);
 });
 
 test("a record that the session refuses is lent again, each time later, and never said to be there", async (t) => {
