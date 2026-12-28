@@ -34,8 +34,9 @@ export interface SignIn {
   /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It stays in this browser for whoever
    * signs in next. */
   readonly left: string | undefined;
-  /** Opens the account's menu with the name ready to type, for a press elsewhere on the page. Does nothing while nobody is signed in. */
-  openName(): void;
+  /** In a press of `by`, elsewhere on the page: has it open the account's menu with the name ready to type, and close it at the next press.
+   *  Does nothing while nobody is signed in. */
+  openName(by: HTMLButtonElement): void;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
@@ -414,10 +415,9 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   });
   // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
   (button as HTMLButtonElement).popoverTargetElement = menu;
-  return () => {
-    menu.hidePopover();
+  return (by: HTMLButtonElement) => {
     toName = true;
-    menu.showPopover();
+    by.popoverTargetElement = menu;
   };
 }
 
@@ -433,7 +433,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   let net: StellarNetwork | undefined;
   /** Whether the button asks for a name, in the place of the address: a dialog would take the presses that are for the app. */
   const asksName = () => options.names !== false && !wasOffered() && isUnnamed();
-  let openName = () => {};
+  let openName = (_: HTMLButtonElement) => {};
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
@@ -700,5 +700,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: () => openName(), onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: (by) => openName(by), onChange: (tell) => void told.push(tell), out };
 }

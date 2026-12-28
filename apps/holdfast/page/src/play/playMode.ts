@@ -452,7 +452,7 @@ export async function playMode(
       left.abort();
       session?.dispose();
     },
-    (isHit) => menu.leaving(isHit),
+    (why) => menu.leaving(why),
   );
   const toDoor = (why?: "idle") => void depart(why ? { [why]: true } : {});
   document.body.append(menu.el);

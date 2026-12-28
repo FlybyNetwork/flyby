@@ -3,9 +3,9 @@ import { choose } from "../../../src/arenas.ts";
 import { net } from "../link/chip.ts";
 import { loadAs } from "./visit.ts";
 
-/** `close` gives the seat up, and `waits` is told if the player has to stay for a while first, and whether for a hit. Only the first press counts,
+/** `close` gives the seat up, and `waits` is told why, if the player has to stay for a while first. Only the first press counts,
  *  but of the regions the last one picked. */
-export function departure(close: () => void, waits: (isHit: boolean) => void) {
+export function departure(close: () => void, waits: (why: string) => void) {
   let going = false,
     picked: string | undefined;
   return async (to: Parameters<typeof loadAs>[0], region?: string) => {

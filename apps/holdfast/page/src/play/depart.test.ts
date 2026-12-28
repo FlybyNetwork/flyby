@@ -13,7 +13,7 @@ beforeEach(() => {
 
 it("gives up the seat first, and loads the page only once the session has let the player go", async () => {
   const did: string[] = [];
-  let letGo!: () => void, soon: ((isHit: boolean) => void) | undefined;
+  let letGo!: () => void, soon: ((why: string) => void) | undefined;
   const depart = departure(
     () => {
       did.push("closed");
@@ -24,16 +24,16 @@ it("gives up the seat first, and loads the page only once the session has let th
         return new Promise((done) => (letGo = done));
       };
     },
-    (isHit) => did.push(isHit ? "hit" : "waits"),
+    (why) => did.push(why),
   );
   void depart({ play: true });
   // A second press, for somewhere else, changes nothing.
   void depart({});
   await settle();
   expect([did, loaded]).toEqual([["closed", "asked"], []]);
-  soon!(false);
-  soon!(true);
-  expect(did).toEqual(["closed", "asked", "waits", "hit"]);
+  soon!("silent");
+  soon!("hit");
+  expect(did).toEqual(["closed", "asked", "silent", "hit"]);
   letGo();
   await settle();
   expect(loaded).toEqual([{ play: true }]);

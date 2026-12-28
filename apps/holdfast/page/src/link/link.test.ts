@@ -818,10 +818,8 @@ it("a player whose seat went to another while their line was down may come in ag
 it("a player who was just hit is let go as soon as the contract allows it, and nobody waits for a line that is down", async () => {
   const { open, me } = await rig();
   const { link } = await open(),
-    from = performance.now(),
-    asked: number[] = [];
+    from = performance.now();
   me.leave = async () => {
-    asked.push(performance.now() - from);
     if (performance.now() - from < 4000) throw new Error("TooSoon");
   };
   let soon = 0;
@@ -837,14 +835,14 @@ it("a player who was just hit is let go as soon as the contract allows it, and n
   expect(soon).toBeGreaterThan(1);
   expect(at).toBeGreaterThanOrEqual(4000);
   expect(at).toBeLessThan(4500);
-  const last = asked.length;
-  me.leave = () => new Promise(() => {});
+  let asked = 0;
+  me.leave = () => (asked++, new Promise(() => {}));
   const other = await open(),
     then = performance.now() - from;
   other.link.close();
   expect((await gone())! - then).toBe(5000);
   // One question is enough for a line that is silent.
-  expect(asked).toHaveLength(last);
+  expect(asked).toBe(1);
 });
 
 /** Leaves with a contract that answers as `asks` says, given the time since the press. */
@@ -852,11 +850,11 @@ async function leaving(asks: (ms: number) => Promise<void>) {
   const { open, me } = await rig(),
     { link } = await open(),
     from = performance.now(),
-    told: boolean[] = [];
+    told: string[] = [];
   me.leave = () => asks(performance.now() - from);
   link.close();
   let at: number | undefined;
-  void net.leave!((isHit) => told.push(isHit)).then(() => (at = performance.now() - from));
+  void net.leave!((why) => told.push(why)).then(() => (at = performance.now() - from));
   await vi.advanceTimersByTimeAsync(20_000);
   return { at, told };
 }
@@ -867,17 +865,30 @@ it("whoever is hit again at three seconds stays until the contract lets them go"
   const { at, told } = await leaving((ms) => (ms < 8000 ? refuse("TooSoon") : Promise.resolve()));
   expect(at).toBeGreaterThanOrEqual(8000);
   expect(at).toBeLessThan(8500);
-  expect(new Set(told)).toEqual(new Set([true]));
+  expect(new Set(told).size).toBe(1);
+  expect(told[0]).toContain("You were hit just now");
 });
 
 it("goes on asking after an answer that came late, or was lost", async () => {
   // The first says after three seconds that it is too soon.
   const late = await leaving((ms) => (ms < 6000 ? wait(3000).then(() => refuse("TooSoon")) : Promise.resolve()));
   expect(late.at).toBeGreaterThanOrEqual(6000);
-  expect([late.told[0], late.told.includes(true)]).toEqual([false, true]);
+  expect(late.told[0]).toContain("hasn't answered yet");
+  // An answer that is late again changes nothing for whoever was hit.
+  expect(late.told.at(-1)).toContain("You were hit just now");
   let asked = 0;
   const lost = await leaving(() => (++asked < 3 ? refuse("No answer to the call", "NoAnswer") : Promise.resolve()));
   expect([asked, lost.at! < 1000]).toEqual([3, true]);
+});
+
+it("says why the session does not take the call, and goes on asking for five seconds", async () => {
+  let asked = 0;
+  const taken = await leaving(() => (++asked < 3 ? refuse("Too many calls", "NotTaken") : Promise.resolve()));
+  expect([asked, taken.told[0]]).toEqual([3, "The session didn't take it: Too many calls."]);
+  const poor = await leaving(() => refuse("This account has too few session tokens", "NotTaken"));
+  expect(poor.at).toBeGreaterThanOrEqual(5000);
+  expect(poor.at).toBeLessThan(5500);
+  expect(new Set(poor.told)).toEqual(new Set(["The session didn't take it: This account has too few session tokens."]));
 });
 
 it("goes at once if the contract says no for good, as when the seat is somebody else's", async () => {
