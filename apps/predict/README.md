@@ -38,15 +38,15 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   was no price for 5 seconds, the stake goes back.
 - **Late timers.** On our public session, on 28 December 2026, a timer ran about 22 ms after it was due in the middle of 1,389 cases, and
   99 of 100 came within 37 ms. In those 105 minutes we restarted the session twice, and five timers ran 4 to 12 seconds late.
-- **A restart** stops the session for about 4 to 8 seconds today, and for longer as it grows. A bet that ends in that time is settled
-  once the session is back, by the first second with a price from its end on. If there was none for 5 seconds, the stake goes back. A bet
-  that was on its way can still start then, at a price the player hasn't seen.
-- **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. So when more than about ten
-  players' bets end within the same 0.1 seconds, the last of them go by the middle of that second instead of the newest price.
+- **A restart** stops the session, and for longer as it grows. At the two that day no price came for 8.5 and 12.9 seconds. A bet that
+  ends in such a gap is settled once the session is back, by the first second with a price from its end on. If there was none for 5
+  seconds, the stake goes back. A bet that was on its way can still start then, at a price the player hasn't seen.
+- **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. So when more than about ten bets
+  from different blocks end within the same 0.1 seconds, the last of them can go by the middle of that second instead of the newest price.
 - **Choosing the moment** within those 100 ms gains little. In a replay of three days, whoever ended their own bet at the first possible
-  moment got 0.13% of a stake more than by waiting for the timer. Somebody with many accounts could hold off the end of a bet for up to
-  0.1 seconds and take a better price. That is worth about 2% of a stake on average, and 2.5% on the best of three days for somebody
-  who also times the press.
+  moment got 0.13% of a stake more than by waiting for the timer. Somebody with two accounts could hold off the end of a bet for up to 0.1
+  seconds, with a row of small bets that end just before it, and take a better price. That is worth about 2% of a stake on average, and 2.5%
+  on the best of three days for somebody who also times the press.
 - **If a timer gets lost**, nothing ends that bet by itself. Anyone can call `settle` for it, and its player's page does so 10
   seconds after the end. If nobody does for a week, the stake goes back.
 - **Timers can be used up.** The session runs only 1,000 of them for one app. Somebody with 50 accounts and about 1,000 XLM in open bets
@@ -65,9 +65,11 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - **Bets can't be changed.** Nobody can sell one or take it back.
-- **Stellar hears of ended bets** about every 10 seconds, and then gets the ten that started last. If more end in between, the others
-  never stand there one by one, but the counts include them. If the market leaves the session, open bets still end and are paid there, but
-  Stellar doesn't hear of those.
+- **Stellar hears of ended bets** about every 10 seconds, and then gets the ten that started last. If more end in between, the others never
+  stand there one by one, but the counts include them. One bet's timer sends what is left after the last bets. If that timer gets lost,
+  Stellar hears of them only after the next bet ends. If the market leaves the session, open bets still end and are paid there, but Stellar
+  doesn't hear of those. The record that goes back to Stellar then can also miss a bet that was taken in the same block, in what the market
+  holds and has set aside.
 
 It's an unaudited prototype for test money.
 

@@ -25,8 +25,10 @@ const ROUNDS = "predict-rounds-";
 const OPEN = "predict-open-";
 /** And here when bets were sent that nobody has answered yet. */
 const SENT = "predict-sent-";
-/** So long after it was sent a bet can still begin, and so far a page's clock may be ahead. */
-export const LANDS_MS = 5000;
+/** And those that were told while there were any, so that none of them is taken for one. */
+const TOLD = "predict-told-";
+/** So long after it was sent a bet can still begin, as the session may have restarted, and so far a page's clock may be ahead. */
+export const LANDS_MS = 15_000;
 const AHEAD_MS = 500;
 /** Whether a bet can be the one sent at that time: its number is when it began. */
 export const isFrom = (at: number, id: bigint) => Number(id) >= at - AHEAD_MS && Number(id) < at + LANDS_MS;
@@ -98,18 +100,25 @@ export class Player extends Account {
   set sent(times) {
     const place = this.mine(SENT + toBase58(this.app));
     if (times.length) localStorage.setItem(place, JSON.stringify(times));
-    else localStorage.removeItem(place);
+    else for (const one of [SENT, TOLD]) localStorage.removeItem(this.mine(one + toBase58(this.app)));
+  }
+
+  /** What this browser told while it waited for the answer to another. */
+  get told(): bigint[] {
+    return JSON.parse(localStorage.getItem(this.mine(TOLD + toBase58(this.app))) ?? "[]").map(BigInt);
+  }
+  set told(ids) {
+    localStorage.setItem(this.mine(TOLD + toBase58(this.app)), JSON.stringify(ids.map(String)));
   }
 
   /** How these bets ended, and those sent at these times, for a page that did not hear of it. `isWhole` is false if there was more to look through. */
   async ended(ids: readonly bigint[], sent: readonly number[] = []) {
     let isWhole = true;
-    const least = [...ids, ...sent.map((at) => BigInt(at - AHEAD_MS))].reduce((least, id) => (id < least ? id : least));
-    const isAsked = (id: bigint) => ids.includes(id) || sent.some((at) => isFrom(at, id));
+    const { told } = this, isAsked = (id: bigint) => ids.includes(id) || (sent.some((at) => isFrom(at, id)) && !told.includes(id));
     const all = await past(this.flyby.client, [SettleEvent.filter({ addresses: [this.app], topics: { player: this.address } })],
       (e) => SettleEvent.decode(e)?.fields as Settled | undefined,
-      // Its number is when a bet began, in milliseconds. Nearly all end ten seconds later, so none that is looked for ended before one a minute older.
-      (seen) => (!sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id))) || seen.at(-1)!.bet.id + 60_000n < least, 20, () => { isWhole = false; });
+      // A bet can be settled long after newer ones, so an old one here doesn't mean that all newer ones were seen.
+      (seen) => !sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id)), 20, () => { isWhole = false; });
     return { settled: all.filter(({ bet }) => isAsked(bet.id)), isWhole };
   }
 
@@ -138,7 +147,8 @@ export class Player extends Account {
             continue;
           }
           amount = closed.value ? due(closed.value, stake.value) : 0n;
-          if (amount) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
+          // A lost one is claimed too: that deletes it, and the contract pays for its storage until then.
+          if (closed.value && (up || down)) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
           came += amount;
         } catch (e) {
           // An earlier session's contract is gone with it.

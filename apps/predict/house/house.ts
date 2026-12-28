@@ -1,7 +1,7 @@
 // Fills the bank that takes the other side of every bet, and settles the bets whose timer did not come.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { fund as supply } from "../../storage.ts";
@@ -85,27 +85,40 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
   }
 
-  let [told, next] = [0, 0];
-  /** Fills the bank if it is low. */
+  let [told, next] = [0, 0], filling: Promise<void> | undefined;
+  const lately = () => (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+  async function fill() {
+    await approve();
+    await bring();
+    // Before it is sent, as it may land without an answer.
+    const now = Date.now();
+    saved.fills = [...lately(), now];
+    store();
+    await run(wallet, fund.invocation(at.address, gas(), { amount: PURSE }), fund).catch((e) => {
+      if (e instanceof NotTaken || refusal(e)) saved.fills = saved.fills!.filter((time) => time !== now);
+      store();
+      throw e;
+    });
+    next = 0;
+    report({ kind: "stocked", symbol: "XLM" });
+  }
+
+  /** Has the bank filled if it is low. */
   async function act() {
+    if (filling) return;
     const { value: free } = await bank.view({ ...at, args: undefined }).catch((e: Error) => {
       throw e.message.includes("unknown selector") ? new Error("This market still has the contract with rounds, whose bets nobody covers any more. Run deploy.ts with --replace", { cause: e }) : e;
     });
     if (free >= LOW) return;
-    const fills = (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+    const fills = lately();
     if (fills.length >= MOST) {
       if (told !== fills[0]) report({ kind: "holding back", why: `It filled the bank ${MOST} times in an hour`, until: new Date((told = fills[0]!) + HOUR_MS).toISOString() });
       return;
     }
     if (Date.now() < next) return;
     next = Date.now() + AGAIN_MS;
-    await approve();
-    await bring();
-    await run(wallet, fund.invocation(at.address, gas(), { amount: PURSE }), fund);
-    next = 0;
-    saved.fills = [...fills, Date.now()];
-    store();
-    report({ kind: "stocked", symbol: "XLM" });
+    // Beside the other jobs, as Stellar can take minutes.
+    filling = fill().catch(retrying("bank")).finally(() => { filling = undefined; });
   }
 
   const retrying = (job: string) => (e: unknown) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
@@ -186,7 +199,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     }
     if (!stopped) timer = setTimeout(keep, LOOK_MS);
   }
-  const opened = keep();
+  const opened = keep().then(() => filling);
   return Object.assign(() => {
     stopped = true;
     clearTimeout(timer);

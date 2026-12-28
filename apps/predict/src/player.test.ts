@@ -90,14 +90,14 @@ test("how bets ended is found on whatever page of the past it is, and no further
   mock.method(SettleEvent, "decode", (fields: unknown) => ({ fields }));
   const found = async (...ids: bigint[]) => (asked = 0, (({ settled, isWhole }) => [settled.map(({ bet }) => bet.id), isWhole, asked])(await player.ended(ids)));
   assert.deepEqual(await found(600_000n, 900_000n), [[900_000n, 600_000n], true, 3]);
-  // It is gone, as all that ended around it has been seen.
-  assert.deepEqual(await found(650_000n), [[], true, 4]);
+  // It is gone. One that was settled late can be behind older ones, so all is looked through.
+  assert.deepEqual(await found(650_000n), [[], true, 5]);
   assert.deepEqual(await found(1n), [[1n], true, 5]);
 });
 
 test("a bet that was sent without an answer is found by its time, and nothing older or newer is", async () => {
   const { flyby } = session(), player = new Player(flyby, { app }), SENT = 1_000_000;
-  const ids = [5001n, 5000n, 4999n, 40n, -500n, -501n, -70_000n].map((after) => BigInt(SENT) + after);
+  const ids = [15_001n, 15_000n, 14_999n, 40n, -500n, -501n, -70_000n].map((after) => BigInt(SENT) + after);
   let asked = 0;
   Object.assign(flyby.client, { getEvents: async () => ({ events: [{ event: { bet: told(ids[asked]!), end: 2n, paid: 0n }, blockHeight: 1n }], nextCursor: ids[++asked] ? String(asked) : null }) } as unknown as Flyby["client"]);
   mock.method(SettleEvent, "filter", () => ({}));
@@ -126,9 +126,9 @@ function owed(of: string, rounds: string[]) {
 test("what rounds of the contracts before this one owe is collected once, from the contract that owes it", async () => {
   const { player, claimed, kept } = owed(before, ["1", "2", "3", "4"]);
   assert.deepEqual(await player.collect(), { came: 13n, left: 10n, isWaiting: true, isFailed: false });
-  assert.deepEqual([claimed, kept()], [[`${before} 1`], ["4"]]);
+  assert.deepEqual([claimed, kept()], [[`${before} 1`, `${before} 2`], ["4"]], "a lost stake is deleted too");
   assert.deepEqual(await player.collect(), { came: 0n, left: 10n, isWaiting: true, isFailed: false });
-  assert.equal(claimed.length, 1);
+  assert.equal(claimed.length, 2);
 });
 
 test("a round that still takes bets stays on the list, as an old page writes it there before it bets", async () => {

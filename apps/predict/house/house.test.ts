@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { type Flyby, isCall, type Kept, NotTaken, openHub, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { type Flyby, isCall, type Kept, NoAnswer, NotTaken, openHub, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { Account, Contract, Keypair, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { predict, Predict } from "../src/predict.ts";
@@ -30,6 +30,10 @@ interface World {
   secondsEach?: number;
   /** Its events can't be read. */
   isDeaf?: boolean;
+  /** Stellar never answers to a deposit. */
+  isStuck?: boolean;
+  /** What becomes of the call that fills the bank. */
+  fundFails?: Error;
   /** Friendbot or the faucet gives nothing. */
   isDry?: boolean;
   /** A round whose stake can't be read. */
@@ -60,7 +64,7 @@ async function house(t: TestContext, left: object, world: World) {
     if (world.banked === undefined) throw new Error("Contract view aborted with unknown selector 0xe562d59059c60ac3");
     return { value: world.banked };
   });
-  t.mock.method(Predict.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => calls.push(`fund ${amount / TOKEN}`));
+  t.mock.method(Predict.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => (calls.push(`fund ${amount / TOKEN}`), {}));
   t.mock.method(Rounds.v0_1.stakeOf, "view", async ({ args: { round } }: { args: { round: bigint } }) => {
     if (String(round) === world.broken) throw new Error("broken");
     return { value: world.stakes?.[String(round)] ?? [0n, 0n] };
@@ -90,6 +94,7 @@ async function house(t: TestContext, left: object, world: World) {
     // What it sends is seen above.
     wallet: () => ({ account: { address: ME }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
       if (typeof invocation === "string") throw new NotTaken(invocation);
+      if (typeof invocation === "object" && world.fundFails) throw world.fundFails;
       return { receipt: {} };
     } }),
     balance: async () => world.held,
@@ -98,6 +103,7 @@ async function house(t: TestContext, left: object, world: World) {
       assert.ok(isCall(NET, kept.get()!, hub, "deposit", argsOf(from.publicKey(), amount)), "kept holds a different deposit");
       assert.equal(token, XLM);
       calls.push("deposit");
+      if (world.isStuck) await new Promise(() => {});
     },
     faucet: async () => {
       calls.push("faucet");
@@ -108,15 +114,17 @@ async function house(t: TestContext, left: object, world: World) {
   const reports: { kind: string; job?: string; why?: string }[] = [];
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]));
   t.after(stop);
-  await stop.opened;
+  const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
+  await (world.isStuck ? turns() : stop.opened);
   /** Its next looks. */
   const looks = async (times: number) => {
     for (let i = 0; i < times; i++) {
       t.mock.timers.tick(5000);
-      for (let turns = 0; turns < 100; turns++) await new Promise(setImmediate);
+      await turns();
     }
   };
-  return { calls, reports, looks, stop, pages: () => pages, saved: JSON.parse(readFileSync(file, "utf8")) };
+  const kept = () => JSON.parse(readFileSync(file, "utf8"));
+  return { calls, reports, looks, stop, pages: () => pages, kept, saved: kept() };
 }
 const START = Date.now();
 
@@ -249,6 +257,33 @@ test("however many bets are overdue, it looks after the bank in between", async 
   world.held = PURSE;
   await looks(1);
   assert.deepEqual(calls.slice(3), ["fund 1000", "settle 4", "settle 5", "settle 6"]);
+});
+
+test("while Stellar takes its time with a deposit, overdue bets are settled and no second one is made", async (t) => {
+  clock(t);
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from("11".repeat(32), "hex"));
+  const world: World = { banked: 0n, held: 0n, isStuck: true, events: [{ block: 1n, bet: [1n, 60_000] }, { block: 2n, bet: [2n, 0] }] };
+  const { calls, looks } = await house(t, { deposit: depositOf(owner.publicKey(), PURSE) }, world);
+  assert.deepEqual(calls, ["deposit", "settle 1"]);
+  await looks(60);
+  assert.deepEqual(calls, ["deposit", "settle 1", "settle 2"]);
+});
+
+test("a filling without an answer counts in the hour, as it may have landed, and one that surely failed doesn't", async (t) => {
+  clock(t);
+  const world: World = { banked: 0n, held: PURSE, fundFails: new NoAnswer("lost") };
+  const lost = await house(t, {}, world);
+  assert.equal(lost.saved.fills.length, 1);
+  await lost.looks(12 * MOST + 12);
+  assert.deepEqual([lost.calls.length, lost.kept().fills.length, lost.reports.at(-1)!.kind], [MOST, MOST, "holding back"]);
+  lost.stop();
+  for (const why of [new NotTaken("full"), Object.assign(new Error("TooSmall"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } })]) {
+    world.fundFails = why;
+    const failed = await house(t, {}, world);
+    await failed.looks(12 * MOST + 12);
+    assert.deepEqual([failed.calls.length > MOST, failed.kept().fills], [true, []]);
+    failed.stop();
+  }
 });
 
 test("after a filling that failed it asks for nothing for a minute", async (t) => {

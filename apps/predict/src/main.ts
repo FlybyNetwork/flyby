@@ -121,9 +121,9 @@ $("chart").addEventListener("keydown", (e) => {
   else if (picked && e.key.startsWith("Arrow")) heard(`${picked.up ? "Up" : "Down"} pays double. Enter bets ${stake}.`);
 });
 
-function began(up: boolean) {
+function began(up: boolean, on = stake) {
   play(up ? "up" : "down");
-  heard(`${stake} on ${up ? "up" : "down"}, for ten seconds.`);
+  heard(`${on} on ${up ? "up" : "down"}, for ten seconds.`);
   $("start").hidden = true;
   say("");
   draw();
@@ -168,7 +168,7 @@ async function send(up: boolean) {
   const at = Math.max(Math.round(mark.at), (me.sent.at(-1) ?? 0) + 1);
   me.sent = [...me.sent, at];
   onWay.add(at);
-  began(up);
+  began(up, on);
   guess.until(async () => {
     const told = await me.bet(up, amount).catch((e) => {
       if (isSure(e) || e instanceof Told) me.sent = me.sent.filter((one) => one !== at);
@@ -176,6 +176,7 @@ async function send(up: boolean) {
       throw e;
     }).finally(() => onWay.delete(at));
     me.sent = me.sent.filter((one) => one !== at);
+    answered.add(told.id);
     $("pace").textContent = `Last bet in after ${Math.round(performance.now() - from)} ms`;
     const over = table.taken(mark, told);
     if (!table.isOver(told.id)) me.open = [...me.open, told.id];
@@ -210,8 +211,9 @@ function ended(bets: readonly (Bet | undefined)[]) {
   for (const bet of bets) {
     if (!bet) continue;
     // One without an answer that did land is told now, and not again by a page that starts over.
-    const sent = bet.id === undefined ? undefined : me.sent.find((at) => !onWay.has(at) && isFrom(at, bet.id!));
+    const { id } = bet, sent = id === undefined || answered.has(id) ? undefined : me.sent.find((at) => !onWay.has(at) && isFrom(at, id));
     if (sent !== undefined) me.sent = me.sent.filter((at) => at !== sent);
+    if (id !== undefined && me.sent.length) me.told = [...me.told, id];
     const how = bet.state as "won" | "lost" | "back";
     if (how === "back" && bet.end === undefined) bet.why = "No price";
     else if (how === "back" && !localStorage.getItem(ONCE)) {
@@ -256,6 +258,8 @@ function show({ mark, whose, market, held, approved }: Awaited<ReturnType<typeof
 let looksAgain = 0;
 /** When the bets were sent that this page still waits for an answer to. */
 const onWay = new Set<number>();
+/** The bets that were its answers. */
+const answered = new Set<bigint>();
 let [isLooking, isMore] = [false, false];
 /** Finds out how bets ended that the session has no more, if no event told this page, and what became of those without an answer. */
 async function missed(ids: bigint[], times: number[]) {
@@ -285,6 +289,7 @@ async function missed(ids: bigint[], times: number[]) {
     // The contract has them no more, and neither has what can be looked through. That gets no better.
     const lost = left.filter((id) => !table.isOver(id)).map((id) => table.forget(id)?.stake);
     me.open = me.open.filter((id) => !left.includes(id));
+    if (unseen.length && me.sent.length) me.told = [...me.told, ...unseen.map(({ id }) => id!)];
     for (const bet of unseen.toReversed()) latest(bet);
     const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost)].filter(Boolean);
     if (news.length) notice(news.join(" "), AWAY_MS);
@@ -326,6 +331,10 @@ on("out", "Cashing out", async () => {
   let said = "";
   const going = await cashOut(me, flyby, again, (...arrived) => {
     if (["", said].includes($("notice").textContent)) $("notice").replaceChildren(...arrived, rest(inBets()));
+  }).catch((e) => {
+    // Another tab may have come first, and this one still shows what it had.
+    void again().catch(console.warn);
+    throw e;
   });
   return (said = going + rest(down));
 });
