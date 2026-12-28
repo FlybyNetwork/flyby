@@ -33,11 +33,12 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 
 - **The operator** brings the price, orders the calls, holds the money and owns the bank that bets against players. With real money that
   would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
-- **The end price** is the newest one when the timer comes. On the live session on 28 December 2026, with visitors there, that was 22 ms
-  after the end in the middle of 1,110 cases, over 35 ms in one of 100, and 45 ms at worst. Anyone can end a bet once it is due, so the
-  newest price counts for 100 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and
-  highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. If there was no
-  price for 5 seconds, the stake goes back.
+- **The end price** is the newest one when the timer comes. Anyone can end a bet once it is due, so the newest price counts for 100 ms
+  only: with longer, a player could choose the moment. After that the middle of that second's lowest and highest price counts. If there
+  was no price for 5 seconds, the stake goes back.
+- **Late timers.** On our public session, on 28 December 2026, a timer ran about 22 ms after it was due in the middle of 1,389 cases, and
+  99 of 100 came within 37 ms. But the session stood still twice in those 105 minutes, for 13 and 8 seconds, and five timers ran 4 to 12
+  seconds late.
 - **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. So when more than about ten
   players' bets end within the same 0.1 seconds, the last of them go by the middle of that second instead of the newest price.
 - **Choosing the moment** within those 100 ms gains little. In a replay of three days, whoever ended their own bet at the first possible

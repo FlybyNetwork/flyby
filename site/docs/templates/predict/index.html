@@ -47,8 +47,8 @@ self.staked.at_mut(&amp;up).increase(amount);</code></pre>
 } else {
     0
 }</code></pre>
-    <p>Anyone can end a bet once it's due, so with enough time a player could choose the moment. That's why the newest price counts for 100 milliseconds only. Of 1,415 timers on the live session, none came later than that.</p>
-    <p>After that, the middle of that second's lowest and highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. The feed keeps those for a week, so it doesn't matter who settles the bet, or when. If a second has no price, the next one counts, for 5 seconds. Then the stake goes back.</p>
+    <p>Anyone can end a bet once it's due, so with enough time a player could choose the moment. That's why the newest price counts for 100 milliseconds only. On the live session 99 of 100 timers came within 37 milliseconds. When the session itself stood still, a few came seconds late.</p>
+    <p>After that, the middle of that second's lowest and highest price counts. The feed keeps those for a week, so it doesn't matter who settles the bet, or when. If a second has no price, the next one counts, for 5 seconds. Then the stake goes back.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let range = (from..now.min(from + WAIT)).find_map(|second| feed.range(second, 1));
 range
     .map(|r| r.low + (r.high - r.low) / 2)
