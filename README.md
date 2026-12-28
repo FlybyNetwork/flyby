@@ -219,6 +219,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 - **One transaction of commits a ledger** for each operator, for one app at a time, and one cash-out. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
+- **After declining to end a stream,** look whether the pay is paused or running: [Stream's page](https://stream.flyby.network) shows it.
 
 ## Repository
 
