@@ -314,7 +314,9 @@ async function readOnce(tries: number) {
 
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
-await readOnce(isOn ? 20 : 1).then(renew).catch((e) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e));
+const later = (e: unknown) => console.warn("Oracle: the guard or its example is not done. The next run tries again.", e);
+await readOnce(isOn ? 20 : 1).catch(later);
+await renew().catch(later);
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.

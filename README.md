@@ -339,7 +339,7 @@ for its soldiers and guns.
 ### Tests
 
 ```sh
-npm test                       # needs `npm start -- --network local` once, with port 8400 free
+npm test                       # most of the TypeScript. Needs `npm start -- --network local` once, with port 8400 free
 (cd stellar && cargo test)     # the hub and the apps' Stellar contracts
 (cd engine && cargo test)      # session contracts, the apps' rules
 npm run check:templates        # makes, builds and tests an app from every template
