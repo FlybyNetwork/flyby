@@ -760,7 +760,10 @@ test("a stream tells twice a second that the session goes on, and no more once i
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const failed: string[] = [];
-  t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => failed.push((e as Error).message) }));
+  // The real engine would set the pace as soon as these made-up blocks are past its own.
+  const engine = createServer((_, response) => void response.end(JSON.stringify({ error: { code: -32601, message: "Method not found" } }))).listen(9761);
+  t.after(() => engine.close());
+  t.after(await startServer({ ...options, port: 9635, node: "http://127.0.0.1:9761", client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => failed.push((e as Error).message) }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const opened = performance.now();
