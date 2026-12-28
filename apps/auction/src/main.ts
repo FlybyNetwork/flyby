@@ -115,6 +115,7 @@ const { on, say, draw } = buttons(() => {
   $("out").hidden = balance < TOKEN;
   const open = lot();
   const now = open && phase();
+  if (now === "over" && !document.hidden) me.see(open!.id);
   $("terms").hidden = $("bid").hidden = now !== "bidding" || !!seen.bid;
   $("cancel").hidden = !open || !me.isSeller(open) || now !== "bidding";
   // Without our program there may be nothing else to bid on for long.
@@ -218,7 +219,7 @@ function mine() {
     return `${own?.isBack ? "Your bid was not opened. " : ""}The ${top} XLM set aside are back.`;
   }
   if (phase() !== "bidding") return "";
-  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${opensAlone(reader, secret, time()) ? "It opens by itself, also if you leave." : "Keep this page open, as it opens your bid."}`;
+  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${opensAlone(reader, secret, time()) ? "It opens by itself, also if you leave." : "Keep this page open and in front, as it opens your bid."}`;
 }
 
 function told() {
@@ -291,11 +292,11 @@ async function another() {
   }
 }
 
-/** The newest one this player is still in, or that ended while they were away. */
+/** The newest one this player is still in, or that ended lately, or whose end they have not seen. */
 async function unfinished() {
   for (const lot of lots.filter((l) => me.has(l.id) && l.operator === flyby.status.operator).slice(0, 5)) {
     const { sale, bid } = await me.look(lot.auction);
-    if (bid || (sale && time() < sale.ends + 600_000_000_000n)) return lot;
+    if (bid || (sale && (!me.hasSeen(lot.id) || time() < sale.ends + 600_000_000_000n))) return lot;
   }
 }
 
@@ -312,6 +313,13 @@ async function read() {
   return { mark, id, held, approved, found };
 }
 
+let suggested = "";
+/** Fills in a bid, unless the player typed one. */
+function suggest(amount: bigint) {
+  const field = $<HTMLInputElement>("amount");
+  if (!field.value || field.value === suggested) field.value = suggested = xlm(amount).replaceAll(",", "");
+}
+
 function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof read>>) {
   // Of a lot chosen since then nothing is known yet, so an older word on it is better than none.
   const old = guess.isOld(mark);
@@ -321,7 +329,7 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
   if (found && id === chosen) {
     // Whoever comes later sees what came of it at once.
     if (looked && !seen.sale?.over && !opened().length && found.bids.some(({ amount }) => amount !== undefined)) opening = { id: id!, at: performance.now() };
-    else if (!looked) $<HTMLInputElement>("amount").value ||= xlm(lot()!.top / 2n).replaceAll(",", "");
+    else if (!looked) suggest(lot()!.top / 2n);
     [seen, looked] = [found, true];
   }
   draw();
@@ -479,23 +487,34 @@ const { again } = flyby.watch({
       if (price) clock.heard(price.fields.at);
       else ours = true;
     }
+    // Also while the page is hidden, where a browser holds up its timers.
+    void tend();
     return ours;
   },
 });
 
 /** When this player's lots need another look, by the session's clock. */
 const looks = new Map<bigint, bigint | undefined>();
+const TICK_MS = 250;
 let isTending = false;
+let alarm: ReturnType<typeof setTimeout> | undefined;
 /** Opens this player's bids and ends their sales, if nobody else does. */
 async function tend() {
   if (!signIn.who || isTending) return;
   isTending = true;
+  const due: bigint[] = [];
   for (const { id, auction } of lots.filter((l) => me.has(l.id) && l.operator === flyby.status.operator)) {
-    if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
-    looks.set(id, await me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)));
+    if (!looks.has(id) || (looks.get(id) ?? time() + 1n) <= time()) {
+      looks.set(id, await me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)));
+    }
+    const next = looks.get(id);
+    if (next !== undefined) due.push(next);
   }
   isTending = false;
+  clearTimeout(alarm);
+  if (due.length) alarm = setTimeout(tend, Math.max(TICK_MS, Math.min(...due.map((at) => Number(at - time()) / 1e6))));
 }
+document.addEventListener("visibilitychange", tend);
 
 part(".offer").onclick = () => {
   selling = true;
@@ -509,7 +528,7 @@ part(".back").onclick = () => {
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);
-setInterval(tend, 250);
+setInterval(tend, TICK_MS);
 setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
 often();

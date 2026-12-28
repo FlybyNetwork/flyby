@@ -41,15 +41,20 @@ const part = (name: string) => parts.get(name) ?? parts.set(name, new Part()).ge
 const made: Part[] = [];
 const ticks: (() => void)[] = [];
 let again = async () => {};
+/** What the page does on its own: when it is shown again, on news from the session, and at a time it set. */
+const on: Record<string, () => void> = {};
+let news = (_: object[]) => false;
+let alarm: { run: () => void; ms: number } | undefined;
 Object.assign(globalThis, {
   document: {
-    title: "", body: new Part(), activeElement: null, addEventListener() {},
+    title: "", hidden: false, body: new Part(), activeElement: null, addEventListener: (kind: string, heard: () => void) => { on[kind] = heard; },
     getElementById: (id: string) => part(`#${id}`),
     querySelector: part,
     querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["bid", "next", "sell"].map((id) => Object.assign(part(`#${id}`), { id })) : []),
     createElement: () => (made.push(new Part()), made.at(-1)),
   },
-  location: { hash: "" }, history: { replaceState() {} }, addEventListener() {}, setInterval: (tick: () => void) => void ticks.push(tick), setTimeout() {},
+  location: { hash: "" }, history: { replaceState() {} }, addEventListener() {}, setInterval: (tick: () => void) => void ticks.push(tick),
+  setTimeout: (run: () => void, ms: number) => { alarm = { run, ms }; }, clearTimeout() {},
 });
 
 const at = (inMs: number) => BigInt(Date.now() + inMs) * 1_000_000n;
@@ -69,7 +74,12 @@ let funded = false;
 let arrive = () => {};
 const arrival = () => new Promise<void>((done) => { arrive = done; });
 const bids: unknown[][] = [];
+const tended: bigint[] = [];
+/** When there is something to do for a lot again. */
+let dueAt = at(-1000);
 let refusal: string | undefined;
+/** The lots whose end the player has seen. */
+const seen = new Set<bigint>();
 mock.module("./bidder.ts", { namedExports: {
   LEAST: TOKEN, START: 100, NAME: "auction", opensAlone: (reader?: object) => !!reader,
   Bidder: class {
@@ -86,8 +96,13 @@ mock.module("./bidder.ts", { namedExports: {
     approved = async () => funded;
     isSeller = () => false;
     has = () => true;
+    hasSeen = (id: bigint) => seen.has(id);
+    see = (id: bigint) => void seen.add(id);
     start = async () => { await arrival(); funded = true; };
-    tend = async () => undefined;
+    tend = async (auction: bigint) => {
+      tended.push(auction);
+      return dueAt;
+    };
     sell = async () => { throw new Error("sent"); };
     bid = async (...args: unknown[]) => {
       if (refusal) throw new Error(refusal);
@@ -101,7 +116,10 @@ mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app },
   flyby: {
     status: { operator: 1, feeds: [{ engine: app }] },
-    watch: ({ read, show }: { read: () => Promise<unknown>; show: (now: unknown) => void }) => ({ again: (again = async () => show(await read())) }),
+    watch: ({ read, show, take }: { read: () => Promise<unknown>; show: (now: unknown) => void; take: typeof news }) => {
+      news = take;
+      return { again: (again = async () => show(await read())) };
+    },
   },
 }) } });
 
@@ -115,7 +133,7 @@ async function choose(title: string) {
 }
 // The player left before the end of the older one.
 const best = { bidder: "me", amount: 36n * TOKEN };
-Object.assign(sales, { 11: { ...open(true), best }, 12: open() });
+Object.assign(sales, { 11: { ...open(true), ends: at(-3_600_000), best }, 12: open() });
 others["11"] = [{ name: "You", isMine: true, amount: 36n * TOKEN }];
 await import("./main.ts");
 await settled();
@@ -124,6 +142,8 @@ test("whoever left before the end comes back to what they won, what it costs and
   assert.deepEqual([part("#title").textContent, part("#clock").textContent], ["Lot 1", "You won"]);
   assert.equal(part("#phase").textContent, "Lot 1 is yours. You pay 36 XLM, and 14 came back.");
   assert.equal(part("#seller").hidden, false);
+  // It ended more than ten minutes ago, and comes first until they have seen it.
+  assert.deepEqual([...seen], [1n]);
   delete others["11"];
   sales["11"] = open();
 });
@@ -325,4 +345,47 @@ test("a lot that is full says so, and the bid can go to the next", async () => {
   await again();
   await press(part("#next"));
   assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 10n * TOKEN]]);
+});
+
+test("the end of a lot counts as seen only while the page is in front", async () => {
+  seen.clear();
+  Object.assign(document, { hidden: true });
+  sales["11"] = open(true);
+  await choose("Lot 1");
+  assert.deepEqual([...seen], []);
+  Object.assign(document, { hidden: false });
+  await again();
+  assert.deepEqual([...seen], [1n]);
+});
+
+test("each lot gets a bid of its own to start with, unless the player typed one", async () => {
+  [sales["11"], sales["12"]] = [open(), open()];
+  Object.assign(lots[1]!, { top: 8n * TOKEN });
+  part("#amount").value = "";
+  await choose("Lot 2");
+  await choose("Lot 1");
+  assert.equal(part("#amount").value, "25");
+  await choose("Lot 2");
+  assert.equal(part("#amount").value, "4");
+  part("#amount").value = "3";
+  await choose("Lot 1");
+  assert.equal(part("#amount").value, "3");
+  Object.assign(lots[1]!, { top: 50n * TOKEN });
+});
+
+test("a page in the back opens its bids on news from the session, and at a time it set for the end", async () => {
+  for (const wake of [() => news([]), () => on.visibilitychange!(), () => alarm!.run()]) {
+    tended.length = 0;
+    wake();
+    await settled();
+    assert.deepEqual(tended.toSorted(), [11n, 12n]);
+  }
+  dueAt = at(30_000);
+  news([]);
+  await settled();
+  assert.ok(alarm!.ms > 29_000 && alarm!.ms <= 30_000, `${alarm!.ms} ms`);
+  tended.length = 0;
+  news([]);
+  await settled();
+  assert.deepEqual(tended, [], "nothing is due before");
 });

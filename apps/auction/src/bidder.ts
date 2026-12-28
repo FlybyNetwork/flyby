@@ -137,6 +137,13 @@ export class Bidder extends Account {
   /** Whether this player sold it here, or bid on it. */
   has = (id: bigint) => this.#mine.includes(id);
 
+  /** Whether this player has seen what came of a lot of theirs. */
+  hasSeen = (id: bigint) => this.#seen.includes(String(id));
+
+  see(id: bigint) {
+    if (this.has(id) && !this.hasSeen(id)) localStorage.setItem(this.#seenAt, JSON.stringify([...this.#seen, String(id)]));
+  }
+
   isSeller = (lot: { seller: string }) => lot.seller === this.account;
 
   async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint) {
@@ -178,6 +185,14 @@ export class Bidder extends Account {
 
   get #lots() {
     return this.mine(`auction-lots-${this.#home}`, both);
+  }
+
+  get #seenAt() {
+    return this.mine(`auction-seen-${this.#home}`);
+  }
+
+  get #seen(): string[] {
+    return JSON.parse(localStorage.getItem(this.#seenAt) ?? "[]");
   }
 
   get #mine(): bigint[] {

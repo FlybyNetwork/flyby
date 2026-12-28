@@ -211,3 +211,12 @@ test("each player has lots and sealed bids of their own, and the first one those
   assert.equal(localStorage.getItem(`${lots}-${toBase58(address(5))}`), '["9"]');
   assert.equal(localStorage.getItem(lots + first), '["2","3"]');
 });
+
+test("it is kept which of their lots a player saw end, in any order", () => {
+  localStorage.setItem(`auction-lots-${home}-${toBase58(address(2))}`, '["2","3"]');
+  const bidder = new Bidder(session().flyby, { home, app });
+  for (const id of [3n, 3n, 7n]) bidder.see(id);
+  const later = new Bidder(session().flyby, { home, app });
+  // The shorter one ended first, and somebody else's is of no interest.
+  assert.deepEqual([2n, 3n, 7n].map(later.hasSeen), [false, true, false]);
+});
