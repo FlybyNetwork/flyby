@@ -113,6 +113,8 @@ is a signed transaction with a fee:
 - **The port** on the session gives your contract there its records, and takes its commits.
 - **The gateway** runs the engine on one node, connects the two chains and serves apps. It can restart without losing or repeating a
   record, a deposit or an action.
+- **Regions.** A session runs in one place, and distance adds to every call. We run two, each with a hub of its own: every app is in Europe, and
+  Holdfast is in the US too. Its page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.
 
 ## What's real, what's a stand-in
 
@@ -120,7 +122,7 @@ The hub, every app's contract and every transaction are on Stellar's testnet. Pr
 exchanges, checked against two other sources. These are stand-ins:
 
 - **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the bank of Tapline and Roulette.
-- **The operator:** one, us, with one node and no council.
+- **The operator:** us, with one node for each session and no council.
 - **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker.
 - **Shops:** Budget's shop runs in the page, and so does the program unless you run [your own](apps/budget/agent.ts). Nothing is delivered in Sealed bids.
 - **Holdfast's looks:** plain shapes for its soldiers and guns, as we may not pass on the models, moves and sounds we bought.
