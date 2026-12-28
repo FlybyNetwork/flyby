@@ -19,6 +19,7 @@ import { Exchange } from "../../apps/exchange/src/exchange.ts";
 import { LEAST, LOT } from "../../apps/exchange/src/market.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
+import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -101,5 +102,5 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   assert.equal(last.volume, 5n * TOKEN);
   await run(traders[1]!, cancel.invocation(app, gas(), { order: mine.id }), cancel);
   assert.equal((await send(1, order(true, 11_430n, 100n, false))).traded, 100n);
-  assert.deepEqual((await depth.view({ ...at, args: undefined })).value, { bids: [], asks: [{ price: 11_430n, lots: 3_400n }] });
+  await shows(async () => (await depth.view({ ...at, args: undefined })).value, { bids: [], asks: [{ price: 11_430n, lots: 3_400n }] });
 });

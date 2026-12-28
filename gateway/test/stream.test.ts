@@ -20,6 +20,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -92,13 +93,13 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   await sleep(2000);
   await stop(first, true);
   await stop(second, true);
-  const paused = (await look(first))!;
+  const paused = await until("the pause", async () => { const now = (await look(first))!; return now.owed > 0n && now; });
   assert.ok(paused.owed >= RATE * 2n && paused.owed < RATE * 4n, `${paused.owed}`);
   await sleep(1500);
   await stop(first, true);
   // What was earned before the pause can go out during it, and is all there is.
   await call("collect", collect.invocation(app, gas(), { id: first }), collect);
-  assert.deepEqual([(await look(first))!.paid, (await look(first))!.owed], [paused.owed, 0n]);
+  await shows(async () => { const { paid, owed } = (await look(first))!; return [paid, owed]; }, [paused.owed, 0n]);
   await me.landed(first, worker.publicKey(), () => {});
   const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(app), to: to.publicKey() })).result;
   assert.equal(await sent(worker), paused.owed);
