@@ -117,6 +117,7 @@ process.exit();</code></pre>
       <li>Keep the folder on a mirrored disk. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
+      <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
     </ul>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
     <p>Commits and the faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>

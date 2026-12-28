@@ -14,10 +14,10 @@ export const REPOSITORY = "https://github.com/FlybyNetwork/flyby";
 /** What a project's git leaves out. */
 export const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json"];
 
-/** Words of Rust, its own crates, folders that cargo builds in or contracts/sources.sh leaves out, and commands of ours. */
+/** Words of Rust, its own crates, folders that cargo builds in or contracts/sources.sh leaves out, and a command of ours. */
 const WORDS = `abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop
 macro match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use virtual
-where while yield alloc core std test tests testapp build deps examples incremental update link`.split(/\s+/);
+where while yield alloc core std test tests testapp build deps examples incremental link`.split(/\s+/);
 
 /** Why no app in `root` can be called that. Its name goes to a package for npm, to two crates, to a folder and, next to the files of `from`, to a file. */
 export function whyNotCalled(name: string, root: string, from = NAME) {

@@ -298,8 +298,10 @@ async function build(name: string, cwd: string) {
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
   // A page opened before still asks for the old parts it loads later.
   if (existsSync(served)) cpSync(join(served, "assets"), join(made, "assets"), { recursive: true, force: false });
-  // The SDK's files, which sdk/release.ts makes and not this build.
-  if (existsSync(served)) for (const file of readdirSync(served)) if (/^flyby-sdk.*\.tgz$/.test(file)) cpSync(join(served, file), join(made, file));
+  // The SDK's files, which sdk/release.ts makes and not this build. The folder data outlives dist.
+  for (const from of [served, join(root, cwd, "data")].filter(existsSync)) {
+    for (const file of readdirSync(from)) if (/^flyby-sdk.*\.tgz$/.test(file)) cpSync(join(from, file), join(made, file));
+  }
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);
   renameSync(made, served);

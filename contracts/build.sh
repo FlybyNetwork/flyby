@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds every contract, or one app's, keeps the results here, and regenerates the bindings.
-# Usage: npm run contracts [-- <app>]
+# Builds every contract, or those of some apps, keeps the results here, and regenerates the bindings.
+# Usage: npm run contracts [-- <app>...]
 # Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1.
 set -eu
 cd "$(dirname "$0")/.."
@@ -11,7 +11,19 @@ thruput --version 2>/dev/null | grep -qF " $version " || {
   exit 1
 }
 
-if [ $# -eq 0 ] || [ -d "apps/$1/stellar" ]; then
+if [ $# -gt 0 ]; then
+  for app; do [ -d "apps/$app/contract" ] || { echo "apps/$app has no contract" >&2; exit 1; }; done
+  engine="" apps=$* stellar=""
+else
+  engine="port token counter feed tasks random keys"
+  apps=$(cd apps && ls -d */contract | cut -d/ -f1)
+  stellar="hub counter guard worth standings"
+fi
+for app in $apps; do
+  if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
+done
+
+if [ -n "$stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
   [ "${major:-0}" -ge 30 ] || {
     case $(uname) in
@@ -22,18 +34,6 @@ if [ $# -eq 0 ] || [ -d "apps/$1/stellar" ]; then
     exit 1
   }
 fi
-
-if [ $# -gt 0 ]; then
-  [ -d "apps/$1/contract" ] || { echo "apps/$1 has no contract" >&2; exit 1; }
-  engine="" apps=$1 stellar=""
-else
-  engine="port token counter feed tasks random keys"
-  apps=$(cd apps && ls -d */contract | cut -d/ -f1)
-  stellar="hub counter guard worth standings"
-fi
-for app in $apps; do
-  if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
-done
 mkdir -p contracts/engine contracts/stellar
 
 # Where cargo builds: a folder in each of the two, unless CARGO_TARGET_DIR or a setting of cargo's names another.
@@ -44,10 +44,10 @@ target() {
 on_engine=$(target engine)
 if [ -n "$stellar" ]; then on_stellar=$(target stellar); fi
 
-if [ $# -eq 0 ]; then
-  (cd stellar && stellar contract build)
+if [ $# -gt 0 ]; then
+  for name in $stellar; do (cd stellar && stellar contract build --package "flyby-$name"); done
 elif [ -n "$stellar" ]; then
-  (cd stellar && stellar contract build --package "flyby-$1")
+  (cd stellar && stellar contract build)
 fi
 for name in $engine; do
   (cd engine && thruput build --package "flyby-$name" --bindings ts)
@@ -78,7 +78,7 @@ done
 
 now=$(sh contracts/sources.sh)
 if [ $# -gt 0 ]; then
-  built=" apps/$1/| contracts/"
+  built=" apps/($(echo "$*" | tr " " "|"))/| contracts/"
   now=$(echo "$now" | grep -E "$built"; grep -vE "$built" contracts/sources.txt || true)
 fi
 echo "$now" | LC_ALL=C sort -k2 > contracts/sources.txt

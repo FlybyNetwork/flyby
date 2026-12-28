@@ -2,12 +2,25 @@
 // sdk/release.ts makes the one for the site.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NAME, REPOSITORY } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
+
+/** Stands for the source of our crates, of which a packed file has only the commit. */
+export function cratesOf(checkout: string) {
+  const files = ["engine", "stellar"].flatMap((side) => {
+    const crates = readdirSync(join(checkout, side)).filter((name) => existsSync(join(checkout, side, name, "Cargo.toml")));
+    const inside = crates.flatMap((name) => readdirSync(join(checkout, side, name), { recursive: true, encoding: "utf8" }).map((file) => `${name}/${file}`));
+    return ["Cargo.toml", "Cargo.lock", ...inside.filter((file) => /\.(rs|toml)$/.test(file))].map((file) => `${side}/${file}`);
+  });
+  const hash = createHash("sha256");
+  for (const file of files.sort()) hash.update(`${file}\n`).update(readFileSync(join(checkout, file)));
+  return hash.digest("hex");
+}
 
 /** `rev` is the commit on GitHub that a project takes the crates from. */
 export function pack(rev: string) {
@@ -28,6 +41,7 @@ export function pack(rev: string) {
       homepage: "https://flyby.network/docs/",
       repository: { type: "git", url: "git+https://github.com/FlybyNetwork/flyby.git", directory: "sdk" },
       engines: { node: ">=22.18" },
+      crates: cratesOf(root),
       bin: { flyby: "dist/create.js" },
       exports: {
         ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
@@ -45,25 +59,30 @@ export function pack(rev: string) {
   }
 }
 
-const contents = (packed: Buffer) => execFileSync("tar", ["-xzOf", "-"], { input: packed, encoding: "utf8", maxBuffer: 1 << 26 });
+/** The compressed bytes differ from one npm to the next. */
+export const contents = (packed: Buffer) => execFileSync("tar", ["-xzOf", "-"], { input: packed, encoding: "utf8", maxBuffer: 1 << 26 });
 /** The commit that a packed file names. */
 export const revOf = (packed: Buffer) => contents(packed).match(/, rev = "(\w+)"/)?.[1] ?? "";
 /** Whether a packed file is what this checkout makes, whatever commit it names. */
 export const isOurs = (packed: Buffer) => contents(pack(revOf(packed))) === contents(packed);
 
-/** The newest commit that anybody can get from GitHub, if it has the same crates and SDK as this checkout. */
+/** What a packed file is made of, with the crates it leads to. */
+const PARTS = ["engine", "stellar", "sdk", "contracts/build.sh", "contracts/sources.sh", "gateway/src/version.ts", "new.ts", "package.json", "tsconfig.json", "LICENSE", "apps/starter"];
+
+/** The newest commit that anybody can get from GitHub, if it has all of that as this checkout has it. */
 export function publicCommit(repository = REPOSITORY, checkout = root) {
   const at = mkdtempSync(join(tmpdir(), "flyby-public-"));
   // Without this computer's settings and logins.
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
-  // A tree's id goes by what is in it, so it is the same in our copy of the repository as on GitHub.
-  const parts = (cwd: string, commit: string) => ["engine", "stellar", "sdk"].map((part) => git(cwd, "rev-parse", `${commit}:${part}`)).join();
+  // Lines with ids that go by the contents, so they are the same in our copy of the repository as on GitHub. The apps share the files right in apps/.
+  const parts = (cwd: string, commit: string) =>
+    [git(cwd, "ls-tree", commit, "--", ...PARTS), ...git(cwd, "ls-tree", commit, "apps/").split("\n").filter((line) => line.includes(" blob "))].join("\n");
   try {
     if (git(checkout, "status", "--porcelain")) throw new Error("This checkout has changes that are not committed");
     git(at, "init", "-q", "--bare");
     git(at, "fetch", "-q", "--depth", "1", repository, "refs/heads/main");
-    if (parts(at, "FETCH_HEAD") !== parts(checkout, "HEAD")) throw new Error(`The newest commit of ${repository} has another engine, stellar or sdk than this checkout`);
+    if (parts(at, "FETCH_HEAD") !== parts(checkout, "HEAD")) throw new Error(`The newest commit of ${repository} differs from this checkout in what the SDK's file is made of`);
     return git(at, "rev-parse", "FETCH_HEAD");
   } finally {
     rmSync(at, { recursive: true, force: true });

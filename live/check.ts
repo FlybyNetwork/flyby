@@ -62,7 +62,7 @@ else {
   const { isOurs, revOf } = await import("../sdk/pack.ts");
   const { fileOf } = await import("../sdk/src/project.ts");
   const newest = Buffer.from(await file.arrayBuffer());
-  assert(isOurs(newest), "The SDK to install is another build's. Make it again: node sdk/release.ts");
+  assert(isOurs(newest), "The SDK to install is another build's. Make it again with node sdk/release.ts, and put both files in the server's site/data and dist/site");
   const stays = `${VITE_FLYBY}/${fileOf(revOf(newest))}`;
   assert(newest.equals(Buffer.from(await (await get(stays)).arrayBuffer())), `${stays} differs from the newest`);
   console.log("ok", file.url);

@@ -189,9 +189,11 @@ async function send(name: string) {
   });
   const said = await answer.text();
   if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
-  if (mine!.url === url) known.set(account, JSON.parse(said).name);
+  // As the gateway writes it.
+  const { name: now } = JSON.parse(said) as { name: string };
+  if (mine!.url === url) known.set(account, now);
   draw();
-  return { code: 200 };
+  return { code: 200, name: now };
 }
 
 /** The gateway has a whole sentence for a name that is not possible, and for one who changes it too often. */
@@ -203,12 +205,11 @@ function whyRefused(code: number, said: string) {
 
 /** Why the player cannot be called that, if so. Without a name they get their default one back. */
 async function rename(text: string): Promise<string | undefined> {
-  const rules = await import("../gateway/src/name-rules.ts");
-  const name = rules.tidy(text);
-  const why = (name && rules.whyNotName(name)) || (await send(name || defaultOf(mine!.account))).why;
+  const own = text.trim();
+  const { why, name } = await send(own || defaultOf(mine!.account));
   if (why) return why;
   const who = whoPlays();
-  if (who) signedIn({ ...who, name });
+  if (who) signedIn({ ...who, name: own && name! });
 }
 
 function nameForm(done: () => void) {

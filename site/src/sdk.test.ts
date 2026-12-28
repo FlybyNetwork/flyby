@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { isOurs, pack, publicCommit, revOf } from "../../sdk/pack.ts";
+import { cratesOf, isOurs, pack, publicCommit, revOf } from "../../sdk/pack.ts";
 import { whyNotCalled } from "../../sdk/src/project.ts";
 import { snippets } from "./snippets.ts";
 
@@ -58,7 +58,7 @@ export const status: number = (await m0.openFlyby("")).status.hub;`);
 test("it names every package it uses, and has its licence", () => {
   assert(existsSync(join(sdk, "LICENSE")) && about.license && about.version && !about.private);
   const files = readdirSync(join(sdk, "dist"), { recursive: true, encoding: "utf8" }).filter((file) => /\.(js|d\.ts)$/.test(file));
-  const used = files.flatMap((file) => [...readFileSync(join(sdk, "dist", file), "utf8").matchAll(/\bfrom "((?:@[^/"]+\/)?[^./"][^/"]*)/g)].map(([, name]) => name!));
+  const used = files.flatMap((file) => [...readFileSync(join(sdk, "dist", file), "utf8").matchAll(/\b(?:from |import\()"((?:@[^/"]+\/)?[^./"][^/"]*)/g)].map(([, name]) => name!));
   assert.deepEqual([...new Set(used)].filter((name) => !isBuiltin(name)).sort(), Object.keys(about.dependencies).sort());
 });
 
@@ -85,12 +85,11 @@ test("the project in it takes every crate of ours from one commit, and nothing p
 test("its page goes to the public session, built or not, unless told another", () => {
   const read = (file: string) => readFileSync(join(template, "apps/yourapp", file), "utf8");
   assert.match(read("src/main.ts"), /VITE_GATEWAY \?\? "https:\/\/session\.flyby\.network"/);
-  assert(JSON.parse(read("package.json")).scripts.dev.startsWith("node deploy.ts --gateway ${VITE_GATEWAY:-https://session.flyby.network} "));
   for (const file of readdirSync(join(template, "apps/yourapp/src"))) assert.doesNotMatch(read(`src/${file}`), /127\.0\.0\.1/, file);
 });
 
 test("a project can't be called like something in it", () => {
-  for (const name of ["sdk", "hub", "stellar", "engine", "dice", "counter", "vite", "typescript", "syn", "main", "trip", "fn", "test", "update", "link", "data", "dist", "target", "tests", "node_modules", "Garden", ""]) assert(whyNotCalled(name, template), name);
+  for (const name of ["sdk", "hub", "stellar", "engine", "dice", "counter", "vite", "typescript", "syn", "main", "trip", "fn", "test", "link", "data", "dist", "target", "tests", "node_modules", "Garden", ""]) assert(whyNotCalled(name, template), name);
   for (const name of ["garden", "chess", "auctions", "yourapp"]) assert.equal(whyNotCalled(name, template), undefined, name);
 });
 
@@ -117,14 +116,8 @@ test("in a project the app's own client is where the SDK's are", () => {
   writeFileSync(join(project, "apps/yourapp/src/bindings/index.js"), "export const own = 1;");
   assert.deepEqual(look(link()), quiet);
   assert.match(readFileSync(join(project, "node_modules/@flyby/sdk/dist/bindings/stellar/yourapp/index.js"), "utf8"), /own/);
-  // A later SDK with a contract of that name.
-  const theirs = join(project, "node_modules/@flyby/sdk/dist/bindings/stellar/yourapp");
-  unlinkSync(theirs);
-  mkdirSync(theirs);
-  const before = readFileSync(join(project, "engine/Cargo.toml"), "utf8");
-  const update = spawnSync(process.execPath, [command, "update"], { cwd: project, encoding: "utf8" });
-  assert.match(update.stderr, /now has a contract called yourapp/);
-  assert.equal(readFileSync(join(project, "engine/Cargo.toml"), "utf8"), before);
+  rmSync(join(project, "apps"), { recursive: true });
+  assert.deepEqual(look(link()), quiet, "in an image that has no apps yet");
 });
 
 test("no project is made inside another one, and nothing of it is left there", () => {
@@ -140,18 +133,26 @@ test("no project is made inside another one, and nothing of it is left there", (
 test("a packed file is told from another checkout's, whatever commit it names", () => {
   assert(isOurs(packed));
   assert.equal(revOf(packed), REV);
+  // The crates aren't in it, so it says which they were.
+  assert.equal(about.crates, cratesOf(root));
+  const crates = join(at, "crates");
+  for (const side of ["engine", "stellar"]) cpSync(join(root, side), join(crates, side), { recursive: true, filter: (path) => !["target", "apps", "test_snapshots"].includes(basename(path)) });
+  assert.equal(cratesOf(crates), about.crates);
+  appendFileSync(join(crates, "stellar/sdk/src/lib.rs"), "\n");
+  assert.notEqual(cratesOf(crates), about.crates);
   const other = gunzipSync(packed).toString("latin1").replace("export async function openFlyby", "export async function openFlybe");
   assert(!isOurs(gzipSync(Buffer.from(other, "latin1"))));
 });
 
-test("a commit counts only if anybody can get it and it has the same crates, whatever its number", () => {
+test("a commit counts only if anybody can get it and it has all that the file is made of, whatever its number", () => {
   const [ours, theirs] = [join(at, "ours"), join(at, "theirs")];
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const parts = ["engine/Cargo.toml", "stellar/Cargo.toml", "sdk/src/index.ts", "contracts/build.sh", "gateway/src/version.ts", "apps/launch.ts", "apps/starter/deploy.ts"];
   for (const [repository, readme] of [[ours, "ours"], [theirs, "theirs"]] as const) {
-    for (const side of ["engine", "stellar", "sdk"]) {
-      mkdirSync(join(repository, side), { recursive: true });
-      writeFileSync(join(repository, side, "Cargo.toml"), side);
+    for (const file of parts) {
+      mkdirSync(dirname(join(repository, file)), { recursive: true });
+      writeFileSync(join(repository, file), file);
     }
     writeFileSync(join(repository, "README"), readme);
     git(repository, "init", "-q", "-b", "main");
@@ -159,10 +160,13 @@ test("a commit counts only if anybody can get it and it has the same crates, wha
     git(repository, "commit", "-qm", readme);
   }
   assert.equal(publicCommit(theirs, ours), git(theirs, "rev-parse", "HEAD"));
-  writeFileSync(join(ours, "engine/Cargo.toml"), "newer");
-  assert.throws(() => publicCommit(theirs, ours), /not committed/);
-  git(ours, "commit", "-qam", "newer");
-  assert.throws(() => publicCommit(theirs, ours), /another engine/);
+  for (const file of parts) {
+    writeFileSync(join(ours, file), "newer");
+    assert.throws(() => publicCommit(theirs, ours), /not committed/, file);
+    git(ours, "commit", "-qam", "newer");
+    assert.throws(() => publicCommit(theirs, ours), /differs from this checkout/, file);
+    git(ours, "reset", "-q", "--hard", "HEAD~1");
+  }
   assert.throws(() => publicCommit(join(at, "nowhere"), ours));
 });
 

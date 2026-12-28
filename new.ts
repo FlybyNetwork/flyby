@@ -109,21 +109,27 @@ function own(out: string) {
   }
   change("../../contracts/build.sh",
     [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
+    ['engine="port token counter feed tasks random keys"', 'engine=""'],
+    ['stellar="hub counter guard worth standings"', 'stellar=""'],
+    ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
     ["sdk/src/bindings/tmp", "contracts/tmp"],
     ["sdk/src/bindings/stellar/$name", "apps/$name/src/bindings"],
     ["\nnow=$(sh", "npx --no-install flyby link\n\nnow=$(sh"],
   );
-  change("../launch.ts", ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"]);
-  change("package.json", ["node deploy.ts", `node deploy.ts --gateway \${VITE_GATEWAY:-${SESSION}}`]);
+  change("../launch.ts",
+    // From the same places as the page, such as an .env file.
+    ['import { parseArgs } from "node:util";\n', 'import { parseArgs } from "node:util";\nimport { loadEnv } from "vite";\n'],
+    ['default: "http://127.0.0.1:8787"', `default: loadEnv("development", process.cwd(), "VITE_").VITE_GATEWAY ?? "${SESSION}"`],
+    ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"],
+  );
   // Also in a build, which would look for a session on each visitor's computer.
   change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
     setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
-    contracts: `sh contracts/build.sh ${name}`,
+    contracts: "sh contracts/build.sh",
     dev: `npm run dev -w @flyby/${name}`,
     check: "tsc",
-    update: `npm install ${SDK} && flyby update`,
     postinstall: "flyby link",
   };
   writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);

@@ -1,16 +1,16 @@
 // Does what somebody without this repository does: makes a project with npx in an empty folder, follows
 // /docs/first-app/ in it, then builds, tests and typechecks it.
-// After that it updates the project to a newer SDK with newer crates, and uses both.
 // The packed SDK comes from a server here instead of the site, and the Rust crates from the last commit instead of GitHub.
 // Usage: npm run check:create [-- --keep]
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { renamed } from "../apps/renamed.ts";
 import { followTutorial } from "../copy.ts";
 import { pack, revOf } from "./pack.ts";
 import { FILE, fileOf } from "./src/project.ts";
@@ -41,45 +41,39 @@ async function run(folder: string, command: string, ...args: string[]) {
   const [code] = await once(spawn(command, args, { cwd: join(at, folder), env, stdio: ["ignore", "inherit", "inherit"] }), "exit");
   if (code !== 0) throw new Error(`${command} ${args.join(" ")} failed. It is still in ${at}`);
 }
-/** Packs a next commit in which the SDK and both crates have something new. */
-async function newer(): Promise<Buffer<ArrayBuffer>> {
-  const next = join(at, "next");
-  git(at, "clone", "-q", join(at, "flyby"), next);
-  symlinkSync(join(root, "node_modules"), join(next, "node_modules"));
-  appendFileSync(join(next, "sdk/src/index.ts"), "export const NEWER = 1;\n");
-  for (const crate of ["engine/sdk", "stellar/sdk"]) appendFileSync(join(next, crate, "src/lib.rs"), "\n/// New.\npub const NEWER: u32 = 1;\n");
-  git(next, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "newer");
-  git(next, "push", "-q", "origin", "HEAD:refs/heads/next");
-  return (await import(join(next, "sdk/pack.ts"))).pack(git(next, "rev-parse", "HEAD"));
+/** Another app beside the first. */
+function second() {
+  const apps = join(at, "garden/apps");
+  cpSync(join(apps, "garden"), join(apps, "second"), { recursive: true });
+  for (const file of readdirSync(join(apps, "second"), { recursive: true, encoding: "utf8" })) {
+    const path = join(apps, "second", file);
+    if (/\.(ts|rs|toml|json|html)$/.test(file)) writeFileSync(path, renamed(readFileSync(path, "utf8"), "garden", "second"));
+  }
 }
 try {
   await run(".", "npx", "--allow-remote=root", "--yes", url, "garden", url);
+  second();
   followTutorial(join(at, "garden"));
-  await run("garden", "npm", "run", "contracts", "--", "garden");
+  await run("garden", "npm", "install");
+  await run("garden", "npm", "run", "contracts");
+  rmSync(join(at, "garden/contracts/engine"), { recursive: true });
+  await run("garden", "npm", "run", "contracts", "--", "second", "garden");
+  for (const name of ["garden", "second"]) if (!existsSync(join(at, `garden/contracts/engine/${name}.rv32a`))) throw new Error(`${name} is not built`);
   await run("garden", "npm", "run", "check");
   await run("garden/engine", "cargo", "test", "-q");
   await run("garden/stellar", "cargo", "test", "-q");
   await run("garden", "npm", "run", "build", "-w", "@flyby/garden");
 
-  // On another computer, once the newest is another one.
-  release(await newer());
-  for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file), { recursive: true });
+  // On another computer, once the newest is another file. The project's own stays.
+  files.delete(FILE);
+  for (const file of ["package.json", "package-lock.json", ".npmrc"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file));
+  cpSync(join(at, "garden/apps"), join(at, "elsewhere/apps"), { recursive: true, filter: (path) => basename(path) !== "node_modules" });
   await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
 
-  // A second app without the SDK, and features of one's own on a crate.
-  mkdirSync(join(at, "garden/apps/bot"));
-  writeFileSync(join(at, "garden/apps/bot/package.json"), '{ "name": "bot", "private": true }\n');
-  const crates = join(at, "garden/stellar/Cargo.toml");
-  writeFileSync(crates, readFileSync(crates, "utf8").replace(/^soroban-sdk = (".+")$/m, 'soroban-sdk = { version = $1, features = ["alloc"] }'));
-
-  await run("garden", "npm", "run", "update");
-  if (readFileSync(join(at, "garden/contracts/sources.txt"), "utf8")) throw new Error("After an update the contracts still pass for built");
-  if (!readFileSync(crates, "utf8").includes('features = ["alloc"]')) throw new Error("The update took the features away");
-  appendFileSync(join(at, "garden/apps/garden/contract/src/lib.rs"), "\nconst _: u32 = flyby_engine::NEWER;\n");
-  appendFileSync(join(at, "garden/apps/garden/stellar/src/lib.rs"), "\nconst _: u32 = flyby_stellar::NEWER;\n");
-  writeFileSync(join(at, "garden/apps/garden/src/newer.ts"), 'import { NEWER } from "@flyby/sdk";\nconsole.log(NEWER);\n');
-  await run("garden", "npm", "run", "contracts");
-  await run("garden", "npm", "run", "check");
+  // It deploys to where its page goes.
+  writeFileSync(join(at, "garden/apps/garden/.env"), "VITE_GATEWAY=http://127.0.0.1:65500\n");
+  const { stderr } = spawnSync("npm", ["run", "dev"], { cwd: join(at, "garden"), env, encoding: "utf8" });
+  if (!stderr.includes("No session answers at http://127.0.0.1:65500")) throw new Error(`npm run dev doesn't use the session in .env: ${stderr}`);
 } finally {
   server.close();
 }
