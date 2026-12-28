@@ -596,6 +596,66 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   assert.equal((await ask(7, "getBalance")).status, 200);
 });
 
+test("whoever rents a range of addresses gets what four places do, and an ordinary crowd its own share", async (t) => {
+  let waiting = 0;
+  const engine = createServer(async (req, res) => {
+    const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    if (method === "getChainConfig") waiting++;
+    else res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+  }).listen(9767, "127.0.0.1");
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const close = await startServer({ ...options, port: 9766, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 0.001, faucetPerHour: 1 } });
+  const roomy = await startServer({ ...options, port: 9768, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 5000, faucetPerHour: 1 } });
+  const leave = new AbortController();
+  t.after(async () => {
+    leave.abort();
+    engine.closeAllConnections();
+    engine.close();
+    await Promise.all([close(), roomy()]);
+  });
+  const ask = (port: number, from: string, method = "getBalance") => fetch(`http://127.0.0.1:${port}/rpc`, {
+    method: "POST", signal: leave.signal, headers: { "x-forwarded-for": from }, body: JSON.stringify({ id: 1, method, params: {} }),
+  }).then(({ status }) => status, () => 0);
+  // At a rate this low a call is refused, and at this many at once none waits for its turn.
+  assert.equal(await ask(9766, "7.7.7.7"), 429);
+  const homes = Array.from({ length: 5 }, (_, i) => `2001:db8:9:${i + 1}::1`);
+  const hung = homes.slice(0, 4).flatMap((home) => Array.from({ length: 100 }, () => [home] as const));
+  for (let from = 0; from < hung.length; from += 100) {
+    for (const [home] of hung.slice(from, from + 100)) void ask(9768, home, "getChainConfig");
+    for (let i = 0; waiting < from + 100; i++) {
+      assert(i < 200, "they were not all asked");
+      await sleep(50);
+    }
+  }
+  assert.equal(await ask(9768, homes[4]!), 429);
+  assert.equal(await ask(9768, "2001:db8:a:1::1"), 200);
+  assert.deepEqual(new Set(await Promise.all(Array.from({ length: 60 }, () => ask(9768, "7.7.7.7")))), new Set([200]));
+});
+
+test("a session that shows all the pages it can makes room from whoever rents a range, and for its own programs", async (t) => {
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9769, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1, streams: 40 } }));
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const name = toBase58(operator.account.address);
+  const open = async (from?: string) => {
+    const answer = await fetch(`http://127.0.0.1:9769/events?contract=${name}&background`, { headers: from ? { "x-forwarded-for": from } : {}, signal: stop.signal });
+    kept.push(answer);
+    return answer.status;
+  };
+  // Held, as a response nobody holds is closed.
+  const kept: Response[] = [];
+  for (let i = 1; i <= 40; i++) assert.equal(await open(`2001:db8:b:${i}::1`), 200);
+  // An office, and then one visitor each from many places.
+  for (let i = 0; i < 15; i++) assert.equal(await open("8.1.1.1"), 200);
+  for (let i = 1; i <= 25; i++) assert.equal(await open(`8.2.1.${i}`), 200);
+  for (let i = 1; i <= 13; i++) assert.equal(await open(`8.3.1.${i}`), 200);
+  // Now everyone has one.
+  const { status } = await fetch(`http://127.0.0.1:9769/events?contract=${name}&background`, { headers: { "x-forwarded-for": "8.4.1.1" } });
+  assert.equal(status, 503);
+  assert.equal(await open(), 200);
+});
+
 test("a session that is full still lets players cash out, and do nothing else", async (t) => {
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
   const stranger = Ed25519Signer.fromSeed(randomBytes(32));

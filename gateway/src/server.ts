@@ -319,7 +319,7 @@ export async function startServer(options: ServerOptions) {
   function json(who: string, response: ServerResponse, value: unknown) {
     if (hasLeft(response)) return;
     const answer = Buffer.from(typeof value === "string" ? value : JSON.stringify(value));
-    if (unread.of(who) + answer.length > MAX_UNREAD_EACH || (unread.all() + answer.length > MAX_UNREAD && !isKnown(who))) {
+    if (!unread.fits(who, MAX_UNREAD_EACH, answer.length) || (unread.all() + answer.length > MAX_UNREAD && !isKnown(who))) {
       throw new Refusal(503, "Too many answers wait to be read");
     }
     unread.add(who, answer.length);
@@ -382,7 +382,7 @@ export async function startServer(options: ServerOptions) {
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
         const call = Number(url.searchParams.get("call") ?? 0);
         if (!Number.isSafeInteger(call) || call < 0) throw new Refusal(400, "Not a number of a call");
-        if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(who) >= MAX_BLOCK_READS_EACH) {
+        if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(rangeOf(who)) >= MAX_BLOCK_READS_EACH) {
           throw new Refusal(429, "Too many reads of blocks at once");
         }
         readers.add(who, 1);
@@ -470,7 +470,7 @@ export async function startServer(options: ServerOptions) {
         }
         held += part.length;
         unready.add(who, part.length);
-        if (unready.of(who) > MAX_UNREADY_EACH || unready.all() > MAX_UNREADY) {
+        if (!unready.fits(who, MAX_UNREADY_EACH, 0) || unready.all() > MAX_UNREADY) {
           throw new Refusal(429, "Too many requests are still arriving");
         }
         parts.push(part);
@@ -517,10 +517,10 @@ export async function startServer(options: ServerOptions) {
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }
-    const settles = settle && method === "sendTransaction" && held.of(who) < mostHeld();
+    const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
     const waits = method === "getTransactionStatus" || settles;
-    if (!waits && asked.of(who) >= MAX_ASKED_EACH) throw new Refusal(429, "Too many questions at once");
-    const holdMs = waits && held.of(who) < mostHeld() ? HOLD_MS : 0;
+    if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
+    const holdMs = waits && held.fits(who, mostHeld()) ? HOLD_MS : 0;
     const left = new AbortController();
     // Nothing more is asked for someone who has left, but what they sent is sent.
     if (method !== "sendTransaction") whenGone(response, () => left.abort());
@@ -615,18 +615,22 @@ export async function startServer(options: ServerOptions) {
     const contracts = names.map(parseAddress);
     for (const [contract, until] of busy) if (until < Date.now()) busy.delete(contract);
     if (contracts.some((c) => busy.has(toBase58(c)))) throw new Refusal(429, "That contract logs too much to follow");
-    const of = Map.groupBy(streams, (s) => s.who);
-    const mine = of.get(who) ?? [];
-    const watched = new Set([...mine.flatMap((s) => [...s.wanted.keys()]), ...contracts.map((c) => toBase58(c))]);
-    if (mine.length >= MAX_STREAMS_EACH || watched.size > MAX_WATCHED_EACH) {
+    const range = rangeOf(who);
+    const inRange = [...streams].filter((s) => rangeOf(s.who) === range);
+    const mine = inRange.filter((s) => s.who === who);
+    const watched = (by: Stream[]) => new Set([...by.flatMap((s) => [...s.wanted.keys()]), ...contracts.map((c) => toBase58(c))]).size;
+    if (mine.length >= MAX_STREAMS_EACH || watched(mine) > MAX_WATCHED_EACH || watched(inRange) > MAX_WATCHED_EACH * PLACES) {
       throw new Refusal(429, "Too many streams from one place");
     }
     if (streams.size >= maxStreams) {
-      // Whoever has the most makes room, so that a few places cannot keep everyone else out.
-      const most = [...of.values()].reduce((a, b) => (b.length > a.length ? b : a));
-      if (most.length <= mine.length + 1) throw new Refusal(503, "Too many streams");
-      streams.delete(most[0]!);
-      most[0]!.response.destroy();
+      // Whoever has the most makes room, so that a few places cannot keep everyone else out. The operator's own programs run the apps for all.
+      const others = Map.groupBy([...streams].filter((s) => !isKnown(s.who)), (s) => rangeOf(s.who));
+      const most = [...others.values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+      if (!isKnown(who) && most.length <= inRange.length + 1) throw new Refusal(503, "This session is full: it shows no more pages live right now. Try again in a minute");
+      if (most[0]) {
+        streams.delete(most[0]);
+        most[0].response.destroy();
+      }
     }
     const stream = { who, wanted: new Map(contracts.map((c) => [toBase58(c), c])), response, opened: performance.now() };
     response.writeHead(200, {
@@ -732,43 +736,55 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
+/** So many places a range of IPv6 addresses counts as, however many it has: anyone can rent one, and a mobile network has one for many phones. */
+const PLACES = 4;
 /** Who holds the address, as anyone can rent a range that shares three parts. */
 const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice(0, 3).join(":"));
 
 /** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
  * and all who are `HERE` together some `times` as much. */
 function allowance(perSecond: number, most: number, times = 1) {
-  const left = new Map<string, { count: number; at: number }>();
+  const left = new Map<string, { count: number; at: number; rate: number }>();
+  let clearAt = 10_000;
+  const now = () => Date.now() / 1000;
+  /** What is left for the caller, and for its range. */
+  const has = (who: string) => [...new Map([[rangeOf(who), PLACES], [who, who === HERE ? times : 1]])].map(([key, rate]) => {
+    const { count, at } = left.get(key) ?? { count: most * rate, at: now() };
+    return { key, rate, have: Math.min(most * rate, count + (now() - at) * perSecond * rate) };
+  });
   /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it may use only that part of its allowance. */
-  return (who: string, cost = 1, done = false, share = 1) => {
+  const may = (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
-    const now = Date.now() / 1000;
-    if (left.size > 10_000) {
-      for (const [key, { count, at }] of left) {
-        if (count + (now - at) * perSecond >= most) left.delete(key);
-      }
+    if (left.size > clearAt) {
+      for (const [key, { count, at, rate }] of left) if (count + (now() - at) * perSecond * rate >= most * rate) left.delete(key);
+      // Or a crowd that is all here lately would be gone through at each call.
+      clearAt = Math.max(10_000, 2 * left.size);
     }
-    const rate = who === HERE ? times : 1;
-    const { count, at } = left.get(who) ?? { count: most * rate, at: now };
-    const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
-    const may = done || have - cost >= most * rate * (1 - share);
-    left.set(who, { count: may ? have - cost : have, at: now });
-    return may;
+    const all = has(who);
+    const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share));
+    for (const { key, rate, have } of all) left.set(key, { count: yes ? have - cost : have, at: now(), rate });
+    return yes;
   };
+  return may;
 }
 
 /** Adds up something that each caller has going on. */
 function tally() {
   const counts = new Map<string, number>();
   let total = 0;
+  const of = (who: string) => counts.get(who) ?? 0;
   return {
-    of: (who: string) => counts.get(who) ?? 0,
+    of,
+    /** Whether `most` for one place leaves room for this many `more` of it. */
+    fits: (who: string, most: number, more = 1) => of(who) + more <= most && of(rangeOf(who)) + more <= most * PLACES,
     all: () => total,
     add(who: string, count: number) {
-      const now = (counts.get(who) ?? 0) + count;
       total += count;
-      if (now) counts.set(who, now);
-      else counts.delete(who);
+      for (const key of new Set([who, rangeOf(who)])) {
+        const now = of(key) + count;
+        if (now) counts.set(key, now);
+        else counts.delete(key);
+      }
     },
   };
 }
