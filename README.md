@@ -14,7 +14,7 @@ contract locks a record for a *session*, a fast chain that aims for a block ever
 With Node 22.18 or newer:
 
 ```sh
-npm install
+npm ci
 npm run example -- https://session.flyby.network
 ```
 
@@ -27,7 +27,7 @@ links each transaction on Stellar. On 28 December 2026 it took 22 seconds to ins
 You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`.
 
 ```sh
-npm start        # then open http://localhost:5172 and send the counter up
+npm start        # then open http://localhost:5172/fly/ and send the counter up
 ```
 
 This starts a session on Stellar testnet, the site and eleven apps. A faucet pays for everything, and the apps ask you
