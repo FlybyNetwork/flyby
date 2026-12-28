@@ -30,12 +30,14 @@ const locks: boolean[] = [];
 let every: () => void;
 Object.assign(globalThis, {
   document: {
+    title: "Coin flip",
     activeElement: null,
     getElementById: (id: string) => part(`#${id}`),
     querySelector: part,
     querySelectorAll: (of: string) => (of.startsWith(".row") ? row : pressable),
     createElement: () => new Part(),
   },
+  location: { search: "", origin: "https://flip.test", pathname: "/" },
   setInterval: (work: () => void) => { every = work; },
 });
 
@@ -43,6 +45,9 @@ const X = 10_000_000n;
 const bytes = (n: number) => new Uint8Array(32).fill(n);
 const [ME, RIVAL] = [bytes(7), bytes(9)];
 type Flip = { player: { address: Uint8Array; seed: Uint8Array }; rival: { address: Uint8Array; seed: Uint8Array } | null; heads: boolean; stake: bigint; at: bigint };
+/** What was put on the clipboard. */
+const copied: string[] = [];
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (text: string) => { copied.push(text); } } } });
 /** The session. */
 let held = 0n, most = 200n * X;
 let seats: { player: Uint8Array; heads: boolean; stake: bigint }[] = [];
@@ -70,7 +75,9 @@ let isReady = false;
 /** What the proof of a flip comes to. */
 let proven: object | undefined;
 /** And what Stellar has of it, each time that is asked. */
-let stellar: ({ number: bigint; flips: bigint; isRight?: boolean } | Error | undefined)[] = [];
+let stellar: ({ number: bigint; flips: bigint; hash?: string; isRight?: boolean } | Error | undefined)[] = [];
+/** The landings that the count of flips was told of, and whether this browser had sent for them. */
+const followed: [bigint, boolean][] = [];
 const orThrow = <T>(one: T | Error) => { if (one instanceof Error) throw one; return one; };
 let tosses = 0n;
 /** Another time for each toss. */
@@ -91,6 +98,10 @@ mock.module("./flipper.ts", { namedExports: {
     balance = async () => held;
     approved = async () => isReady;
     isMine = () => true;
+    done = undefined;
+    ahead = async () => {};
+    after = ({ flip }: { flip: Flip }, sent?: object) => { followed.push([flip.at, !!sent]); };
+    hasWaited = (flip: Flip) => flip.rival?.address === ME;
     side = (flip: Flip) => flip.heads === (flip.player.address === ME);
     seedIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.seed : flip.rival!.seed);
     other = (flip: Flip) => (flip.rival ? "GBrival" : undefined);
@@ -138,10 +149,10 @@ let falls = Promise.resolve();
 mock.module("../../first.ts", { namedExports: { pressAgain: (button: Part, off: (id: string) => void) => (button.ariaDisabled === "true" ? off(button.id) : button.click()),
   signInFirst: (_who: object, _in: object, _of: string, pressed: (id: string) => string, isOff: typeof off) => { [first, off] = [(id) => words.push(pressed(id)), isOff]; },
 } });
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn } });
+mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, pageOf: (address: string) => `https://stellar.test/${address}` } });
 mock.module("../../names.ts", { namedExports: { nameTag: (textContent: string) => Object.assign(new Part(), { textContent }) } });
 mock.module("../../arrival.ts", { namedExports: { countUp: (box: Part, to: bigint) => { box.textContent = String(to / X); } } });
-mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "11111111111111111111111111111111" }, flyby: { status: {}, watch: (given: typeof page) => {
+mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "11111111111111111111111111111111", home: "CHOME" }, flyby: { status: { network: { passphrase: "Test" } }, watch: (given: typeof page) => {
   page = given;
   return { again: async () => page.show(await page.read()) };
 } } }) } });
@@ -254,6 +265,10 @@ test("whoever waits for a person is told who came, and can leave before", async 
   await press("wait");
   assert.deepEqual([calls.splice(0), isOn("leave"), isOn("flip")], [["wait heads 5"], true, false]);
   assert.match(part("#against span").textContent, /Waiting for a person on tails with 5 XLM/);
+  // A link brings a person to the other side, and the tab says when they came.
+  assert.deepEqual([part("#share").hidden, part("#flip").hidden, document.title], [false, true, "Waiting for a person: Coin flip"]);
+  await press("share");
+  assert.deepEqual([copied, text("notice")], [["https://flip.test/?side=tails&stake=5"], "Link copied. Whoever opens it can flip against you."]);
   await press("leave");
   assert.deepEqual([calls.splice(0), kept, isOn("flip")], [["leave"], undefined, true]);
   await press("wait");
@@ -262,7 +277,9 @@ test("whoever waits for a person is told who came, and can leave before", async 
   flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
   page.take([{ toss: flying }]);
   assert.match(part("#against span").textContent, /Against GBrival/);
+  assert.deepEqual([document.title, part("#share").hidden, part("#flip").hidden], ["Somebody joined: Coin flip", true, false]);
   await fall(true);
+  assert.deepEqual([document.title, text("fast")], ["You won 5 XLM: Coin flip", "Against GBrival."], "this page can't tell how long the answer took");
   assert.deepEqual([text("what"), kept], ["Won", undefined]);
 });
 
@@ -304,17 +321,18 @@ test("the last flip can be checked until the next one lands, and says how soon i
   };
   await flip();
   assert.equal(text("fast"), "Answered in 0.10 s.");
+  assert.deepEqual(followed.at(-1), [tosses, true], "the next one's count follows from it");
   now += 700;
   await flip();
   assert.equal(text("fast"), "Answered in 0.10 s. 2 flips in the time of one Stellar ledger.");
   pick.stake!((10n * X) as never);
   assert.deepEqual([text("what"), text("sum"), text("ride"), isOn("ride")], ["On this flip", "10", "Flip it all again", false]);
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
-  [stellar, calls.length] = [[{ number: 7n, flips: 9n, isRight: true }], 0];
+  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
+  [stellar, calls.length] = [[{ number: 7n, flips: 9n, hash: "ab12", isRight: true }], 0];
   await part("#proof").heard.beforetoggle!({ newState: "open" });
   assert.match(calls[0]!, /^proof/);
   await settled();
-  assert.match(text("stellar"), /This was flip 7\. Stellar keeps one hash of all 9 so far, and your browser has just come to the same one/);
+  assert.match(text("stellar"), /This was flip 7\. Stellar keeps one hash of all 9 so far, and your browser has just come to the same one with this flip in it: ab12 See its contract$/);
   assert.match(text("operator"), /also runs the bot you flip against/);
   now += 6000;
   await flip();
@@ -322,12 +340,25 @@ test("the last flip can be checked until the next one lands, and says how soon i
   pick.stake!((5n * X) as never);
 });
 
+test("a right number is called the only one there could be only if its request was known before", async () => {
+  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
+  const all = [["same", /could give no other number/, "right"], ["other", /the operator may have picked/, "part"], ["theirs", /can't rule out another/, "part"], ["unread", /can't rule out another/, "part"]] as const;
+  for (const [slot, words, state] of all) {
+    proven = { ...right, slot };
+    void part("#proof").heard.beforetoggle!({ newState: "open" });
+    await settled();
+    assert.match(text("verdict"), words);
+    assert.equal(part("#proof").dataset.state, state);
+    void part("#proof").heard.beforetoggle!({ newState: "closed" });
+  }
+});
+
 test("a proof looks until Stellar has the flip, and stops once it is closed", async (t) => {
   await calm();
   await press("flip");
   await fall(true);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
+  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
   const asks = async (ms: number) => {
     t.mock.timers.tick(ms);
@@ -353,7 +384,7 @@ test("a proof that is closed and opened again asks once at a time, and goes on a
   await press("flip");
   await fall(true);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
+  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
   const asks = async (ms: number) => {
     t.mock.timers.tick(ms);
@@ -385,7 +416,7 @@ test("an answer to a proof that was closed does not touch the one that is open n
   await press("flip");
   await fall(true);
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
-  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
+  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
   for (const late of [right, undefined]) {
     let answer = (_: object | undefined) => {};
     proven = new Promise((done) => (answer = done));
@@ -417,9 +448,9 @@ test("the number of a flip against a person is called right only once it is foun
     void part("#proof").heard.beforetoggle!({ newState: "closed" });
     return text("operator");
   };
-  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true };
+  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
   assert.equal(await open(undefined), "");
-  assert.match(await open(right), /The number is right, but/);
+  assert.match(await open(right), /The operator learns the number first/);
   assert.equal(await open({ ...right, isRight: false }), "");
 });
 
@@ -723,7 +754,7 @@ test("the tab that sent a flip can check it, also if another tab has seen its en
   assert.equal(kept, undefined);
   first.take([{ land: { flip, heads: true } }]);
   await settled();
-  proven = { value: "0".repeat(64), seed, key: "key", asked: 1n, answered: 2n, isRight: true };
+  proven = { value: "0".repeat(64), seed, key: "key", asked: 1n, answered: 2n, isRight: true, slot: "same" };
   await check({ newState: "open" });
   assert.deepEqual([calls.findLast((call) => call.startsWith("proof")), text("blocks").includes("s after the coin went up")], [`proof ${seed}`, true]);
   // The other tab was not there when the coin went up, so it has no time to tell.
