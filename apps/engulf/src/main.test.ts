@@ -64,7 +64,7 @@ let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
 /** Stellar has paid the last cash-out. */
-let arrive = () => {}, isSlow = false, giveUp!: (why: Error) => void;
+let arrive = () => {}, isSlow = false, refuseSigner = false, giveUp!: (why: Error) => void;
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
@@ -105,7 +105,7 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
   free = () => void (isHeld = false);
 } } });
 let signedIn!: { stays(): string | undefined };
-mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({ how: "passkey", address: "CABC", signer: async () => {} }), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({ how: "passkey", address: "CABC", signer: async () => { if (refuseSigner) throw new Error("no"); } }), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
 mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class { draw() {} }, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
@@ -258,6 +258,26 @@ test("a cash-out and the page's other news leave each other alone", async () => 
   assert.equal(said(), "A new version is ready");
   part("notice").textContent = "";
   out("left");
+});
+
+test("an earlier cash-out that arrives doesn't replace the refusal of a later one", async () => {
+  await reconnect([]);
+  part("home").onclick!();
+  await settled();
+  refuseSigner = true;
+  part("home").onclick!();
+  await settled();
+  refuseSigner = false;
+  assert.match(said(), /^That didn't work/);
+  arrive();
+  await later();
+  draw();
+  assert.match(said(), /^That didn't work/);
+  part("home").onclick!();
+  await settled();
+  arrive();
+  await later();
+  assert.match(said(), /^95 XLM has arrived/, "the next one is told");
 });
 
 test("a bot is called one also where it wins the round, and where this player ate it", async () => {
@@ -616,6 +636,11 @@ test("a new arena waits until its player is out, and has what the old one owes",
   await settled();
   assert.equal(reloads, 0);
   assert.match(part("notice").textContent, /new version is ready/);
+  // What a cash-out came to meanwhile is there to be read before the page goes over.
+  part("home").onclick!();
+  await settled();
+  arrive();
+  await later();
   out("left");
   owed = 5n;
   calls.length = 0;
@@ -623,9 +648,17 @@ test("a new arena waits until its player is out, and has what the old one owes",
   await settled();
   assert.deepEqual([reloads, calls, part("play").disabled], [0, [], true], "the payment comes a little later");
   now += 6000;
+  part("notice").textContent = "";
+  draw();
+  assert.match(said(), /^95 XLM has arrived/);
   beat();
   await settled();
-  assert.deepEqual([reloads, calls], [1, ["collect"]]);
+  assert.equal(reloads, 0);
+  now += 15_100;
+  draw();
+  beat();
+  await settled();
+  assert.deepEqual([said(), reloads, calls], ["", 1, ["collect"]]);
 });
 
 test("a life that the page never drew has no biggest worth, not even the one before it", async () => {

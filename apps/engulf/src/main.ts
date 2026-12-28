@@ -63,7 +63,7 @@ function notice(text: string, ms = 2500) {
 }
 
 /** What came of a cash-out, until it was there to read for long enough, and what the notice says of one. */
-let outcome: (string | Node)[] | undefined, told = "";
+let outcome: (string | Node)[] | undefined, told = "", cashOuts = 0;
 const isOnCash = () => ["", told].includes($("notice").textContent);
 /** While its player plays on, or the page says something else, it waits. */
 function tell(...what: (string | Node)[]) {
@@ -225,6 +225,8 @@ let newer: Names | undefined, outAt = Number.NEGATIVE_INFINITY, isMoving = false
 /** Goes over to it once nothing of this player is left in the old one. In another session nothing can be. */
 async function moveOn() {
   if (!newer || isMoving || isEntering || $<HTMLButtonElement>("home").disabled) return;
+  // It is to be read first.
+  if (outcome && !isPlaying()) return;
   isMoving = true;
   try {
     const { status } = (await joined).flyby;
@@ -461,7 +463,7 @@ $("home").onclick = async () => {
   const button = $<HTMLButtonElement>("home"), { flyby } = await joined;
   button.disabled = true;
   try {
-    const who = await signIn.need();
+    const who = await signIn.need(), mine = ++cashOuts;
     const say = (text: string) => {
       outcome = undefined;
       if (!isPlaying()) notice(told = text, 0);
@@ -469,7 +471,7 @@ $("home").onclick = async () => {
     await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
     if (owed) await me!.collect();
     say(`Cashing out to ${brief(who.address)}`);
-    tell(await cashOut(me!, flyby, purse, tell));
+    tell(await cashOut(me!, flyby, purse, (...what) => mine === cashOuts && tell(...what)));
   } catch (e) {
     if (!(e instanceof NotSignedIn)) tell(whyNot(e));
   } finally {
