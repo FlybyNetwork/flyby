@@ -1,4 +1,4 @@
-//! Stream: pay that builds up by the second. A payer signed the rate and the end
+//! Stream: pay that builds up by the second. A payer signed the rate and the time
 //! on Stellar and adds the money here. Whoever earns it can have it sent to their
 //! Stellar account at any moment, and what was not earned by the end goes back.
 //! Its Stellar half is `apps/stream/stellar`.
@@ -58,6 +58,7 @@ pub struct Stream {
     /// Earns, and is paid on Stellar.
     pub to: StellarAddress,
     pub per_second: i128,
+    /// Counted from the first money, as that is when it starts to pay.
     pub ends: TimePoint,
     /// Not earned yet, as of `since`.
     pub left: i128,
@@ -127,6 +128,16 @@ impl Streams {
         stream
     }
 
+    /// Has the timer end it once `time` is over, and says when that is.
+    fn timer(&self, id: u64, time: u64) -> TimePoint {
+        let wait = u32::try_from((time / MS + 1).max(SOON_MS)).ok();
+        let tasks = self.config.get().tasks;
+        tasks
+            .client()
+            .schedule(id, wait.or_throw(StreamError::BadTerms), 1);
+        TimePoint::new(*get_block_timepoint() + time)
+    }
+
     fn finish(&mut self, id: u64, mut stream: Stream) {
         stream.earn(get_block_timepoint());
         let owed = core::mem::take(&mut stream.owed);
@@ -172,6 +183,11 @@ impl Streams {
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
+        if stream.left + stream.owed + stream.paid == 0 {
+            // Nothing was earned yet, so `since` is when it came here.
+            stream.ends = self.timer(id, *stream.ends - *stream.since);
+            stream.since = now;
+        }
         stream.earn(now);
         stream.left += amount;
         let all = stream.left + stream.owed + stream.paid;
@@ -222,33 +238,29 @@ impl FlybyApp for Streams {
         let config = self.config.get();
         ensure(config.port == get_caller(), StreamError::NotAllowed);
         ensure(*app == config.home, StreamError::Stranger);
-        // The rate, the last second in Unix time, the length of the payer's address, and both addresses.
+        // The rate, the seconds it runs, the length of the payer's address, and both addresses.
         let terms = data.as_slice().split_first_chunk();
         let (per_second, rest) = terms.or_throw(StreamError::BadTerms);
-        let (ends, rest) = rest.split_first_chunk().or_throw(StreamError::BadTerms);
+        let (time, rest) = rest.split_first_chunk().or_throw(StreamError::BadTerms);
         let (length, rest) = rest.split_first().or_throw(StreamError::BadTerms);
         let both = rest.split_at_checked(*length as usize);
         let (payer, to) = both.or_throw(StreamError::BadTerms);
         let address = |bytes| StellarAddress::from_stellar(bytes).or_throw(StreamError::BadTerms);
         let per_second = i128::from_be_bytes(*per_second);
         ensure(per_second > 0 && per_second <= MOST, StreamError::BadTerms);
-        let ends = u64::from_be_bytes(*ends).checked_mul(SECOND);
-        let ends = ends.or_throw(StreamError::BadTerms);
-        let now = get_block_timepoint();
-        let wait = (ends.saturating_sub(*now) / MS + 1).max(SOON_MS);
-        let wait = u32::try_from(wait).ok().or_throw(StreamError::BadTerms);
+        let time = u64::from_be_bytes(*time).checked_mul(SECOND);
+        let ends = self.timer(delegation, time.or_throw(StreamError::BadTerms));
         self.streams.at_mut(&delegation).set_exclusive(&Stream {
             payer: address(payer),
             to: address(to),
             per_second,
-            ends: TimePoint::new(ends),
+            ends,
             left: 0,
             owed: 0,
             paid: 0,
-            since: now,
+            since: get_block_timepoint(),
             over: false,
         });
-        config.tasks.client().schedule(delegation, wait, 1);
     }
 
     /// The payer ended it early, on Stellar.

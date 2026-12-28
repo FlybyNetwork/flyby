@@ -30,10 +30,6 @@ export interface Stream {
      */
     earned: bigint | null;
     /**
-     * The second it ends, in Unix time.
-     */
-    ends: bigint;
-    /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */
     operator: number;
@@ -44,6 +40,10 @@ export interface Stream {
      * The stream's number on that session.
      */
     session: bigint;
+    /**
+     * The seconds it runs, once money is put in on the session.
+     */
+    time: bigint;
     /**
      * Who earns.
      */

@@ -26,6 +26,10 @@ test("money added later still covers the signed rate until the end", () => {
   assert.equal(needed(stream, 170_000), 5n);
 });
 
+test("the first money is all that was promised, however long the signing took", () => {
+  for (const now of [100_000, 115_000, 170_000]) assert.equal(needed({ ...stream, left: 0n, owed: 0n, paid: 0n }, now), 300n);
+});
+
 const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrKey.encodeContract(new Uint8Array(32).fill(4))];
 const place = `stream-last-${home}-1`;
 
@@ -48,8 +52,8 @@ test("the terms name whoever signed in as the payer, who gets back what nobody e
   const { me, asked } = payer();
   const sender = Keypair.random();
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: sender }) } as unknown as SignedIn;
-  await assert.rejects(me.open(who, passkey, 5n, 2_000_000_000), /far enough/);
-  assert.deepEqual(asked, [{ source: sender.publicKey(), args: [passkey, passkey, 5n, 2_000_000_000n] }]);
+  await assert.rejects(me.open(who, passkey, 5n, 40), /far enough/);
+  assert.deepEqual(asked, [{ source: sender.publicKey(), args: [passkey, passkey, 5n, 40n] }]);
 });
 
 test("each player has a stream of their own, and one from before there was a sign-in is ended with the key that opened it", async () => {
