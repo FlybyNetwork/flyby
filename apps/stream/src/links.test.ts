@@ -61,6 +61,11 @@ test("a stream's terms, payment and end are found among those of others", async 
   assert.deepEqual(await linksOf(status, { home, app }, { ...over, over: false }, undefined, has), { terms: "terms" });
 });
 
+test("a payment before a pause is found, though the pay went on after it, and not another stream's later one", async () => {
+  const { has } = server([cashedOut(app, worker, 50n, began + 60_000, "payment"), cashedOut(app, worker, 90n, since + 5000, "another stream's")]);
+  assert.deepEqual(await linksOf(status, { home, app }, { ...over, over: false }, 50n, has), { payout: "payment" });
+});
+
 test("one payment that brings two streams' pay at once counts for both", async () => {
   const { has } = server([cashedOut(app, worker, 60n, since + 5000, "both")]);
   assert.deepEqual(await linksOf(status, { home, app }, over, 50n, has), { payout: "both" });

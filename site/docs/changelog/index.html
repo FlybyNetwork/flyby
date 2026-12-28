@@ -29,7 +29,7 @@
 </ul>
 <h3>New</h3>
 <ul>
-<li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too if you give it the page's address. Budgets that are open pay the shop they were signed for, whose purchases no longer show.</li>
+<li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now pays a shop that isn't there any more, so end it to get the rest back.</li>
 <li><a href="/docs/reference/typescript/#openFlyby"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a prompt, and whoever is paid has a page of their own. "End it now" pauses the pay first, and the page links the stream's transactions on Stellar.</li>
 <li><code>flyby.paidOut</code> takes the account as a third argument, for a call that paid several.</li>

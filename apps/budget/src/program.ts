@@ -90,20 +90,25 @@ export class Program {
   }
 
   /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
-   * tried again. Throws what the contract refuses once the budget is done. */
-  async spend(id: bigint, amount: bigint, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+   * tried again. While `may` says no it waits. Throws what the contract refuses once the budget is done. */
+  async spend(id: bigint, amount: bigint, { isOn = () => true, may = () => true, now = Date.now }: { isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
     while (isOn()) {
+      if (!(await may())) {
+        await sleep(PAUSE_MS);
+        continue;
+      }
       await through(() => this.#once(one, amount, now), isOn);
       await sleep(until(one.next, now()));
     }
   }
 
   /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so one
-   * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it. */
-  async work(amount: bigint, told: Told, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+   * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it, and waits while
+   * `may` says no. */
+  async work(amount: bigint, told: Told, { isOn = () => true, may = () => true, now = Date.now }: { isOn?: () => boolean; may?: (id: bigint) => boolean; now?: () => number } = {}) {
     const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
     /** Those that got money and were not looked at yet. */
     const fresh = new Set<bigint>();
@@ -135,12 +140,18 @@ export class Program {
             all.set(id, running(id, amount, budget));
             told.found(id, budget);
           }
+          // One that waits is not paid from, so nothing else tells that it is over.
+          for (const id of all.keys()) {
+            if (may(id) || (await look(this.#flyby, this.#app, id))?.over === false) continue;
+            all.delete(id);
+            told.done(id, "NotHere");
+          }
         } catch (e) {
           told.trouble(e);
         }
       }
       for (const one of all.values()) {
-        if (until(one.next, now())) continue;
+        if (until(one.next, now()) || !may(one.id)) continue;
         try {
           const order = await this.#once(one, amount, now);
           if (order) told.paid(one.id, order);

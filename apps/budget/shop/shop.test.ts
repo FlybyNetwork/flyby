@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { address } from "../../pretend.ts";
 import { toBase58 } from "@thruputchain/client";
-import { type Payment, PRICE, type Sold } from "../src/shop.ts";
+import { MOST_OPEN, type Payment, PRICE, type Sold } from "../src/shop.ts";
 import { type Feed, Files, next, nothing, open, Shop } from "./shop.ts";
 
 /** A feed that has a price in these seconds. Each is worth its own number. */
@@ -108,12 +108,13 @@ test("less than the price buys nothing, and counts as seen", async () => {
   assert.deepEqual([files.read(1n)?.low, files.read(1n)?.count], [1000, 1]);
 });
 
-test("only the newest answers stay in the file, however many there were", async () => {
+test("only the newest answers stay in the file: more than a program that waits for them leaves open", async () => {
   const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
   shop.take(Array.from({ length: 200 }, (_, i) => pay(i + 1)));
   await shop.answer();
   const sold = files.read(1n)!;
   assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 64, 801, 1000, 801]);
+  assert(sold.bought.length > 2 * MOST_OPEN);
 });
 
 test("the next second is found across a time without prices, and never one that has none", async () => {
@@ -134,11 +135,12 @@ test("a page has the files too, also one that is built or put in place later", (
   const at = folder(), files = new Files(at.kept, at.page, at.served, app);
   const sold = (count: number): Sold => ({ low: 1, high: 1, count, paid: "0", block: "0", bought: [] });
   const countIn = (root: string, budget = 1) => JSON.parse(readFileSync(join(root, "shop", app, `${budget}.json`), "utf8")).count;
-  files.write(1n, sold(1));
+  const write = (budget: bigint, count: number) => (files.write(budget, sold(count)), files.show(budget));
+  write(1n, 1);
   assert.deepEqual([countIn(at.page), existsSync(at.served)], [1, false], "there is no page to serve yet");
   mkdirSync(at.served);
   files.serve(60_000);
-  files.write(2n, sold(2));
+  write(2n, 2);
   assert.deepEqual([countIn(at.served), countIn(at.served, 2)], [1, 2]);
   // An update brings a new folder for the page, and the shop's data stays.
   rmSync(at.page, { recursive: true });
@@ -153,7 +155,10 @@ test("a page has the files too, also one that is built or put in place later", (
 test("old files go everywhere, whichever contract they are of, and new ones stay", () => {
   const at = folder(), files = new Files(at.kept, at.page, at.served, app);
   mkdirSync(at.served);
-  for (const budget of [1n, 2n]) files.write(budget, nothing());
+  for (const budget of [1n, 2n]) {
+    files.write(budget, nothing());
+    files.show(budget);
+  }
   mkdirSync(join(at.page, "shop/earlier"));
   writeFileSync(join(at.page, "shop/earlier/7.json"), "{}");
   utimesSync(join(at.page, "shop/earlier/7.json"), 0, 0);
@@ -198,4 +203,44 @@ test("it answers as it hears of a payment, one look at a time, and gives signs o
   await settled();
   assert.equal(signs.length, 3);
   stop();
+});
+
+test("what was answered is not sold again once its file is gone, also after a restart", async () => {
+  const prices = feed(() => true), at = folder(), files = () => new Files(at.kept, at.page, at.served, app);
+  const before = new Shop(prices.from, files());
+  before.take([pay(1), pay(2), pay(3, 2)]);
+  before.drop(-1);
+  assert.equal(files().answered, -1n, "some wait");
+  await before.answer();
+  before.drop(-1);
+  assert.deepEqual([files().read(1n), files().answered], [undefined, 3n]);
+  const shop = new Shop(prices.from, files());
+  shop.take([pay(1), pay(2), pay(3, 2), pay(4, 3)]);
+  await shop.answer();
+  assert.deepEqual([files().read(1n), files().read(2n), seconds(files().read(3n))], [undefined, undefined, [1000]]);
+});
+
+test("an answer that could not be written down is given again, and one that could not be copied is not", async (t) => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  for (const [fails, waits, blocks] of [["write", true, [1, 2]], ["show", false, [3]]] as const) {
+    const full = t.mock.method(files, fails, () => { throw new Error("The disk is full"); });
+    shop.take(blocks.map((block) => pay(block)));
+    await assert.rejects(shop.answer(), /full/);
+    assert.equal(shop.isBehind, waits);
+    full.mock.restore();
+    await shop.answer();
+  }
+  assert.deepEqual([seconds(files.read(1n)), files.read(1n)?.paid], [[1000, 999, 998], String(3n * PRICE)]);
+});
+
+test("a copy keeps its file's date, and a page that is being swapped is not made", () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app);
+  files.write(1n, nothing());
+  const file = (root: string) => join(root, "shop", app, "1.json"), then = new Date(Date.now() - 50_000);
+  utimesSync(file(at.kept), then, then);
+  files.serve(60_000);
+  assert.equal(Math.round(statSync(file(at.page)).mtimeMs / 1000), Math.round(then.getTime() / 1000));
+  const gone = new Files(at.kept, at.page, join(at.served, "budget"), app);
+  gone.show(1n);
+  assert.equal(existsSync(at.served), false);
 });

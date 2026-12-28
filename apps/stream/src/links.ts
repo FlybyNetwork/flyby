@@ -27,8 +27,7 @@ export async function linksOf(
   const [last, first] = [Number(times.latestLedgerCloseTime) * 1000, Number(times.oldestLedgerCloseTime) * 1000];
   const ledgerAt = (ms: number) => Math.min(latestLedger, Math.max(oldestLedger, Math.floor(latestLedger - ((last - ms) * (latestLedger - oldestLedger)) / (last - first || 1))));
   const began = Number((ends - time) / 1_000_000n);
-  // Nothing is paid out before it was earned.
-  const sent = Number(since / 1_000_000n) - 60_000;
+  const MINUTE_MS = 60_000;
   /** The first one like that from a time on. */
   async function find(name: string, topics: object, from: number, is: (data: Record<string, unknown>) => boolean) {
     const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [hub], topics: [spec.eventTopicFilter(name, topics)] }];
@@ -46,9 +45,9 @@ export async function linksOf(
   }
   const [terms, payout, end] = await Promise.all([
     find("Delegated", { operator, app: home }, began - BEFORE_MS, ({ arrival }) => arrival === id),
-    // Totals run over all that this contract sent the worker, in the order in which Stellar pays.
-    total === undefined ? undefined : find("CashedOut", { operator }, sent, (data) => data.to === to && data.total as bigint >= total && toBase58(data.player as ContractAddress) === toBase58(app)),
-    over ? find("Committed", { operator, app: home }, sent, ({ delegation, released }) => released === true && delegation === id) : undefined,
+    // `since` may be after a payment, as each pause moves it. Totals run over all that this contract sent the worker, in the order in which Stellar pays.
+    total === undefined ? undefined : find("CashedOut", { operator }, began - MINUTE_MS, (data) => data.to === to && data.total as bigint >= total && toBase58(data.player as ContractAddress) === toBase58(app)),
+    over ? find("Committed", { operator, app: home }, Number(since / 1_000_000n) - MINUTE_MS, ({ delegation, released }) => released === true && delegation === id) : undefined,
   ]);
   return { ...(terms && { terms }), ...(payout && { payout }), ...(end && { end }) };
 }

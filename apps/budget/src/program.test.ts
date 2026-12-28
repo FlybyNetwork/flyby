@@ -115,6 +115,25 @@ test("a clock that is set back stops neither the payments nor the look for new b
   assert.ok(orders.length >= 15, String(orders.length));
 });
 
+test("while it may not pay it waits, and then goes on at once", async () => {
+  const { it, at, orders, now } = program();
+  const may = () => at.ms < 1_001_000 || at.ms > 1_030_000;
+  await it.spend(1n, TOKEN / 100n, { now, may, isOn: () => at.ms < 1_000_000 + MINUTE });
+  const late = orders.filter((ms) => ms > 1_001_000);
+  assert.ok(orders.length > late.length && late[0]! >= 1_030_000 && late[0]! < 1_030_200, String(late[0]));
+});
+
+test("a budget that waits holds up no other, and is told of once it is over", async () => {
+  const budgets: Record<string, { left: bigint; over?: boolean }> = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN } };
+  const { at, said, work, paidOf } = elsewhere(budgets, [2n, 3n]);
+  const start = at.ms;
+  await work(10_000, () => {
+    if (at.ms > start + 5000) budgets["3"]!.over = true;
+    return at.ms;
+  }, (id) => id === 2n);
+  assert.deepEqual([paidOf(2n), paidOf(3n), said], [2, 0, ["ready", "found 2", "found 3", "done 2 NotEnough", "done 3 NotHere"]]);
+});
+
 test("once the money is spent it says so and stops", async () => {
   const { it, orders, now } = program({ left: TOKEN / 50n });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);
@@ -156,11 +175,11 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number, now = () => at.ms) => {
+  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
       ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now, isOn: () => at.ms < end });
+    }, { now, may, isOn: () => at.ms < end });
   };
   return { it, client: flyby.client, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
