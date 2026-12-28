@@ -32,7 +32,7 @@ const PRICE = 60_000n * 100_000_000n;
 let session: Awaited<ReturnType<typeof startSession>>;
 
 before(async () => {
-  session = await startSession({ dir, stellar: net, port: 9760, blockMs: 10, report: () => {}, onError: console.error });
+  session = await startSession({ dir, stellar: net, port: 9692, blockMs: 10, report: () => {}, onError: console.error });
 });
 after(async () => {
   await session?.stop();

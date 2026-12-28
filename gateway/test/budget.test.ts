@@ -1,0 +1,108 @@
+// Budget on real chains: apps/budget/agent.ts, run as its page says, finds the budget it was given, spends it within the limits, and
+// the rest is with the owner on Stellar. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
+
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+import { Keypair } from "@stellar/stellar-sdk";
+import type { ContractAddress } from "@thruputchain/client";
+import { engineAddress, type Flyby, friendbot, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
+import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
+import { localStorage } from "../../apps/pretend.ts";
+import type { SignedIn } from "../../apps/signin.ts";
+import { budget } from "../../apps/budget/src/budget.ts";
+import { Owner } from "../../apps/budget/src/owner.ts";
+import { PRICE } from "../../apps/budget/src/shop.ts";
+
+const net = NETWORKS.local;
+const root = join(import.meta.dirname, "../..");
+const URL = "http://127.0.0.1:9690";
+const [AMOUNT, LIMIT, TIME] = [TOKEN, TOKEN / 10n, 20];
+
+async function until<T>(what: string, read: () => Promise<T | undefined | false>, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; ; await sleep(100)) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+  }
+}
+
+test("a program outside the page spends the budget it was given, and Stellar pays the owner the rest", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9690"], { stdio: ["ignore", "ignore", "inherit"] });
+  const gone = new Promise((done) => gateway.once("exit", done));
+  t.after(async () => {
+    gateway.kill();
+    await gone;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const flyby: Flyby = await until("the session", () => openFlyby(URL).catch(() => {
+    assert.equal(gateway.exitCode, null, "the gateway stopped");
+    return undefined;
+  }), 180);
+  const out = join(dir, "app.json");
+  await promisify(execFile)("node", ["deploy.ts", "--gateway", URL, "--dir", join(dir, "app"), "--out", out], { cwd: join(root, "apps/budget") });
+  const contracts: { home: string; app: string } = JSON.parse(readFileSync(out, "utf8"));
+  const me = new Owner(flyby, contracts);
+  await me.start(() => {}, () => {});
+
+  const agent = spawn("node", ["apps/budget/agent.ts", URL, contracts.app], { cwd: root });
+  t.after(() => {
+    agent.kill();
+    rmSync(join(root, `apps/budget/data/agent-${contracts.app}.json`), { force: true });
+  });
+  let said = "";
+  for (const from of [agent.stdout, agent.stderr]) from.on("data", (text) => { said += text; });
+  const [, its] = await until("the program's address", async () => /address: (\w+)/.exec(said)).catch((e) => { throw new Error(`${e.message}: ${said}`); });
+
+  // Two owners open one at the same time, and neither is in the other's way.
+  const [owner, another] = await Promise.all([0, 1].map(async () => {
+    const key = Keypair.random();
+    await friendbot(net, key.publicKey());
+    return { address: key.publicKey(), how: "wallet", signer: async () => key } as unknown as SignedIn;
+  })) as [SignedIn, SignedIn];
+  const shop = new Uint8Array(32).fill(7) as ContractAddress;
+  const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
+  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
+  const home = new Home({ ...readOptions(net), contractId: contracts.home });
+  for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
+
+  // Another browser of the owner's finds it on Stellar.
+  for (const key of Object.keys(localStorage)) if (key.startsWith("budget-open-")) localStorage.removeItem(key);
+  await me.find(owner.address);
+  assert.deepEqual([me.place?.id, me.place?.session, me.place?.key], [0n, id, undefined]);
+
+  await me.fund(id, AMOUNT);
+  const over = await until("the end", async () => {
+    const now = await me.look(id);
+    return now?.over && now;
+  });
+  // The most at once, and what came back in that time.
+  assert.ok(over.spent > LIMIT && over.spent <= LIMIT + (LIMIT * BigInt(TIME)) / 60n, `spent ${over.spent}: ${said}`);
+  const coin = flyby.status.tokens[0]!;
+  assert.deepEqual([await flyby.balance(engineAddress(coin.engine), shop), over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
+
+  assert.equal(over.returned, AMOUNT - over.spent);
+  assert.equal(await me.returned(id, over), true);
+  const hub = openHub(net, flyby.status.hub);
+  const app = engineAddress(contracts.app);
+  assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
+  await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
+
+  // The other owner ends theirs before its time.
+  await me.end(another, other);
+  await until("the early end", async () => (await me.look(other.session))?.over);
+  await until("its record", async () => (await home.budget({ owner: another.address, id: 0n })).result.unwrap().over);
+
+  const { FundEvent, OverEvent, PayEvent } = budget.v0_1;
+  const spent = await Promise.all(Object.entries({ fund: FundEvent, pay: PayEvent, end: OverEvent }).map(async ([call, event]) => {
+    const { events } = await flyby.client.getEvents({ filters: [event.filter({ addresses: [app] })], limit: 1, start: { order: "ascending", anchor: { kind: "atBeginning" } } });
+    return `${call} ${(await flyby.client.waitForTransactionReceipt(events[0]!.transactionHash)).gasUsed}`;
+  }));
+  t.diagnostic(`gas: ${spent.join(", ")}; ${over.spent / PRICE} payments`);
+});

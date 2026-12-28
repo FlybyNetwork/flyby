@@ -109,7 +109,7 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
 
   async budget(address) {
     const ids = once((await all(address, "FundEvent", budget.v0_1.FundEvent)).map((e) => e.budget as bigint));
-    return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => dollars(b.over ? 0n : b.left) })) };
+    return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => lumens(b.over ? 0n : b.left) })) };
   },
 
   async stream(address) {
