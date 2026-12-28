@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect } from "@flyby/sdk";
-import { checkEngine, holdFolder, keepIndex, startNode } from "../src/node.ts";
+import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -77,7 +77,7 @@ for (const copied of ["index-before", "index-old", ""])
   assert(records(killed).length > before && existsSync(join(killed, `orphan-${orphan}`)));
 });
 
-test("a start on saved blocks says that they are read back first, and a first start does not", { timeout: 200_000 }, async (t) => {
+test("a start on saved blocks says that they are read back first, and a first start does not", { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-again-"));
   const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
@@ -95,6 +95,33 @@ test("a start on saved blocks says that they are read back first, and a first st
   await node!.stop();
   await start();
   assert.match(String(said.mock.calls[0]?.arguments[0]), /reads back its \d+ blocks/);
+});
+
+test("the last of very many records is found without holding all their names", () => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-names-"));
+  try {
+    const outbox = join(dir, "chain/events/indexer-outbox");
+    mkdirSync(outbox, { recursive: true });
+    const name = (height: number) => join(outbox, `committed-${String(height).padStart(20, "0")}.outbox`);
+    for (let height = 0; height < 60_000; height++) {
+      // As many links as one file can have on every disk.
+      const first = height - (height % 30_000);
+      if (height === first) writeFileSync(name(height), "");
+      else linkSync(name(first), name(height));
+    }
+    writeFileSync(`${name(60_000)}.tmp..1.0`, "");
+    const peak = (use: string) => {
+      const code = `import { readdirSync } from "node:fs"; import { lastRecord } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))}; const before = process.memoryUsage().rss; const found = ${use}; console.log(JSON.stringify({ last: found, bytes: process.resourceUsage().maxRSS * 1024 - before }));`;
+      return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { last: string; bytes: number };
+    };
+    const one = peak(`lastRecord(${JSON.stringify(dir)})`);
+    const all = peak(`readdirSync(${JSON.stringify(outbox)}).sort().findLast((f) => f.endsWith(".outbox"))`);
+    assert.equal(one.last, "committed-00000000000000059999.outbox");
+    assert.equal(all.last, one.last);
+    assert.ok(one.bytes < all.bytes * 0.7, `${one.bytes} bytes, and all at once ${all.bytes}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("an engine with a damaged index starts from a copy of it, and without one if that is damaged too", async (t) => {
