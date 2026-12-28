@@ -144,7 +144,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 | Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
 | The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
 | Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop runs in the page, and so does the program unless you run yours |
-| Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
+| Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered, and a seller can bid too, also from another account |
 | Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns. We bought some models, moves and sounds, and may not pass them on |
 
 ## What it uses of Stellar
@@ -187,7 +187,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 |  | [e9969b00…](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f) | The same record is committed, and a call of a Stellar contract runs in that transaction |
 |  | [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for its release |
 |  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It's released, two ledgers later |
-| Dice | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
+| [Dice](https://dice.flyby.network), also [the example to copy](https://flyby.network/docs/templates/dice/) for random values | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
 | Sealed bids | [002f8d5d…](https://testnet.steexp.com/tx/002f8d5d12a68eea64adf0db6e58160cce84506724c392d34cc5e968c2a750c2) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
 | Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
 | Stream | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
@@ -418,5 +418,3 @@ lists what affects your code first. A hub on Stellar can't be upgraded, so a new
 ## Licence
 
 Apache 2.0. Thruput is also Apache 2.0 and installed separately. The patches in `fast-engine` are to its code.
-Holdfast's surface shaders and the builder of its containers come from Saltline, a shooter in one HTML file that names no author. It was
-shared as a public learning resource, free to reuse and adapt. The game's credits say so too.

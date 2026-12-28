@@ -67,6 +67,8 @@ export function startCoin(canvas: HTMLCanvasElement) {
   let angle = 0;
   /** When it left the hand, what came of it, and when it hit the table. */
   let tossed: number | undefined, last = 0;
+  /** Has the coin that falls no longer wait for the page to be left. */
+  let left: AbortController | undefined;
   let fall: { from: number; way: ReturnType<typeof landing>; hit: () => void } | undefined;
   let hitAt = -Infinity;
   /** Turned by hand to another side. */
@@ -255,18 +257,21 @@ export function startCoin(canvas: HTMLCanvasElement) {
     },
     /** Brings it down on a side. Done when it hits the table. */
     land(heads: boolean, how: "won" | "lost"): Promise<void> {
+      left?.abort();
       return new Promise((done) => {
         const hit = () => {
+          left?.abort();
           look = how;
           done();
         };
-        // One that nobody looks at gets no frames.
-        if (isStill.matches || document.hidden || tossed === undefined) {
+        const lie = () => {
           [tossed, fall, angle] = [undefined, undefined, heads ? 0 : Math.PI];
           hit();
           go();
-          return;
-        }
+        };
+        // One that nobody looks at gets no frames, also if they leave while it comes down.
+        if (isStill.matches || document.hidden || tossed === undefined) return lie();
+        document.addEventListener("visibilitychange", () => document.hidden && lie(), { signal: (left = new AbortController()).signal });
         const from = Math.max(now(), tossed + RISE);
         fall = { from, way: landing(angle + SPIN * (from - last), heads), hit };
         go();
@@ -274,6 +279,7 @@ export function startCoin(canvas: HTMLCanvasElement) {
     },
     /** It never landed: back to where it was. */
     drop(heads: boolean) {
+      left?.abort();
       [tossed, fall, look, angle] = [undefined, undefined, "", heads ? 0 : Math.PI];
       go();
     },
