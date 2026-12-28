@@ -117,6 +117,8 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
   let isBusy = false;
+  /** Somebody is in, and what comes next takes the place of the ways to sign in. */
+  let isIn = false;
   let net: StellarNetwork | undefined;
   // One passkey serves all apps there, so it is not named after one of them.
   const maker = site() === "flyby.network" ? "Flyby" : name;
@@ -135,7 +137,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     return { how, button, about, what };
   });
   const list = el("div", { className: "sign-list", role: "list", ariaLabel: "Wallets" });
-  const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => show(first, ways[0]!.button) });
+  const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => { if (!isIn) show(first, ways[0]!.button); } });
   const first = el("div", { className: "sign-view" },
     el("h2", { id: "sign-title" }, "Sign up or log in to get started"), ...(line ? [el("p", { className: "sign-line" }, line)] : []),
     el("div", { className: "sign-ways" }, ...ways.map(({ button }) => button)));
@@ -204,7 +206,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }
 
   async function attempt(way: Way, sign: (until: AbortSignal) => Promise<Who>) {
-    if (isBusy) return;
+    if (isBusy || isIn) return;
     const until = begin();
     const from = document.activeElement;
     say("");
@@ -214,7 +216,10 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
-      if (!why) return;
+      if (!why) {
+        isIn = true;
+        return;
+      }
     } catch (e) {
       if (until.aborted) return;
       console.warn(e);
@@ -226,7 +231,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }
 
   async function openList() {
-    if (isBusy) return;
+    if (isBusy || isIn) return;
     show(second, back);
     const until = asked.signal;
     list.replaceChildren(el("p", {}, "Looking for your wallets"));
@@ -300,11 +305,13 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
       views.append(view);
       show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
     },
-    /** Says what is wrong. Done once they want it tried again, or the browser is online again. */
+    /** Says what is wrong. Done once they want it tried again, the browser is online again, or this is closed. */
     trouble: (text: string) => new Promise<void>((again) => {
       say(text);
       fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again() }, "Try again"));
-      addEventListener("online", () => again(), { once: true });
+      const { signal } = asked;
+      addEventListener("online", () => again(), { signal });
+      signal.addEventListener("abort", () => again());
     }),
   };
 }
