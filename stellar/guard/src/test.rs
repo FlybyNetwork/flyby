@@ -1,6 +1,9 @@
 extern crate std;
 use super::*;
-use soroban_sdk::{testutils::Ledger as _, vec, Val};
+use soroban_sdk::{
+    testutils::{storage::Instance as _, Ledger as _},
+    vec, Val,
+};
 
 /// Answers as any of the oracles does, with what it was told.
 #[contract]
@@ -618,6 +621,18 @@ fn no_depth_of_calls_gets_another_price() {
     let mut expected = [Some(Some(101_900)); 11];
     expected[8..].copy_from_slice(&[Some(None), Some(None), None]);
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_call_keeps_it_on_stellar_for_30_more_days() {
+    let w = world();
+    let left = || {
+        let instance = || w.env.storage().instance().get_ttl();
+        w.env.as_contract(&w.guard.address, instance)
+    };
+    assert!(left() < 518_400);
+    w.median().unwrap();
+    assert_eq!(left(), 518_400);
 }
 
 #[test]

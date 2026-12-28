@@ -58,6 +58,14 @@ test("every list of the ports has all of them", () => {
   assert.deepEqual(named(text("site/docs/local/index.html").match(/<tr><td>5.*/g)!.join()).filter((port) => port !== "5180"), all, "docs/local");
 });
 
+test("what agents read names the versions we use", () => {
+  const [sdk] = found("engine/Cargo.toml", /^thruput-sdk = "=([\d.]+)"/gm), [engine] = found("gateway/src/version.ts", /THRUPUT = "([\d.]+)"/g);
+  for (const path of ["site/public/skill.md", "site/public/llms.txt"]) {
+    assert.deepEqual(sorted(found(path, /thruput-sdk(?:` |\/)([\d.]+\d)/g)), [sdk], path);
+    assert.deepEqual(found(path, /`thruput` ([\d.]+\d)/g), [engine], path);
+  }
+});
+
 test("every test of the gateway runs in both lists", () => {
   // Needs our own build of the engine, and runs where there is one.
   const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");

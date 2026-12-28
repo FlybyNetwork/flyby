@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
+  "homepage": "https://flyby.network",
+  "repository": "github:FlybyNetwork/flyby",
   "engines": { "node": ">=22.18" },
   "workspaces": ["sdk", "gateway", "apps/*", "site"],
   "scripts": {
@@ -14,7 +16,7 @@
     "check:tutorial": "node site/first-app.check.ts",
     "check:templates": "node templates.check.ts",
     "check:create": "node sdk/create.check.ts",
-    "test": "npm test --workspaces --if-present"
+    "test": "node --test --experimental-test-module-mocks \"apps/*.test.ts\" \"live/*.test.ts\"; first=$?; npm test --workspaces --if-present && exit $first"
   },
   "overrides": { "axios": "1.23.0" },
   "devDependencies": {
