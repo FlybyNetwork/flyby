@@ -171,7 +171,7 @@ async function goOn(flying: Trip, contracts: Contracts) {
   hero.change(String(onSessionNow));
   // How many ledgers closed since it left is not known.
   leftAt = Infinity;
-  log("Your counter is still on Flyby", String(onSessionNow));
+  log("Found your counter on Flyby", String(onSessionNow));
   return where;
 }
 
@@ -210,7 +210,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (where === "up" || where === "home") return;
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
-      notice.say("Locking it on Stellar, so that only Flyby can change it. This takes 5 to 10 seconds");
+      notice.say("Locking it on Stellar, so that only Flyby can change it. This takes 2 to 10 seconds");
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       await flyby.hasRoom();
@@ -224,7 +224,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       keep(contracts, trip, true);
       aboard(trip);
       leftAt = ledger;
-      log("Your counter is on Flyby", spent(performance.now() - start));
+      log("Your counter reached Flyby", spent(performance.now() - start));
       $("add").focus({ preventScroll: true });
     },
     (e) => {
@@ -250,7 +250,7 @@ function commit(flying: Trip) {
 function bringHome(flying: Trip) {
   const start = performance.now();
   return step(
-    "Sending the total back to Stellar. This takes 5 to 10 seconds",
+    "Sending the total back to Stellar. This takes 8 to 18 seconds",
     async () => {
       $("aboard").inert = true;
       notice.forget();
