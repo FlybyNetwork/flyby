@@ -43,6 +43,14 @@
       "use": "The text of the game's screens."
     },
     {
+      "title": "Saltline",
+      "author": "somebody its file doesn't name",
+      "licence": "Shared as a public learning resource, free to reuse and adapt",
+      "licenceLink": "#licence-saltline",
+      "use": "The shaders of the dock's surfaces, and how its containers are built.",
+      "changes": "The shaders are baked once at the start, and the painted and corrugated surfaces have no wear of their own. The builder is ported to TypeScript, and its containers have no labels."
+    },
+    {
       "title": "three.js",
       "author": "three.js authors",
       "link": "https://github.com/mrdoob/three.js",

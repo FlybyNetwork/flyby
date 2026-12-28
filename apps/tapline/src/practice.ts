@@ -4,7 +4,7 @@ import { secondsLeft } from "./breaks.ts";
 import { COLUMN, COLUMNS, columnAt, LEAD, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
-import { COSTS, ending, START } from "./trial.ts";
+import { COSTS, ending, START, Trial } from "./trial.ts";
 
 /** Taps on a column end this long before it starts, as in the contract. */
 const LEAD_MS = LEAD * 1000;
@@ -18,13 +18,13 @@ const dollars = (n: number, digits = 0) =>
 /** The board on the front page. It has the contract's odds and calls no contract. */
 export function startPractice() {
   const canvas = $<HTMLCanvasElement>("board");
-  const marks = new Map<string, Mark>();
+  /** Only its points and squares. Here the feed's price ends them, not the session's. */
+  const trial = new Trial(PAIRS.btc.row);
+  const marks = trial.bets.mine;
   let board: Board | undefined;
-  let points = START;
   let priced = 0;
   let isClosed = false;
   let back: number | undefined;
-  let hasTapped = false;
   let drawn = 0;
   let away = false;
   const hint = $("hint");
@@ -35,8 +35,9 @@ export function startPractice() {
     $("said").textContent = text;
   };
   const showPoints = () => {
-    $("points").textContent = points.toFixed(2);
-    $("again").hidden = points >= COSTS || [...marks.values()].some((m) => m.state === "open");
+    trial.keep();
+    $("points").textContent = trial.points.toFixed(2);
+    $("again").hidden = trial.points >= COSTS || trial.bets.running.length > 0;
   };
 
   const prices = new Prices(() => {
@@ -53,7 +54,7 @@ export function startPractice() {
   function finish(mark: Mark, state: "won" | "lost" | "back") {
     mark.state = state;
     mark.ended = mark.sure = performance.now();
-    points += state === "won" ? mark.payout : state === "back" ? mark.stake : 0;
+    trial.points += state === "won" ? mark.payout : state === "back" ? mark.stake : 0;
     say(ending(state, mark.payout));
     if (!away) play(state, { row: mark.row, times: mark.payout / mark.stake });
     showPoints();
@@ -63,15 +64,15 @@ export function startPractice() {
     const key = `${column}/${row}`;
     if (marks.has(key)) return;
     const pays = column < firstOnSale(prices.now(), LEAD_MS) ? 0 : payAt(board, column, row);
-    if (!pays || points < COSTS) {
+    if (!pays || trial.points < COSTS) {
       play("refused");
       return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
     }
-    points -= COSTS;
+    trial.points -= COSTS;
     const mark: Mark = { column, row, stake: COSTS, payout: (COSTS * pays) / 100, state: "open" };
     marks.set(key, mark);
     play("tap", { row });
-    hasTapped = true;
+    trial.hasTapped = true;
     say(`${COSTS} points on ${dollars(row * ROW)} to ${dollars(row * ROW + ROW)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
@@ -83,11 +84,17 @@ export function startPractice() {
     if (e.key.startsWith("Arrow") || hasMoved) say(`${hasMoved ? "The odds moved. Press Enter again. " : ""}${chart.describe(board)}`);
   });
   $("again").onclick = () => {
-    points = START;
+    trial.again();
     say("100 fresh practice points.");
     showPoints();
   };
-  showPoints();
+  const goOn = () => {
+    trial.resume();
+    showPoints();
+  };
+  goOn();
+  // The page they come back from may have changed the points.
+  addEventListener("pageshow", goOn);
 
   function settle() {
     for (const mark of marks.values()) {
@@ -111,7 +118,7 @@ export function startPractice() {
     }
     board = { column, row, pays };
     const why = isLive ? whyUnsold(column, now) : undefined;
-    hint.textContent = why ?? (hasTapped ? "Practice round" : invitation);
+    hint.textContent = why ?? (trial.hasTapped ? "Practice round" : invitation);
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
     back = why ? secondsLeft(why) : undefined;
@@ -146,7 +153,7 @@ export function startPractice() {
       marks: marks.values(),
       marked: (c, r) => marks.has(`${c}/${r}`),
       lead: LEAD_MS,
-      hint: !hasTapped && !isClosed,
+      hint: !trial.hasTapped && !isClosed,
       back,
     });
   });

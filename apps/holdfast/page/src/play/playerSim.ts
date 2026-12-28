@@ -89,7 +89,7 @@ export interface PlaySim {
 
 // The rules version this client was written for; the player block's slots are read by name from the table the Rust
 // tests record (layout.json), under the layout version it names.
-const RULES_VERSION = 156;
+const RULES_VERSION = 157;
 const NAMES = layout.names.split(",");
 const slotOf = (name: string) => {
   const i = NAMES.indexOf(name);

@@ -1,5 +1,6 @@
 //! The gait a body is drawn in, chosen from its movement as the page chooses its clip, and how far that
-//! stride carries the head, chest and stomach on average from the still body's.
+//! stride carries the head, chest and stomach on average from the still body's: numbers measured on the soldier
+//! the page draws, which is bought and not here, over whole strides of the clip it plays.
 use crate::fmath::{cos, fd::atan2, hypot, jmax, sin};
 use crate::movement::{self, MoveState, Stance, World, JOG, WALK};
 use core::f64::consts::PI;
