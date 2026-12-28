@@ -5,7 +5,7 @@ import { type Flyby, nameMessage, playerOf } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { defaultName } from "./default-name.ts";
-import { signedIn, whoIs } from "./who.ts";
+import { signedIn, whoPlays } from "./who.ts";
 
 type Wallet = Pick<ReturnType<Flyby["wallet"]>, "account">;
 
@@ -38,8 +38,8 @@ let isSoon = false;
 
 /** Some apps list players by their key on Stellar. */
 const accountOf = (address: string) => (StrKey.isValidEd25519PublicKey(address) ? playerOf(StrKey.decodeEd25519PublicKey(address)) : address);
-const defaultOf = (account: string) => defaultName((account === mine?.account && whoIs()?.address) || account);
-const called = (account: string) => known.get(account) ?? ((account === mine?.account && whoIs()?.name) || defaultOf(account));
+const defaultOf = (account: string) => defaultName((account === mine?.account && whoPlays()?.address) || account);
+const called = (account: string) => known.get(account) ?? ((account === mine?.account && whoPlays()?.name) || defaultOf(account));
 const tags = () => document.querySelectorAll<HTMLElement>("[data-player]");
 
 /** Tells where the names are, and which key plays: it signs the player's own. */
@@ -131,9 +131,12 @@ async function ask() {
     for (const one of some) asked.add(one);
     const before = signedAt;
     const answer = await fetch(`${url}/names?of=${some}`, { signal: AbortSignal.timeout(ANSWER_MS) });
+    // Another region is shown by now.
+    if (mine!.url !== url) return;
     if (answer.status === 404) return void ([isOn, isOff] = [false, true]);
     if (!answer.ok) throw new Error(`${answer.status}`);
     const { names, at } = await answer.json() as { names: Record<string, string>; at: number };
+    if (mine!.url !== url) return;
     isOn = true;
     ahead = at - Date.now();
     for (const one of some) {
@@ -155,16 +158,19 @@ function draw() {
 
 /** Each app has a key of its own. Here the name of whoever signed in and that of the key become one. */
 async function agree() {
-  const who = whoIs();
+  const who = whoPlays();
   if (!isOn || !who) return;
   const [here, usual] = [known.get(mine!.account), defaultName(who.address)];
   // They had one before they last logged out.
   if (who.name === undefined && here && here !== usual) return void signedIn({ ...who, name: here });
   const name = who.name || usual;
   if (name === here || name === refused) return;
+  const { url } = mine!;
   const { code } = await send(name);
+  // Another region is shown by now, and has yet to hear the name.
+  if (mine!.url !== url) return;
   if (code >= 400 && code < 500) refused = name;
-  const now = whoIs();
+  const now = whoPlays();
   // It was taken away.
   if (code === 422 && now?.name === name) signedIn({ ...now, name: "" });
 }
@@ -183,7 +189,7 @@ async function send(name: string) {
   });
   const said = await answer.text();
   if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
-  known.set(account, JSON.parse(said).name);
+  if (mine!.url === url) known.set(account, JSON.parse(said).name);
   draw();
   return { code: 200 };
 }
@@ -201,7 +207,7 @@ async function rename(text: string): Promise<string | undefined> {
   const name = rules.tidy(text);
   const why = (name && rules.whyNotName(name)) || (await send(name || defaultOf(mine!.account))).why;
   if (why) return why;
-  const who = whoIs();
+  const who = whoPlays();
   if (who) signedIn({ ...who, name });
 }
 
@@ -258,7 +264,7 @@ export function nameField() {
 /** Asks for a name, as a view of the sign-in dialog. `done` once they have one or go on without. Nothing if they have been
  * asked before, or if there are no names here. */
 export function offerName(done: () => void) {
-  if (!isOn || known.has(mine!.account) || whoIs()?.name !== undefined) return;
+  if (!isOn || known.has(mine!.account) || whoPlays()?.name !== undefined) return;
   const { form, fill } = nameForm(done);
   fill();
   const skip = make("button", { type: "button", className: "sign-skip", textContent: `Keep ${defaultOf(mine!.account)}`, onclick: done });

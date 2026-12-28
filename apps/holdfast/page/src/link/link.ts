@@ -2,6 +2,8 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
+import { WINNERS } from "../../../src/game.ts";
+import { wonRound } from "./firstWin.ts";
 import { called } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
@@ -80,6 +82,10 @@ export interface Told {
 export interface Field {
   /** The arena's, if the page knows more than one. */
   readonly region?: string;
+  /** The page at an explorer of the contract on Stellar that keeps the wins. */
+  readonly winners?: string;
+  /** Whether that contract keeps the wins of this player. */
+  isKept(name: string): Promise<boolean>;
   now(): number;
   /** For how long the session has not shown that it goes on, in milliseconds. It does so twice a second or more. */
   quiet?(): number;
@@ -129,6 +135,8 @@ const STEP_MS = 40,
   STILL_MS = 400,
   PROBE_MS = 100,
   SPAWN_MS = 400;
+/** How long the news of a win waits to hear whether Stellar keeps it. */
+const KEPT_MS = 1000;
 /** A shot is given up on after 3 s (the client's `fire`), and its ruling may still be on the way then. */
 const GONE_MS = 4000;
 /** A session that shows no sign of itself for this long is one the page is told no more of. It says that the link is lost 3 s after that (SILENT_MS). */
@@ -488,13 +496,23 @@ export class ContractLink implements Link {
       spawned: (n) => this.#spawned(n),
       round: (winner) => {
         this.#won = this.#score(winner);
-        if (winner) say(`${called(winner)} wins the round. The win goes to Stellar.`);
         this.#state();
+        if (winner) void this.#sayWon(winner);
+        if (winner === this.me.name) wonRound(winner);
       },
       seats: () => this.#seats(),
       connected: () => this.#reread(),
     });
     this.#timer = setInterval(() => this.#run(), 8);
+  }
+
+  async #sayWon(winner: string) {
+    const { winners } = this.field;
+    // Without an answer nothing is said of Stellar.
+    const isKept = await Promise.race([this.field.isKept(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
+    if (this.#closed) return;
+    const text = isKept ? " The win goes to Stellar." : isKept === false ? ` Stellar keeps the ${WINNERS} players with the most wins.` : "";
+    say(`${called(winner)} wins the round.${text}`, isKept && winners ? { href: winners, text: "See it on Stellar" } : undefined);
   }
 
   /** Where the player is and looks, for the camera. */

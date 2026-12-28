@@ -55,6 +55,8 @@ export interface SignInOptions {
   goesAlong?: () => boolean;
   /** What would stay behind if they logged out now, such as "$12.00 and a bet on red". */
   stays?: () => string | undefined;
+  /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
+  isBusy?: () => boolean;
   /** False for an app that shows nobody's name. It goes on without asking for one. */
   names?: boolean;
 }
@@ -621,6 +623,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in, or whose the keys are. */
   function look() {
     const now = whoIs();
+    // Where all was cleared and another tab has made keys since, those of a busy page would end with it.
+    if (answerOf(() => options.isBusy?.())) return void answerOf(() => isOutdated(app) && saveKeys(app));
     if (who && !isKept) return;
     // Somebody may have come and gone while this tab slept.
     if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;

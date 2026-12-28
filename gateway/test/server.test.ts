@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { connect as connectSocket } from "node:net";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -42,7 +42,8 @@ import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
-import { type ServerOptions, startServer } from "../src/server.ts";
+import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
+import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { Unsure } from "../src/stock.ts";
 
@@ -1202,6 +1203,86 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.equal(new Set(made.map(({ hash }) => hash)).size, 40);
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
+});
+
+test("a call counts as one where the engine tells of its blocks, else as three, and more are held at once there", async (t) => {
+  const from = Number((await options.client.getChainTip()).blockHeight);
+  await run(operator, push(await feedOf(operator), 7n));
+  await sleep(100);
+  // Not the feed's deployment, which counts as more by its size.
+  const signedTransaction = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls).at(-1);
+  for (const [tells, port, next, most] of [[true, 9755, 200, MAX_HELD_EACH], [false, 9757, 429, MAX_HELD_ASKING]] as const) {
+    let [sends, height] = [0, 0];
+    const asked = new Set<string>();
+    const node = createServer(async (request, response) => {
+      let text = "";
+      for await (const part of request) text += part;
+      const { id, method, params } = JSON.parse(text);
+      const say = (more: object) => response.end(JSON.stringify({ jsonrpc: "2.0", id, ...more }));
+      if (method === "sendTransaction") {
+        const transactionHash = `call ${++sends}`;
+        // None is answered, and so charged for its receipt, before all are there.
+        while (sends < 70) await sleep(5);
+        return say({ result: { transactionHash } });
+      }
+      if (method === "getTransactionStatus") {
+        asked.add(params.transactionHash);
+        return say({ result: { status: "pending" } });
+      }
+      if (!tells) return say({ error: { code: -32601, message: "Method not found" } });
+      if (params.after !== undefined) await sleep(5);
+      say({ result: { blockHeight: String(++height), transactions: [], receipts: [] } });
+    }).listen(port);
+    t.after(() => node.close());
+    // An address may do 80 things at once.
+    t.after(await startServer({ ...options, port: port + 1, node: `http://127.0.0.1:${port}`, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+    // By now it knows which kind of engine it has.
+    await sleep(200);
+    const send = () => fetch(`http://127.0.0.1:${port + 1}/rpc?receipt`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } }),
+      headers: { "x-forwarded-for": "8.8.8.8" },
+    });
+    // The time stands still, so that the address gets nothing back meanwhile, however slow the machine.
+    const now = Date.now();
+    const still = t.mock.method(Date, "now", () => now);
+    const answers = Array.from({ length: 70 }, send);
+    while (asked.size < most) await sleep(2);
+    let isOver = false;
+    const last = send().finally(() => (isOver = true));
+    while (sends < 71 && !isOver) await sleep(2);
+    still.mock.restore();
+    assert.equal((await last).status, next);
+    assert((await Promise.all(answers)).every(({ status }) => status === 200));
+    assert.equal(asked.size, most);
+  }
+});
+
+test("behind one address fit eight players of Holdfast with our engine, and three with Thruput's release", async (t) => {
+  const page = readFileSync(new URL("../../apps/holdfast/page/src/link/link.ts", import.meta.url), "utf8");
+  const [steps, shots] = [1000 / Number(page.match(/STEP_MS = (\d+)/)![1]), 1000 / SHOT_MS];
+  const sizes: number[] = [];
+  const real = globalThis.fetch;
+  // The contract is another, and refuses them: only their size counts here.
+  const app = toBase58(await feedOf(operator));
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) => {
+    if (String(init?.body).includes('"sendTransaction"')) sizes.push(String(init!.body).length);
+    return real(at, init);
+  });
+  const player = new Shooter(flyby, app, randomBytes(32));
+  const at = { x: -2750, y: 1220, z: 180 };
+  // As many corners as half a second without an answer leaves to tell.
+  await player.step(7, 1000, Array(8).fill(at), 3, 1, 1, Date.now()).catch(() => {});
+  await player.fire(7, [at], { x: 15_000, y: -3, z: 20 }, Date.now(), 1).catch(() => {});
+  const [step, shot] = sizes as [number, number];
+  assert(step > 500 && shot > 500);
+  const [calls, bytes] = [steps + shots, steps * step + shots * shot];
+  // Each is held until its receipt is there, for which a busy session may take 200 ms.
+  const fits = (players: number, counts: number, held: number) =>
+    players * (calls * counts + bytes / BYTES_A_CALL) < LIMITS.callsPerSecond && players * bytes < KEPT_BYTES && players * calls * 0.2 < held;
+  assert(fits(8, 1, MAX_HELD_EACH), `${8 * calls} calls and ${8 * bytes} bytes`);
+  // As the README says of an engine that does not tell of its blocks.
+  assert.deepEqual([3, 4].map((players) => fits(players, 3, MAX_HELD_ASKING)), [true, false]);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {

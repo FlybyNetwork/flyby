@@ -14,6 +14,7 @@ type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number 
 // As in the contract.
 export const SEATS = 8;
 export const KILLS = 20;
+export const WINNERS = 20;
 export const HEALTH = 100;
 export const ARMOR = 60;
 export const MAGAZINE = 30;
@@ -418,6 +419,11 @@ export class Shooter {
     const { value } = await fighters.view({ client: this.#flyby.client, address: this.#app, args: undefined });
     const mine = value.find((f) => Number(f.seat) === seat);
     return mine && Number(mine.rounds);
+  }
+
+  /** Whether `name` is among the players whose wins go to Stellar. Someone new is not while the table is full and the last has as many. */
+  async isKept(name = this.name) {
+    return (await best(this.#flyby, this.#app)).winners.some((one) => one.name === name);
   }
 
   /** Milliseconds to the session and back. */
