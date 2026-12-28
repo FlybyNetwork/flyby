@@ -16,7 +16,7 @@
     <main id="main" class="projects">
       <div class="opening">
         <h1>Showcase</h1>
-        <p class="lede">Play them with test money. Each is a page and one or two small contracts.</p>
+        <p class="lede">Play them with test money. Nobody outside has audited them.</p>
       </div>
 
       <section id="tapline" class="project">
@@ -26,8 +26,8 @@
         <div>
           <h2><a data-app="tapline">Tapline</a></h2>
           <p class="line">Tap the square the Bitcoin price will touch in the next few seconds.</p>
-          <p>Your odds are fixed when the tap lands. The contract sets aside the most it could owe before it takes a bet.</p>
-          <p class="see">On Stellar: cash-outs, and what all bets together staked and paid, within a minute or two. The rest stays on the session, and money leaves it only with the operator's signature</p>
+          <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
+          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature</p>
           <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
           <p class="see">Source: <code>apps/tapline</code></p>
         </div>
@@ -40,7 +40,7 @@
         <div>
           <h2><a data-app="overgrow">Overgrow</a></h2>
           <p class="line">Eight players plant one garden. Whoever holds the most of it after a minute wins.</p>
-          <p>A timer grows the garden four times a second. There's no money in this one.</p>
+          <p>A timer grows the garden four times a second. It's played without money.</p>
           <p class="see">On Stellar: the best twenty players, bots included</p>
           <p class="see"><a class="button" data-app="overgrow">Open Overgrow</a></p>
           <p class="see">Source: <code>apps/overgrow</code></p>
@@ -54,7 +54,7 @@
         <div>
           <h2><a data-app="holdfast">Holdfast</a></h2>
           <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
-          <p>There's no match server. A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
+          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
           <p class="see">On Stellar: the best twenty players, bots included</p>
           <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
           <p class="see">Source of the contract: <code>apps/holdfast</code></p>
@@ -82,12 +82,12 @@
         <div>
           <h2><a data-app="roulette">Roulette</a></h2>
           <p class="line">One table for everyone. It has a single zero and spins every 18 seconds.</p>
-          <p>The number comes from a random value, asked for once bets are closed. Anyone can check its proof, but the operator sees it first:</p>
+          <p>Once bets close, the contract asks for a random value. Anyone can check its proof, but the operator sees it first:</p>
           <ul>
             <li>It could hold the number back. After two minutes you can take your bet back.</li>
             <li>It could steer the number with a last bet of its own.</li>
           </ul>
-          <p>Before a round's first bet the contract sets aside what the bank could lose on any one number. Three computers of ours play too, and they're labelled. It takes test dollars only, and nobody outside has audited it.</p>
+          <p>Before a round's first bet the contract sets aside the most the bank could lose. Three computers of ours play too, and they're labelled.</p>
           <p class="see">On Stellar: the last twenty numbers, and the last spin's stakes and payouts</p>
           <p class="see"><a class="button" data-app="roulette">Open Roulette</a></p>
           <p class="see">Source: <code>apps/roulette</code></p>
@@ -101,7 +101,7 @@
         <div>
           <h2><a data-app="dice">Dice</a></h2>
           <p class="line">Every roll adds to your pot, and a one loses it. Bank it first.</p>
-          <p>The operator's key and a seed from your browser allow one number for each roll. Your browser can check the proof.</p>
+          <p>The operator's key and a seed from your browser fix the number of each roll. Your browser can check the proof.</p>
           <p class="see">On Stellar: your score, and the ten best pots anyone banked</p>
           <p class="see"><a class="button" data-app="dice">Open Dice</a></p>
           <p class="see"><a href="/docs/templates/dice/">How it works, and how to copy it</a></p>
@@ -143,7 +143,7 @@
         <div>
           <h2><a data-app="budget">Budget</a></h2>
           <p class="line">Give a program money to spend, with limits you sign.</p>
-          <p>The program pays by itself, with its own key. The contract refuses anything over your limits.</p>
+          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
           <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account</p>
           <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
           <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>

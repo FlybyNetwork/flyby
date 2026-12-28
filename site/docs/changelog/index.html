@@ -2,7 +2,7 @@
 <meta name="description" content="What was added to Flyby, and what changed in ways that affect your app." />
 <article>
 <h1>Changelog</h1>
-<p class="lede">Newest first. Flyby has no version numbers yet, and <a href="/docs/project/#versions">anything can still change</a>. After an update, rebuild your contracts and deploy them again.</p>
+<p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <ul>
@@ -13,25 +13,23 @@
 <h2>27 December 2026</h2>
 <h3>Affects your code</h3>
 <ul>
-<li><a href="/docs/prices/">XLM/USD</a> is now the average of five exchanges, not Binance's price alone.</li>
-<li><code>fast</code> and <code>slow</code> in a price quote carry more digits. They used to get stuck for tokens worth a few cents.</li>
-<li>A plain <code>set</code> of a value you read earlier can lose one of <a href="/docs/session/#one-block">two calls in one block</a>. Use <code>set_exclusive</code>.</li>
+<li><a href="/docs/prices/">XLM/USD</a> is the average of five exchanges. It was Binance's price alone.</li>
+<li><code>fast</code> and <code>slow</code> in a price quote carry more digits, and no longer get stuck for tokens worth a few cents.</li>
+<li>If you write back a value you read, use <code>set_exclusive</code>. A plain <code>set</code> can lose one of <a href="/docs/session/#one-block">two calls in one block</a>.</li>
 </ul>
 <h3>New</h3>
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
-<li>While someone uses it, a session makes a block every 10 ms, not only when a call comes in.</li>
-<li><a data-app="tapline">Tapline</a> has a new look and shows what others play. A square turns green as soon as the price touches it.</li>
+<li>A session in use makes a block every 10 ms, even when no call comes in.</li>
+<li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
-<li>New Tapline markets, for Bitcoin and XLM, have squares twice as tall, close a square five seconds before it starts and pay a touch at once. Older ones go on as they were.</li>
-<li>They also write their totals to Stellar within a minute or two of a change: taps, staked, paid out and held. See them on the <a href="https://tapline.trade/fair-play/">fair play page</a>.</li>
+<li>New Tapline markets have squares twice as tall, close a square five seconds before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>
 </ul>
 </section>
 <section id="26-december-2026">
 <h2>26 December 2026</h2>
 <ul>
-<li>A guide to <a href="/docs/online/">putting an app online</a>.</li>
 <li>Busy sessions on Linux no longer freeze for about 80 ms every ten seconds.</li>
 </ul>
 </section>
@@ -40,47 +38,46 @@
 <h3>Affects your code</h3>
 <ul>
 <li><code>run</code>, <code>deploy</code>, <code>executeAndWait</code>, <code>executeCallsAndWait</code> and <code>deployContractAndWait</code> throw <code>NotTaken</code> if the call never ran, and <code>NoAnswer</code> if it may have.</li>
-<li><code>openFlyby</code> and <code>flyby.faucet</code> throw <code>NotTaken</code> when your address has asked too often. The session is still up.</li>
-<li>With <code>"onDemand": true</code> in <a href="/docs/reference/http/#status"><code>/status</code></a>, blocks can be 2 ms apart, so a call good for 300 blocks may last only 0.6 seconds. The SDK allows for this. Your own client has to.</li>
+<li><code>openFlyby</code> and <code>flyby.faucet</code> throw <code>NotTaken</code> when your address has asked too often.</li>
+<li>With <code>"onDemand": true</code> in <a href="/docs/reference/http/#status"><code>/status</code></a>, blocks can be 2 ms apart, so a call good for 300 blocks may last only 0.6 seconds. The SDK allows for this, and a client of your own has to.</li>
 <li>A nearly full session refuses <code>sendTransaction</code> with JSON-RPC error -32602, no longer with HTTP 503.</li>
-<li>If you ran <code>npm run new</code> without <code>--from</code>, copy <code>apps/starter/vite.config.ts</code> into your app. Without it, the development server gives the keys in this repository's <code>data</code> folders to any page that asks.</li>
-<li>In the <a href="/docs/templates/predict/">Predict</a> template, the next price counts if a round's last second has none. A losing player could cause that to get their stake back. Copies keep the old rule.</li>
-<li>In the <a href="/docs/templates/auction/">auction</a> template, the tenth taken from a hidden bid stays in the contract. Before, a seller who also ran the session gained by it. Copies keep the old rule.</li>
-<li>A <a href="/docs/templates/budget/">budget</a> or <a href="/docs/templates/stream/">stream</a> made from a template runs for 3 days at most, not 30.</li>
+<li>If you ran <code>npm run new</code> without <code>--from</code>, copy <code>apps/starter/vite.config.ts</code> into your app. Without it, the development server gives the keys in the repository's <code>data</code> folders to any page that asks.</li>
+<li>Three templates changed. Copies you've made keep the old rules.</li>
+<li>In <a href="/docs/templates/predict/">Up or down</a>, the next price counts if a round's last second has none. A losing player could cause that to get their stake back.</li><li>In the <a href="/docs/templates/auction/">auction</a>, the tenth taken from a hidden bid stays in the contract. A seller who also ran the session used to gain by it.</li><li>A <a href="/docs/templates/budget/">budget</a> or <a href="/docs/templates/stream/">stream</a> runs for 3 days at most, not 30.</li>
 </ul>
 <h3>New</h3>
 <ul>
-<li><a data-app="holdfast">Holdfast</a>, an eight-player shooter where a contract checks every step and shot.</li>
-<li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds the session that answers a player fastest.</li>
+<li><a data-app="holdfast">Holdfast</a>, a shooter for eight players.</li>
+<li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds a player's fastest session.</li>
 <li><code>flyby.hasRoom()</code> throws <code>NotTaken</code> if a session is nearly full. Call it before you lock a record.</li>
-<li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. If you ask for 6 instead of 20, more players behind one address get in.</li>
-<li>A session slows down, then takes only cash-outs, before <a href="/docs/operator/#memory">the engine's memory</a> fills up. <code>/status</code> shows it as <code>memory</code> and <code>full</code>.</li>
+<li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. Ask for 6 instead of 20 to let more players behind one address in.</li>
+<li>Before <a href="/docs/operator/#memory">the engine's memory</a> fills up, a session slows down, then takes only cash-outs. <code>/status</code> has <code>memory</code> and <code>full</code> for this.</li>
 <li><code>FLYBY_ENGINE</code> runs <a href="/docs/operator/#engine">an engine you built</a>.</li>
 <li><code>deposit</code> never signs for more than the deposit, and isn't sent twice when Stellar can't be read.</li>
-<li><a data-app="tapline">Tapline</a> is played in test dollars, with better odds.</li>
+<li>Tapline is played in test dollars, with better odds.</li>
 </ul>
 </section>
 <section id="24-december-2026">
 <h2>24 December 2026</h2>
 <h3>Affects your code</h3>
 <ul>
-<li><a href="/docs/random/">Random values</a> come from a verifiable random function, each with a proof. Your contract needs a new session for this.</li>
-<li><a href="/docs/random/"><code>request</code></a> takes a seed, which <code>randomSeed</code> makes. With one, not even the operator knows the value before the player asks.</li>
+<li><a href="/docs/random/">Random values</a> come with a proof, from a verifiable random function. Your contract needs a new session for this.</li>
+<li><a href="/docs/random/"><code>request</code></a> takes a seed, which <code>randomSeed</code> makes, so not even the operator knows the value before the player asks.</li>
 <li><a href="/docs/random/#check-a-value"><code>checkRandom</code></a> takes the operator's key too, as you read it before the request.</li>
-<li><a href="/docs/client/#find-session"><code>findSession</code></a> asks the hub, so it no longer takes a list of gateways.</li>
+<li><a href="/docs/client/#find-session"><code>findSession</code></a> asks the hub, and no longer takes a list of gateways.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.record</code></a> throws if another session has the record. <code>findSession</code> opens that one.</li>
 <li><a href="/docs/reference/http/#events"><code>GET /events</code></a> says <code>: ready 4190</code>, not <code>: ready</code>. Every event after that block reaches you.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives a very long block in parts.</li>
-<li>The faucet of a public session gives 20 session tokens at a time, not 200.</li>
-<li>Templates: <a href="/docs/templates/predict/">Up or down</a> risks only what the other side matches. In <a href="/docs/templates/auction/">the auction</a>, a hidden bid costs a tenth of its deposit if someone buys. Copies keep the old rules.</li>
+<li>The faucet of a public session gives 20 session tokens at a time. It was 200.</li>
+<li>Templates, though not copies of them: <a href="/docs/templates/predict/">Up or down</a> risks only what the other side matches. In <a href="/docs/templates/auction/">the auction</a>, a hidden bid costs a tenth of its deposit if someone buys.</li>
 </ul>
 <h3>New</h3>
 <ul>
-<li><a href="/docs/council/">A council</a>: other people run every block again, and Stellar takes nothing the operator signs alone.</li>
+<li><a href="/docs/council/">A council</a>, which runs every block again and signs with the operator.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives every call of a session as it was signed.</li>
 <li><a href="/docs/tokens/#from-the-page"><code>flyby.paidOut</code></a> tells you when Stellar has paid a cash-out.</li>
 <li><a href="/docs/reference/typescript/"><code>uploadCode</code></a> puts a Stellar contract's code on Stellar.</li>
-<li>Operators can <a href="/docs/operator/#close">end a session</a> in good order with <code>--closing</code>, and post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
+<li>Operators can <a href="/docs/operator/#close">end a session</a> with <code>--closing</code>, and post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
 <li>A session won't start from <a href="/docs/operator/#backups">an older copy</a> of its folder, without its keys, or after more than about seven days off.</li>
 <li>No cash-out is paid while Stellar holds less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li>The SDK waits and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>.</li>
@@ -92,11 +89,11 @@
 <li><a href="/docs/keys/#own-account">Session keys can act for a player's own Stellar account</a>, after one signature, until they expire.</li>
 <li>Five <a href="/docs/templates/">templates</a>, which <code>npm run new</code> copies with <code>--from</code>.</li>
 <li><a href="/docs/client/#find-session"><code>findSession</code></a> opens the session that holds a record.</li>
-<li><a href="/docs/random/#check-a-value"><code>checkRandom</code></a> checks a random value in the player's browser. The <a href="/explorer/#random">explorer</a> shows it happening.</li>
+<li><a href="/docs/random/#check-a-value"><code>checkRandom</code></a> checks a random value in the player's browser.</li>
 <li><a href="/docs/client/#keep-up"><code>flyby.watch</code></a> keeps a page up to date with a contract, in React too.</li>
 <li>Stellar contracts can read the session's prices <a href="/docs/prices/">from an oracle</a>.</li>
-<li>The docs have a search, and the gateway has <a href="/openapi.json">an OpenAPI description</a>.</li>
-<li>Exchange, an order book. You can use a Stellar wallet or a passkey there and in Tapline.</li>
+<li>A search in the docs, and <a href="/openapi.json">an OpenAPI description</a> of the gateway.</li>
+<li>Exchange, an order book. It and Tapline take a Stellar wallet or a passkey.</li>
 </ul>
 </section>
 <section id="22-december-2026">

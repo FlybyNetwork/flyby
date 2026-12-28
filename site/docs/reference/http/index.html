@@ -2,10 +2,10 @@
 <meta name="description" content="The seven endpoints of a Flyby gateway, with the engine methods it lets through." />
 <article>
 <h1>Gateway over HTTP</h1>
-<p class="lede">Use these seven endpoints to write a client in any language. The TypeScript SDK uses nothing else.</p>
+<p class="lede">These seven endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there. It keeps blocks coming for five more seconds.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
+<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there, which keeps blocks coming for five more seconds.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
   "operator": 1,
@@ -24,9 +24,9 @@
   "link": { "waiting": 2, "seconds": 3, "refused": 0, "heard": 1 }
 }</code></pre><p>Addresses starting with C are on Stellar, the others on the session, in base58. <a href="/docs/reference/typescript/#Status">What each field means</a>. Some show up only when they apply:</p>
 <ul>
-<li><code>"held": true</code>, in <code>cashOuts</code>: Stellar holds less than the session owes, so nobody is paid.</li>
+<li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as Stellar holds less than the session owes.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
-<li><code>"full": true</code>: the session is so short of room that it takes only cash-outs.</li>
+<li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
 <section id="rpc">
@@ -54,7 +54,7 @@
 <tr><td><code>getContractArtifact</code></td><td>A contract's code</td><td><code>hash</code></td></tr>
 <tr><td><code>getEvents</code></td><td>Past events, by contract and topic, in pages</td><td><code>filters, start or cursor</code></td></tr>
 </tbody></table></div>
-<p>These are Thruput's own, and <a href="https://github.com/thruputchain">its client</a> speaks them. Any other method gets the error <code>-32601</code>. If a call loses to another in its block, the gateway sends it again for up to ten seconds, while somebody asks for its status.</p>
+<p>These are <a href="https://github.com/thruputchain">Thruput</a>'s own. Any other method gets the error <code>-32601</code>. If a call loses to another in its block, the gateway sends it again for up to ten seconds, as long as somebody asks for its status.</p>
 </section>
 <section id="events">
 <h2><code>GET /events</code></h2>
@@ -62,14 +62,14 @@
 
 data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
 <li><code>: ready 4190</code> means every event after block 4190 will reach you. Now read the state, as of that block or later.</li>
-<li>Each <code>data</code> line lists events of one or more blocks. Topics and data are hexadecimal.</li>
-<li><code>: at 4192</code> comes about twice a second and says where the session is. Events of earlier blocks may still follow it. After 8 seconds of silence, connect again.</li>
+<li>A <code>data</code> line can hold events of several blocks. Topics and data are hexadecimal.</li>
+<li><code>: at 4192</code> says where the session is, about twice a second. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
 <li>If you fall more than a megabyte behind, you're cut off. Nothing is sent again, so read the state when you reconnect.</li>
 </ul>
 </section>
 <section id="blocks">
 <h2><code>GET /blocks</code></h2>
-<p>Up to 100 blocks from the one you name, with every call as it was signed, so anyone can run the session again. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
+<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
   "height": 2,
   "time": "1798072177437073000",
   "txsHash": "EwFP…t4jJE",
@@ -82,14 +82,14 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li>Give each call to <code>sendTransaction</code>.</li>
 <li>Make the block with <code>dev_produceBlock</code> at the same <code>time</code>, and compare <code>txsHash</code> and <code>eventsHash</code>.</li>
 </ol>
-<p>A <a href="/docs/council/">council member</a> does this for every block. You can run one without being asked.</p>
+<p>A <a href="/docs/council/">council member</a> does this for every block, and anyone can run one.</p>
 </section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>
 <p>Test networks only.</p>
 <ul>
 <li><code>engine</code> gets tokens for storage, and 1,000 TESTUSD while the session has any.</li>
-<li><code>stellar</code>, optional, is made and funded if it's new.</li>
+<li><code>stellar</code>, optional, is created and funded if it's new.</li>
 <li><code>tokens</code>, optional, asks for 1 to 20 instead of 20. A call needs more than 5 at hand and uses hardly any.</li>
 <li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, so 100 new players an hour can share an address.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
@@ -113,6 +113,6 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="errors-and-limits">
 <h2>Errors and limits</h2>
-<p>An error is a status and a line of text. See <a href="/docs/reference/errors/#http">what each means</a> and <a href="/docs/reference/limits/">how much you may ask</a>.</p>
+<p>An error is a status and a line of text. See <a href="/docs/reference/errors/#http">errors</a> and <a href="/docs/reference/limits/">limits</a>.</p>
 </section>
 </article>

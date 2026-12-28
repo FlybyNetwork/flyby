@@ -20,7 +20,7 @@ export const FOOTER = `<footer class="ground">
   <div class="inner">
     <div class="about">
       <a class="brand" href="/">${MARK}Flyby</a>
-      <p>A real-time execution platform for Stellar contracts. An unaudited prototype on a test network. Test money only.</p>
+      <p>Fast sessions for Stellar contracts. An unaudited testnet prototype, for test money only.</p>
     </div>
     <nav aria-label="Build">
       <h2>Build</h2>
@@ -34,11 +34,11 @@ export const FOOTER = `<footer class="ground">
       <a href="/docs/council/">Join a council</a>
       <a href="/skill.md">For coding agents</a>
     </nav>
-    <nav aria-label="Look around">
-      <h2>Look around</h2>
+    <nav aria-label="Explore">
+      <h2>Explore</h2>
       <a href="/docs/concepts/">How a session works</a>
-      <a href="/fly/">Fly a counter</a>
-      <a href="/use/">What to build</a>
+      <a href="/fly/">Counter demo</a>
+      <a href="/use/">Use cases</a>
       <a href="/explorer/">Explorer</a>
       <a href="/prices/">Live prices</a>
       <a href="/status/">Status</a>
@@ -56,8 +56,8 @@ export const FOOTER = `<footer class="ground">
       <a data-app="budget">Budget</a>
       <a data-app="stream">Stream</a>
     </nav>
-    <nav aria-label="Decide">
-      <h2>Decide</h2>
+    <nav aria-label="About">
+      <h2>About</h2>
       <a href="/docs/project/">The project</a>
       <a href="/security/">Security</a>
       <a href="/security/#unfinished">Known limits</a>

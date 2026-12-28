@@ -2,7 +2,7 @@
 <meta name="description" content="Save a record to Stellar while it stays on the session, and run code on Stellar after a commit." />
 <article>
 <h1>Commits and actions</h1>
-<p class="lede">A commit saves the record to Stellar while play goes on. An action then calls a contract there.</p>
+<p class="lede">A commit saves a record to Stellar while play goes on. An action has the same transaction call a contract there.</p>
 <p>The counter commits its state and offers it as a high score:</p>
 <pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
 pub fn commit(&amp;mut self, delegation: u64) {
@@ -14,7 +14,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
     port.client()
         .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
 }</code></pre>
-<p>These are the port's functions. Only the contract that holds the record may call them. <code>delegation</code> is the number of its lock.</p>
+<p>These are the port's functions, for the contract that holds the record. <code>delegation</code> is the number of its lock.</p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
 fn commit(&amp;mut self, delegation: u64, state: State);
 
@@ -34,21 +34,20 @@ pub trait Action {
 <section id="good-to-know">
 <h2>Limits</h2>
 <ul>
-<li>A waiting commit may be skipped once there's a newer one. Commit numbers can have gaps but never repeat.</li>
-<li>An operator sends one transaction with commits a ledger, for one app at a time. The more busy apps, the longer the wait.</li>
-<li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. That includes reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a>, so send a price along in the data instead.</li>
+<li>A newer commit can replace one that's waiting, so commit numbers can have gaps. They never repeat.</li>
+<li>An operator sends one transaction of commits a ledger, for one app at a time. Busy apps take turns.</li>
+<li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. Reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a> counts too, so send a price in the data instead.</li>
 <li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for. Don't let its data alone decide over money your app didn't lock.</li>
 </ul>
 </section>
 <section id="dropped">
 <h2>Dropped actions</h2>
-<p>Actions run in order and never twice, even if the operator crashes. If Stellar refuses one together with its commit, the state goes first and the action follows. It never runs if Stellar refused the commit itself, and it's dropped if:</p>
+<p>Actions run in order and never twice, even if the operator crashes. If Stellar refuses one together with its commit, the state goes first and the action follows. Don't keep the only copy of anything in one, as it's dropped if:</p>
 <ul>
-<li>your contract refuses it, or Stellar can't run it even alone</li>
+<li>Stellar refused the commit itself, your contract refuses it, or Stellar can't run it even alone</li>
 <li>a later one ran while it waited for its record</li>
 <li>its record was taken back while a commit of it waited</li>
-<li>your app's last record was released first.</li>
+<li>your app's last record was released first</li>
 </ul>
-<p>So don't keep the only copy of anything in one.</p>
 </section>
 </article>
