@@ -45,6 +45,8 @@ export interface Part {
   /** One that takes longer is ended, and not tried again. */
   limit?: number;
   isStopping: () => boolean;
+  /** Told when a part without a `stop` stops after it was ready. */
+  lost?: () => void;
   /** Stops everything. Without it, everything else goes on: a part that never got ready or done throws, in one line. */
   stop?: () => void;
 }
@@ -91,7 +93,7 @@ function timed(child: ChildProcess, limit: number | undefined, mayGoOn: () => bo
  * are older than this code may not work with them: if it stops, or never gets ready, everything else goes on.
  * Gives whether they are older.
  */
-export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, tries = TRIES, pause = PAUSE_MS, limit, isStopping, stop }: Part) {
+export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, tries = TRIES, pause = PAUSE_MS, limit, isStopping, lost, stop }: Part) {
   return new Promise<boolean>((done, fail) => {
     const isOld = () => {
       old = true;
@@ -113,6 +115,7 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
         const isLeftOut = !again && !more && !old && !stop;
         if (isLeftOut && !isReady) return fail(new Error(what));
         console.error(`${what}${more ? ". Trying again" : isLeftOut ? ". Everything else goes on. Start again to have it back" : ""}`);
+        if (isLeftOut) lost?.();
         if (old) done(true);
         if (!again && !more) return old ? undefined : stop?.();
         await sleep(pause);
@@ -136,7 +139,7 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
 }
 
 /** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything or throws, or without end if it is `again`. */
-export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean }) {
+export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop, tell = (text) => console.error(text) }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean; tell?: (text: string) => void }) {
   return new Promise<void>((done, fail) => {
     let failed = 0;
     const run = () => {
@@ -154,7 +157,7 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit,
         const ends = isLast && !again();
         const what = `${name} ${time.isLate() ? `was not ready after ${limit! / 60_000} minutes` : `failed (${code})`}${errors.why()}`;
         if (ends && !stop) return fail(new Error(what));
-        console.error(`${what}${ends ? "" : ". Trying again"}`);
+        tell(`${what}${ends ? "" : ". Trying again"}`);
         if (ends) return stop?.();
         await sleep(isLast ? 6 * pause : pause);
         if (!isStopping()) run();

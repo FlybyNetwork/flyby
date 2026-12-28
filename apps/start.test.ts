@@ -114,7 +114,13 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
   }
   assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: .*(The oracle|Dice|Auction), .*, .*\nCtrl-C/);
   assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
-  // The oracle is tried again by itself.
+  // The oracle is tried again by itself, and only something new is said of that.
+  const ofOracle = () => said().split("\n").filter((line) => line.includes("oracle setup failed")).length;
+  await sleep(2000);
+  assert.equal(ofOracle(), 2);
+  writeFileSync(join(dir, "apps/oracle/deploy.ts"), 'throw new Error("no room");');
+  await until("oracle setup failed (1): no room. Trying again");
+  assert.equal(ofOracle(), 3);
   writeFileSync(join(dir, "apps/oracle/deploy.ts"), "");
   await until("The oracle is set up now");
   const engine = pidIn(dir, "engine.pid");
@@ -130,6 +136,46 @@ test("without the site's own setup everything stops", { timeout: 60_000 }, async
   assert.equal(await over, 1);
   assert.match(said(), /site setup failed \(1\)\n/);
   assert.ok(!isThere(pidIn(dir, "engine.pid")));
+});
+
+test("a port is taken whichever address another project holds it at", { timeout: 60_000 }, async () => {
+  const addresses = ["::", "0.0.0.0", "::1", "127.0.0.1"];
+  const names = ["dice", "auction", "predict", "budget"];
+  const dir = await folder();
+  const text = readFileSync(join(dir, "start.ts"), "utf8");
+  const portOf = (name: string) => Number(new RegExp(`${name}: "(\\d+)"`).exec(text)![1]);
+  for (const [i, address] of addresses.entries()) {
+    const other = createServer().listen(portOf(names[i]!), address);
+    undo.push(() => other.close());
+    await new Promise((done) => other.once("listening", done));
+  }
+  const { child, over, until, said } = run(dir, "--apps", ["site", ...names].join());
+  await until("Ctrl-C stops everything");
+  assert.match(said(), /\nFlyby +http.*\nGateway +http.*\nLeft out, for the reasons above: Dice, Auction, Predict, Budget\nCtrl-C/);
+  for (const name of names) assert.ok(said().includes(`port ${portOf(name)} is in use`), name);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  // The site's own is needed.
+  const other = createServer().listen(portOf("site"));
+  undo.push(() => other.close());
+  const second = run(dir, "--apps", "site");
+  assert.equal(await second.over, 1);
+  assert.match(second.said(), new RegExp(`^Port ${portOf("site")} is in use, and site needs it`));
+});
+
+test("an app whose program ends during the start is left out, and the site doesn't wait for the oracle", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/auction/house/main.ts": `${READY} setTimeout(() => { throw new Error("no more bids"); }, 200);`,
+    // Longer than the auction's program runs.
+    "apps/budget/deploy.ts": 'import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public"); writeFileSync("public/app.json", "{}"); setTimeout(() => {}, 4000);',
+    "apps/oracle/deploy.ts": "setTimeout(() => {}, 60_000);",
+  });
+  const { child, over, until, said } = run(dir, "--apps", "site,auction,budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), /auction stopped \(1\): no more bids\. Everything else goes on/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: Auction\nCtrl-C/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
 });
 
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 
-import { lastOf } from "./reason.ts";
+import { lastOf, reasonOf } from "./reason.ts";
 
 const here = (path: string) => new URL(path, import.meta.url).href;
 /** Runs a program as start.ts does, and gives the reason that it says and all else. */
@@ -48,6 +48,17 @@ test("a part says in one line what ended it, whatever was thrown", { timeout: 60
     else assert.match(said.why ?? "", why, code);
     assert.ok(said.rest.length > 20, "the trace is still there for whoever wants it");
   }));
+});
+
+test("whatever is thrown has a reason in one line, and asking for it throws nothing", () => {
+  const itself = new Error("round");
+  itself.cause = itself;
+  const cases: [thrown: unknown, why: string][] = [
+    [{ fee: 5n }, "{ fee: 5n }"], [new Error(" \n "), "Error"], [new Error("  "), "Error"], [{ message: " ", code: -32600 }, "-32600"], [{ message: { text: "x" } }, "{ message: { text: 'x' } }"],
+    [itself, "round"], [undefined, "undefined"], [" ", "no reason given"], [Symbol("a"), "Symbol(a)"], [Object.create(null), "[Object: null prototype] {}"],
+    [new Error("a", { cause: new Error("b", { cause: { code: "ECONNREFUSED" } }) }), "a (b (ECONNREFUSED))"],
+  ];
+  for (const [thrown, why] of cases) assert.equal(reasonOf(thrown), why);
 });
 
 test("of a program that only wrote why, the last thing counts, and never a place in the code", { timeout: 60_000 }, async () => {
