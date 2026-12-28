@@ -15,7 +15,7 @@ import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { Coinflip, coinflip } from "../../apps/coinflip/src/coinflip.ts";
-import { hex, isHeads, seedOf } from "../../apps/coinflip/src/flipper.ts";
+import { hex, isHeads, link, seedOf } from "../../apps/coinflip/src/flipper.ts";
 import { past } from "../../apps/past.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
@@ -50,7 +50,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_coinflip") });
   const home = (await made.signAndSend()).result;
   const { initialize, look, bank, fund: fill, flip, leave, count, save } = Coinflip.v0_1;
-  const { LandEvent } = coinflip.v0_1;
+  const { CountEvent, LandEvent } = coinflip.v0_1;
   const app = await deploy(session.wallet, engineCode("coinflip"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), random: session.random, token: xlm.engine } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
@@ -131,6 +131,11 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
     await sleep(2000);
     return (await home.count()).result.unwrap()?.flips === flips;
   }, 150);
+  // Whoever has the session's events comes to the same hash.
+  const all = await past(client, [CountEvent.filter({ addresses: [app] })], (e) => CountEvent.decode(e)?.fields, () => false);
+  const hash = all.reverse().reduce<Uint8Array>((before, one) => link(before, one.flip, one.value), new Uint8Array(32));
+  assert.equal(all.length, Number(flips));
+  assert.equal(hex((await home.count()).result.unwrap()!.hash), hex(hash));
 });
 
 type Wallet = ReturnType<typeof openWallet>;
