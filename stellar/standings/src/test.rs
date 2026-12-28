@@ -37,37 +37,37 @@ impl World {
             .commit(app, key, delegation, number, state, release, None)
     }
 
-    fn won(&self, wins: u32) -> Bytes {
+    fn won(&self, score: u32) -> Bytes {
         let mut state = Bytes::from_array(&self.chain, &[5; 32]);
-        state.extend_from_array(&wins.to_be_bytes());
+        state.extend_from_array(&score.to_be_bytes());
         state
     }
 
-    fn wins(&self) -> std::vec::Vec<u32> {
-        self.game.standings().iter().map(|w| w.wins).collect()
+    fn score(&self) -> std::vec::Vec<u32> {
+        self.game.standings().iter().map(|w| w.score).collect()
     }
 }
 
 #[test]
 fn standings_follow_the_session_and_come_home() {
     let w = world();
-    assert!(w.wins().is_empty());
+    assert!(w.score().is_empty());
     let room = w.open();
     assert!(w
         .game
         .try_open(&w.operator, &BytesN::from_array(&w.chain, &[9; 32]))
         .is_err());
     assert!(w.commit(room, 1, &w.won(1), false));
-    assert_eq!(w.wins(), [1]);
+    assert_eq!(w.score(), [1]);
     w.game.close();
     assert!(w.commit(room, 2, &w.won(2), true));
-    assert_eq!(w.wins(), [2]);
+    assert_eq!(w.score(), [2]);
     assert_eq!(
         w.game.standings().first().unwrap().player.to_array(),
         [5; 32]
     );
     assert_ne!(w.open(), room);
-    assert_eq!(w.wins(), [2]);
+    assert_eq!(w.score(), [2]);
 }
 
 #[test]
@@ -79,9 +79,9 @@ fn a_silent_session_loses_the_room_but_not_what_it_committed() {
     assert!(w.game.try_rollback().is_err());
     w.chain.ledger().set_sequence_number(ready);
     w.game.rollback();
-    assert_eq!(w.wins(), [4]);
+    assert_eq!(w.score(), [4]);
     assert!(!w.commit(room, 2, &w.won(9), true));
-    assert_eq!(w.wins(), [4]);
+    assert_eq!(w.score(), [4]);
 }
 
 #[test]

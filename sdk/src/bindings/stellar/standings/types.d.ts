@@ -20,5 +20,8 @@ export interface Winner {
      * The player's address on the engine.
      */
     player: Uint8Array;
-    wins: number;
+    /**
+     * What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Engulf with.
+     */
+    score: number;
 }

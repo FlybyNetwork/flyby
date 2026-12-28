@@ -10,7 +10,7 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-/// A winner's bytes in the state a session commits: a player, then its wins.
+/// A winner's bytes in the state a session commits: a player, then its score.
 const WIN: u32 = 36;
 
 #[contracterror]
@@ -26,7 +26,8 @@ pub enum Error {
 pub struct Winner {
     /// The player's address on the engine.
     pub player: BytesN<32>,
-    pub wins: u32,
+    /// What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Engulf with.
+    pub score: u32,
 }
 
 #[contracttype]
@@ -122,10 +123,10 @@ fn decode(env: &Env, state: &Bytes) -> Result<Vec<Winner>, Error> {
     let mut winners = Vec::new(env);
     for at in (0..state.len()).step_by(WIN as usize) {
         let player = state.slice(at..at + 32).try_into();
-        let wins: Result<BytesN<4>, _> = state.slice(at + 32..at + WIN).try_into();
+        let score: Result<BytesN<4>, _> = state.slice(at + 32..at + WIN).try_into();
         winners.push_back(Winner {
             player: player.map_err(|_| Error::BadState)?,
-            wins: u32::from_be_bytes(wins.map_err(|_| Error::BadState)?.to_array()),
+            score: u32::from_be_bytes(score.map_err(|_| Error::BadState)?.to_array()),
         });
     }
     Ok(winners)
