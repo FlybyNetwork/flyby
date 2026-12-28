@@ -1,84 +1,76 @@
 <title>Up or down</title>
-<meta name="description" content="How the prediction market template works: rounds on the clock, stakes that share a block, a price from the feed's history, and winners who take what the other side matched." />
+<meta name="description" content="How the prediction market template works: a bet that starts at the price of the press, a bank on the other side, and a timer that ends and pays it." />
 <article>
   <h1>Up or down</h1>
-  <p class="lede">Players stake on bitcoin going up or down in the next 12 seconds. The side that was right wins as much from the other as it put up itself.</p>
+  <p class="lede">Players bet on bitcoin going up or down in the next 10 seconds. A bet starts at the price of its press, and whoever is right gets the stake twice.</p>
   <pre data-name="In the repository"><code>npm start -- --apps predict</code></pre>
   <p>Then open <code>http://localhost:5178</code>. A plain <code>npm start</code> has it too.</p>
-  <p>Players log in with a Stellar wallet or a passkey, and get 100 test XLM. Winnings can only be cashed out to that account.</p>
-  <p>Players bet against each other, so the contract never owes more than it was given. A program can even out the sides, with up to 200 test XLM a round, rarely twice that if an answer comes late. <code>npm start</code> runs it. For your own copy, start it once the page is up, and again after you change the contract. Leave it out where stakes are worth something, as whoever runs it may also run the session.</p>
+  <p>Players log in with a Stellar wallet or a passkey, and get 100 test XLM. They can only cash out to that account.</p>
+  <p>Players bet against a bank in the contract. A program fills it with 2,000 test XLM whenever less than 1,000 are free. <code>npm start</code> runs it. For your own copy, start it once the page is up, and again after you change the contract. No call takes money out of the bank again.</p>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/garden</code></pre>
   <section id="why">
     <h2>Why a session</h2>
     <ul>
-      <li>A bet is in within a moment, and the program's answer mostly within a second. So bets can stay open for 8 seconds of each 12.</li>
-      <li>The contract reads the price of any second from the feed. On Stellar, somebody would have to send a price every 12 seconds.</li>
-      <li>A timer ends each round. On Stellar, somebody has to send a transaction for it.</li>
+      <li>A bet is in within a moment, so it starts near the price the player saw.</li>
+      <li>The contract reads the price itself. On Stellar, somebody would have to send one for every bet.</li>
+      <li>A timer ends each bet and pays it. On Stellar, somebody has to send a transaction for it.</li>
       <li>A key in the browser signs the bets, so a wallet doesn't ask about each one.</li>
     </ul>
-    <p>Stellar alone is enough for longer rounds, from about half a minute on. The same rules work in a contract there, and it can hold the stakes itself. On a session, players have to trust the operator with them. Either way they trust whoever sends the price.</p>
+    <p>On Stellar alone, a bet would start some seconds after the press. That's fine for longer bets. The same rules work in a contract there, and it can hold the stakes itself. On a session, players have to trust the operator with them. Either way they trust whoever sends the price.</p>
   </section>
-  <section id="rounds">
-    <h2>Rounds</h2>
-    <p>A round takes 12 seconds, so five start each minute, and it takes stakes while the one before it runs. A stalled session doesn't change its length.</p>
-    <p>Staking closes four seconds before the start, so nobody stakes on a price they've seen.</p>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>let open = round == now / ROUND_MS &amp;&amp; now % ROUND_MS &lt; ROUND_MS - CLOSED_MS;
-ensure(open, PredictError::Closed);</code></pre>
+  <section id="start">
+    <h2>The start</h2>
+    <p>A bet starts at the <a href="/docs/prices/">price feed</a>'s newest price. If that is more than 2 seconds old, the contract takes no bet.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>let quote = self.config.get().feed.client().quote()?;
+(now_ms().saturating_sub(*quote.at / MS) &lt;= STALE_MS).then_some(quote.price)</code></pre>
+    <p>The page draws a bet at once, at the price it shows. The call returns the bet, and the page moves the line to its <code>start</code>.</p>
   </section>
-  <section id="many">
-    <h2>Concurrent stakes</h2>
-    <p>Any number of stakes fit in one block, as calls that only add to a balance don't conflict.</p>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>self.pots.at_mut(&amp;(round, up)).increase(amount);</code></pre>
-  </section>
-  <section id="price">
-    <h2>Prices</h2>
-    <p>The <a href="/docs/prices/">price feed</a> keeps each second's lowest and highest price for a week. The contract takes the middle of the two at the start and at the end of a round. So it doesn't matter who works out the result, or when.</p>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>let middle = |r: Range| r.low + (r.high - r.low) / 2;
-if let Some(range) = feed.range(from, 1) {
-    return Some(middle(range));
-}</code></pre>
+  <section id="bank">
+    <h2>The bank</h2>
+    <p>The bank puts up as much as the player, in the same call. So the contract always holds enough to pay every open bet.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>self.bank.decrease(amount);
+self.staked.at_mut(&amp;up).increase(amount);</code></pre>
     <ul>
-      <li>If that second has no price, the next one within half a minute counts. Otherwise a losing player could hold the session up to get their stake back.</li>
-      <li>The operator can hold it up for longer, and so choose which price counts.</li>
-      <li>If there's no price, an unchanged price or an empty side, everyone claims their own stake back.</li>
-      <li>On Binance's prices from 25 September to 24 December 2026, a round of 12 seconds ends where it started one time in ten, and in 45 of 100 on the quietest day. With 30 seconds it's one in twenty.</li>
-      <li>To change the length, set <code>ROUND_MS</code> in the contract and in <code>src/seat.ts</code>. Leave enough time before <code>CLOSED_MS</code> to choose, and for an answer from the other side. Then build the contracts and run <code>deploy.ts</code> with <code>--replace</code>, or the page can't place a bet.</li>
+      <li>One bet can be a tenth of the bank's free money at most: <code>SHARE</code>.</li>
+      <li>All open bets on one side can be a quarter of what the bank has in all: <code>SIDE</code>. They mostly win or lose together.</li>
+      <li>A player can have 50 bets open. <code>look</code> lists ten at a time, as a call can return 1,024 bytes.</li>
+      <li>Bets that arrive together run one after another, as each one changes the bank.</li>
     </ul>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
-    if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
-        Outcome::Void
-    } else if end > start {
-        Outcome::Up
-    } else {
-        Outcome::Down
-    }
-}</code></pre>
   </section>
-  <section id="claim">
-    <h2>Payouts</h2>
-    <p>Winners get their stake back and share what was matched, rounded down. Losers get back what wasn't. Otherwise someone could put next to nothing on an empty side in the last second and win the whole pot.</p>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>let matched = right.min(wrong);
-won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
+  <section id="end">
+    <h2>The end</h2>
+    <p>Each bet sets a <a href="/docs/timers/">timer</a>. It reads the newest price, pays the player and deletes the bet. If the price is the same as at the start, the stake goes back.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>if end == 0 || end == self.start {
+    self.stake
+} else if (end &gt; self.start) == self.up {
+    2 * self.stake
+} else {
+    0
+}</code></pre>
+    <p>Anyone can run a timer once it's due, so with enough time a player could choose the moment. That's why it reads the newest price for 200 milliseconds only. On the live session, the slowest of 1,035 timers took 51.</p>
+    <p>After that, the middle of that second's lowest and highest price counts. The feed keeps those for a week, so it doesn't matter who settles the bet, or when. If a second has no price, the next one counts, for 5 seconds. Then the stake goes back.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>let range = (from..now.min(from + WAIT)).find_map(|second| feed.range(second, 1));
+range
+    .map(|r| r.low + (r.high - r.low) / 2)
+    .or((age &gt;= WAIT).then_some(0))</code></pre>
     <ul>
-      <li>A round's first stake sets a <a href="/docs/timers/">timer</a> for its end, which sends the result to Stellar. If the timer never comes, the first <code>claim</code> does it.</li>
-      <li>Each player calls <code>claim</code> once, as one call couldn't pay a long list.</li>
+      <li>If the timer never comes, anyone can call <code>settle</code>. The page does so 10 seconds after the end.</li>
+      <li>On Binance's prices from 25 September to 24 December 2026, 11 in 100 bets of 10 seconds end at the price they started from, and 47 in 100 on the quietest day. With 30 seconds it's 5 in 100.</li>
+      <li>To change the length, set <code>RUN_MS</code> in the contract and <code>RUNS_MS</code> in <code>src/bets.ts</code>. Then build the contracts and run <code>deploy.ts</code> with <code>--replace</code>.</li>
     </ul>
   </section>
   <section id="storage">
     <h2>Storage</h2>
-    <p>The contract pays to store every stake. So that strangers can't use that up, a stake is at least 0.1 XLM, and <code>claim</code> deletes it, lost ones too. The first stake reserves the storage for the round's result.</p>
+    <p>The contract pays to store every open bet and deletes it at the end. So that strangers can't use its storage up, a bet is at least 0.1 XLM.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>The market is one record, and the contract's owner can release it. A round that isn't over then gives every stake back, even if one side was ahead. Stakes can still be claimed on the session.</li>
-      <li>If you replace the contracts, the old ones still pay what they owe, as long as the session is the same.</li>
-      <li>Stellar keeps the last ten rounds that had stakes, with their prices, how many there were in all, and what the market holds and owes. <code>market</code> gives all of it, and <code>round</code> one of the ten. The operator signs it, and Stellar doesn't check it.</li>
-      <li><code>round</code> gives <code>None</code> before a round has ended, and again once ten newer ones have pushed it out. With bets in every round, that's after about two minutes. To tell which it is, compare the number with the oldest one in <code>market</code>, and settle in time. A round that nobody bet on is never recorded and stays <code>None</code>, so a contract that pays by a round must not wait for it for ever.</li>
-      <li>If you close the market and open it on other contracts within the same 12 seconds, the list can have that round twice. <code>round</code> then gives the later one.</li>
-      <li>A round's number depends on its length, so a market with another length needs a new contract on Stellar too. <code>deploy.ts --replace</code> makes both.</li>
-      <li>A round that nobody ends for almost a week gives every stake back, as its prices are about to go.</li>
-      <li>The operator brings the price and orders the calls, so it shouldn't bet against players for real stakes.</li>
+      <li>Whoever sees an exchange's price before the session's feed has it has an edge over the bank. Keep bets small, or run them for longer.</li>
+      <li>The operator brings the price, orders the calls and fills the bank, so it wins when players lose. Don't run it like this for real stakes.</li>
+      <li>The market is one record, and the contract's owner can release it. Open bets then still end and are paid on the session, but Stellar doesn't hear of them.</li>
+      <li>If you replace the contracts, the old ones still pay their open bets, as long as the session is the same. The bank of the old one stays there.</li>
+      <li>Stellar keeps the last ten bets that ended, how many there were in all, and what the market holds and has set aside. <code>market</code> gives all of it. It gets this every 10 seconds at most. The operator signs it, and Stellar doesn't check it.</li>
     </ul>
   </section>
 </article>
