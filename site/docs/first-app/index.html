@@ -72,7 +72,7 @@ fn doubling_stops_at_a_thousand() {
   };</code></pre>
 <p>Put a button under “Add one”.</p>
 <pre data-src="apps/garden/index.html" data-after="        &lt;button id=&quot;add&quot; disabled>Add one&lt;/button>"><code>        &lt;button id="double" disabled>Double it&lt;/button></code></pre>
-<p>Replace the line that starts with <code>const away</code>. It lists the buttons that work while the counter is locked.</p>
+<p>Replace the line that starts with <code>const away</code>, the list of buttons that work while the counter is locked.</p>
 <pre data-src="apps/garden/src/main.ts" data-instead="const away = [&quot;add&quot;, &quot;commit&quot;, &quot;home&quot;];"><code>const away = ["add", "double", "commit", "home"];
 on("double", "", async () => {
   await trip.double();

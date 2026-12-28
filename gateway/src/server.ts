@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
@@ -410,9 +410,10 @@ export async function startServer(options: ServerOptions) {
             throw new Refusal(502, "Nobody knows whether the XLM came. Look at the balance before you ask again");
           }
           giveBack();
-          if (!(e instanceof NotTaken)) throw e;
+          // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
+          if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
           options.onError(e);
-          throw new Refusal(424, "The session took no call from the faucet, so nothing was given. Try again");
+          throw new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
         });
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
