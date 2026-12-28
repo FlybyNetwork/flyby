@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Networks } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
-import { leastLimit, mostStock, raised } from "../src/session.ts";
+import { leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
-import { oneAtATime } from "../src/turns.ts";
+import { Turns } from "../src/turns.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -188,7 +188,8 @@ test("the stock is ready with enough, and filled up afterwards", async (t) => {
 });
 
 test("an order and a commit wait for each other, also after one that failed, and a stop ends the wait", async () => {
-  const run = oneAtATime(5);
+  const turns = new Turns(1, 1);
+  const run = <T>(work: () => Promise<T>, signal?: AbortSignal) => turns.run("", work, signal);
   let [now, most] = [0, 0];
   const work = (fails = false) => async () => {
     most = Math.max(most, ++now);
@@ -208,6 +209,21 @@ test("an order and a commit wait for each other, also after one that failed, and
   await assert.rejects(commit, { name: "AbortError" });
   assert(Date.now() - start < 100 && !sent);
   await order;
+  assert.equal(await run(work()), 1, "nobody holds the turn");
+});
+
+test("an order gets its turn though one commit follows the other", async () => {
+  const turns = new Turns(1, 1);
+  let commits = 0;
+  let stopped = false;
+  const committing = (async () => {
+    while (!stopped) await turns.run("", async () => (commits++, await sleep(20)));
+  })();
+  await sleep(50);
+  const before = commits;
+  await turns.run("", async () => assert(commits - before <= 1, `${commits - before} went first`));
+  stopped = true;
+  await committing;
 });
 
 test("the faucet says whether a gift came, and that it does not know when nobody answered", async () => {
@@ -225,12 +241,23 @@ test("a limit is enough if the faucet can be filled from half of it", () => {
   assert.equal(leastLimit(10n, 20n), 40n);
 });
 
-test("a stock is filled with whole orders from half of the limit, and no more than it needs", () => {
-  const most = (cap: bigint) => mostStock(cap, 9000n, 180_000n);
-  assert.equal(most(36_000n), 18_000n);
-  assert.equal(most(100_000n), 45_000n);
-  for (const cap of [360_000n, 100_000_000_000n]) assert.equal(most(cap), 180_000n);
-  assert.equal(mostStock(2_000_000n, 1_000_000n, 500_000n), 500_000n);
+test("a stock is ordered for once a quarter of what the limit lets it have is gone", () => {
+  const low = (cap: bigint) => refillBelow(cap, 9000n, 13_500n, 180_000n);
+  // With the least limit it has 18,000, and with 100,000 it has 45,000.
+  assert.deepEqual([36_000n, 72_000n, 100_000n, 360_000n, 100_000_000_000n].map(low), [13_500n, 27_000n, 33_750n, 135_000n, 135_000n]);
+  assert.equal(refillBelow(2_000_000n, 1_000_000n, 500_000n, 500_000n), 500_000n);
+});
+
+test("orders are small while people wait, then as large as what is lacking and the limit let them be", () => {
+  const size = (has: bigint, room = 10n ** 9n, full = 180_000n) => orderSize({ has, enough: 13_500n, full, unit: 9000n, most: 45_000n, room });
+  assert.deepEqual([0n, 9000n].map((has) => size(has)), [9000n, 9000n]);
+  let [has, orders] = [18_000n, 0];
+  for (; has < 135_000n; orders++) has += size(has);
+  assert.deepEqual([has, orders], [153_000n, 3]);
+  assert.equal(size(179_900n), 9000n);
+  // With the least limit, 18,000 are the half of it.
+  assert.deepEqual([size(9000n, 9000n, 18_000n), size(17_900n, 0n, 18_000n), size(9000n, 8999n), size(9000n, -5n)], [9000n, 0n, 0n, 0n]);
+  assert.equal(orderSize({ has: 0n, enough: 500_000n, full: 500_000n, unit: 1_000_000n, most: 1_000_000n, room: 25_000_000n }), 1_000_000n);
 });
 
 test("only the limit that every session had is raised, for test XLM only", () => {

@@ -11,7 +11,7 @@ import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
-import type { Room } from "./space.ts";
+import { giftsFor, type Room } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 import { within } from "./within.ts";
@@ -140,6 +140,8 @@ export interface ServerOptions {
   /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
    * `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
+  /** The XLM that the faucet has. */
+  xlmLeft: () => Promise<number>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -166,7 +168,7 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 90 }, here } = options;
+  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: giftsFor() }, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
@@ -397,11 +399,12 @@ export async function startServer(options: ServerOptions) {
         }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
+        const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft()) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const range = rangeOf(who);
-        const more = xlm !== undefined && coins(range, xlm) ? xlm : undefined;
+        const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
         // What did not come is not counted. What may have is.
         const giveBack = () => more && coins(range, -more, true);
         const came = await options.faucet(to, stellar, isOurs(who), tokens, more).catch((e) => {
@@ -672,7 +675,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
-/** And one address at once, and as much again over each hour: 100 for each of 300 players, as a school or an office has one address. */
+/** And one address at once, and as much again over each hour: 100 for each of 300 players, as a school or an office has one address.
+ * But no more than a third of what is left by then, so a quarter of what it found: others come too. */
 export const XLM_EACH = 30_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
@@ -708,8 +712,8 @@ const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice
  * and all who are `HERE` together some `times` as much. */
 function allowance(perSecond: number, most: number, times = 1) {
   const left = new Map<string, { count: number; at: number }>();
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. */
-  return (who: string, cost = 1, done = false) => {
+  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it has only that part of its allowance. */
+  return (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
     const now = Date.now() / 1000;
     if (left.size > 10_000) {
@@ -719,8 +723,8 @@ function allowance(perSecond: number, most: number, times = 1) {
     }
     const rate = who === HERE ? times : 1;
     const { count, at } = left.get(who) ?? { count: most * rate, at: now };
-    const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
-    const may = done || have >= cost;
+    const have = Math.min(most * rate, count + (now - at) * perSecond * rate * share);
+    const may = done || have - cost >= most * rate * (1 - share);
     left.set(who, { count: may ? have - cost : have, at: now });
     return may;
   };

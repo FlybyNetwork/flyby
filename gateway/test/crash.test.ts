@@ -32,7 +32,7 @@ import {
   TOKEN,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { XLM_FULL } from "../src/session.ts";
+import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { keysIn, stocked } from "./stocked.ts";
 
@@ -210,7 +210,7 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
   assert(handed > 0n);
   const whole = async () => (await stocked(flyby.status, dir, since)).amount === handed + (await inFaucet(flyby));
   // With this much it orders no more, so nothing is on its way.
-  await until("the faucet to be full", async () => (await inFaucet(flyby)) >= XLM_FULL, 400);
+  await until("the faucet to be full", async () => (await inFaucet(flyby)) >= XLM_LOW, 400);
   await until("all that came to be handed out or left", whole);
   // Nothing comes twice later either.
   await sleep(5000);

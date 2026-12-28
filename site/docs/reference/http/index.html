@@ -96,9 +96,9 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li><code>engine</code> gets tokens for storage, and 1,000 TESTUSD while the session has any.</li>
 <li><code>stellar</code>, optional, is created and funded if it's new.</li>
 <li><code>tokens</code>, optional, asks for 1 to 20 instead of 20. A call needs more than 5 at hand and uses hardly any.</li>
-<li><code>xlm</code>, optional, asks for 1 to 1,000 test XLM on the session at once. An address may have 10,000 at once, and as much again over each hour. Only what came counts.</li>
+<li><code>xlm</code>, optional, asks for 1 to 1,000 test XLM on the session at once. An address may have 30,000 at once, and as much again over each hour, but never more than a third of what the faucet has left. Only what came counts.</li>
 <li>The answer's <code>xlm</code> says whether the XLM came. If it's <code>false</code>, the rest still came, and you can deposit XLM from Stellar. After a 502 it may have come, so look at the balance. After a 424 it didn't, but a new Stellar account may be there.</li>
-<li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, so 100 new players an hour can share an address.</li>
+<li>An address may ask 30 times an hour for each 2 GB that the engine has. A request for 6 tokens or fewer counts as six twentieths of one, so on the public session, with 4 GB, 200 new players an hour can share an address.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…", "xlm": 100 }'</code></pre><pre data-name="Answer"><code>{ "xlm": true }</code></pre>
 </section>

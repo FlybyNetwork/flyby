@@ -259,6 +259,7 @@ const stopServer = await startServer({
     closing: values.closing,
   },
   here: 10,
+  xlmLeft: session.xlmLeft,
   faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);

@@ -121,7 +121,7 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
       tasks: "", random: "", keys: "", blockMs: 10,
     },
     room: () => ({ freeGb: 42, memory: 0.1 }), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
-    isLow: () => false, isFull: () => false, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
+    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
   }));
   // Tapline's own keeper opens the columns and settles, as it does in a session.
   const [seed, file] = [randomBytes(32), join(dir, "keeper.json")];

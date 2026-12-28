@@ -67,6 +67,10 @@ export async function usedOf(pid: string | number, bytes: number) {
   }
 }
 
+/** How often an hour one address may ask the faucet for 20 session tokens. A token stores a megabyte, so this is 30% of the engine's memory:
+ * over half of what a session takes, as it was. With 2 GB that is 100 players who ask for 6 tokens, and 200 with 4 GB. */
+export const giftsFor = (given = ENGINE_MEMORY) => Math.floor((30 * bytesOf(given)) / bytesOf("2G"));
+
 export interface Room {
   freeGb: number;
   /** The share of the engine's memory that is in use. Only Linux tells. */

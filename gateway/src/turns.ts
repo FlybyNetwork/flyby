@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 /** Lets so much work run at once: some of each owner's, and some of all. The rest waits,
  * and goes in the order it came as places get free. */
 export class Turns {
@@ -14,8 +12,10 @@ export class Turns {
     this.#all = all;
   }
 
-  async run<T>(owner: string, work: () => Promise<T>): Promise<T> {
-    if (!this.#take(owner)) await new Promise<void>((go) => this.#waiting.push({ owner, go }));
+  /** Whoever waits gives up once `signal` says so. */
+  async run<T>(owner: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    if (!this.#take(owner)) await this.#turn(owner, signal);
     try {
       return await work();
     } finally {
@@ -29,6 +29,18 @@ export class Turns {
     }
   }
 
+  #turn(owner: string, signal?: AbortSignal) {
+    return new Promise<void>((done, fail) => {
+      const leave = () => {
+        this.#waiting.splice(this.#waiting.indexOf(mine), 1);
+        fail(signal!.reason);
+      };
+      const mine = { owner, go: () => (signal?.removeEventListener("abort", leave), done()) };
+      this.#waiting.push(mine);
+      signal?.addEventListener("abort", leave, { once: true });
+    });
+  }
+
   #take(owner: string) {
     const mine = this.#running.get(owner) ?? 0;
     if (mine >= this.#each || this.#total >= this.#all) return false;
@@ -36,18 +48,4 @@ export class Turns {
     this.#total++;
     return true;
   }
-}
-
-/** Lets one piece of work run at a time, and whoever waits give up. */
-export function oneAtATime(lookMs = 100) {
-  let busy = false;
-  return async <T>(work: () => Promise<T>, signal?: AbortSignal) => {
-    while (busy) await sleep(lookMs, undefined, { signal });
-    busy = true;
-    try {
-      return await work();
-    } finally {
-      busy = false;
-    }
-  };
 }
