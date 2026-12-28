@@ -14,8 +14,8 @@ vi.mock("@flyby/sdk/bindings/stellar/standings/index.js", () => ({
   },
 }));
 vi.mock("../../../../commits.ts", () => ({
-  newestCommit: async (_: unknown, home: string, ledger: number) => {
-    expect([home, ledger]).toEqual(["C", 1000]);
+  newestCommit: async (_: unknown, home: string, ledger: number, __: unknown, back: number) => {
+    expect([home, ledger, back]).toEqual(["C", 1000, 9000]);
     if (!stellar.commit) throw new Error("busy");
     return stellar.commit;
   },
@@ -36,9 +36,13 @@ afterEach(() => {
 it("has the winners also without word of the commit", async () => {
   stellar.rows = [{ player: key(1), score: 4 }];
   const best = [{ name: toBase58(key(1)), wins: 4 }];
-  expect(await readKept(flyby, "C")).toEqual({ best, commit: undefined });
+  const read = async () => {
+    const { best, commit } = await readKept(flyby, "C");
+    return { best, commit: await commit };
+  };
+  expect(await read()).toEqual({ best, commit: undefined });
   stellar.commit = commit("aa", 3);
-  expect(await readKept(flyby, "C")).toEqual({ best, commit: stellar.commit });
+  expect(await read()).toEqual({ best, commit: stellar.commit });
 });
 
 it("a win's transaction is told once the table has the win, and is never that of the round before", async () => {

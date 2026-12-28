@@ -65,6 +65,15 @@ it("names the region that a player picked and that keeps them out, and none that
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
 });
 
+it("forgets the block of a shot in the session before", async () => {
+  const { contractLink } = await import("./open.ts");
+  const { net } = await import("./chip.ts");
+  refuse.why = "";
+  net.block = 41;
+  await contractLink({} as never);
+  expect(net.block).toBe(undefined);
+});
+
 it("notes a win of a round that ended while the line was down, on getting in again and on connecting again", async () => {
   const { contractLink } = await import("./open.ts");
   refuse.why = "";

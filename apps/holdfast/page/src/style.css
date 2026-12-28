@@ -48,11 +48,13 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ground
 #boot.done { opacity: 0; pointer-events: none; }
 #boot .hf-tip { max-width: 36em; margin: 0; padding: 0 24px; font-weight: 400; text-align: center; color: var(--soft); }
 #boot .hf-tip:empty { display: none; }
-#boot :is(.hf-nogpu, .hf-failed) { max-width: 34em; padding: 24px; font-weight: 400; line-height: 1.55; }
+#boot :is(.hf-nogpu, .hf-failed) { max-width: 34em; max-height: calc(100% - 48px); overflow: auto; padding: 24px; font-weight: 400; line-height: 1.55; }
 #boot .hf-nogpu h1 { margin: 0 0 12px; font: 500 26px/1.2 var(--sans); letter-spacing: -0.02em; }
 #boot .hf-nogpu p { margin: 6px 0; color: var(--text); }
 #boot :is(.hf-nogpu, .hf-failed) .hf-btn { margin: 20px 0; }
-#boot .hf-nogpu video { display: block; width: 100%; aspect-ratio: 16/9; margin-top: 20px; }
+/* As large as what the words leave of the window. */
+#boot .hf-nogpu video { display: block; width: min(100%, (100vh - 340px) * 16 / 9); aspect-ratio: 16/9; margin-top: 20px; }
+@media (max-height: 460px) { #boot .hf-nogpu video { display: none; } }
 #boot .hf-failed { display: flex; flex-direction: column; align-items: center; text-align: center; }
 #boot .hf-failed p { margin: 0; }
 #boot :is(.hf-nogpu-code, .hf-failed-dev) { color: var(--soft); font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }

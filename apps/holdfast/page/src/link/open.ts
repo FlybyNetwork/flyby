@@ -58,6 +58,7 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   look();
   net.region = region;
   net.me = player.name;
+  net.block = undefined;
   bots.forEach((b) => machines.add(b));
   const field = {
     region,

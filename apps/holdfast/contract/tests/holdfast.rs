@@ -1764,6 +1764,23 @@ fn nobody_leaves_a_fight() {
 }
 
 #[test]
+fn a_bot_under_fire_makes_room_at_once() {
+    let s = Session::open();
+    s.enter("ann", 0);
+    s.enter("bot", 1);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(SHIELD_MS);
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    s.pass(10);
+    assert!(s.fighter(1).alive && s.hurt(1) > 0);
+    s.run("bot", || game().leave(1)).assert_success();
+    s.pass(10);
+    s.run("ben", || game().join(1)).assert_success();
+}
+
+#[test]
 fn whoever_is_down_or_past_the_round_may_leave() {
     let s = duel();
     pop(&s, "ann", 0, 1);

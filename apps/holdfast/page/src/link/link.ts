@@ -2,7 +2,7 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
-import { WINNERS } from "../../../src/game.ts";
+import { REST_MS, WINNERS } from "../../../src/game.ts";
 import { wonRound } from "./firstWin.ts";
 import { called, machines } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
@@ -520,8 +520,9 @@ export class ContractLink implements Link {
     const who = `${called(winner)} wins the round.`;
     if (machines.has(winner)) return say(`${who} The table on Stellar is for players only.`);
     const { winners } = this.field,
-      { number } = this.field.round,
-      ended = this.field.now();
+      { number, starts } = this.field.round,
+      // News of it can come late. The next round starts a rest after the end.
+      ended = starts - REST_MS;
     // Without an answer nothing is said of Stellar.
     const wins = await Promise.race([this.field.winsOf(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
     if (this.#closed) return;

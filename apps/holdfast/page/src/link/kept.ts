@@ -9,8 +9,8 @@ type Session = Pick<Flyby, "status">;
 export interface Kept {
   /** Best first. */
   best: { name: string; wins: number }[];
-  /** The newest commit, if there was one lately. */
-  commit?: Commit;
+  /** The newest commit, if there was one lately. It may take longer to find than the winners. */
+  commit: Promise<Commit | undefined>;
 }
 
 export async function readKept({ status }: Session, home: string): Promise<Kept> {
@@ -18,7 +18,7 @@ export async function readKept({ status }: Session, home: string): Promise<Kept>
   const best = read.result.unwrap().map(({ player, score }) => ({ name: toBase58(player), wins: score }));
   const { latestLedger } = read.simulation as { latestLedger: number };
   // Without it the winners are still worth showing.
-  const commit = await newestCommit(status, home, latestLedger).catch((e) => void console.warn("Could not find the commit:", e));
+  const commit = newestCommit(status, home, latestLedger, undefined, BACK).catch((e) => void console.warn("Could not find the commit:", e));
   return { best, commit };
 }
 
@@ -27,6 +27,8 @@ export const ASK_MS = 3000,
   GIVE_UP_MS = 60_000;
 /** A ledger's time is from before what it holds. No two rounds end this close together. */
 const EARLY_MS = 10_000;
+/** Stellar's servers look through 10,000 ledgers for one question. This is about half a day. */
+const BACK = 9000;
 
 /** The transaction that brought a win to Stellar, once it is there. */
 export async function landed(session: Session, home: string, { name, wins, ended }: Win, isOver: () => boolean) {
@@ -36,6 +38,7 @@ export async function landed(session: Session, home: string, { name, wins, ended
     const kept = await readKept(session, home).catch((e) => void console.warn("Could not read the winners:", e));
     const isThere = kept?.best.some((one) => one.name === name && one.wins >= wins);
     // Another of the network's servers may answer for the commits, and be behind: it would give the round before.
-    if (isThere && kept?.commit && kept.commit.at.getTime() > ended - EARLY_MS) return kept.commit.tx;
+    const commit = isThere ? await kept?.commit : undefined;
+    if (commit && commit.at.getTime() > ended - EARLY_MS) return commit.tx;
   }
 }

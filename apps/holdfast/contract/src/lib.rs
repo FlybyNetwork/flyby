@@ -763,16 +763,17 @@ impl Holdfast {
     }
 
     /// Gives up the seat. Not in a fight: whoever was hit stays until their health would come back, or they
-    /// could deny the kill.
+    /// could deny the kill. The operator's bots go at once, as they make room for players.
     pub fn leave(&mut self, seat: u32) {
         let now = millis();
         let track = self.track(seat).or_throw(HoldfastError::NotAllowed);
-        ensure(track.player == get_caller(), HoldfastError::NotAllowed);
+        let player = get_caller();
+        ensure(track.player == player, HoldfastError::NotAllowed);
         self.finish_late(now);
         let harm = self.harm(seat);
         let hit = harm.life == track.life && now < harm.at + HEAL_MS;
         let fights = hit && Self::alive(&track, &harm, &self.round.get(), now);
-        ensure(!fights, HoldfastError::TooSoon);
+        ensure(!fights || self.config.get().bots.contains(&player), HoldfastError::TooSoon);
         self.remember(seat);
         self.tracks.at_mut(&seat).delete_exclusive();
         log_event(&SeatEvent { seat, player: None });

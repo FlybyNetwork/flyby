@@ -2,6 +2,7 @@
 import { openFlyby } from "@flyby/sdk";
 import { nameTag } from "../../../../names.ts";
 import { pageOf, txPage } from "../../../../signin.ts";
+import type { Commit } from "../../../../commits.ts";
 import { type Arena, titleOf } from "../../../src/arenas.ts";
 import type { Game } from "../../../src/session.ts";
 import { readKept } from "../link/kept.ts";
@@ -29,18 +30,23 @@ async function read(arena: Arena) {
   const flyby = await openFlyby(arena.gateway, { background: true, expect: game });
   const { best, commit } = await readKept(flyby, game.home);
   const onTest = flyby.status.network.passphrase.startsWith("Test");
-  return { best: best.slice(0, MOST), since: game.since, page: onTest ? pageOf(game.home) : undefined, tx: onTest && commit ? txPage(commit.tx) : undefined };
+  return { best, since: game.since, page: onTest ? pageOf(game.home) : undefined, commit: onTest ? commit : undefined };
 }
 
 const late = () => new Promise<never>((_, fail) => setTimeout(() => fail(new Error("No answer in time")), LATE_MS));
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
-  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; tx?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
-  function draw(arena: Arena, { best, since, page, tx }: Awaited<ReturnType<typeof read>>) {
-    // Stellar tells of commits for a quarter of an hour only.
-    last = { page, tx: tx ?? (page === last.page ? last.tx : undefined) };
-    const now = JSON.stringify([best, since, last]);
+  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; table?: string; tx?: string; past?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
+  function draw(arena: Arena, { best: all, since, page }: Omit<Awaited<ReturnType<typeof read>>, "commit">, commit?: Commit) {
+    const table = JSON.stringify(all),
+      best = all.slice(0, MOST),
+      tx = commit && txPage(commit.tx);
+    // Commits are looked for over half a day only, so a link stays as long as its table does. One of its servers may be
+    // behind, and then still names the transaction of the table before.
+    if (page !== last.page || table !== last.table) last = { page, table, past: last.tx ?? last.past };
+    if (tx && tx !== last.past) last.tx = tx;
+    const now = JSON.stringify([best, since, page, last.tx]);
     // What somebody reads or has under the pointer stays while it is the same.
     if (now === shown) return;
     shown = now;
@@ -59,9 +65,12 @@ export function winnersOf(box: HTMLElement): Winners {
     if (!document.hidden || !shown) {
       try {
         // All of it each time, as a new session has another contract, and the old one still answers.
-        const kept = await Promise.race([read(arena), late()]);
+        const { commit, ...kept } = await Promise.race([read(arena), late()]);
         if (mine !== turn) return;
         draw(arena, kept);
+        const found = await Promise.race([commit, late()]);
+        if (mine !== turn) return;
+        if (found) draw(arena, kept, found);
       } catch (e) {
         console.warn("Could not read the winners:", e);
       }
