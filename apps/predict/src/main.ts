@@ -22,6 +22,15 @@ const KNOWN_MS = 1200;
 const PAST = 6;
 
 const play = startSounds($<HTMLButtonElement>("mute"));
+const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: NONE, mine: NONE };
+/** On the round that `market` has open. */
+let stakes = NOTHING;
+/** This player's, on the round that runs. */
+let riding = NOTHING;
+let owed: Awaited<ReturnType<Player["owed"]>> = [];
+let balance = 0n;
+const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
+
 const joined = join();
 /** Before the player's keys are read. */
 const signIn = startSignIn({
@@ -45,17 +54,11 @@ const feed = engineAddress(flyby.status.feeds[0]!.engine);
 
 const guess = guesses();
 let market: Awaited<ReturnType<Player["market"]>>;
-const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: NONE, mine: NONE };
-/** On the round that `market` has open. */
-let stakes = NOTHING;
-/** This player's, on the round that runs. */
-let riding = NOTHING;
 /** Rounds that this page showed with a stake of theirs, and how often it told how some ended. */
 const watched = new Set<bigint>();
 let tells = 0;
 /** What it told somebody who pressed a side before the page started over for them. It stays beside what comes of that press. */
 let unread = "";
-let owed: Awaited<ReturnType<Player["owed"]>> = [];
 /** Our computer's account, and what it has on the open round. */
 let its: ReturnType<typeof engineAddress> | undefined;
 let house: House | undefined;
@@ -64,7 +67,6 @@ let heard = -Infinity;
 /** In milliseconds: how long this player's last bet took from the press until the session had it, and a Stellar ledger on average. */
 let took: number | undefined;
 let ledger: number | undefined;
-let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
 /** What whoever is signed in has was read once. */
@@ -143,7 +145,6 @@ function offer(isUp: boolean, { pots, mine }: typeof stakes, house?: House) {
 /** The side they pressed for a round that had closed by then. It takes one more press, as what it gets may differ. */
 let carried: boolean | undefined;
 
-const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
 /** What the notice said of the last round, which has a colour as long as it is there. */
 let ended = { text: "", how: "" };
 

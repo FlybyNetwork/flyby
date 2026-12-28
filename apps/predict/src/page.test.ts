@@ -50,7 +50,11 @@ modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 /** What was pressed before the page started over. */
 let wanted: string | undefined;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
-modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: () => ({ who, need: async () => who, money: async () => {}, wanted: () => wanted, onChange() {} }) } });
+modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: ({ stays }: { stays: () => string | undefined }) => {
+  // "Log out" can be pressed before the session has answered.
+  assert.equal(stays(), undefined);
+  return { who, need: async () => who, money: async () => {}, wanted: () => wanted, onChange() {} };
+} } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void };
 const open = BigInt(Math.floor(Date.now() / 30_000));

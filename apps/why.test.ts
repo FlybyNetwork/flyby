@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
+import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
 import { whyNot } from "./why.ts";
@@ -21,6 +22,29 @@ test("what the engine, Stellar or a wallet says is never shown as it is", () => 
     assert.match(said, /^[A-Z][^{}#]+\.$/);
     assert.doesNotMatch(said, /engine|contract|refused:|dbConflict|1f2e|Host|declined|fetch|GABC|undefined/i, said);
   }
+});
+
+test("whatever Stellar or its faucet did, it is said in words with something to do next", () => {
+  const said = [
+    [new Error("Friendbot did not answer in 30 seconds"), /test faucet didn't answer.*Try again/],
+    [new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed"), /very busy.*Try again later/],
+    [new Error("The transaction 1f2e did not land in time"), /too slow or busy, so nothing was sent. Try again/],
+    [new Error("Stellar cannot say whether the transaction 1f2e landed"), /Look at what you have/],
+    [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
+    [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    [new Error("StillRolling"), /look at what you have/],
+    [new TooLittle(), /too little XLM.*try again/],
+  ] as const;
+  for (const [e, means] of said) assert.match(whyNot(e), means);
+});
+
+test("one who is offline hears that, and whether anything was sent", (t) => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+  t.after(() => Object.defineProperty(globalThis, "navigator", own));
+  Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });
+  assert.equal(whyNot(new NotTaken("Nothing was sent: the session did not answer")), "You're offline, so nothing was sent. Connect and try again.");
+  assert.match(whyNot(new TypeError("Failed to fetch")), /offline. It may still have gone through/);
+  assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
 });
 
 test("only what may have gone through is said to have, and nothing that was not sent is", () => {

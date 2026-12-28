@@ -11,6 +11,6 @@
     "erasableSyntaxOnly": false,
     "skipLibCheck": true
   },
-  "include": ["*.ts", "examples", "evidence", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps", "site/src", "site/first-app.check.ts"],
+  "include": ["*.ts", "examples", "evidence", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "live", "apps", "site/src", "site/first-app.check.ts"],
   "exclude": ["**/node_modules", "**/dist", "apps/*/vite.config.ts", "apps/holdfast/page", "apps/holdfast/scripts"]
 }
