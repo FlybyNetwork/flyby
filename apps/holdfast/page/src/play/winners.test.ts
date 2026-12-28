@@ -3,12 +3,12 @@ import { toBase58 } from "@thruputchain/client";
 import { EVERY_MS, winnersOf } from "./winners.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
-const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], read: async (_: string): Promise<{ player: Uint8Array; wins: number }[]> => [] }));
+const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
 vi.mock("@flyby/sdk", () => ({
   openFlyby: async () => ({ status: { network: { passphrase: stellar.passphrase, rpcUrl: "https://rpc.example" } } }),
   openRpc: () => ({}),
 }));
-vi.mock("@flyby/sdk/bindings/stellar/overgrow/index.js", () => ({
+vi.mock("@flyby/sdk/bindings/stellar/standings/index.js", () => ({
   Client: class {
     constructor(private readonly of: { contractId: string }) {}
     async standings() {
@@ -51,7 +51,7 @@ afterEach(() => {
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 it("shows the first five of the region's contract on Stellar, computer players marked", async () => {
-  stellar.read = async () => [1, 2, 3, 4, 5, 6].map((n) => ({ player: key(n), wins: 10 - n }));
+  stellar.read = async () => [1, 2, 3, 4, 5, 6].map((n) => ({ player: key(n), score: 10 - n }));
   const { box, winners } = shown();
   winners.watch(EU);
   await settle();
@@ -66,7 +66,7 @@ it("shows the first five of the region's contract on Stellar, computer players m
 
 it("shows only the region chosen last, however late another answers", async () => {
   let late!: () => void;
-  stellar.read = (home) => (home === "C-US" ? Promise.resolve([]) : new Promise((done) => (late = () => done([{ player: key(1), wins: 1 }]))));
+  stellar.read = (home) => (home === "C-US" ? Promise.resolve([]) : new Promise((done) => (late = () => done([{ player: key(1), score: 1 }]))));
   const { box, winners } = shown();
   winners.watch(EU);
   await settle();
@@ -88,7 +88,7 @@ it("stays empty while Stellar does not answer, and keeps what it has if it stops
   let isUp = false;
   stellar.read = async () => {
     if (!isUp) throw new Error("down");
-    return [{ player: key(1), wins: 1 }];
+    return [{ player: key(1), score: 1 }];
   };
   const { box, winners } = shown();
   winners.watch(EU);

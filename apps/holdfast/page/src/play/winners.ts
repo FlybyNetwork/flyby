@@ -1,6 +1,6 @@
 // The best players of a region on the front door, as its contract on Stellar has them.
 import { openFlyby, openRpc } from "@flyby/sdk";
-import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { nameTag } from "../../../../names.ts";
 import { pageOf } from "../../../../signin.ts";
@@ -61,7 +61,7 @@ export function winnersOf(box: HTMLElement): Winners {
         const { table, link, bots } = await open(arena);
         const best = (await table.standings()).result.unwrap().slice(0, MOST);
         if (mine !== turn) return;
-        draw(arena, best.map(({ player, wins }) => ({ name: toBase58(player), wins: `${wins}`, isBot: bots.has(toBase58(player)) })), link);
+        draw(arena, best.map(({ player, score }) => ({ name: toBase58(player), wins: `${score}`, isBot: bots.has(toBase58(player)) })), link);
       } catch (e) {
         console.warn("Could not read the winners:", e);
       }

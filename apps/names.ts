@@ -182,10 +182,17 @@ async function send(name: string) {
     signal: AbortSignal.timeout(ANSWER_MS),
   });
   const said = await answer.text();
-  if (!answer.ok) return { code: answer.status, why: answer.status < 500 ? said : SILENT };
+  if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
   known.set(account, JSON.parse(said).name);
   draw();
   return { code: 200 };
+}
+
+/** The gateway has a whole sentence for a name that is not possible, and for one who changes it too often. */
+function whyRefused(code: number, said: string) {
+  if ((code === 422 || code === 429) && said.endsWith(".")) return said;
+  if (code === 429) return "Too many calls from your network. Wait a few seconds and try again.";
+  return code < 500 ? "Your name couldn't be saved. Reload the page and try again." : SILENT;
 }
 
 /** Why the player cannot be called that, if so. Without a name they get their default one back. */

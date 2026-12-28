@@ -176,7 +176,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     /** The engine knows nothing of an account that never had tokens, and goes on waiting for it. */
     const look = async () => {
       const { rawBalance } = await client.getBalance({ address: account.address });
-      if (!rawBalance) empty = new NoAnswer("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
+      if (!rawBalance) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
     };
     const onSigned = (call: { signedTransaction: Uint8Array }) => {
       signedTransaction = call.signedTransaction;
@@ -247,7 +247,7 @@ const TOO_POOR = "This account has too few session tokens for this: most calls n
 /** What to tell of a call that the engine gave up. */
 function gaveUp(error: object, cause?: RpcFailureCause) {
   const name = "name" in error ? String(error.name) : "unknown";
-  if (name === "insufficientNativeTokens") return new NotTaken(TOO_POOR);
+  if (name === "insufficientNativeTokens") return new TooFewTokens(TOO_POOR);
   return cause && !(cause instanceof UnsupportedRpcValue) && cause.kind === "contractRejected"
     ? new NotTaken(`The engine cannot run this contract: ${told(cause)}`)
     : new NoAnswer(`No answer to the call: The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`);
@@ -270,6 +270,16 @@ export class NoAnswer extends Error {
 export class NotTaken extends Error {
   override name = "NotTaken";
 }
+
+/** The test faucet, ours or Stellar's, has nothing for this network address right now. Nothing was given. */
+export class FaucetEmpty extends NotTaken {}
+
+/** The account never had any of the session tokens that pay for calls. */
+export class NoTokens extends NoAnswer {}
+/** It has too few of them left for the call. */
+export class TooFewTokens extends NotTaken {}
+/** Whether a call failed only for want of session tokens, which `flyby.faucet` gives. */
+export const needsTokens = (e: unknown) => e instanceof NoTokens || e instanceof TooFewTokens;
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given
  * the contract's `method`, the error's message is the refusal's name. */
@@ -296,7 +306,7 @@ function notTaken(e: unknown) {
   const { data, rpcMessage } = no.context;
   if (data?.kind === "transactionRejected") {
     const name = data.error && "name" in data.error ? data.error.name : undefined;
-    return new NotTaken(name === "insufficientNativeTokens" ? TOO_POOR : rpcMessage, { cause: e });
+    return name === "insufficientNativeTokens" ? new TooFewTokens(TOO_POOR, { cause: e }) : new NotTaken(rpcMessage, { cause: e });
   }
   return data?.kind === "invalidParams" || data?.kind === "transactionInvalid" ? new NotTaken(rpcMessage, { cause: e }) : undefined;
 }

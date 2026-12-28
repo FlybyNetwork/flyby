@@ -5,7 +5,7 @@ import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Tran
 import { toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
-import { Owner } from "./owner.ts";
+import { isWaiting, Owner } from "./owner.ts";
 
 const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrKey.encodeContract(new Uint8Array(32).fill(4))];
 const place = `budget-open-${home}-1`;
@@ -81,4 +81,8 @@ test("what went into the last one is kept apart for each session, which all coun
   assert.equal(me.place!.session, there.place!.session);
   me.put = 5n;
   assert.deepEqual([me.put, there.put], [5n, 0n]);
+});
+
+test("a budget waits only until its first money, also once all of that is spent", () => {
+  assert.deepEqual([[0n, 0n], [5n, 0n], [0n, 5n]].map(([left, spent]) => isWaiting({ left: left!, spent: spent! })), [true, false, false]);
 });

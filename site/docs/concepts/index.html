@@ -9,7 +9,7 @@
 </picture>
 <dl class="terms">
 <div><dt>Record</dt><dd>The state you lock: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
-<div><dt>Session</dt><dd>The fast chain, which runs <a href="https://github.com/thruputchain">Thruput</a> contracts. It aims for a block every 10&nbsp;ms, so 500 fit between two Stellar ledgers. After five minutes without users it makes 2 a second.</dd></div>
+<div><dt>Session</dt><dd>The fast chain, which runs <a href="https://github.com/thruputchain">Thruput</a> contracts. It aims for a block every 10&nbsp;ms, so 500 fit between two Stellar ledgers. After five minutes without users it makes one or two a second.</dd></div>
 <div><dt>Operator</dt><dd>Whoever runs the session. They order the calls and sign the commits. <a href="/security/">You trust them</a>.</dd></div>
 <div><dt>Council</dt><dd>Others who rerun every block and sign if it matches. <a href="/docs/council/">It's optional</a>.</dd></div>
 <div><dt>Hub</dt><dd>The contract on Stellar that holds locked records and deposited tokens. It takes only the operator's commits, in order, once each.</dd></div>

@@ -2,7 +2,7 @@
 <meta name="description" content="Receive and release locked records in a Thruput contract." />
 <article>
 <h1>Session contract</h1>
-<p class="lede">This contract holds the fast rules. Two functions let it take records from Stellar and give them back.</p>
+<p class="lede">This contract holds the fast rules. It takes records from Stellar and gives them back with two functions.</p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
 pub trait FlybyApp {
     /// A record arrived. Check the caller is the port and that `app` is your
@@ -21,7 +21,7 @@ pub trait FlybyApp {
     /// the caller is the port's operator.
     fn flyby_release(&amp;mut self, delegation: u64);
 }</code></pre>
-<p>In code a lock is a <code>delegation</code>. Anyone can lock a record for your contract, so check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
+<p>Anyone can lock a record for your contract, so check that the caller is the port and <code>app</code> is your contract on Stellar. In code a lock is a <code>delegation</code>:</p>
 <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
     &amp;mut self,
     delegation: u64,

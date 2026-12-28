@@ -608,10 +608,24 @@ test("a gift that may have come is no answer, and not a refusal", async (t) => {
   const flyby = await openFlyby(url);
   const real = globalThis.fetch;
   let status = 502;
-  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) =>
-    String(at).endsWith("/faucet") ? Promise.resolve(new Response("Nobody knows", { status })) : real(at, init));
+  let faucet = async () => new Response("Nobody knows", { status });
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) => (String(at).endsWith("/faucet") ? faucet() : real(at, init)));
   await assert.rejects(flyby.faucet(contract), (e) => e instanceof NoAnswer && /Nobody knows/.test(e.message));
   status = 400;
   await assert.rejects(flyby.faucet(contract), (e) => !(e instanceof NoAnswer) && /refused: Nobody knows/.test(String(e)));
   for (status of [424, 429, 507]) await assert.rejects(flyby.faucet(contract), NotTaken);
+  for (status of [500, 503, 504]) await assert.rejects(flyby.faucet(contract), NoAnswer);
+  const cut = () => new ReadableStream({ start: (body) => body.error(new TypeError("terminated")) });
+  for (const [what, answer] of Object.entries<() => Promise<Response>>({
+    "our own time limit": () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")),
+    "a dropped connection": () => Promise.reject(new TypeError("fetch failed")),
+    "a body that was cut off": async () => new Response(cut()),
+    "a body of something else": async () => new Response("<html>"),
+  })) {
+    faucet = answer;
+    await assert.rejects(flyby.faucet(contract), (e) => e instanceof NoAnswer && e.cause instanceof Error, what);
+  }
+  // Its status alone says that nothing was given.
+  faucet = async () => new Response(cut(), { status: 429 });
+  await assert.rejects(flyby.faucet(contract), NotTaken);
 });

@@ -1,0 +1,363 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+import * as real from "./game.ts";
+import type { Held, Kept } from "./life.ts";
+import { STAKE, STILL, type Wish } from "./rules.ts";
+
+let focused: Part | undefined;
+/** As much of an element as the page asks of one. */
+class Part {
+  textContent = "";
+  hidden = false;
+  disabled = false;
+  ariaBusy = "false";
+  onclick?: (e?: object) => void;
+  classes = new Set<string>();
+  classList = {
+    add: (name: string) => this.classes.add(name),
+    contains: (name: string) => this.classes.has(name),
+    toggle: (name: string, on = !this.classes.has(name)) => void (on ? this.classes.add(name) : this.classes.delete(name)),
+  };
+  focus() {
+    focused = this;
+  }
+  append() {}
+  replaceChildren() {}
+  getBoundingClientRect = () => ({ width: 300, right: 340, top: 200 });
+}
+const parts = new Map<string, Part>();
+const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
+const hears = new Map<string, (e: object) => void>();
+let beat = () => {}, draw = () => {};
+const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
+const page = { hidden: false, getElementById: part, querySelector: () => null, createElement: () => new Part() };
+Object.assign(globalThis, {
+  document: page,
+  localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
+  addEventListener: (name: string, does: (e: object) => void) => void hears.set(name, does), requestAnimationFrame: (work: () => void) => ((draw = work), 0), innerWidth: 1440, innerHeight: 900,
+  // By hand, and what other parts do now and then not at all.
+  setInterval: (work: () => void, ms: number) => void (ms === 2000 && (beat = work)),
+  fetch: async () => ({ json: async () => ({ app: "11111111111111111111111111111111", home: "C1", bots: [] }) }),
+});
+
+const [ME, BOB] = ["me", "bob"];
+/** The session. */
+let on: real.Watcher, game: real.Game;
+let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
+let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
+const calls: string[] = [];
+mock.module("./game.ts", { namedExports: { ...real, best: async () => [], Game: class extends real.Game {
+  constructor(watcher: real.Watcher) {
+    super(watcher);
+    on = watcher;
+    game = this;
+  }
+  override follow = () => () => {};
+  override isStopped = () => isStopped;
+  override quiet = () => 0;
+} } });
+mock.module("./player.ts", { namedExports: { START: 100, Player: class {
+  name = ME;
+  balance = async () => balance;
+  owed = async () => owed;
+  approved = async () => true;
+  keptOf = async () => kept;
+  end = async () => ended;
+  collect = async () => { calls.push("collect"); };
+  leave = async () => { calls.push("leave"); };
+  wake = async () => { calls.push("wake"); };
+  enter = async (seat: number) => {
+    calls.push("enter");
+    if (refuse) throw new Error(refuse);
+    sit(seat, 1);
+  };
+  steer = async ({ seat, life }: Held, call: number, wish: Wish) => { calls.push(`${seat}/${life} ${call} ${wish.splits} ${wish.leaves}`); };
+} } });
+let isHeld = false, isElsewhere = false, answers: Promise<void> | undefined;
+mock.module("../../alone.ts", { namedExports: { Alone: class {
+  hold = async () => (await answers, isElsewhere ? false : (isHeld = true));
+  free = () => void (isHeld = false);
+} } });
+let signedIn!: { stays(): string | undefined };
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({}), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
+mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class {}, Painter: class { scale = 1; cut() {} wave() {} look() {} draw() {} } } });
+mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
+const closing = await import("../../closing.ts");
+let moved!: (now: object) => void, reloads = 0;
+Object.assign(globalThis, { location: { reload: () => void reloads++ } });
+let heard!: (isOpen: boolean) => void;
+mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => void (heard = to) } });
+mock.module("../../moved.ts", { namedExports: { whenMoved: (_: string, to: typeof moved) => void (moved = to) } });
+mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: () => new Part() } });
+const sdk = await import("@flyby/sdk");
+mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: {} }) } });
+
+const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
+function sit(seat: number, life: number, isIn = false, name = ME) {
+  game.sitters[seat] = { name, life, isIn };
+  on.seats!();
+}
+/** What the news of a new connection says. */
+async function reconnect(sitters: [number, real.Sitter][]) {
+  game.sitters = Array.from({ length: 16 }, (_, n) => sitters.find(([seat]) => seat === n)?.[1]);
+  game.isRead = true;
+  on.seats!();
+  on.connected!();
+  await settled();
+}
+/** The news that the player in the first seat is out. */
+function out(why: real.Gone["why"]) {
+  game.sitters[0] = undefined;
+  on.out!({ seat: 0, name: ME, why, by: 0, worth: STAKE });
+  on.seats!();
+}
+async function press() {
+  part("play").onclick!();
+  await settled();
+}
+const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
+
+await import("./main.ts");
+await settled();
+
+test("whoever was eaten or paid while the page had no connection is told, and can play again", async () => {
+  await reconnect([]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.ok(part("panel").hidden && isHeld);
+  ended = { seat: 0, life: 1, name: ME, why: "left", by: 0, worth: 1.5 * STAKE };
+  await reconnect([]);
+  assert.ok(isOver());
+  assert.deepEqual([part("title").textContent, part("line").textContent], ["+2.50 XLM", "You got out with 7.50 XLM."]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  ended = { seat: 0, life: 1, name: ME, why: "eaten", by: 3, worth: STAKE, eater: BOB };
+  // Somebody else has the seat by now.
+  await reconnect([[0, { name: "cat", life: 2, isIn: true }]]);
+  assert.ok(isOver());
+  assert.equal(part("title").textContent, "bob ate you");
+});
+
+test("a page opened anew in the middle of getting out goes on with it", async () => {
+  calls.length = 0;
+  kept = { life: 7, call: 40, wish: { ...STILL, splits: 2, leaves: true } };
+  await reconnect([[4, { name: ME, life: 7, isIn: true }]]);
+  assert.deepEqual(calls, ["4/7 41 2 true"]);
+  on.out!({ seat: 4, name: ME, why: "left", by: 0, worth: STAKE });
+});
+
+test("a stake that comes back opens the way for the next, and counts until then", async () => {
+  await reconnect([]);
+  await press();
+  assert.equal(part("play").textContent, "You are in the next round");
+  assert.equal(signedIn.stays(), "105 XLM");
+  game.sitters[0] = undefined;
+  on.out!({ seat: 0, name: ME, why: "back", by: 0, worth: STAKE });
+  assert.ok(isOver());
+  assert.equal(part("title").textContent, "Your stake is back");
+});
+
+test("a try that fails leaves the way free for another window", async () => {
+  await reconnect([]);
+  refuse = "NoAnswer";
+  await press();
+  refuse = undefined;
+  assert.ok(isOver());
+});
+
+test("what the page thought was owed is asked again before it is collected", async () => {
+  await reconnect([]);
+  owed = 5n;
+  on.out!({ seat: 0, name: ME, why: "left", by: 0, worth: STAKE });
+  await new Promise((done) => setTimeout(done, 250));
+  calls.length = 0;
+  owed = 0n;
+  await press();
+  assert.deepEqual(calls, ["enter"]);
+});
+
+test("a stake that waited and is gone after a lost connection is told, and leaves the way free", async () => {
+  for (const [why, by, title] of [["back", 0, "Your stake is back"], ["eaten", 3, "bob ate you"]] as const) {
+    await reconnect([]);
+    await press();
+    assert.ok(isHeld && part("play").textContent === "You are in the next round");
+    ended = { seat: 0, life: 1, name: ME, why, by, worth: STAKE, eater: BOB };
+    await reconnect([]);
+    assert.ok(isOver());
+    assert.equal(part("title").textContent, title);
+  }
+});
+
+test("who has less than the stake gets test money at the press", async () => {
+  await reconnect([]);
+  balance = BigInt(STAKE) - 1n;
+  calls.length = 0;
+  await press();
+  assert.deepEqual(calls, ["money", "enter"]);
+  out("back");
+});
+
+test("an arena that stopped is woken, and lets its players out without a step", async () => {
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  isStopped = true;
+  calls.length = 0;
+  beat();
+  await settled();
+  assert.deepEqual(calls, ["wake"]);
+  assert.match(part("notice").textContent, /has stopped/);
+  part("leave").onclick!({});
+  await settled();
+  assert.equal(calls.at(-1), "leave");
+  out("left");
+  await settled();
+  assert.deepEqual([part("play").disabled, part("play").textContent, part("notice").textContent], [false, "Play again for 5 XLM", ""]);
+
+  // So does one whose player waits, whose button is the only one there is.
+  isStopped = false;
+  beat();
+  await press();
+  assert.ok(part("play").disabled);
+  isStopped = true;
+  beat();
+  await settled();
+  assert.deepEqual([part("play").disabled, part("play").textContent], [false, "Get your 5 XLM back"]);
+  calls.length = 0;
+  await press();
+  assert.deepEqual(calls, ["leave"]);
+  out("back");
+  isStopped = false;
+  beat();
+});
+
+test("a second window takes over a stake that waits once the first is closed, and can get it back", async () => {
+  isElsewhere = true;
+  await reconnect([[0, { name: ME, life: 1, isIn: false }]]);
+  const said = part("play").textContent;
+  isStopped = true;
+  beat();
+  await settled();
+  const isLeft = part("play").disabled;
+  // First, as the page would go on asking.
+  isElsewhere = false;
+  assert.deepEqual([said, isLeft], ["Playing in another window", true]);
+  await new Promise((done) => setTimeout(done, 1050));
+  await settled();
+  assert.ok(isHeld && part("play").textContent === "You are in the next round");
+  beat();
+  await settled();
+  assert.deepEqual([part("play").disabled, part("play").textContent], [false, "Get your 5 XLM back"]);
+  out("back");
+  isStopped = false;
+  beat();
+});
+
+test("no time is told before a step has told the session's", async () => {
+  await reconnect([[3, { name: BOB, life: 1, isIn: false }]]);
+  game.round = { number: 4, ends: Date.now() + 90_000, isOver: false };
+  draw();
+  assert.equal(part("left").textContent, "–");
+  game.step({ time: Date.now(), players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
+  draw();
+  assert.match(part("left").textContent, /^1:(29|30)$/);
+  game.sitters[3] = undefined;
+});
+
+test("a life that ends before the browser says whether this window is the only one leaves nothing behind", async () => {
+  let answer = () => {};
+  answers = new Promise((done) => (answer = done));
+  await reconnect([[0, { name: ME, life: 1, isIn: false }]]);
+  answers = undefined;
+  out("back");
+  answer();
+  await settled();
+  // If it took itself for the only one still, it would not ask again.
+  isHeld = false;
+  await press();
+  assert.ok(isHeld && game.sitters[0]?.name === ME);
+  out("back");
+});
+
+test("a stake that waits for the next round can be taken back", async () => {
+  await reconnect([]);
+  assert.ok(part("back").hidden);
+  await press();
+  kept = { life: 1, call: 0, wish: STILL };
+  assert.ok(!part("back").hidden);
+  calls.length = 0;
+  part("back").onclick!();
+  await settled();
+  assert.deepEqual(calls, ["0/1 1 0 true"]);
+  out("back");
+  assert.ok(part("back").hidden && isOver());
+});
+
+test("nobody puts money into a session that takes none", async () => {
+  await reconnect([]);
+  heard(false);
+  assert.deepEqual([part("play").disabled, part("play").textContent], [true, "The arena is closed"]);
+  heard(true);
+  assert.equal(part("play").disabled, false);
+});
+
+test("Space splits, but on a button it presses that, and a mouse gives the keys back to the arena", async () => {
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  const on = (isButton: boolean) => ({ closest: () => (isButton ? {} : null) });
+  const space = (isButton: boolean) => {
+    let isTaken = false;
+    calls.length = 0;
+    hears.get("keydown")!({ key: " ", target: on(isButton), preventDefault: () => (isTaken = true) });
+    return [isTaken, calls.length];
+  };
+  assert.deepEqual([space(true), space(false)], [[false, 0], [true, 1]]);
+  const click = (isButton: boolean, detail: number) => {
+    focused = undefined;
+    hears.get("click")!({ target: on(isButton), detail });
+    return focused === part("arena");
+  };
+  assert.deepEqual([click(true, 1), click(true, 0), click(false, 1)], [true, false, false]);
+  out("left");
+  assert.equal(click(true, 1), false, "nobody plays");
+});
+
+test("a hidden page still says that its player is there", async () => {
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  const frame = { time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] };
+  await new Promise((done) => setTimeout(done, 1050));
+  calls.length = 0;
+  on.step!(frame);
+  assert.equal(calls.length, 0, "a page that is seen does so as it draws");
+  page.hidden = true;
+  on.step!(frame);
+  assert.equal(calls.length, 1);
+});
+
+test("a new arena waits until its player is out, and has what the old one owes", async () => {
+  page.hidden = false;
+  let now = 1e6;
+  mock.method(performance, "now", () => now);
+  kept = { life: 1, call: 0, wish: STILL };
+  await reconnect([[0, { name: ME, life: 1, isIn: true }]]);
+  moved({ app: "2" });
+  beat();
+  await settled();
+  assert.equal(reloads, 0);
+  assert.match(part("notice").textContent, /new version is ready/);
+  out("left");
+  owed = 5n;
+  calls.length = 0;
+  beat();
+  await settled();
+  assert.deepEqual([reloads, calls, part("play").disabled], [0, [], true], "the payment comes a little later");
+  now += 6000;
+  beat();
+  await settled();
+  assert.deepEqual([reloads, calls], [1, ["collect"]]);
+});
