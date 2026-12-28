@@ -39,6 +39,11 @@ dl div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.2rem
 dl div:first-child { border-top: 0; padding-top: 0; }
 dt { color: var(--ink); }
 dd { max-width: 38rem; }
+.wide { overflow-x: auto; margin: 1.25rem 0; }
+table { min-width: 100%; border-collapse: collapse; font: 0.875rem/1.4 "Geist Mono Variable", ui-monospace, monospace; }
+th, td { padding: 0.55rem 0 0.55rem 1.5rem; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+th { font: 0.8125rem/1.4 "Geist Variable", system-ui, sans-serif; color: var(--soft); border: 0; }
+:is(th, td):first-child { padding-left: 0; text-align: left; }
 footer { display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: clamp(3.5rem, 8vw, 6rem); padding: 1rem 0 2rem; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 2.75rem; color: var(--soft); }
 footer span { margin-left: auto; }
 footer > .flyby { margin-left: 0; }

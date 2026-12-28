@@ -6,6 +6,7 @@ use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const ROUNDS: StellarAddress = StellarAddress::Contract([9; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const ROOM: u64 = 1;
 const PURSE: i128 = 100 * STAKE as i128;
@@ -55,6 +56,7 @@ impl Session {
             game().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
+                rounds: ROUNDS,
                 tasks: Address::new(who("tasks")),
                 token: Address::new(who("token")),
                 house: who("house"),
@@ -89,11 +91,15 @@ impl Session {
     }
 
     fn receive(&self, home: StellarAddress, state: &[u8]) -> TransactResult {
+        self.receive_as(ROOM, home, state)
+    }
+
+    fn receive_as(&self, room: u64, home: StellarAddress, state: &[u8]) -> TransactResult {
         let state: State = state.try_into().unwrap();
         self.run("operator", move || {
             let key = b"room".as_slice().try_into().unwrap();
             let data = [].as_slice().try_into().unwrap();
-            port().receive(ROOM, &who("game"), &home, key, state, data)
+            port().receive(room, &who("game"), &home, key, state, data)
         })
     }
 
@@ -312,6 +318,12 @@ fn costs() {
         measure(&format!("everyone in eight pieces, {name}"), "operator", step());
         measure("and the step after that", "operator", step());
     }
+    s.put(|arena, _, _| {
+        arena.lives[1].leaving = Some(LEAVE_MS);
+        arena.lives[1].safe = 0;
+    });
+    s.steer("bob", 1, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    measure("one gets out", "operator", step());
     s.put(move |_, clock, _| clock.ends = clock.at + 10);
     measure("the end of a round", "operator", step());
     look();
@@ -361,6 +373,20 @@ impl Session {
         ran.filter_events::<OutEvent>(&who("game")).iter().map(|e| e.payload().out).collect()
     }
 
+    /// The rounds that went to Stellar with it, each beside a commit of the standings as they are now.
+    fn records(&self, ran: &TransactResult) -> Vec<Record> {
+        let acts = ran.filter_events::<ActionEvent>(&who("port"));
+        let commits = ran.filter_events::<CommitEvent>(&who("port"));
+        assert!(commits.len() >= acts.len(), "an action without a commit is dropped");
+                let mut records = Vec::new();
+        for act in &acts {
+            let act = act.payload();
+            assert_eq!((act.app, act.contract), (HOME, ROUNDS));
+            records.push(Record::read(act.data.as_slice()));
+        }
+        records
+    }
+
     /// Ticks until somebody is out.
     fn tick_to_out(&self) -> Out {
         for _ in 0..400 {
@@ -369,6 +395,41 @@ impl Session {
             }
         }
         panic!("nobody got out");
+    }
+}
+
+/// What Stellar gets of a round, as `apps/engulf/stellar` reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Record {
+    number: u32,
+    entries: u32,
+    ended: u64,
+    staked: u64,
+    given: u64,
+    paid: u64,
+    left: u64,
+    best: u64,
+    /// Staked, given and paid in all.
+    totals: [u64; 3],
+}
+
+impl Record {
+    fn read(data: &[u8]) -> Self {
+        assert_eq!(data.len(), 80);
+        let count = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        let n = |i: usize| u64::from_be_bytes(data[8 + i * 8..][..8].try_into().unwrap());
+        let [ended, staked, given, paid, left, best] = [0, 1, 2, 3, 4, 5].map(n);
+        Record { number: count(0), entries: count(4), ended, staked, given, paid, left, best, totals: [6, 7, 8].map(n) }
+    }
+
+    /// Stricter than Stellar, which allows for one that never came.
+    fn assert_follows(&self, last: &Record) {
+        let Record { number, staked, given, paid, totals, .. } = *self;
+        assert_eq!(number, last.number + 1, "{self:?} after {last:?}");
+        assert!(self.ended >= last.ended && self.best <= paid, "{self:?} after {last:?}");
+        assert_eq!(totals, [last.totals[0] + staked, last.totals[1] + given, last.totals[2] + paid], "{self:?} after {last:?}");
+        assert_eq!(last.left + staked + given, paid + self.left, "{self:?} after {last:?}");
+        assert_eq!(staked, self.entries as u64 * STAKE);
     }
 }
 
@@ -566,6 +627,7 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     let mut dice = Dice(11);
     let mut wishes = [Wish::default(); SEATS];
     let (mut calls, mut paid, mut rounds) = (0, 0, 0);
+    let mut last = Record::default();
     for step in 0..450 {
         // Short rounds.
         if step % 150 == 100 {
@@ -597,13 +659,21 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         ran.assert_success();
         paid += Session::outs(&ran).iter().filter(|o| o.why != Why::Eaten).count();
         rounds += ran.filter_events::<RoundEvent>(&who("game")).len();
+        for record in s.records(&ran) {
+            record.assert_follows(&last);
+            assert_eq!(record.left, s.books().arena + s.books().dots);
+            last = record;
+        }
         s.assert_whole();
     }
     assert!(paid > 20 && rounds > 4, "{paid} paid in {rounds} rounds");
     let worth = s.books().arena + s.books().dots + s.books().waiting + s.books().owed;
     let before = NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house");
-    s.release().assert_success();
+    let released = s.release();
+    released.assert_success();
     s.pass(10);
+    // The third was over already.
+    assert_eq!((last.number, s.records(&released)), (3, vec![]));
     assert_eq!(s.books(), Books { arena: 0, dots: 0, waiting: 0, owed: 0 });
     assert_eq!(s.held("game"), 0);
     assert_eq!(NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house"), before + worth as i128);
@@ -1036,6 +1106,144 @@ fn a_round_ends_by_itself_and_pays_everyone() {
     assert!(s.books().arena + s.books().dots > STAKE);
 }
 
+/// Ann is alone, and says that she wants out.
+fn alone(s: &Session) {
+    s.enter("ann", 0).assert_success();
+    s.tick().assert_success();
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
+}
+
+impl Session {
+    /// Ticks until a round ends, and gives what Stellar is told of it.
+    fn tick_to_record(&self) -> Record {
+        for _ in 0..400 {
+            if let [record] = self.records(&self.tick())[..] {
+                return record;
+            }
+        }
+        panic!("no round ended");
+    }
+}
+
+#[test]
+fn a_round_ends_once_when_the_last_one_gets_out_of_it() {
+    let s = Session::open(&["ann", "bob"]);
+    alone(&s);
+    let (_, ends, _) = s.round();
+    let first = s.tick_to_record();
+    first.assert_follows(&Record::default());
+    assert_eq!((first.entries, first.paid, first.paid), (1, first.best, STAKE - first.left));
+    assert!(first.ended < ends / 1000);
+    s.tick();
+    s.assert_whole();
+    // Its time runs out with nobody there, and whoever wakes the timer ends nothing twice.
+    s.pass(ROUND_MS);
+    s.run("bob", || game().wake()).assert_success();
+    let late = s.tick();
+    assert_eq!(late.filter_events::<RoundEvent>(&who("game")).len(), 1);
+    assert_eq!(s.records(&late), []);
+    s.pass(REST_MS);
+    alone(&s);
+    s.tick_to_record().assert_follows(&first);
+}
+
+/// It is counted as if it had never come.
+#[test]
+fn a_stake_that_was_given_back_is_in_no_record() {
+    let s = Session::open(&["ann", "bob"]);
+    alone(&s);
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    s.enter("bob", 1).assert_success();
+    s.steer("bob", 1, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
+    assert_eq!(s.tick_to_out().why, Why::Back);
+    let record = s.tick_to_record();
+    record.assert_follows(&Record::default());
+    assert_eq!(record.entries, 1);
+}
+
+#[test]
+fn a_session_that_stood_still_tells_of_the_round_that_ended_meanwhile() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0).assert_success();
+    s.tick();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    s.enter("bob", 1).assert_success();
+    let (_, ends, _) = s.round();
+    s.pass(ROUND_MS);
+    // One step ends the round and begins the next, with whoever waited for it.
+    let step = s.tick();
+    let [record] = s.records(&step)[..] else { panic!() };
+    record.assert_follows(&Record::default());
+    assert_eq!((record.entries, record.ended), (1, ends / 1000));
+    assert_eq!(s.round().0, 2);
+    let released = s.release();
+    s.pass(10);
+    let [second] = s.records(&released)[..] else { panic!() };
+    second.assert_follows(&record);
+}
+
+#[test]
+fn whoever_leaves_a_stopped_arena_last_ends_the_round() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0).assert_success();
+    s.enter("bob", 1).assert_success();
+    s.tick();
+    s.pass(STOPPED_MS + 10);
+    // Neither sees the other in one block, so nobody ends it there.
+    let both = [s.run("ann", || game().leave()), s.run("bob", || game().leave())];
+    s.pass(5);
+    assert_eq!(both.each_ref().map(|ran| ran.is_success()), [true, false]);
+    assert_eq!(s.records(&both[0]), []);
+    let last = s.run("bob", || game().leave());
+    s.pass(5);
+    let [record] = s.records(&last)[..] else { panic!() };
+    record.assert_follows(&Record::default());
+    assert_eq!((record.entries, record.left), (2, s.books().arena + s.books().dots));
+    s.assert_whole();
+}
+
+#[test]
+fn a_round_that_ends_as_the_room_goes_home_is_told_once_and_the_next_room_goes_on() {
+    let steps: fn(&Session) -> TransactResult = |s| s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
+    for is_first in [true, false] {
+        let s = Session::open(&["ann", "bob", "house"]);
+        s.run("house", || game().give(6 * STAKE)).assert_success();
+        s.pass(10);
+        s.enter("ann", 0).assert_success();
+        s.tick();
+        s.put(|_, clock, _| clock.ends = clock.at + 10);
+        s.enter("bob", 1).assert_success();
+        s.pass(BEAT_MS as u64);
+        let both = if is_first { [steps(&s), s.release()] } else { [s.release(), steps(&s)] };
+        s.pass(10);
+        assert_eq!(both.each_ref().map(|ran| ran.is_success()), [true, false]);
+        let [record] = s.records(&both[0])[..] else { panic!() };
+        record.assert_follows(&Record::default());
+        assert_eq!((record.entries, record.given), (1, 6 * STAKE));
+        if is_first {
+            // It comes again, and has nothing more to tell.
+            let again = s.release();
+            again.assert_success();
+            s.pass(10);
+            assert_eq!(s.records(&again), []);
+        }
+        assert_eq!((s.held("game"), s.held("bob")), (0, PURSE));
+        // The room may come back to the same game, and what the house got meanwhile is in the next record.
+        let state: Vec<u8> = s.standings().iter().flat_map(|w| [w.player.as_slice(), &w.worth.to_be_bytes()].concat()).collect();
+        s.receive_as(5, HOME, &state).assert_success();
+        s.pass(REST_MS);
+        s.enter("bob", 1).assert_success();
+        s.pass(BEAT_MS as u64);
+        s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), 5)).assert_success();
+        s.pass(1);
+        let released = s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(5));
+        released.assert_success();
+        let [next] = s.records(&released)[..] else { panic!() };
+        next.assert_follows(&record);
+        assert_eq!(next.left, 0);
+    }
+}
+
 #[test]
 fn a_stake_that_waits_can_be_taken_back() {
     let s = Session::open(&["ann", "bob"]);
@@ -1260,20 +1468,16 @@ fn the_standings_keep_the_most_that_each_got_out_with() {
             arena.pieces[0].worth = worth;
         });
         s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
-        let ran = loop {
-            let ran = s.tick();
-            if !Session::outs(&ran).is_empty() {
-                break ran;
-            }
-        };
-        ran.filter_events::<CommitEvent>(&who("port")).len()
+        let before = s.standings();
+        s.tick_to_out();
+        s.standings() != before
     };
-    assert_eq!(go(STAKE / 5), 0, "not enough for a place");
-    assert_eq!(go(STAKE * 4), 1);
+    assert!(!go(STAKE / 5), "not enough for a place");
+    assert!(go(STAKE * 4));
     let mine = |s: &Session| s.standings().iter().position(|w| w.player == who("ann"));
     let at = mine(&s).unwrap();
     assert_eq!(s.standings().len(), BEST);
-    assert_eq!(go(STAKE), 0, "less than before changes nothing");
+    assert!(!go(STAKE), "less than before changes nothing");
     assert_eq!(mine(&s), Some(at));
 }
 

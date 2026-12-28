@@ -2,10 +2,12 @@
 // that the game needs no host; this only adds computer players while a person is there. They stake test XLM of their own.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, TOKEN } from "@flyby/sdk";
+import { readFileSync } from "node:fs";
+import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Rounds } from "@flyby/sdk/bindings/stellar/engulf/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
-import { closeRoom, openRoom, type Room } from "../../room.ts";
+import { closeRoom, openRoom, type Room, WASM } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
 import { calls, Cell, Game, keptOf, methods } from "../src/game.ts";
@@ -14,6 +16,7 @@ import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
 
 const CODE = new URL("../../../contracts/engine/engulf.rv32a", import.meta.url);
+const ROUNDS = new URL("../../../contracts/stellar/flyby_engulf.wasm", import.meta.url);
 /** With people in the arena, there are this many cells in it, of people and computers. */
 const COMPANY = 7;
 /** They stay this long after the last person, who may come back or watch. */
@@ -31,11 +34,15 @@ const LOW = PURSE / 5n;
 const ALLOWED = 1_000_000n * TOKEN;
 /** Between two looks at what the session says of itself, and at whether the arena has stopped. */
 const LOOK_MS = 10_000;
+/** Stellar archives a contract that nobody renews for 30 days, and a call that reads the rounds renews theirs. */
+const RENEW_MS = 7 * 86_400_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
 
 /** In the token's smallest unit, as text for the file. */
 type Spent = { at: number; amount: string }[];
 interface Saved extends Room {
+  /** The contract on Stellar that keeps the last rounds. A game made before there was one has none. */
+  rounds?: string;
   deposit?: string;
   /** What went to the computers, and to the ground, in the last hour. A host that starts again goes on counting. */
   pocketed?: Spent;
@@ -55,19 +62,29 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: COMPANY - 1 }, seed) }));
   const store = () => save(file, saved);
-  const { port, tasks, tokens, network } = flyby.status;
+  const { port, tasks, tokens, network, hub } = flyby.status;
   const [xlm] = tokens, coin = engineAddress(xlm!.engine);
-  const purse = flyby.wallet(Buffer.from(saved.engine, "hex"));
+  const purse = flyby.wallet(Buffer.from(saved.engine, "hex")), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const { home, app, code } = await openRoom(flyby, saved, store, report, {
     code: CODE,
-    both: true,
-    start: (home) => (at) =>
-      Engulf.v0_1.initialize.invocation(at, gas(), {
-        config: { port: engineAddress(port), home, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
-      }),
+    more: [WASM, ROUNDS],
+    start: async (home) => {
+      if (!saved.rounds) {
+        const wasmHash = await uploadCode(network, owner, readFileSync(ROUNDS));
+        const made = await Rounds.deploy({ hub, room: saved.home! }, { ...clientOptions(network, owner), wasmHash });
+        saved.rounds = (await made.signAndSend()).result.options.contractId;
+        store();
+        report({ kind: "deployed", rounds: saved.rounds });
+      }
+      const rounds = toEngine(saved.rounds);
+      return (at) =>
+        Engulf.v0_1.initialize.invocation(at, gas(), {
+          config: { port: engineAddress(port), home, rounds, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
+        });
+    },
   });
 
-  const at = engineAddress(app), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const at = engineAddress(app), { rounds } = saved;
   const bots = saved.bots.map((key, n) => ({
     cell: new Cell(flyby, app, Buffer.from(key, "hex")), temper: temper(n), life: new Life(), next: 0, isBusy: false,
   }));
@@ -119,11 +136,18 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
+  let renewed = 0;
+  async function renew() {
+    if (!rounds || Date.now() - renewed < RENEW_MS) return;
+    const read = await new Rounds({ ...clientOptions(network, owner), contractId: rounds }).rounds();
+    await read.signAndSend({ force: true });
+    renewed = Date.now();
+  }
   let isStocking = false;
   async function keepStocked() {
     if (isStocking || isShut) return;
     isStocking = true;
-    await stock().catch((e) => report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) }));
+    await stock().then(renew).catch((e) => report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) }));
     isStocking = false;
   }
 
@@ -233,5 +257,5 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     clearInterval(looking);
     clearInterval(stocking);
   };
-  return { app, home, code, bots: names, stop };
+  return { app, home, rounds, code, bots: names, stop };
 }
