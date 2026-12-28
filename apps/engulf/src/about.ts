@@ -1,18 +1,17 @@
 import { type Flyby } from "@flyby/sdk";
 import { readRounds, rowOf, sumOf } from "./rounds.ts";
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const $ = (id: string) => document.getElementById(id)!;
-const read = async <T>(url: string) => (await fetch(url, { cache: "no-store" })).json() as Promise<T>;
 
-const { rounds: keeper } = await read<{ rounds?: string }>("/game.json");
+// Not from the session, as the rounds can be read when that is gone.
+const game: { rounds?: string; network: Flyby["status"]["network"] } = await (await fetch("/game.json", { cache: "no-store" })).json();
+const { rounds: keeper, network } = game;
 if (keeper) {
   $("rounds").hidden = false;
   if (location.hash === "#rounds") $("rounds").scrollIntoView();
   $("keeper").title = keeper;
+  if (network.passphrase.startsWith("Test")) ($("keeper") as HTMLAnchorElement).href = `https://testnet.steexp.com/contract/${keeper}`;
   try {
-    const { network } = await read<Flyby["status"]>(`${GATEWAY}/status`);
-    if (network.passphrase.startsWith("Test")) ($("keeper") as HTMLAnchorElement).href = `https://testnet.steexp.com/contract/${keeper}`;
     const rounds = await readRounds(network, keeper);
     $("table").hidden = !rounds.length;
     $("table").querySelector("tbody")!.replaceChildren(...rounds.map((round) => {

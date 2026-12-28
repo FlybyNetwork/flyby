@@ -5,7 +5,7 @@ export const Error = {
     1: { message: "BadState" },
     2: { message: "NotAllowed" },
     /**
-     * More or less went out and stayed than came in, or somebody got more than everybody.
+     * More or less went out and stayed than was there and came in, or somebody got more than everybody.
      */
     3: { message: "DoesNotAddUp" },
     /**

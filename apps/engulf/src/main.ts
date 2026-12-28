@@ -26,7 +26,7 @@ const PULSE_MS = 1000;
 const RESULT_MS = 10_000;
 const SHOOT_MS = 60;
 
-type Contracts = { hub: string; operator: number; app: string; home: string; bots: string[] };
+type Contracts = { hub: string; operator: number; app: string; home: string; rounds?: string; bots: string[] };
 const panel = $("panel"), canvas = $<HTMLCanvasElement>("arena"), start = $<HTMLButtonElement>("play");
 const map = new Minimap($<HTMLCanvasElement>("map"));
 const painter = new Painter(canvas), sight = new Sight(), play = startSounds($<HTMLButtonElement>("mute"));
@@ -479,7 +479,9 @@ async function standings() {
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
   $("best").hidden = !all.length;
-  $("standings").replaceChildren(...all.filter(({ name }) => !contracts.bots.includes(name)).map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
+  const people = all.filter(({ name }) => !contracts.bots.includes(name));
+  $("none").hidden = !!people.length;
+  $("standings").replaceChildren(...people.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
 /** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
@@ -506,6 +508,7 @@ function biggest(pieces: Shown[]) {
   return [...sums].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
+let askOpen = async () => {};
 let drawnAt = 0;
 function frame() {
   requestAnimationFrame(frame);
@@ -513,7 +516,10 @@ function frame() {
   drawnAt = now;
   pulse(now);
   if (quietAt && now > quietAt) notice("", 0);
+  const wasExample = isExample;
   isExample = !isPlaying() && !game.sitters.some(Boolean) && !(game.round.isOver && now - overAt < RESULT_MS);
+  // Everybody is out at once also when the session closes, and nothing in the arena says that.
+  if (isExample && !wasExample) void askOpen();
   let scene, reach = ARENA;
   if (isExample) {
     if (!calm.matches || !example) exampleNow = now;
@@ -603,8 +609,9 @@ whenMoved("/game.json", function moved(now) {
 for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();
+    $("rounds").hidden = !contracts.rounds;
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
-    whenClosing(flyby, (open) => { isOpen = open; show(); });
+    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me = new Player(flyby, contracts.app);
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;

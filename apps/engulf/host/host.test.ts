@@ -17,7 +17,7 @@ import { STILL } from "../src/rules.ts";
 const calls: string[] = [];
 let status: object = {}, fails: Error | undefined, isStopped = false, game: real.Game;
 const { v0_1 } = made.Engulf, nameOf = (method: unknown) => Object.entries(v0_1).find(([, one]) => one === method)?.[0] ?? "transfer";
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, refill: async () => {}, run: async (_wallet: object, _call: object, method: unknown) => {
+mock.module("@flyby/sdk", { namedExports: { ...sdk, clientOptions: () => ({}), lasting: async () => {}, refill: async () => {}, run: async (_wallet: object, _call: object, method: unknown) => {
   calls.push(nameOf(method));
   if (fails) throw fails;
 } } });
@@ -38,9 +38,23 @@ mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ 
   override now = () => 0;
   override isStopped = () => isStopped;
 } } });
+/** The contracts on Stellar that were renewed, and whether that fails. */
+const renewed: string[] = [];
+let isRefused = false;
+mock.module("@flyby/sdk/bindings/stellar/engulf/index.js", { namedExports: { Client: class {
+  id: string;
+  constructor({ contractId }: { contractId: string }) { this.id = contractId; }
+  rounds = async () => ({ signAndSend: async () => {
+    if (isRefused) throw new Error("Stellar is away");
+    renewed.push(this.id);
+  } });
+} } });
 const { spend, startHost } = await import("./host.ts");
-let allowed = 0n;
-mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: allowed }));
+let allowed = 0n, isAway = false;
+mock.method(ERC20.v0_1.allowance, "view", async () => {
+  if (isAway) throw new Error("the session is away");
+  return { value: allowed };
+});
 
 test("the hourly limit holds over a new start of the host, and what was refused does not count", () => {
   const saved = {};
@@ -54,9 +68,9 @@ test("the hourly limit holds over a new start of the host, and what was refused 
 });
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
-async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[] }) => Promise<void>, bots: string[] = []) {
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
   const dir = mkdtempSync(join(tmpdir(), "engulf-")), file = join(dir, "host.json"), key = "11".repeat(32);
-  writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit }));
+  writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
   mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
   const at = {
@@ -121,6 +135,27 @@ test("so is one that came only after the host had stopped waiting for it", async
     await at.after(6000);
     assert.deepEqual([at.kept(), at.sent, at.purse], [undefined, ["deposit 1", "deposit 2"], 540]);
   });
+});
+
+test("the rounds on Stellar are renewed once a week, an hour after a try that failed, and also while the purse cannot be filled", async () => {
+  [isAway, isRefused] = [true, true];
+  await withPurse(480, undefined, async (at) => {
+    isRefused = false;
+    await at.after(6000);
+    assert.deepEqual([renewed, at.told.filter((job) => job === "renew")], [[], ["renew"]]);
+    // Only the clock moves on, or every timer would run through the week.
+    const now = Date.now;
+    let later = 0;
+    const clock = mock.method(Date, "now", () => now() + later);
+    for (const [hours, times] of [[1, 1], [24 * 7, 1], [24 * 7 + 1, 2]] as const) {
+      later = hours * 3_600_000;
+      await at.after(6000);
+      assert.equal(renewed.length, times, `${hours} hours later`);
+    }
+    clock.mock.restore();
+    assert.ok(at.told.includes("stock"));
+  }, [], "C2");
+  isAway = false;
 });
 
 test("a bot without the stake stays out until it has it", async () => {

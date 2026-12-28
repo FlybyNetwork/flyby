@@ -23,5 +23,5 @@ export const rowOf = (r: Round, when = time) => [
 export function sumOf([last]: Round[]) {
   if (!last) return "No round has ended yet.";
   const { staked, given, paid } = last.totals;
-  return `In all rounds so far, ${xlm(staked)} XLM came in with players and ${xlm(given)} from us. ${xlm(paid)} went out, and ${xlm(last.left)} stayed in the arena.`;
+  return `In all rounds so far, ${xlm(staked)} XLM came in as stakes, and ${xlm(given)} was put in besides. ${xlm(paid)} went out, and ${xlm(last.left)} was left over after the last round.`;
 }

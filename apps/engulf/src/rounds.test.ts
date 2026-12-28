@@ -14,7 +14,7 @@ test("a round's row has its numbers in XLM, and shows nobody more than there was
 });
 
 test("the line below says what the newest round adds up to", () => {
-  assert.equal(sumOf([round, { ...round, number: 40, totals: { staked: 0n, given: 0n, paid: 0n } }]), "In all rounds so far, 2,100 XLM came in with players and 600 from us. 2,692.65 went out, and 7.34 stayed in the arena.");
+  assert.equal(sumOf([round, { ...round, number: 40, totals: { staked: 0n, given: 0n, paid: 0n } }]), "In all rounds so far, 2,100 XLM came in as stakes, and 600 was put in besides. 2,692.65 went out, and 7.34 was left over after the last round.");
   assert.equal(sumOf([]), "No round has ended yet.");
 });
 

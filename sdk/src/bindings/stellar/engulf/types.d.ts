@@ -9,7 +9,7 @@ export declare const Error: {
         message: string;
     };
     /**
-     * More or less went out and stayed than came in, or somebody got more than everybody.
+     * More or less went out and stayed than was there and came in, or somebody got more than everybody.
      */
     3: {
         message: string;
@@ -38,7 +38,7 @@ export interface Round {
      */
     entries: number;
     /**
-     * What was added to what lies in the arena. The house does that.
+     * What was added to what lies in the arena, besides the stakes. The house does that, and anyone else can.
      */
     given: bigint;
     /**
@@ -47,7 +47,8 @@ export interface Round {
     left: bigint;
     number: number;
     /**
-     * To those who got out or were in it at the end.
+     * To those who got out or were in it at the end. Also what went back to the house since the round before, as that
+     * takes what lies in an arena with nobody in it when the session lets it go.
      */
     paid: bigint;
     staked: bigint;

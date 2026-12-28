@@ -129,6 +129,73 @@ fn what_does_not_add_up_is_refused_and_all_stays_as_it_was() {
 }
 
 #[test]
+fn a_round_whose_own_figures_are_too_low_is_refused() {
+    let totals = |staked, given, paid| Totals {
+        staked,
+        given,
+        paid,
+    };
+    // Less went out than its totals say.
+    let low = Round {
+        given: 0,
+        paid: 0,
+        best: 0,
+        ..after(2)
+    };
+    // The totals grew by more than the round, and no number is missing that could explain it.
+    let jumps = Round {
+        totals: totals(1020, 6, 1024),
+        ..after(2)
+    };
+    let w = world();
+    assert_eq!(w.send(&after(1)), Ok(()));
+    // Right totals, and a round that says nothing happened in it.
+    let empty = Round {
+        entries: 0,
+        staked: 0,
+        ..low.clone()
+    };
+    for round in [&low, &jumps, &empty] {
+        assert_eq!(w.send(round), Err(Error::DoesNotAddUp), "{round:?}");
+    }
+    assert_eq!(w.send(&after(2)), Ok(()));
+    // Nothing can have come before the first round.
+    let first = Round {
+        entries: 4000,
+        staked: 0,
+        given: 0,
+        ..after(1)
+    };
+    assert_eq!(world().send(&first), Err(Error::DoesNotAddUp));
+}
+
+#[test]
+fn after_a_gap_a_round_cannot_begin_with_less_than_nothing() {
+    // 16 came in and 12 went out, so at least 4 are left and not 3.
+    let minus = |number: u32| {
+        let n = number as i128;
+        Round {
+            staked: 13,
+            left: 3,
+            totals: Totals {
+                staked: 10 * n + 3,
+                given: 3 * n,
+                paid: 13 * n,
+            },
+            ..after(number)
+        }
+    };
+    for is_first in [true, false] {
+        let w = world();
+        if !is_first {
+            assert_eq!(w.send(&after(1)), Ok(()));
+        }
+        assert_eq!(w.send(&minus(3)), Err(Error::DoesNotAddUp));
+        assert_eq!(w.send(&after(3)), Ok(()));
+    }
+}
+
+#[test]
 fn the_largest_numbers_do_not_overflow() {
     let w = world();
     let most = u64::MAX as i128;

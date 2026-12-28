@@ -14,7 +14,7 @@ mod test;
 pub enum Error {
     BadState = 1,
     NotAllowed = 2,
-    /// More or less went out and stayed than came in, or somebody got more than everybody.
+    /// More or less went out and stayed than was there and came in, or somebody got more than everybody.
     DoesNotAddUp = 3,
     /// The round is not newer than the last, or a total is less than the last one and this round make.
     GoesBack = 4,
@@ -34,9 +34,10 @@ pub struct Round {
     /// How often somebody came in. Whoever was eaten and came back counts again, and so do bots.
     pub entries: u32,
     pub staked: i128,
-    /// What was added to what lies in the arena. The house does that.
+    /// What was added to what lies in the arena, besides the stakes. The house does that, and anyone else can.
     pub given: i128,
-    /// To those who got out or were in it at the end.
+    /// To those who got out or were in it at the end. Also what went back to the house since the round before, as that
+    /// takes what lies in an arena with nobody in it when the session lets it go.
     pub paid: i128,
     /// What nobody ate. It lies in the arena for the next round.
     pub left: i128,
@@ -119,22 +120,30 @@ fn kept(env: &Env) -> Bytes {
     rounds.unwrap_or_else(|| Bytes::new(env))
 }
 
-/// A record in between may never have come, so the totals may have grown by more than this round, but not by less.
+/// A record in between may never have come, so the totals may have grown by more than this round if a number is missing.
 fn check(new: &Round, last: Option<Round>) -> Result<(), Error> {
     let total = &new.totals;
     if total.staked + total.given != total.paid + new.left || new.best > new.paid {
         return Err(Error::DoesNotAddUp);
     }
-    let is_newer = |last: &Round| new.number > last.number && new.ended >= last.ended;
-    if !last.as_ref().is_none_or(is_newer) {
-        return Err(Error::GoesBack);
-    }
-    let old = last.map(|last| last.totals).unwrap_or_default();
-    if total.staked < old.staked + new.staked
-        || total.given < old.given + new.given
-        || total.paid < old.paid + new.paid
+    let (number, ended, old) =
+        last.map_or_else(Default::default, |last| (last.number, last.ended, last.totals));
+    let before = Totals {
+        staked: total.staked - new.staked,
+        given: total.given - new.given,
+        paid: total.paid - new.paid,
+    };
+    if new.number <= number
+        || new.ended < ended
+        || before.staked < old.staked
+        || before.given < old.given
+        || before.paid < old.paid
     {
         return Err(Error::GoesBack);
+    }
+    // What lay in the arena when the round began is not less than nothing.
+    if before.staked + before.given < before.paid || (new.number == number + 1 && before != old) {
+        return Err(Error::DoesNotAddUp);
     }
     Ok(())
 }

@@ -68,12 +68,12 @@
         <p>When a round ends, the arena's contract sends its numbers to <a id="keeper" target="_blank" rel="noreferrer">a contract on Stellar</a>. That one keeps the last ten rounds, and refuses one if the money in it doesn't add up. This page reads them there. The operator signs the numbers, so Stellar knows that they add up, not that they are true.</p>
         <div class="wide" role="region" aria-label="The last rounds" tabindex="0">
           <table id="table" hidden>
-            <thead><tr><th>Round</th><th>Ended</th><th>Entries</th><th>Staked</th><th>From us</th><th>Paid out</th><th>Left over</th><th>Biggest</th></tr></thead>
+            <thead><tr><th>Round</th><th>Ended</th><th>Entries</th><th>Staked</th><th>Put in</th><th>Paid out</th><th>Left over</th><th>Biggest</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <p id="sum" role="status">Reading from Stellar</p>
-        <p>Amounts are in test XLM, rounded down. Entries count bots too, and everyone again who comes back after being eaten. What's left over lies in the arena for the next round.</p>
+        <p>Amounts are in test XLM, rounded down. Entries count bots too, and everyone again who comes back after being eaten. Put in is what was added besides the stakes: anyone can, and mostly it's us. Paid out also has what went back to us from an empty arena since the round before. What's left over lies in the arena for the next round.</p>
       </section>
 
       <section>

@@ -98,8 +98,8 @@ mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
 let moved!: (now: object) => void, reloads = 0;
 Object.assign(globalThis, { location: { reload: () => void reloads++ } });
-let heard!: (isOpen: boolean) => void;
-mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => void (heard = to) } });
+let heard!: (isOpen: boolean) => void, asks = 0;
+mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => ((heard = to), async () => void asks++) } });
 mock.module("../../moved.ts", { namedExports: { whenMoved: (_: string, to: typeof moved) => void (moved = to) } });
 mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: (name: string) => Object.assign(new Part(), { player: name }) } });
 const sdk = await import("@flyby/sdk");
@@ -370,12 +370,13 @@ test("the table leaves our bots out, and its names can still change when they ar
   const rows = part("standings").children as Part[];
   assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
   assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
-  assert.equal(part("best").hidden, false);
+  assert.deepEqual([part("best").hidden, part("none").hidden], [false, true]);
   for (const [rows, isHidden] of [[[{ name: "robot", worth: STAKE }], false], [[], true]] as const) {
     standing = [...rows];
     on.round!({ ...game.round, isOver: true });
     await settled();
     assert.deepEqual([part("standings").children.length, part("best").hidden], [0, isHidden], "the link to the contract stays while that has any");
+    assert.equal(part("none").hidden, false);
   }
 });
 
@@ -398,6 +399,21 @@ test("while nobody is in, the page says that what it shows is an example", async
   draw();
   assert.equal(part("nobody").hidden, true);
   await reconnect([]);
+});
+
+test("when everybody is out at once and no round ended, the page asks once whether the session closes", async () => {
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  draw();
+  asks = 0;
+  game.sitters = [];
+  on.seats!();
+  draw();
+  draw();
+  assert.equal(asks, 1);
+  heard(false);
+  draw();
+  assert.deepEqual([part("nobody").hidden, part("play").disabled], [true, true]);
+  heard(true);
 });
 
 test("once a round is over its result stays for ten seconds, and only then comes the example", async (t) => {
@@ -483,6 +499,8 @@ test("for whoever wants no motion the example stands still", async () => {
   assert.equal(at(), still);
   calm.matches = false;
 });
+
+test("a game that keeps no rounds on Stellar does not lead to them", () => assert.equal(part("rounds").hidden, true));
 
 test("a new arena waits until its player is out, and has what the old one owes", async () => {
   page.hidden = false;

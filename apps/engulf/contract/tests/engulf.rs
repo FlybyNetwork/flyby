@@ -422,10 +422,15 @@ impl Record {
         Record { number: count(0), entries: count(4), ended, staked, given, paid, left, best, totals: [6, 7, 8].map(n) }
     }
 
-    /// Stricter than Stellar, which allows for one that never came.
     fn assert_follows(&self, last: &Record) {
+        assert_eq!(self.number, last.number + 1, "{self:?} after {last:?}");
+        self.assert_continues(last);
+    }
+
+    /// `last` is the record made before this one, whether it came or not. So this one is right for Stellar after any earlier one.
+    fn assert_continues(&self, last: &Record) {
         let Record { number, staked, given, paid, totals, .. } = *self;
-        assert_eq!(number, last.number + 1, "{self:?} after {last:?}");
+        assert!(number > last.number, "{self:?} after {last:?}");
         assert!(self.ended >= last.ended && self.best <= paid, "{self:?} after {last:?}");
         assert_eq!(totals, [last.totals[0] + staked, last.totals[1] + given, last.totals[2] + paid], "{self:?} after {last:?}");
         assert_eq!(last.left + staked + given, paid + self.left, "{self:?} after {last:?}");
@@ -1242,6 +1247,48 @@ fn a_round_that_ends_as_the_room_goes_home_is_told_once_and_the_next_room_goes_o
         next.assert_follows(&record);
         assert_eq!(next.left, 0);
     }
+}
+
+/// Stellar refuses a round that does not begin with what the one before left, so nothing may move the money in between.
+#[test]
+fn what_the_house_gets_between_two_rounds_and_a_round_without_anybody_leave_the_records_whole() {
+    let s = Session::open(&["ann", "bob", "house"]);
+    s.run("house", || game().give(6 * STAKE)).assert_success();
+    s.pass(10);
+    alone(&s);
+    let first = s.tick_to_record();
+    first.assert_follows(&Record::default());
+    assert!(first.left > 6 * STAKE);
+    // More comes to the ground that no step has taken yet, and the room goes home with nobody in it.
+    s.run("house", || game().give(STAKE)).assert_success();
+    s.pass(10);
+    let released = s.release();
+    released.assert_success();
+    s.pass(10);
+    assert_eq!((s.records(&released), s.held("game")), (vec![], 0));
+    let state: Vec<u8> = s.standings().iter().flat_map(|w| [w.player.as_slice(), &w.worth.to_be_bytes()].concat()).collect();
+    s.receive_as(5, HOME, &state).assert_success();
+    let step = || {
+        s.pass(BEAT_MS as u64);
+        let ran = s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), 5));
+        ran.assert_success();
+        s.pass(1);
+        ran
+    };
+    // Bob asks for his stake back before the second round's first step.
+    s.pass(REST_MS);
+    s.enter("bob", 1).assert_success();
+    s.steer("bob", 1, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
+    assert_eq!(s.records(&step()), []);
+    assert_eq!((s.round().0, s.sitters()[1].is_none()), (2, true));
+    s.pass(ROUND_MS + REST_MS);
+    s.enter("ann", 0).assert_success();
+    step();
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
+    let third = (0..400).find_map(|_| s.records(&step()).pop()).expect("the round ends");
+    third.assert_continues(&first);
+    assert_eq!((third.number, third.entries, third.given), (3, 1, STAKE));
+    assert_eq!(third.paid, first.left + STAKE + third.best);
 }
 
 #[test]

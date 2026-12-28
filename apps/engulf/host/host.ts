@@ -136,18 +136,23 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
-  let renewed = 0;
+  let renewAt = 0;
   async function renew() {
-    if (!rounds || Date.now() - renewed < RENEW_MS) return;
+    if (!rounds || Date.now() < renewAt) return;
+    // It costs money, so one that failed is not tried again at once.
+    renewAt = Date.now() + 3_600_000;
     const read = await new Rounds({ ...clientOptions(network, owner), contractId: rounds }).rounds();
     await read.signAndSend({ force: true });
-    renewed = Date.now();
+    renewAt = Date.now() + RENEW_MS;
   }
   let isStocking = false;
   async function keepStocked() {
     if (isStocking || isShut) return;
     isStocking = true;
-    await stock().then(renew).catch((e) => report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) }));
+    // Each by itself, or a purse that cannot be filled would let the rounds be archived.
+    for (const [job, work] of Object.entries({ stock, renew })) {
+      await work().catch((e) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) }));
+    }
     isStocking = false;
   }
 
