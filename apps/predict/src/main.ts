@@ -11,12 +11,10 @@ import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { due as pays, LEAST, Player, START } from "./player.ts";
-import { type Pressed, seated } from "./seat.ts";
+import * as seat from "./seat.ts";
+import { CLOSED_MS, type Pressed, ROUND_MS, seated } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
 
-/** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
-const ROUND_MS = 30_000;
-const CLOSED_MS = 4_000;
 /** The price of a second is known once it is over, and a little later here. */
 const KNOWN_MS = 1200;
 const PAST = 6;
@@ -282,11 +280,11 @@ on("out", "Cashing out", async () => {
 });
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;
-const stands = (round: bigint) => round === BigInt(open()) && left() > CLOSED_MS;
+const stands = (round: bigint) => !!market && seat.stands(round, clock.now());
 /** Leaves it to one more press. Gives what to say of it. */
 function carry(round: bigint, up: boolean) {
   carried = up;
-  return `Bets on ${named(round)} have closed. Press ${up ? "Up" : "Down"} to bet on the next round.`;
+  return seat.carry(named(round), up);
 }
 
 /** A side was pressed by somebody who may not be able to stake yet, and that gets them what they need. */
