@@ -24,7 +24,7 @@ to sign in with a Stellar wallet or a passkey. The first run takes a few minutes
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5179, 5181 to 5183, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 While it runs, `npm run example` takes a record and a token there and back, and prints each transaction.
