@@ -201,10 +201,33 @@ test("a burst of random requests holds up neither timers nor another app's reque
   assert(turn >= 0 && turn <= 101, `proved at ${turn}`);
 });
 
-test("timers of any number of apps are held to a total, and a full session opens fast", async (t) => {
+/** Counts what is taken out of any Map or Set by going through it, until the test ends. */
+function countSteps(t: TestContext) {
+  const count = { steps: 0 };
+  for (const some of [new Map().keys(), new Set().keys()]) {
+    const proto = Object.getPrototypeOf(some);
+    const { next } = proto;
+    proto.next = function () {
+      count.steps++;
+      return next.call(this);
+    };
+    t.after(() => { proto.next = next; });
+  }
+  return count;
+}
+
+test("timers of any number of apps are held to a total, and one more takes no look through all the others", async (t) => {
   t.after(() => mock.restoreAll());
   views(() => ({ task: { every_ms: 60_000n, left: 5n, due: 1n << 61n }, at: 60n }));
-  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const count = countSteps(t);
+  // They are taken in one go, so nothing else is counted between the first and the last.
+  const [seen, steps] = [new Set<unknown>(), { first: 0, last: 0 }];
+  t.mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => {
+    if (!seen.size) steps.first = count.steps;
+    seen.add(e);
+    steps.last = count.steps;
+    return e.task;
+  });
   const event = (n: number, tag: number) => {
     const app = new Uint8Array(32).fill(9) as ContractAddress;
     new DataView(app.buffer).setUint32(0, n);
@@ -212,13 +235,14 @@ test("timers of any number of apps are held to a total, and a full session opens
     return { blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task } };
   };
   const news = Array.from({ length: 30_000 }, (_, i) => event(i % 100, Math.floor(i / 100)));
-  const begun = performance.now();
   const { saves, starting } = start(t, { block: "50", tasks: [], requests: [] }, news);
   const stop = await starting;
-  await sleep(1500);
+  await until(() => seen.size === news.length);
   await stop();
   assert.equal(saves.at(-1)!.tasks.length, 20_000);
-  assert(performance.now() - begun < 20_000);
+  // A look through all of them for each would be 400 million.
+  const each = (steps.last - steps.first) / news.length;
+  assert(each < 10, `${each} steps for each timer`);
 });
 
 test("callers without a record from Stellar take no place from an app that has one", async (t) => {
