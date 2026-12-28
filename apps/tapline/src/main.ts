@@ -9,7 +9,7 @@ import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
-import { Breaks, secondsLeft } from "./breaks.ts";
+import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
@@ -717,6 +717,8 @@ async function open() {
     if (unsold) return unsold;
     // With nobody there the keeper opens none, and does within a moment of the first who comes.
     noneSince ??= performance.now();
+    const why = await whyShut(client, app, next + 1).catch(console.warn);
+    if (why) return why;
     return performance.now() - noneSince < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
   };
 

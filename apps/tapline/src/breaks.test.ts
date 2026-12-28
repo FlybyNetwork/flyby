@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Breaks, secondsLeft } from "./breaks.ts";
+import type { ContractAddress } from "@thruputchain/client";
+import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
+import { tapline } from "./tapline.ts";
 
 /** What is shown every 100 ms, for each letter: `x` in a short break, `c` closed for longer, `.` on sale. */
 function shown(course: string) {
@@ -35,4 +37,17 @@ test("the board counts down in a break that says when it ends", () => {
   assert.equal(secondsLeft("No squares now, as prices often jump at this time. Back in 7 s"), 7);
   assert.equal(secondsLeft("Short break: the price is late. Your squares stay."), undefined);
   assert.equal(secondsLeft(""), undefined);
+});
+
+test("no new squares for want of money is told apart from any other reason", async () => {
+  const says = (code?: bigint) => {
+    // As the engine gave it for a column that was closed: a mark, which error it is, and its number.
+    const abortData = Uint8Array.from([...Buffer.from("ff47aecd23f9664102", "hex"), Number(code ?? 0n)]);
+    const output = code ? { result: "abort", abortData } : { result: "return", returnData: new Uint8Array() };
+    return whyShut({ simulateInvocation: async () => ({ output }) } as never, new Uint8Array(32) as ContractAddress, 7);
+  };
+  const { LosingFast, PoolTooSmall, ColumnAlreadyOpen } = tapline.v0_1.TaplineError;
+  assert.match((await says(LosingFast))!, /^The pool lost a lot in the last hour or two/);
+  assert.match((await says(PoolTooSmall))!, /too empty/);
+  assert.deepEqual([await says(ColumnAlreadyOpen), await says()], [undefined, undefined]);
 });
