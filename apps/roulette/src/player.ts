@@ -1,10 +1,14 @@
 // Bets on the session, in its test dollars, from a key that this browser keeps.
 
-import { engineAddress, type Flyby, gas, lasting, NotTaken, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, openRpc, refill, refusal } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account } from "../../account.ts";
-import { STORAGE } from "../../storage.ts";
+import { Account, toDeposit } from "../../account.ts";
+import { bringMore, type Steps } from "../../deposit.ts";
+import { Told } from "../../money.ts";
+import type { SignedIn } from "../../signin.ts";
+import { fund, STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
+import { heldThere } from "../../trust.ts";
 import { Chips } from "./chips.ts";
 import { isDry, isShort, NoGift } from "./gift.ts";
 import { Roulette } from "./roulette.ts";
@@ -107,9 +111,10 @@ export class Player extends Account {
       laid.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
       this.betsOf(round), ...computers.map((one) => this.betsOf(round, one)),
     ]);
-    const people = Number(players) - theirs.filter(total).length;
+    const bots = theirs.filter(total).length;
+    const people = Number(players) - bots;
     const isAlone = people <= (total(mine) ? 1 : 0);
-    return { all: pots, mine, computers: pots.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people: isAlone ? undefined : people };
+    return { all: pots, mine, computers: pots.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people: isAlone ? undefined : people, bots };
   }
 
   private async betsOf(round: number, player = this.address, address = this.app) {
@@ -200,6 +205,52 @@ export class Player extends Account {
     await this.topUp();
     this.known = undefined;
     return this.noting(this.cashOut(this.account, paid, this.dollar));
+  }
+
+  /** The deposit on its way, with the sum it is of: whoever finishes it has to ask for the same. */
+  private get deposit() {
+    const { hub, operator } = this.flyby.status;
+    const place = `roulette-back-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
+    const kept = () => localStorage.getItem(place)?.split(" ") ?? [];
+    const deposit = {
+      place,
+      sum: BigInt(kept()[0] ?? 0),
+      get: () => kept()[1],
+      set: (xdr?: string) => (xdr ? localStorage.setItem(place, `${deposit.sum} ${xdr}`) : localStorage.removeItem(place)),
+    };
+    return deposit;
+  }
+
+  /** The dollars that were approved to come back, in any tab, and have not been seen on the session yet. */
+  get comingBack() {
+    return this.deposit.sum;
+  }
+
+  /** The dollars in the player's account on Stellar. */
+  there() {
+    return heldThere(this.flyby.status.network, this.account, this.token);
+  }
+
+  /** Brings all of those back, or without `prepare` only goes on with the ones on their way. Returns whether this tab saw them come. */
+  bringBack(who: SignedIn, steps: Steps & { all?: (sum: bigint) => void } = {}, fill = refill) {
+    const { deposit } = this;
+    const { network } = this.flyby.status;
+    return bringMore({
+      flyby: this.flyby, me: this, who, token: this.token, deposit,
+      sum: async (signer, isNew) => {
+        // Another tab may have left one meanwhile.
+        deposit.sum = this.comingBack || (await this.there());
+        if (!deposit.sum) throw new Told("There are no test dollars in that account right now.");
+        steps.all?.(deposit.sum);
+        if (!isNew) return deposit.sum;
+        await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
+        // Whoever has a passkey pays no fee.
+        if (!("payer" in signer)) await fill(network, who.address, toDeposit(0n, (await openRpc(network).getAccountEntry(who.address)).numSubEntries));
+        return deposit.sum;
+      },
+      again: "Press Bring back to try again.",
+      seen: () => this.funds(),
+    }, steps);
   }
 
   /** Done once the table took the chip. Of those that went out together, all are taken or none, and each fails with the same error. */

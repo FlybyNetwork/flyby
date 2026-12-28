@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { broughtBy, called, dollars, due, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
+import { atTable, broughtBy, called, dollars, due, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -56,12 +56,23 @@ test("the table is read as the contract writes it", () => {
   view.setBigUint64(0, 2n);
   view.setBigUint64(8, 99_000_000n);
   state.set([0, 36], 48);
-  assert.deepEqual(readTable(state), { round: 99_000_000, numbers: [0, 36] });
+  state.fill(171, 68);
+  const digest = new Uint8Array(32).fill(171);
+  assert.deepEqual(readTable(state), { round: 99_000_000, numbers: [0, 36], digest });
   // Part of a larger buffer, as an answer may be.
   const within = new Uint8Array(110);
   within.set(state, 7);
-  assert.deepEqual(readTable(within.subarray(7, 107)), { round: 99_000_000, numbers: [0, 36] });
-  assert.deepEqual(readTable(new Uint8Array()), { round: -1, numbers: [] });
+  assert.deepEqual(readTable(within.subarray(7, 107)), { round: 99_000_000, numbers: [0, 36], digest });
+  assert.deepEqual(readTable(new Uint8Array()), { round: -1, numbers: [], digest: new Uint8Array() });
+});
+
+test("the line beside the chips says who is there, also for one who plays with bots alone", () => {
+  const says = (people: number | undefined, bots: number | undefined, mine: bigint, isKnown = true) => atTable({ people, bots, mine: [0n, mine] }, isKnown);
+  assert.deepEqual([says(1, 3, 1n), says(2, 3, 0n), says(1, 0, 0n, false), says(2, 0, 1n, false)],
+    ["1 person at the table", "2 people at the table", "1 player at the table", "2 players at the table"]);
+  assert.deepEqual([says(undefined, 3, 1n), says(undefined, 3, 0n), says(undefined, 1, 1n), says(undefined, 1, 0n)],
+    ["You and 3 bots", "3 bots at the table", "You and 1 bot", "1 bot at the table"]);
+  assert.deepEqual([says(undefined, 0, 1n), says(undefined, undefined, 0n)], ["", ""]);
 });
 
 test("nobody is shown more than they have", () => {

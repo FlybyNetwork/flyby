@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { type rpc, StrKey } from "@stellar/stellar-sdk";
-import { readKept } from "./kept.ts";
+import { Account, Contract, Keypair, nativeToScVal, type rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
+import { readKept, readOlder } from "./kept.ts";
+import { closes } from "./table.ts";
 
 const contract = (n: number) => StrKey.encodeContract(new Uint8Array(32).fill(n) as never);
 const HOME = contract(4);
@@ -27,4 +28,37 @@ test("the numbers are there also without a commit, or without an answer about it
   const silent = { getEvents: async () => { throw new Error("busy"); } } as unknown as rpc.Server;
   assert.deepEqual((await readKept(flyby, HOME, table({ numbers: [5], round: 1n, digest: new Uint8Array(32) }), silent)).numbers, [5]);
   assert.deepEqual((await readKept(flyby, HOME, table(undefined), none)).numbers, []);
+});
+
+/** A commit as the hub takes it, with one state for each of `rounds`. */
+function carrying(...rounds: number[]) {
+  const commits = rounds.map((round) => {
+    const state = new Uint8Array(100).fill(round % 256, 68);
+    new DataView(state.buffer).setBigUint64(8, BigInt(round));
+    return { after: 1n, state };
+  });
+  const call = new Contract(contract(3)).call("commit", nativeToScVal(7), nativeToScVal(HOME), nativeToScVal(commits), nativeToScVal([]), nativeToScVal([]));
+  const tx = new TransactionBuilder(new Account(Keypair.random().publicKey(), "1"), { fee: "100", networkPassphrase: "Test" }).addOperation(call).setTimeout(0).build();
+  return { status: "SUCCESS", envelopeXdr: tx.toEnvelope() };
+}
+
+test("an older round is found in the commit that brought it, with as few reads as that takes", async () => {
+  const at = (round: number, after = 6000) => new Date(closes(round) + after).toISOString();
+  const sent: Record<string, ReturnType<typeof carrying>> = { a: carrying(100), b: carrying(101), c: carrying(102, 103), d: carrying(105) };
+  const events = [100, 101, 103, 105].map((round, i) => ({ ledger: 990 + i, txHash: "abcd"[i], ledgerClosedAt: at(round) }));
+  const getTransaction = mock.fn(async (tx: string) => sent[tx]);
+  const server = { getEvents: async () => ({ events }), getLatestLedger: async () => ({ sequence: 1000 }), getTransaction } as never;
+  const find = async (round: number) => {
+    getTransaction.mock.resetCalls();
+    const found = await readOlder(flyby, HOME, round, server);
+    return [typeof found === "object" ? [found.commit.tx, found.commit.ledger, found.round, found.digest.slice(0, 4)] : found, getTransaction.mock.callCount()];
+  };
+  assert.deepEqual(await find(101), [["b", 991, 101, "6565"], 1]);
+  assert.deepEqual(await find(103), [["c", 992, 103, "6767"], 1]);
+  assert.deepEqual(await find(102), [["c", 992, 102, "6666"], 1]);
+  assert.deepEqual(await find(104), ["none", 1]);
+  assert.deepEqual(await find(99), ["old", 1]);
+  assert.deepEqual(await find(106), [undefined, 0]);
+  sent.b = { status: "NOT_FOUND" } as never;
+  await assert.rejects(readOlder(flyby, HOME, 101, server), /does not know the commit b/);
 });

@@ -1,0 +1,48 @@
+# Roulette
+
+One table for everyone, in test dollars. A round starts every 18 seconds: it takes bets for 11 and spins for 7. If nobody
+bets, no ball is thrown.
+
+It runs at [roulette.flyby.network](https://roulette.flyby.network). The addresses of the live table are in
+[app.json](https://roulette.flyby.network/app.json): `app` is its contract on the session, `home` the one on Stellar, and `hub`
+the hub it was lent through.
+
+## Why it needs a session
+
+A chip or an Undo would wait about 5 seconds for a ledger on Stellar, in a round that takes bets for 11. On the session each is
+confirmed at once, and everyone sees the others' chips as they land.
+
+## The two contracts
+
+- `contract/` runs on the session. It holds the bank and the bets, throws the ball by its own timer and pays. A round's first bet
+  sets aside the most that the bank could lose on one number, so what it holds always covers what it owes: the test
+  `the_table_always_holds_what_it_owes` checks that after every step.
+- `stellar/` lends the table to the session and gives back what Stellar has of it with `last()`: the latest 20 numbers, how many
+  balls landed, what was bet on the last one and paid for it, and a hash of its request and proof.
+
+## Check a number
+
+1. Press one of the latest numbers, then "Copy request, key and proof".
+2. `checkRandom` in `sdk/src/random.ts` checks a proof. `isProven` in `src/proof.ts` also checks that the request was this
+   table's only one for the round and left no choice, and that the value lands on that number.
+3. `digestOf` in `src/proof.ts` makes the hash of it. It has to be the one that Stellar holds for the round: the newest is in
+   `last()`, and an older one in the transaction that "Look up its commit" finds.
+
+## What you have to trust
+
+- With its key, the operator can work out every number before bets open, and the bank is its own. It could refuse a bet that would
+  win, hold the ball back or bet on the number itself. It can't change a number without the proof failing.
+- It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only its signature.
+- The key to a player's dollars is kept by their browser. If its data is cleared before a cash-out, they are lost.
+
+This is an unaudited prototype on a test network. Use test money only.
+
+## Run it
+
+```sh
+npm start -- --apps site,roulette      # http://127.0.0.1:5182
+npm test -w @flyby/roulette            # the page and the bots
+cd engine && cargo test -p roulette    # the session contract
+cd stellar && cargo test -p flyby-roulette
+node --test gateway/test/roulette.test.ts   # all of it, on a local Stellar
+```

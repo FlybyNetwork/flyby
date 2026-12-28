@@ -24,6 +24,13 @@ export async function isTrusting(net: StellarNetwork, address: string, token: st
   return address.startsWith("C") || hasLine(net, address, await assetOf(net, token));
 }
 
+/** What an account on Stellar holds of a token. Without a trustline for it that is nothing. */
+export async function heldThere(net: StellarNetwork, address: string, token: string) {
+  const asset = await assetOf(net, token);
+  if (!address.startsWith("C") && !(await hasLine(net, address, asset))) return 0n;
+  return BigInt((await openRpc(net).getAssetBalance(address, asset, net.passphrase)).balanceEntry?.amount ?? 0);
+}
+
 const hasLine = (net: StellarNetwork, address: string, asset: Asset) =>
   openRpc(net).getTrustline(address, asset).then(() => true, (e) => {
     if (!String(e).includes("not found")) throw e;

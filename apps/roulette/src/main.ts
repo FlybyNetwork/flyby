@@ -17,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** The ball is taken off the wheel so long after it was thrown: shortly before the next one. */
@@ -39,6 +39,7 @@ const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, a
 const signIn = startSignIn({
   app: "roulette",
   name: "Roulette",
+  names: false,
   arrival: async () => {
     const { player } = await joined;
     return {
@@ -57,7 +58,7 @@ const signIn = startSignIn({
   button: $("account"),
   stays: () => {
     const down = total([...rounds.values()].filter(({ isTold }) => !isTold).flatMap(({ mine }) => mine));
-    const parts = [money !== undefined && money >= LEAST ? dollars(money) : "", down ? `${dollars(down)} in bets` : ""];
+    const parts = [money !== undefined && money >= LEAST ? dollars(money) : "", down ? `${dollars(down)} in bets` : "", me?.comingBack ? `${dollars(me.comingBack)} on its way` : ""];
     return parts.filter(Boolean).join(" and ") || undefined;
   },
 });
@@ -168,7 +169,7 @@ function draw() {
   const net = me?.last?.net;
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
-  put($("people"), seen.people ? `${seen.people} ${computers.length ? (seen.people === 1 ? "person" : "people") : seen.people === 1 ? "player" : "players"} at the table` : "");
+  put($("people"), atTable(seen, computers.length > 0));
   drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
@@ -345,7 +346,7 @@ const joined = join().then(({ flyby, contracts }) => {
   showCash = startCash(flyby, me, signIn, say, () => {
     play("cashed");
     again().catch(console.warn);
-  });
+  }, () => void again().catch(console.warn));
   const player = me;
   const findComputers = async () => {
     const house: { app: string; bots: string[] } = await (await fetch("/house.json", { cache: "no-store" })).json();
