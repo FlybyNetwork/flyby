@@ -30,7 +30,7 @@
         </p>
         <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
         <table class="plain reach">
-          <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
+          <thead><tr><th>Could a bad operator</th><th><span class="unseen">Answer</span></th><th>Why</th></tr></thead>
           <tbody>
             <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not your rules</td></tr>
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. A council checks that</td></tr>
@@ -74,7 +74,7 @@
         <ul>
           <li>The counter, dice, Roulette, Coin flip and Tapline keep what they had before.</li>
           <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> refuse it, so their record could be stranded.</li>
-          <li>Up or down, Overgrow, Holdfast and the oracle store it unread, so it would replace what they show.</li>
+          <li>Up or down, Engulf, Holdfast and the oracle store it unread, so it would replace what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
       </section>
@@ -87,7 +87,7 @@
           <div><dt>Late actions</dt><dd>An action that Stellar keeps refusing, first with its commit and then alone, <a href="/docs/commits/#dropped">is dropped</a>. If Stellar refuses one of several records changed together, the others still land. If a contract refuses its record back, we retry at most ten minutes apart. The record's actions wait, and are dropped if a later one runs first.</dd></div>
           <div><dt>One transaction a ledger</dt><dd>An operator's apps take turns, and newer state replaces older that's still waiting. If more than about 350 records are released at once, yours may still wait after an hour. Your contract can then take it back at its last commit.</dd></div>
           <div><dt>Very busy apps</dt><dd>With over 200 of an app's transactions waiting, records it changed together may reach Stellar apart. With over 1,000 that have actions, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>
-          <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 4&nbsp;GB an hour in use, more with many calls, and 1&nbsp;GB a day at rest with our patches. A restart reads it all back. After two to three days at full speed that takes an hour, long enough for users to take records back, so start a new session before then.</dd></div>
+          <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 4&nbsp;GB an hour in use, more with many calls, and about 2&nbsp;GB a day at rest. A restart reads it all back. After two to three days at full speed that takes an hour, long enough for users to take records back, so start a new session before then.</dd></div>
           <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger.</dd></div>
           <div><dt>The oracle's owner</dt><dd>Our server's key can replace the <a href="/docs/prices/#from-a-contract-on-stellar">price oracle</a>'s code at the same address, and so its answers, or move it to another session.</dd></div>
           <div><dt>The deposit cap is shared</dt><dd>One player can fill it and keep the others out until the operator raises it.</dd></div>

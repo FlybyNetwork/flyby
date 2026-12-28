@@ -822,15 +822,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flyby-overgrow"
-version = "0.1.0"
-dependencies = [
- "flyby-hub",
- "flyby-stellar",
- "soroban-sdk",
-]
-
-[[package]]
 name = "flyby-predict"
 version = "0.1.0"
 dependencies = [
@@ -849,6 +840,15 @@ dependencies = [
 
 [[package]]
 name = "flyby-roulette"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "flyby-standings"
 version = "0.1.0"
 dependencies = [
  "flyby-hub",

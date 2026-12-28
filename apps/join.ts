@@ -19,7 +19,7 @@ export async function join() {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      $("notice").textContent = silent(e, "The session isn't running");
+      $("notice").textContent = silent(e, "Can't reach the session");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }
