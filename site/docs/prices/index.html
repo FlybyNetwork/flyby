@@ -91,10 +91,11 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
 <li>Check the time, as here. The last price stays when the session stops.</li>
 <li>These prices are the operator's word. Don't let real value hang on them alone.</li>
 <li>They're committed when either has moved 0.1%, or after 45 seconds.</li>
-<li>A <code>timestamp</code> is the start of the price's minute. <code>last_save</code> has the exact second, and the lowest and highest price since the save before.</li>
-<li><code>price</code> and <code>prices</code> go back ten minutes, with the last price saved in each. A minute without one is left out.</li>
-<li>The address stays when a new session on the same hub takes over. Prices stand still until the old session releases them, for about an hour if it's gone. <a href="/security/#unfinished">What our key can change</a></li>
-<li>It follows the dollar prices the session had when it was first deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
+<li>A <code>timestamp</code> is the start of the price's minute. <code>last_save</code> has the exact second.</li>
+<li><code>last_save</code> also has the lowest and highest price of the 90 seconds before it, or of fewer after a silence. They begin at <code>since</code>. If Stellar's last save before it is older than that, the time between isn't covered.</li>
+<li><code>price</code> and <code>prices</code> go back ten minutes, with the last price saved in each. A minute without one is left out. <code>lastprice</code> answers however old its price is.</li>
+<li>The address stays when a new session on the same hub takes over. Prices stand still until the old session releases them, for an hour or more if it's gone. <a href="/security/#unfinished">What our key can change</a></li>
+<li>It follows the first four dollar prices the session had when it was first deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
 </ul>
 </section>
 </article>

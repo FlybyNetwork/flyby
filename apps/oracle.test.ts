@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, mock, test } from "node:test";
+import * as sdk from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+
+const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
+const hashOf = (path: string) => createHash("sha256").update(readFileSync(new URL(`../contracts/${path}`, import.meta.url))).digest("hex");
+const contract = (n: number) => sdk.fromEngine({ case: "Contract", value: [address(n)] });
+const [HUB, HOME] = [contract(1), contract(2)];
+const APP = toBase58(address(3));
+
+/** What Stellar and the sessions are like, and what was done to them. */
+let now = 0;
+let ledger = 0;
+let did: string[] = [];
+let record: { operator: number; engine_app: Buffer; delegation: bigint; rollback_from?: number } | undefined;
+/** Which operator answers at each address, and when the prices were saved last. */
+let sessions: Record<string, number> = {};
+let savedAt = 0;
+/** What happens as time goes by. */
+let later = () => {};
+
+const flyby = {
+  status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HUB, operator: 1, port: toBase58(address(4)), tasks: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(6)) }] },
+  client: { getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }) },
+  wallet: () => ({ account: { address: address(8) } }),
+  faucet: async () => {},
+};
+const hub = {
+  record: async () => ({ result: record }),
+  url: async ({ operator }: { operator: number }) => ({ result: `http://session-${operator}` }),
+};
+const does = (what: string, result: unknown = undefined, then = () => {}) => async () => ({
+  signAndSend: async () => {
+    did.push(what);
+    then();
+    return { result };
+  },
+});
+class Stellar {
+  static deploy = does("deploy", { options: { contractId: HOME } });
+  close = async () => does("close", ledger + 720, () => (record!.rollback_from = ledger + 720))();
+  rollback = does("rollback", undefined, () => (record = undefined));
+  upgrade = does("upgrade");
+  open = async ({ operator, engine_app }: { operator: number; engine_app: Buffer }) =>
+    does("open", { unwrap: () => 1n }, () => (record = { operator, engine_app, delegation: 1n }))();
+  last_save = async () => ({ result: { second: BigInt(savedAt) } });
+}
+class Worth {
+  static deploy = does("deploy worth", { options: { contractId: contract(9) } });
+  worth = async () => ({
+    result: { isErr: () => false, unwrap: () => 1n },
+    signAndSend: async () => ({ result: { unwrap: () => 1n }, sendTransactionResponse: { hash: "worth-tx" } }),
+  });
+}
+mock.module("node:timers/promises", { namedExports: { setTimeout: async (ms: number) => {
+  now += ms;
+  ledger = Math.floor(now / 5000);
+  later();
+} } });
+mock.module("@flyby/sdk", { namedExports: {
+  ...sdk,
+  openFlyby: async () => flyby,
+  openHub: () => hub,
+  openRpc: () => ({ getLatestLedger: async () => ({ sequence: ledger }) }),
+  uploadCode: async () => new Uint8Array(32),
+  friendbot: async () => {},
+  lasting: async () => {},
+  deploy: async () => (did.push("deploy app"), address(3)),
+  run: async () => void did.push("wake"),
+} });
+mock.module("@flyby/sdk/bindings/stellar/oracle/index.js", { namedExports: { Client: Stellar } });
+mock.module("@flyby/sdk/bindings/stellar/worth/index.js", { namedExports: { Client: Worth } });
+mock.method(Date, "now", () => now);
+mock.method(globalThis, "fetch", async (url: string) => {
+  const operator = sessions[url.replace("/status", "")];
+  if (!operator) throw new Error("Nobody answers");
+  return Response.json({ operator });
+});
+
+const upToDate = { home: HOME, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "worth-tx" } };
+const running = { app: APP, hash: hashOf("engine/oracle.rv32a"), madeFor: HOME, funded: true };
+let runs = 0;
+/** Runs the setup with these files, and returns what it left in them, what it said and what it wrote for the page. */
+async function setUp({ home = upToDate as object, here = running as object, served = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "oracle-"));
+  const [homeFile, hereFile, out] = [`oracle-${HUB}.json`, `oracle-${flyby.status.port}.json`, "oracle.json"].map((name) => join(dir, name)) as [string, string, string];
+  writeFileSync(homeFile, JSON.stringify({ stellar: "11".repeat(32), ...home }));
+  writeFileSync(hereFile, JSON.stringify({ engine: "22".repeat(32), ...here }));
+  const site = join(dir, "site");
+  if (served) mkdirSync(site);
+  const said: string[] = [];
+  const log = mock.method(console, "log", (text: string) => void said.push(text));
+  const args = process.argv;
+  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, "--served", site];
+  const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+  try {
+    await import(`./oracle/deploy.ts?${runs++}`);
+    return { home: read(homeFile), here: read(hereFile), page: read(out), served: served && read(join(site, "oracle.json")), said: said.join("\n") };
+  } finally {
+    process.argv = args;
+    log.mock.restore();
+    rmSync(dir, { recursive: true });
+  }
+}
+const heldBy = (operator: number) => (record = { operator, engine_app: Buffer.from(address(operator === 1 ? 3 : 7)), delegation: 1n });
+
+beforeEach(() => {
+  now = 1_800_000_000_000;
+  ledger = Math.floor(now / 5000);
+  savedAt = 0;
+  [did, sessions, record, later] = [[], {}, undefined, () => {}];
+});
+
+test("a newer session that runs keeps the prices", async () => {
+  heldBy(2);
+  sessions["http://session-2"] = 2;
+  assert.match((await setUp()).said, /newer session, of operator 2.*stop that one/);
+  assert.deepEqual(did, []);
+  // Its gateway may be off for a moment.
+  sessions = {};
+  savedAt = now / 1000 - 50;
+  assert.match((await setUp()).said, /newer session/);
+  assert.deepEqual(did, []);
+});
+
+test("going back to an earlier session takes the prices back from a newer one that is off", async () => {
+  heldBy(2);
+  savedAt = now / 1000 - 700;
+  assert.match((await setUp()).said, /operator 2 has not released.*in about 59 minutes/);
+  assert.deepEqual(did, ["close"]);
+  now += 3_600_000;
+  ledger = Math.floor(now / 5000);
+  await setUp();
+  assert.deepEqual(did, ["close", "rollback", "open"]);
+  assert.equal(record?.operator, 1);
+});
+
+test("a newer session is off once this one answers at its address", async () => {
+  heldBy(2);
+  sessions["http://session-2"] = 1;
+  savedAt = now / 1000 - 5;
+  await setUp();
+  assert.deepEqual(did, ["close"]);
+});
+
+test("the prices are waited for while the session before still runs", async () => {
+  flyby.status.operator = 3;
+  heldBy(2);
+  sessions["http://session-2"] = 2;
+  const start = now;
+  later = () => {
+    if (now - start > 200_000 && record?.operator === 2) record = undefined;
+  };
+  await setUp().finally(() => (flyby.status.operator = 1));
+  assert.deepEqual(did, ["close", "open"]);
+});
+
+test("a contract on the session made for another one on Stellar is made again", async () => {
+  // The file of the half on Stellar was moved away.
+  const { here } = await setUp({ home: {}, here: { ...running, madeFor: contract(5) } });
+  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy worth"]);
+  assert.equal(here.madeFor, HOME);
+  did = [];
+  heldBy(1);
+  await setUp();
+  assert.deepEqual(did, ["wake"]);
+});
+
+test("the version before this one finds its key where it looks for it", async () => {
+  heldBy(1);
+  const { home, here } = await setUp();
+  assert.equal(here.stellar, home.stellar);
+  assert.equal(here.home, undefined);
+});
+
+test("the oracle of the version before this one is closed", async () => {
+  heldBy(1);
+  const { here } = await setUp({ here: { ...running, madeFor: undefined, hash: "of both", stellar: "33".repeat(32), home: contract(5) } });
+  assert.equal(did[0], "close");
+  assert.equal(here.home, undefined);
+});
+
+test("a transaction found on a later run reaches the site that is built", async () => {
+  heldBy(1);
+  const { page, served } = await setUp({ home: { ...upToDate, worth: { ...upToDate.worth, tx: undefined } }, served: true });
+  assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
+  assert.deepEqual(served, page);
+});

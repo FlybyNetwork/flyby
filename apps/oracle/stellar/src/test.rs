@@ -324,3 +324,58 @@ fn the_next_session_goes_on_with_the_same_contract_and_its_prices() {
     assert!(next.commit(session, 1, &next.saved([505, 900, 7, 900]), false));
     assert_eq!(next.last("BTC"), Some((505, 900)));
 }
+
+#[test]
+fn prices_go_back_ten_minutes_and_lastprice_as_far_as_it_has_to() {
+    let w = world();
+    let session = w.open();
+    // Saved before and after an outage of six minutes.
+    let state = w.record(&[500, 1000, 500, 500, 1000, 490, 640], &[]);
+    assert!(w.commit(session, 1, &state, false));
+    let btc = Asset::Other(symbol_short!("BTC"));
+    let last = PriceData {
+        price: 500,
+        timestamp: 960,
+    };
+    w.at(600 + 599);
+    assert_eq!(w.oracle.prices(&btc, &10).unwrap().len(), 2);
+    assert_eq!(w.oracle.price(&btc, &600).unwrap().price, 490);
+    w.at(600 + 600);
+    assert_eq!(
+        w.oracle.prices(&btc, &10),
+        Some(vec![&w.chain, last.clone()])
+    );
+    assert_eq!(w.oracle.price(&btc, &600), None);
+    w.at(960 + 600);
+    assert_eq!(w.oracle.prices(&btc, &10), None);
+    assert_eq!(w.oracle.price(&btc, &960), None);
+    assert_eq!(w.oracle.lastprice(&btc), Some(last));
+}
+
+/// With the contract that is shipped, as only a built one can be replaced.
+#[test]
+fn new_code_keeps_the_address_the_prices_and_the_session() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/stellar/flyby_oracle.wasm"
+    ));
+    let mut w = world();
+    let owner = Address::generate(&w.chain);
+    let assets = vec![&w.chain, symbol_short!("BTC"), symbol_short!("XLM")];
+    let made = (w.hub.address.clone(), owner, assets);
+    w.oracle = OracleClient::new(&w.chain, &w.chain.register(SHIPPED, made));
+    let session = w.open();
+    w.at(100);
+    assert!(w.commit(session, 1, &w.saved([500, 60, 7, 62]), false));
+
+    // A section that nobody reads gives the same code another hash.
+    let mut other = Bytes::from_slice(&w.chain, SHIPPED);
+    other.extend_from_array(b"\x00\x05\x04test");
+    let hash = w.chain.deployer().upload_contract_wasm(other);
+    let before = w.oracle.address.executable();
+    w.oracle.upgrade(&hash);
+    assert_ne!(w.oracle.address.executable(), before);
+    assert_eq!(w.last("BTC"), Some((500, 60)));
+    assert!(w.commit(session, 2, &w.saved([501, 90, 7, 90]), false));
+    assert_eq!(w.last("BTC"), Some((501, 60)));
+}

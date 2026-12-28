@@ -1,5 +1,6 @@
 use flyby_engine::*;
 use oracle::*;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -23,12 +24,37 @@ struct Session {
 impl Session {
     /// An oracle with its record here and nothing saved yet.
     fn new() -> Self {
+        let s = Self::with(&["btc", "xlm"], false);
+        s.pass(10);
+        s.receive(1, HOME, BYTES).assert_success();
+        s.pass(LOOK_MS as u64);
+        s
+    }
+
+    /// With the contracts that are shipped if `built`, which cost what they cost there.
+    fn with(feeds: &'static [&'static str], built: bool) -> Self {
         let chain = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
-        flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
-        flyby_feed::register_mock_contract(&chain).deploy_contract_to(&who("btc"));
-        flyby_feed::register_mock_contract(&chain).deploy_contract_to(&who("xlm"));
-        oracle::register_mock_contract(&chain).deploy_contract_to(&who("oracle"));
+        let services = [
+            ("port", "flyby_port"),
+            ("tasks", "flyby_tasks"),
+            ("oracle", "oracle"),
+        ];
+        if built {
+            let feeds = feeds.iter().map(|name| (*name, "flyby_feed"));
+            for (name, code) in services.into_iter().chain(feeds) {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{code}.rv32a"));
+                chain.setup_create_contract(&contract);
+                chain.setup_create_deployment(&who(name), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+            flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
+            oracle::register_mock_contract(&chain).deploy_contract_to(&who("oracle"));
+            for feed in feeds {
+                flyby_feed::register_mock_contract(&chain).deploy_contract_to(&who(feed));
+            }
+        }
         let now = chain
             .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
             .assert_return_as::<TimePoint>();
@@ -36,22 +62,19 @@ impl Session {
             chain,
             now: std::cell::Cell::new(*now),
         };
-        s.run("operator", || {
+        s.run("operator", move || {
             port().initialize(&who("operator"));
-            for feed in ["btc", "xlm"] {
+            for feed in feeds {
                 FlybyFeedClient::new(&who(feed)).initialize(&who("operator"));
             }
             OracleClient::new(&who("oracle")).initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
                 tasks: Address::new(who("tasks")),
-                feeds: vec![Address::new(who("btc")), Address::new(who("xlm"))],
+                feeds: feeds.iter().map(|feed| Address::new(who(feed))).collect(),
             });
         })
         .assert_success();
-        s.pass(10);
-        s.receive(1, HOME, BYTES).assert_success();
-        s.pass(LOOK_MS as u64);
         s
     }
 
@@ -95,6 +118,17 @@ impl Session {
         let at = self.second();
         self.pass(LOOK_MS as u64);
         at
+    }
+
+    /// Posts this price of bitcoin every second for so long. Returns the second it began.
+    fn steady(&self, btc: u64, seconds: u64) -> u64 {
+        let start = self.second();
+        for _ in 0..seconds {
+            let push = move || FlybyFeedClient::new(&who("btc")).push(btc, 0, u64::MAX);
+            self.run("operator", push).assert_success();
+            self.pass(1000);
+        }
+        start
     }
 
     /// Lets the timer of the record run once. Returns what it saved, if it did.
@@ -248,26 +282,72 @@ fn anyone_can_wake_an_oracle_whose_timer_died() {
 }
 
 #[test]
-fn saves_the_low_and_high_since_the_last_save() {
+fn the_low_and_high_cover_a_save_that_was_dropped_too() {
     let s = Session::new();
-    let first = s.post(BTC, XLM);
-    let one = s.tick().unwrap();
-    assert_eq!(one[..5], [BTC, first, BTC, BTC, first - 59]);
+    let start = s.steady(BTC, 40);
+    let calm = s.tick().unwrap();
+    assert_eq!(calm[2..5], [BTC, BTC, start]);
+    s.steady(BTC + BTC / 100, 2);
+    let spike = s.tick().unwrap();
+    assert_eq!(spike[2..5], [BTC, BTC + BTC / 100, start]);
+    // This one may take the place of the spike before Stellar saw it.
+    s.steady(BTC, 40);
+    let after = s.tick().unwrap();
+    assert_eq!(after[..5], [BTC, after[1], BTC, BTC + BTC / 100, start]);
 
-    s.post(BTC + 40, XLM);
-    s.post(BTC - 30, XLM);
-    let at = s.post(BTC + BTC / 1000, XLM);
-    let two = s.tick().unwrap();
-    assert_eq!(
-        two[..5],
-        [BTC + BTC / 1000, at, BTC - 30, BTC + BTC / 1000, first]
-    );
+    s.steady(BTC, 100);
+    let later = s.tick().unwrap();
+    assert_eq!(later[2..5], [BTC, BTC, later[1] - (REACH_S - 1)]);
+}
 
-    // They go back a minute at most.
-    s.pass(600_000);
-    let at = s.post(BTC, XLM);
-    let three = s.tick().unwrap();
-    assert_eq!(three[..5], [BTC, at, BTC, BTC, at - 59]);
+#[test]
+fn the_low_and_high_do_not_reach_over_a_silence() {
+    let s = Session::new();
+    s.steady(BTC, 10);
+    s.tick().unwrap();
+    s.pass(20_000);
+    let start = s.steady(BTC * 2, 5);
+    let now = s.tick().unwrap();
+    assert_eq!(now[2..5], [BTC * 2, BTC * 2, start]);
+}
+
+/// The gateway runs a timer with 25 million gas.
+#[test]
+fn a_save_of_the_most_feeds_leaves_gas_to_spare() {
+    const NAMES: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
+    let s = Session::with(&NAMES[..MOST], true);
+    s.pass(10);
+    s.receive(1, HOME, MOST * NUMBERS * 8).assert_success();
+    for second in 0..REACH_S + 10 {
+        let push = move || {
+            for name in &NAMES[..MOST] {
+                FlybyFeedClient::new(&who(name)).push(BTC + second, 0, u64::MAX);
+            }
+        };
+        s.run("operator", push).assert_success();
+        s.pass(1000);
+    }
+    let ran = s.run("anyone", || {
+        let before = gas_remaining();
+        FlybyTasksClient::new(&who("tasks")).run(&who("oracle"), 1);
+        before - gas_remaining()
+    });
+    assert_eq!(ran.filter_events::<CommitEvent>(&who("port")).len(), 1);
+    let gas = ran.assert_return_as::<u64>();
+    println!("{gas} gas");
+    assert!(gas < 18_000_000, "{gas}");
+
+    let config = |feeds: usize| Config {
+        port: Address::new(who("port")),
+        home: HOME,
+        tasks: Address::new(who("tasks")),
+        feeds: vec![Address::new(who("btc")); feeds],
+    };
+    let chain = Session::with(&[], false);
+    oracle::register_mock_contract(&chain.chain).deploy_contract_to(&who("another"));
+    let make = move || OracleClient::new(&who("another")).initialize(&config(MOST + 1));
+    let refused = chain.run("operator", make).assert_abort_as::<OracleError>();
+    assert_eq!(refused, OracleError::TooManyFeeds);
 }
 
 #[test]
@@ -321,4 +401,46 @@ fn the_next_session_goes_on_with_the_history() {
     let now = s.tick_of(2).unwrap();
     assert_eq!(now[..5], [BTC, at, BTC, BTC, at]);
     assert_eq!(past(&now), [earlier]);
+}
+
+#[test]
+fn a_last_price_ahead_of_the_clock_is_replaced_at_once() {
+    let s = Session::new();
+    s.post(BTC, XLM);
+    let mut state = s.tick().unwrap();
+    state[1] = s.second() + 40;
+    let bytes = state.iter().flat_map(|n| n.to_be_bytes()).collect();
+    s.arrive(2, HOME, bytes).assert_success();
+    s.pass(LOOK_MS as u64);
+    let at = s.post(BTC, XLM);
+    assert_eq!(s.tick_of(2).unwrap()[..2], [BTC, at]);
+}
+
+#[test]
+fn a_price_older_than_the_last_one_does_not_replace_it() {
+    let s = Session::new();
+    s.post(BTC, XLM);
+    let mut state = s.tick().unwrap();
+    s.pass(100_000);
+    // Another session had the prices for a while, and this one's feed stopped before.
+    (state[0], state[1]) = (BTC * 2, s.second() - 10);
+    let bytes = state.iter().flat_map(|n| n.to_be_bytes()).collect();
+    s.arrive(2, HOME, bytes).assert_success();
+    s.pass(LOOK_MS as u64);
+    assert_eq!(s.tick_of(2), None);
+}
+
+#[test]
+fn a_minute_longer_ago_than_nine_is_dropped() {
+    let s = Session::new();
+    let first = s.post(BTC, XLM);
+    s.tick().unwrap();
+    s.pass(60_000 * 5);
+    let second = s.post(BTC + 1, XLM);
+    let now = s.tick().unwrap();
+    assert_eq!(past(&now), [(BTC, first)]);
+    s.pass(60_000 * 5);
+    s.post(BTC + 2, XLM);
+    let now = s.tick().unwrap();
+    assert_eq!(past(&now), [(BTC + 1, second)]);
 }

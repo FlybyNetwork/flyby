@@ -15,7 +15,8 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * The last price of the minute that `timestamp` is in. None if it is not kept, or yet to come.
+     * The last price saved in the minute that `timestamp` is in, one of the latest ten. None if
+     * nothing was saved in it, or if it is yet to come.
      */
     price(args: {
         asset: Asset;
@@ -23,8 +24,8 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<PriceData | null>>;
     assets(options?: MethodOptions): Promise<AssembledTransaction<Array<Asset>>>;
     /**
-     * The last price of each of the latest minutes, newest first, ten at most. A minute that had
-     * no price is left out.
+     * The last price saved in each of the latest ten minutes, newest first, and `records` of them
+     * at most. A minute in which nothing was saved is left out.
      */
     prices(args: {
         asset: Asset;
@@ -42,13 +43,13 @@ export interface Client {
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * The last price with its exact second, and how low and high it went since the save before.
+     * The last price with its exact second, and how low and high it went before it.
      */
     last_save(args: {
         asset: Asset;
     }, options?: MethodOptions): Promise<AssembledTransaction<Save | null>>;
     /**
-     * The timestamp is the start of the price's minute.
+     * However old it is. The timestamp is the start of the price's minute.
      */
     lastprice(args: {
         asset: Asset;

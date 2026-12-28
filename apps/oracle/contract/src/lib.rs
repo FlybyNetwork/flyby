@@ -21,10 +21,13 @@ pub const MOVE: u64 = 1_000;
 pub const EVERY_S: u64 = 45;
 /// The minutes kept for each asset, besides the one its last price is from.
 pub const PAST: usize = 9;
-/// The low and high go back this many seconds at most: longer than between two saves, and cheap to read.
-const REACH_S: u64 = 60;
+/// The low and high go back this many seconds. A save can be dropped when a newer one comes before
+/// its turn on Stellar, so each covers the one before it too.
+pub const REACH_S: u64 = 90;
+/// Reading that far for each costs most of a save, which has to fit in the gas of one timer.
+pub const MOST: usize = 4;
 /// An asset in the record, all as big-endian u64: price, its Unix second, the low and high since
-/// an earlier second, that second, and the last price of each earlier minute, newest first.
+/// an earlier second, that second, and the last price saved in each earlier minute, newest first.
 pub const NUMBERS: usize = 5 + 2 * PAST;
 const SECOND: u64 = 1_000_000_000;
 
@@ -37,6 +40,7 @@ pub enum OracleError {
     BadState = 4,
     /// These prices are not on the session.
     NotHere = 5,
+    TooManyFeeds = 6,
 }
 
 #[contract_type]
@@ -115,25 +119,34 @@ fn encode(assets: &[Asset]) -> State {
 }
 
 impl Asset {
-    /// With what its feed has now. A feed that stopped keeps its last price and the time of it.
-    fn now(&self, feed: &Address<FlybyFeedClient>) -> Asset {
-        let feed = feed.client();
-        let Some(quote) = feed.quote() else {
-            return *self;
-        };
+    /// Not a quote from before the last price, which another session may have saved, unless that
+    /// one lies ahead of `now`: then it came from a clock that was wrong.
+    fn takes(&self, quote: &Quote, now: u64) -> bool {
+        *quote.at / SECOND >= self.last.at || self.last.at > now
+    }
+
+    fn due(&self, quote: &Quote) -> bool {
+        let (old, at) = (self.last, *quote.at / SECOND);
+        at < old.at
+            || at - old.at >= EVERY_S
+            || quote.price.abs_diff(old.price) >= old.price.div_ceil(MOVE).max(1)
+    }
+
+    fn with(&self, quote: &Quote, feed: &Address<FlybyFeedClient>) -> Asset {
         let (price, at) = (quote.price, *quote.at / SECOND);
+        // A feed that stopped keeps its last price and the time of it.
         if price == self.last.price && at == self.last.at {
             return *self;
         }
-        // From the second of the last save, as more prices may have come in the rest of it.
-        let since = self.last.at.clamp(at.saturating_sub(REACH_S - 1), at);
-        let range = feed.range(since, (at - since + 1) as u32);
+        // Not from before a silence, as nobody knows how the price moved in it.
+        let since = quote.since.max(at.saturating_sub(REACH_S - 1));
+        let range = feed.client().range(since, (at - since + 1) as u32);
         let (low, high) = range.map_or((price, price), |r| (r.low, r.high));
-        // Only minutes before this one: a time that lies ahead came from a clock that was wrong.
-        let earlier = |p: &&Price| p.price > 0 && p.at / 60 < at / 60;
+        let kept =
+            |p: &&Price| p.price > 0 && p.at / 60 < at / 60 && p.at / 60 + PAST as u64 >= at / 60;
         let mut past = [Price::default(); PAST];
         let known = core::iter::once(&self.last).chain(&self.past);
-        for (slot, price) in past.iter_mut().zip(known.filter(earlier)) {
+        for (slot, price) in past.iter_mut().zip(known.filter(kept)) {
             *slot = *price;
         }
         let last = Price { price, at };
@@ -145,12 +158,6 @@ impl Asset {
             past,
         }
     }
-
-    fn due(&self, new: &Asset) -> bool {
-        let (old, new) = (self.last, new.last);
-        new.at.abs_diff(old.at) >= EVERY_S
-            || new.price.abs_diff(old.price) >= old.price.div_ceil(MOVE).max(1)
-    }
 }
 
 #[contract(throws = OracleError)]
@@ -160,6 +167,7 @@ impl Oracle {
             self.config.try_get().none_if_missing().is_none(),
             OracleError::AlreadyInitialized,
         );
+        ensure(config.feeds.len() <= MOST, OracleError::TooManyFeeds);
         self.config.set_exclusive(config);
     }
 
@@ -221,11 +229,22 @@ impl FlybyTick for Oracle {
         let Some(saved) = self.saved.at(&delegation).try_get().none_if_missing() else {
             return false;
         };
-        let old = decode(&saved);
-        let look = |(feed, old): (&Address<FlybyFeedClient>, &Asset)| old.now(feed);
-        let new: Vec<Asset> = config.feeds.iter().zip(&old).map(look).collect();
-        if old.iter().zip(&new).any(|(old, new)| old.due(new)) {
-            let state = encode(&new);
+        let mut assets = decode(&saved);
+        let now = *get_block_timepoint() / SECOND;
+        let look = |(asset, feed): (&Asset, &Address<FlybyFeedClient>)| {
+            feed.client()
+                .quote()
+                .filter(|quote| asset.takes(quote, now))
+        };
+        let quotes: Vec<_> = assets.iter().zip(&config.feeds).map(look).collect();
+        let due = |(asset, quote): (&Asset, &Option<Quote>)| quote.is_some_and(|q| asset.due(&q));
+        if assets.iter().zip(&quotes).any(due) {
+            for ((asset, feed), quote) in assets.iter_mut().zip(&config.feeds).zip(&quotes) {
+                if let Some(quote) = quote {
+                    *asset = asset.with(quote, feed);
+                }
+            }
+            let state = encode(&assets);
             self.saved.at_mut(&delegation).set_exclusive(&state);
             config.port.client().commit(delegation, state);
         }

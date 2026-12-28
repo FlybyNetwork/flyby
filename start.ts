@@ -245,7 +245,7 @@ const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf
 const at = ["--dir", `data/${network}`];
 const setUpSite = () => Promise.all([
   finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
-  finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
+  finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...at]),
 ]);
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
 function letOut(file: string) {

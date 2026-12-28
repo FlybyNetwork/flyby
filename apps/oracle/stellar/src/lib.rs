@@ -17,7 +17,7 @@ const NUMBER: u32 = 8;
 /// The earlier minutes kept for each asset.
 const PAST: u32 = 9;
 /// An asset's numbers in the record: price, its Unix second, the low and high since an earlier
-/// second, that second, and the last price of each earlier minute with its second, newest first.
+/// second, that second, and the last price saved in each earlier minute with its second, newest first.
 /// A build with another count cannot use what this one stored: it needs a new contract, not `upgrade`.
 const NUMBERS: u32 = 5 + 2 * PAST;
 /// In seconds. The session saves more often than this while prices arrive.
@@ -52,7 +52,8 @@ pub struct Save {
     pub price: i128,
     /// The exact Unix second of the price. It can be a few seconds ahead of the ledger's time.
     pub second: u64,
-    /// The lowest and highest price posted from the second `since` up to this one.
+    /// The lowest and highest price posted from the second `since` up to this one: 90 seconds, or
+    /// fewer after a silence. They leave out what came after an earlier save and before `since`.
     pub low: i128,
     pub high: i128,
     pub since: u64,
@@ -144,12 +145,13 @@ impl Oracle {
         RESOLUTION
     }
 
-    /// The timestamp is the start of the price's minute.
+    /// However old it is. The timestamp is the start of the price's minute.
     pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
-        Self::prices(env, asset, 1)?.first()
+        minutes(&env, asset, 1, 0)?.first()
     }
 
-    /// The last price of the minute that `timestamp` is in. None if it is not kept, or yet to come.
+    /// The last price saved in the minute that `timestamp` is in, one of the latest ten. None if
+    /// nothing was saved in it, or if it is yet to come.
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
         if timestamp > env.ledger().timestamp() {
             return None;
@@ -158,30 +160,15 @@ impl Oracle {
         kept.iter().find(|p| p.timestamp == minute(timestamp))
     }
 
-    /// The last price of each of the latest minutes, newest first, ten at most. A minute that had
-    /// no price is left out.
+    /// The last price saved in each of the latest ten minutes, newest first, and `records` of them
+    /// at most. A minute in which nothing was saved is left out.
     pub fn prices(env: Env, asset: Asset, records: u32) -> Option<Vec<PriceData>> {
-        let (state, start) = find(&env, asset)?;
-        let mut found = Vec::new(&env);
-        for i in 0..=PAST {
-            if found.len() >= records {
-                break;
-            }
-            let at = if i == 0 { start } else { start + 3 + 2 * i };
-            let price = number(&state, at)?;
-            let timestamp = minute(number(&state, at + 1)?);
-            // The session's clock can be ahead by seconds. A minute counts once the ledger is in it.
-            if price > 0 && timestamp <= env.ledger().timestamp() {
-                found.push_back(PriceData {
-                    price: price.into(),
-                    timestamp,
-                });
-            }
-        }
-        (!found.is_empty()).then_some(found)
+        let now = minute(env.ledger().timestamp());
+        let oldest = now.saturating_sub(u64::from(PAST * RESOLUTION));
+        minutes(&env, asset, records, oldest)
     }
 
-    /// The last price with its exact second, and how low and high it went since the save before.
+    /// The last price with its exact second, and how low and high it went before it.
     pub fn last_save(env: Env, asset: Asset) -> Option<Save> {
         let (state, start) = find(&env, asset)?;
         let get = |i| number(&state, start + i);
@@ -238,6 +225,29 @@ fn find(env: &Env, asset: Asset) -> Option<(Bytes, u32)> {
     let start = names(env).first_index_of(&name)? * NUMBERS;
     let on_session = hub(env).record(&env.current_contract_address(), &record(env));
     Some((on_session.map_or_else(|| stored(env), |r| r.state), start))
+}
+
+/// What was saved last in each minute from `oldest` on, newest first, and `most` of them at most.
+fn minutes(env: &Env, asset: Asset, most: u32, oldest: u64) -> Option<Vec<PriceData>> {
+    let (state, start) = find(env, asset)?;
+    let mut found = Vec::new(env);
+    for i in 0..=PAST {
+        if found.len() >= most {
+            break;
+        }
+        let at = if i == 0 { start } else { start + 3 + 2 * i };
+        let price = number(&state, at)?;
+        let timestamp = minute(number(&state, at + 1)?);
+        // The session's clock can be ahead by seconds. A minute counts once the ledger is in it.
+        let is_kept = timestamp >= oldest && timestamp <= env.ledger().timestamp();
+        if price > 0 && is_kept {
+            found.push_back(PriceData {
+                price: price.into(),
+                timestamp,
+            });
+        }
+    }
+    (!found.is_empty()).then_some(found)
 }
 
 fn minute(second: u64) -> u64 {

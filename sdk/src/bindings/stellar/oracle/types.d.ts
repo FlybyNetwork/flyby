@@ -4,7 +4,8 @@
 export interface Save {
     high: bigint;
     /**
-     * The lowest and highest price posted from the second `since` up to this one.
+     * The lowest and highest price posted from the second `since` up to this one: 90 seconds, or
+     * fewer after a silence. They leave out what came after an earlier save and before `since`.
      */
     low: bigint;
     price: bigint;

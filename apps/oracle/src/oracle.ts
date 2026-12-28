@@ -46,7 +46,7 @@ export namespace oracle {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "feeds": __gh_protocol.ContractAddress[]; }
 
-    export type OracleError = 1n | 2n | 3n | 4n | 5n;
+    export type OracleError = 1n | 2n | 3n | 4n | 5n | 6n;
   }
 }
 
@@ -227,6 +227,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NotAllowed"), value: 3n },
           { name: __gh_s("BadState"), value: 4n },
           { name: __gh_s("NotHere"), value: 5n },
+          { name: __gh_s("TooManyFeeds"), value: 6n },
         ],
       },
     },
@@ -408,6 +409,7 @@ export const oracle = {
       "NotAllowed": 3n,
       "BadState": 4n,
       "NotHere": 5n,
+      "TooManyFeeds": 6n,
     },
   },
 } as const;
