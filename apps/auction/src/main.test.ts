@@ -258,7 +258,7 @@ test("what cannot work is said in plain words, and nothing is sent", async () =>
   Object.assign(lots[0]!, { top: 200n * TOKEN });
   part("#amount").value = "5";
   await press(part("#bid"));
-  assert.equal(part("#notice").textContent, "Every bidder sets the top price of 200 XLM aside, and you have 100.");
+  assert.equal(part("#notice").textContent, "Every bidder sets the top price of 200 XLM aside, and you have 100. Pick one with a lower top price.");
   Object.assign(lots[0]!, { top: 50n * TOKEN });
   for (const [what, price, answer] of [[" ", "10", "Say what it is first."], ["A kite", "0.5", "The top price has to be 1 XLM or more."], ["🪁".repeat(21), "10", "That name is too long."]] as const) {
     part("#what").value = what;

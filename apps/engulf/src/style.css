@@ -1,0 +1,152 @@
+/* The arena fills the window, and what is said lies on it. Green is only for what is this player's, or for who leads when nobody here plays. */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "../../signin.css";
+
+:root {
+  color-scheme: dark;
+  --sign-ground: #0f1011;
+  --sign-ink: #f7f8f8;
+  --sign-quiet: #8a8f98;
+  --sign-line: #34363c;
+  --sign-accent: #f7f8f8;
+  --sign-on-accent: #08090a;
+  --sign-radius: 10px;
+  --sign-font: "Geist Variable", system-ui, sans-serif;
+  --sign-title-font: "Geist Variable", system-ui, sans-serif;
+  --bg: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
+  --line: #212327;
+  --edge-line: #34363c;
+  --ink: #f7f8f8;
+  --text: #b4b8c0;
+  --soft: #8a8f98;
+  --hot: #7df07a;
+  --red: #ff7a7a;
+  --edge: max(1.25rem, env(safe-area-inset-left));
+  --foot: max(1.25rem, env(safe-area-inset-bottom));
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  font: 0.9375rem/1.5 "Geist Variable", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+a { color: var(--text); text-decoration-color: var(--edge-line); text-underline-offset: 0.25em; }
+a:hover { color: var(--ink); text-decoration-color: currentcolor; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+h1, h2, h3 { font-weight: 450; color: var(--ink); }
+p { text-wrap: pretty; }
+ol { list-style: none; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body > p[role="alert"] { background: var(--raised) !important; color: var(--ink) !important; font: 500 0.875rem/1.4 "Geist Variable", system-ui, sans-serif !important; }
+
+#arena { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline: none; -webkit-tap-highlight-color: transparent; }
+header { position: relative; display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); pointer-events: none; }
+header button { pointer-events: auto; }
+h1 { flex: 1; font-size: 1rem; letter-spacing: -0.01em; }
+#mute { position: relative; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; color: var(--soft); background: none; border: 0; border-radius: 7px; cursor: pointer; }
+#mute:hover { color: var(--ink); background: var(--raised); }
+#mute svg { width: 1.15rem; }
+#account { position: relative; --sign-accent: #1a1b1e; --sign-on-accent: #f7f8f8; }
+:is(#mute, #account)::after { content: ""; position: absolute; inset: -5px; }
+
+/* Without a `top` they come after the header, which a line on top of the page pushes down. */
+#clock { position: fixed; left: var(--edge); margin-top: 0.5rem; font-size: 0.8125rem; color: var(--soft); pointer-events: none; }
+#left { display: block; font: 350 2.5rem/1 var(--mono); letter-spacing: -0.06em; color: var(--ink); }
+#clock.ends #left { color: var(--red); }
+
+#map { position: fixed; right: calc(var(--edge) - 0.5rem); bottom: calc(var(--foot) + 3.75rem); width: 9rem; height: 9rem; pointer-events: none; }
+
+/* Cells and dots pass behind these. */
+#clock, #ranking, #worth { text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 12px var(--bg); }
+#ranking { position: fixed; right: var(--edge); margin-top: 0.5rem; width: 13.5rem; pointer-events: none; }
+li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: baseline; line-height: 1.75rem; font-size: 0.875rem; }
+li em { font: 500 0.8125rem var(--mono); color: var(--soft); }
+li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+li small { font-size: 0.75rem; color: var(--soft); }
+li b { font: 500 0.875rem var(--mono); color: var(--ink); }
+.me :is(span, b, em, small) { color: var(--hot); }
+
+#notice {
+  position: fixed; left: 50%; margin-top: 0.5rem; translate: -50% 0; max-width: min(26rem, calc(100% - 2.5rem)); padding: 0.45rem 0.8rem; text-align: center; text-wrap: balance;
+  font-size: 0.875rem; font-weight: 500; line-height: 1.35; color: var(--ink); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 7px; z-index: 2;
+}
+#notice:empty { display: none; }
+
+#panel {
+  position: fixed; left: max(var(--edge), 12vw - 5rem); top: 50%; translate: 0 -50%; width: 23rem; max-height: calc(100dvh - 18rem); overflow: auto; overscroll-behavior: contain;
+  padding: 1.75rem; background: #0b0c0df0; border: 1px solid var(--edge-line); border-radius: 12px;
+}
+#panel h2 { font-size: 2rem; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
+#panel h2 + p { margin-top: 0.75rem; }
+#panel.won h2 { color: var(--hot); letter-spacing: -0.01em; }
+#play {
+  width: 100%; min-height: 3rem; margin-top: 1.25rem; padding: 0 1rem; font: 500 1rem "Geist Variable", system-ui, sans-serif;
+  color: var(--bg); background: var(--ink); border: 0; border-radius: 8px; cursor: pointer; touch-action: manipulation; transition: background-color 0.12s;
+}
+#play:hover { background: #dcdee2; }
+#play:disabled { color: var(--soft); background: var(--raised); cursor: default; }
+#play[aria-busy="true"] { background: linear-gradient(90deg, transparent, var(--ink), transparent) bottom / 40% 2px no-repeat var(--raised); animation: busy 1.4s linear infinite; }
+@keyframes busy { from { background-position: -70% 100%; } to { background-position: 170% 100%; } }
+#why { margin-top: 0.6rem; font-size: 0.8125rem; color: var(--soft); }
+#why:empty { display: none; }
+#back { margin-top: 0.6rem; font-size: 0.875rem; }
+#why.bad { color: var(--red); }
+#purse { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 1rem; font-size: 0.875rem; }
+#purse b { flex: 1; font: 500 0.875rem var(--mono); color: var(--ink); }
+:is(#home, #back) { padding: 0; font: inherit; color: var(--text); background: none; border: 0; text-decoration: underline; text-decoration-color: var(--edge-line); text-underline-offset: 0.25em; cursor: pointer; }
+:is(#home, #back):hover { color: var(--ink); }
+:is(#home, #back):disabled { color: var(--soft); text-decoration: none; cursor: default; }
+#best { margin-top: 1.5rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+#best h3 { font-size: 0.875rem; }
+#best p, footer { font-size: 0.8125rem; color: var(--soft); }
+#standings { max-height: 8.75rem; margin-top: 0.5rem; overflow: auto; }
+footer { display: flex; align-items: center; gap: 0 0.9rem; margin: 0.3rem 0 -0.8rem; }
+footer > .flyby { gap: 0.9rem; margin-left: 0; }
+
+#hand { position: fixed; inset: auto var(--edge) var(--foot); display: flex; align-items: flex-end; gap: 0.6rem; pointer-events: none; }
+#worth { flex: 1; font-size: 0.875rem; color: var(--hot); }
+#sum { margin-right: 0.15em; font: 350 3.25rem/1 var(--mono); letter-spacing: -0.07em; }
+#hand button {
+  pointer-events: auto; min-height: 2.75rem; padding: 0 0.9rem; font: 500 0.9375rem "Geist Variable", system-ui, sans-serif; color: var(--ink); background: #0f1011e0;
+  border: 1px solid var(--edge-line); border-radius: 8px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+#hand button:active { background: var(--raised); }
+#leave.on { color: var(--hot); border-color: var(--hot); }
+kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
+
+@media (pointer: fine) { #hand .used { display: none; } }
+/* Under two thumbs: one steers anywhere, the other has the buttons. */
+@media (pointer: coarse) {
+  kbd { display: none; }
+  #hand { align-items: flex-end; flex-wrap: wrap; justify-content: flex-end; }
+  #worth { flex: 1 0 100%; order: -1; }
+  #leave { margin-right: auto; }
+  #hand :is(#split, #shoot) { width: 4.75rem; height: 4.75rem; padding: 0; border-radius: 50%; }
+}
+@media (max-width: 40rem) {
+  #panel { inset: auto 0 0; width: auto; translate: none; max-height: 62dvh; padding: 1.25rem 1.25rem var(--foot); border-width: 1px 0 0; border-radius: 12px 12px 0 0; }
+  #panel h2 { font-size: 1.6rem; }
+  #best { margin-top: 1.1rem; padding-top: 0.9rem; }
+  :root { --edge: max(1rem, env(safe-area-inset-left)); }
+  #ranking { width: 12rem; margin-top: 0.25rem; }
+  #ranking li { gap: 0.3rem; font-size: 0.8125rem; line-height: 1.5rem; }
+  #ranking li:nth-child(n + 4):not(.me) { display: none; }
+  #clock { margin-top: 0.25rem; }
+  #left { font-size: 2rem; }
+  #notice { margin-top: 6rem; }
+  #sum { font-size: 2.5rem; }
+  #map { margin-top: 3.75rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5.5rem; height: 5.5rem; }
+}
+@media (max-height: 30rem) {
+  header { height: 2.75rem; }
+  #clock, #ranking { margin-top: 0; }
+  #panel { padding: 1rem 1.25rem; top: 0.5rem; translate: none; left: 9rem; max-height: calc(100dvh - 1rem); }
+  #panel h2 { font-size: 1.4rem; }
+  #map { margin-top: 3.25rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5rem; height: 5rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

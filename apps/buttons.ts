@@ -10,6 +10,13 @@ export function able(button: HTMLButtonElement, can: boolean) {
   button.ariaDisabled = String(!can);
 }
 
+/** Where the keyboard goes when what it was on has gone. */
+export function toNotice() {
+  $("notice").tabIndex = -1;
+  // Or a phone scrolls to it, away from what the button started.
+  $("notice").focus({ preventScroll: true });
+}
+
 /** A row of choices, one of them on. As between any radio buttons, Tab goes to that one and the arrow keys to the others.
  * Returns what puts another one on. */
 export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name: (one: T) => string, take: (one: T) => void) {
@@ -77,9 +84,7 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
         draw();
         // The page may have put the button away, and the keyboard's place with it.
         if (held && !button.checkVisibility({ visibilityProperty: true })) {
-          $("notice").tabIndex = -1;
-          // Or a phone scrolls to it, away from what the button started.
-          $("notice").focus({ preventScroll: true });
+          toNotice();
         } else if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
       }
     });

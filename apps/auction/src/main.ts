@@ -146,6 +146,10 @@ const { on, say, draw } = buttons(() => {
   announce();
   columns();
   tick();
+}, {
+  AlreadyBid: "You have a bid on this one already.",
+  NotHere: "This sale isn't on the session any more. Pick another one.",
+  WrongTime: "Bidding on this one has closed. Pick another one.",
 });
 
 /** The time on the session, as its contract counts it. */
@@ -450,7 +454,7 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   }
   const { sale } = await me.look(auction);
   if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
-  if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}.`;
+  if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;
   const call = () => me.bid({ id, auction }, amount);
   try {
     if (chosen === id && looked) {
@@ -533,6 +537,7 @@ part(".offer").onclick = () => {
 part(".back").onclick = () => {
   selling = false;
   draw();
+  part(".offer").focus();
 };
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);

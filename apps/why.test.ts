@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { NoAnswer, NotTaken } from "@flyby/sdk";
+import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
+import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
 import { whyNot } from "./why.ts";
@@ -12,7 +13,8 @@ test("what the engine, Stellar or a wallet says is never shown as it is", () => 
     new NotTaken('The engine cannot run this contract: {"kind":"trap"}'), new NotTaken("Nothing was sent: fetch failed"),
     new NoAnswer("No answer to the call: The engine dropped the transaction: dbConflict"), new Error("The hub refused: OverCap"),
     new Error("Stellar refused the transaction 1f2e"), new Error("HostError: Error(Contract, #4)"), new WalletError("User declined access"),
-    new NotTaken("This account has too few session tokens for this: most calls need 5 at hand"), new NotTaken("Too many calls"),
+    new TooFewTokens("This account has too few session tokens for this: most calls need 5 at hand"), new NotTaken("Too many calls"),
+    new FaucetEmpty("Too many faucet requests; try again later"),
     new Error("The wallet did not sign this transaction for GABC on this network"), "text", undefined,
   ];
   for (const e of raw) {
@@ -22,11 +24,41 @@ test("what the engine, Stellar or a wallet says is never shown as it is", () => 
   }
 });
 
+test("whatever Stellar or its faucet did, it is said in words with something to do next", () => {
+  const said = [
+    [new Error("Friendbot did not answer in 30 seconds"), /test faucet didn't answer.*Try again/],
+    [new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed"), /very busy.*Try again later/],
+    [new Error("The transaction 1f2e did not land in time"), /too slow or busy, so nothing was sent. Try again/],
+    [new Error("Stellar cannot say whether the transaction 1f2e landed"), /Look at what you have/],
+    [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
+    [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    [new Error("StillRolling"), /look at what you have/],
+    [new TooLittle(), /too little XLM.*try again/],
+  ] as const;
+  for (const [e, means] of said) assert.match(whyNot(e), means);
+});
+
+test("one who is offline hears that, and whether anything was sent", (t) => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+  t.after(() => Object.defineProperty(globalThis, "navigator", own));
+  Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });
+  assert.equal(whyNot(new NotTaken("Nothing was sent: the session did not answer")), "You're offline, so nothing was sent. Connect and try again.");
+  assert.match(whyNot(new TypeError("Failed to fetch")), /offline. It may still have gone through/);
+  assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
+});
+
 test("only what may have gone through is said to have, and nothing that was not sent is", () => {
   assert.match(whyNot(new NoAnswer("Stellar may have taken the call")), /may still have gone through/);
-  assert.match(whyNot(new NoAnswer("This account has no session tokens")), /Look before you try again/);
-  for (const text of ["Nothing was sent: x", "Too many calls", "You did not confirm it, so nothing was signed", "This account has too few session tokens"]) {
+  assert.match(whyNot(new NoTokens("This account has no session tokens")), /Look before you try again/);
+  for (const text of ["Nothing was sent: x", "Too many calls", "You did not confirm it, so nothing was signed"]) {
     assert.match(whyNot(new NotTaken(text)), /[Nn]othing was sent/);
+  }
+});
+
+test("only a faucet that says so is called empty", () => {
+  assert.match(whyNot(new FaucetEmpty("Friendbot refused: 429")), /test faucet is empty/);
+  for (const e of [new NoAnswer("No answer from the faucet: fetch failed"), new NotTaken("The session gave no XLM from its faucet")]) {
+    assert.doesNotMatch(whyNot(e), /faucet/);
   }
 });
 
