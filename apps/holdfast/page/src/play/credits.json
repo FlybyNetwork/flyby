@@ -44,11 +44,8 @@
     },
     {
       "title": "Saltline",
-      "author": "somebody its file doesn't name",
-      "licence": "Shared as a public learning resource, free to reuse and adapt",
-      "licenceLink": "#licence-saltline",
-      "use": "The shaders of the dock's surfaces, and how its containers are built.",
-      "changes": "The shaders are baked once at the start, and the painted and corrugated surfaces have no wear of their own. The builder is ported to TypeScript, and its containers have no labels."
+      "licence": "Free to reuse",
+      "use": "Surface shaders and container builder adapted from Saltline, free to reuse."
     },
     {
       "title": "three.js",
