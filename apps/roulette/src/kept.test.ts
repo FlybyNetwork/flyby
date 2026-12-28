@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { Account, Contract, Keypair, nativeToScVal, type rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Contract, Keypair, nativeToScVal, type rpc, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { lateCommits } from "../../commits.ts";
 import { readKept, readOlder } from "./kept.ts";
 import { closes } from "./table.ts";
@@ -8,7 +8,8 @@ import { closes } from "./table.ts";
 const contract = (n: number) => StrKey.encodeContract(new Uint8Array(32).fill(n) as never);
 const HOME = contract(4);
 const flyby = { status: { hub: contract(3), operator: 7, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } } } as never;
-const table = (last: object | undefined) => ({ last: async () => ({ result: { unwrap: () => last }, simulation: { latestLedger: 1000 } }) }) as never;
+const u32s = (last?: { numbers: number[] }) => last && { ...last, numbers: last.numbers.map((n) => nativeToScVal(n, { type: "u32" })) };
+const table = (last?: { numbers: number[] }, retval = nativeToScVal(u32s(last))) => ({ last: async () => ({ simulationData: { result: { retval } }, simulation: { latestLedger: 1000 } }) }) as never;
 const commit = (ledger: number, txHash: string) => ({ ledger, txHash, ledgerClosedAt: "2026-12-27T20:00:00Z" });
 
 test("it tells the numbers with the ledger they were seen in, and the newest commit of this table alone", async () => {
@@ -33,6 +34,19 @@ test("the numbers are there also without a commit, or without an answer about it
   const silent = { getEvents: async () => { throw new Error("busy"); } } as unknown as rpc.Server;
   assert.deepEqual((await readKept(flyby, HOME, table({ numbers: [5], round: 1n, digest: new Uint8Array(32) }), silent)).numbers, [5]);
   assert.deepEqual((await readKept(flyby, HOME, table(undefined), none)).numbers, []);
+});
+
+test("a record from before the table counted what it owes is read without those two amounts", async () => {
+  // As the table that was live on 28 December 2026 answered.
+  const old = `AAAAEQAAAAEAAAAGAAAADwAAAAZkaWdlc3QAAAAAAA0AAAAg4TX5DXoDKli4z3OQUqyAB8waI2fPy6RGGpeZ0Y7X0aEAAAAPAAAAB251bWJlcnMAAAAAEAAAAAEAAAAUAAAAAwAAABgAAAADAAAAIgAAAAMA
+AAAHAAAAAwAAABIAAAADAAAAIAAAAAMAAAAdAAAAAwAAABIAAAADAAAACAAAAAMAAAAMAAAAAwAAABMAAAADAAAAHQAAAAMAAAAhAAAAAwAAAAwAAAADAAAAGwAAAAMAAAAQAAAAAwAAABYAAAADAAAAHAAAAAMAAAAG
+AAAAAwAAAAgAAAADAAAAGQAAAA8AAAAEcGFpZAAAAAoAAAAAAAAAAAAAAAALUyuAAAAADwAAAAVyb3VuZAAAAAAAAAUAAAAABfST/QAAAA8AAAAFc3BpbnMAAAAAAAAFAAAAAAAABOEAAAAPAAAABnN0YWtlZAAAAAAA
+CgAAAAAAAAAAAAAAAAV7zwA=`.replace(/\n/g, "");
+  const none = { getEvents: async () => ({ events: [] }) } as unknown as rpc.Server;
+  const kept = await readKept(flyby, HOME, table(undefined, xdr.ScVal.fromXdr(old, "base64")), none);
+  assert.deepEqual([kept.round, kept.numbers.length, kept.numbers[0], kept.spins, kept.staked, kept.paid], [99914749, 20, 24, 1249n, 92_000_000n, 190_000_000n]);
+  assert.match(kept.digest!, /^e135f90d/);
+  assert.deepEqual([kept.bank, kept.owed], [undefined, undefined]);
 });
 
 /** A commit as the hub takes it, with one state for each of `rounds`. */

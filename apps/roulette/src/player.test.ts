@@ -94,6 +94,7 @@ test("a ball that is stuck is thrown, or given up after two minutes, and its rou
   for (const [stage, late, help] of [[0n, 1000, []], [0n, 2000, ["spin 7"]], [1n, 2000, []], [1n, 121_000, ["void 7"]], [0n, 121_000, ["void 7"]]] as const) {
     const { player, called } = playing([7], { 7: { stage, number: 0n } });
     assert.deepEqual(await player.owed(7, closes(7) + late), []);
+    assert.deepEqual(player.stuck.map(({ round, staked }) => [round, staked > 0n]), [[7, true]]);
     assert.deepEqual(called, help);
     assert.deepEqual(kept(), [7]);
     mock.restoreAll();

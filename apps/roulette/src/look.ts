@@ -82,8 +82,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     }
     return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest), sayHeld(proven.is, proven.number).beside]
       : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof doesn't hold: ", code(proven.digest)]
-      : is === "other" ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
-      : ["Stellar holds the hash of the newest round only, and a newer round has ended since."];
+      : ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)];
   }
 
   /** A round gets to Stellar some seconds after its ball rests. */
@@ -196,8 +195,8 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (round === undefined || !isOut(round)) return;
       fact("Balls so far", count(spins));
       fact("The last one", `${dollars(staked)} was bet on it, and it paid ${dollars(paid)}`);
-      fact("The bank", `${dollars(bank)} when the session last wrote here`);
-      fact("Owed to players", `${dollars(owed)} that they had won and not collected by then. Bets on other balls aren't in it.`);
+      if (bank !== undefined) fact("The bank", `${dollars(bank)} when the session last wrote here`);
+      if (owed !== undefined) fact("Owed to players", `${dollars(owed)} that they had won and not collected by then. Bets on other balls aren't in it.`);
       fact("Who says so", "The operator. Stellar keeps these amounts and checks only its signature.");
       const text = fact(`Round ${count(round)}`, "Checking");
       const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));

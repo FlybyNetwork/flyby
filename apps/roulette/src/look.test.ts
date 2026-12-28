@@ -29,6 +29,17 @@ test("the newest number is compared with what Stellar holds", async () => {
   assert.equal(row().children.some(({ tag }) => tag === "button"), false);
 });
 
+test("what an older record doesn't have is not made up", async () => {
+  kept = { ledger: 1, numbers: [17], round: 9, digest: "ab", spins: 1n, staked: 2n, paid: 3n, bank: 4n, owed: 5n };
+  const names = async () => {
+    await look.stellar();
+    return elements["look-facts"]!.children.map(({ children }) => children[0]!.textContent).filter((name) => /bank|Owed|Who/.test(name));
+  };
+  assert.deepEqual(await names(), ["The bank", "Owed to players", "Who says so"]);
+  kept = { ...kept, bank: undefined, owed: undefined };
+  assert.deepEqual(await names(), ["Who says so"]);
+});
+
 test("the newest number has its commit looked up if the next round is on Stellar already", async () => {
   kept = { round: 10, digest: "cd" };
   await look.number(0, LATEST);

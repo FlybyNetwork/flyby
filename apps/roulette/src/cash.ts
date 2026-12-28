@@ -85,11 +85,11 @@ export function startCash(
     [go, back].forEach((one) => (one.ariaDisabled = String(busy)));
     let sum = dollars(me.comingBack);
     const tell = isNew ? step : () => {};
-    let isHeld = false;
+    let [isHeld, isMine] = [false, false];
     if (isNew) step("Getting your account on Stellar ready");
     else if (!next) say(`Your ${sum} is still on its way from Stellar.`);
     try {
-      const isMine = await me.bringBack(who, {
+      isMine = await me.bringBack(who, {
         prepare: isNew ? async () => {} : undefined,
         all: (all) => { sum = dollars(all); },
         asks: () => {
@@ -101,8 +101,7 @@ export function startCash(
       });
       if (isMine) {
         latest++;
-        isLooking = false;
-        there = 0n;
+        [there, looked, isLooking] = [0n, Date.now(), false];
         say(`${sum} is back at the table.`);
       } else if (isNew && await lookThere()) {
         // The other tab, which this one waited for, is done or gave up.
@@ -124,7 +123,8 @@ export function startCash(
       if (isNew) busy = false;
       [go, back].forEach((one) => (one.ariaDisabled = String(busy)));
       if (isNew) step("");
-      const read = lookThere();
+      // Once all came, a server of Stellar's that is behind would show them there again.
+      const read = isMine || lookThere();
       show();
       await read;
       if (isHeld) toNotice();

@@ -48,7 +48,8 @@ test("what Roulette says that it owes players has to be what its rounds that are
   const balls = [{ stage: 2n, number: 17n }, { stage: 3n, number: 0n }, { stage: 1n, number: 0n }];
   const { ball, bank, betsOf, owed } = Roulette.v0_1;
   const of = (view: { viewRequest(o: never): object }) => view.viewRequest({ address: address(1), args: { round: 1n, player: address(2) } } as never) as { method: object };
-  let says = 0n;
+  /** Nothing is as a table from before it counted that. */
+  let says: bigint | undefined;
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
@@ -58,7 +59,8 @@ test("what Roulette says that it owes players has to be what its rounds that are
       const its = bets.findIndex(({ round }) => String(request.calldata) === String((ball.viewRequest({ address: address(1), args: { round } })).request.calldata)
         || String(request.calldata) === String(betsOf.viewRequest({ address: address(1), args: { round, player: address(2) } }).request.calldata));
       const value = method === of(ball).method ? balls[its] : method === of(betsOf).method ? bets[its]!.mine : method === of(bank).method ? 1000n * 10_000_000n
-        : method === of(owed).method ? says : toBase58(request.address) === flyby.status.tokens[1]!.engine ? 1043n * 10_000_000n : 0n;
+        : method === of(owed).method ? says ?? 0n : toBase58(request.address) === flyby.status.tokens[1]!.engine ? 1043n * 10_000_000n : 0n;
+      if (method === of(owed).method && says === undefined) return { kind: "abort", exception: { kind: "unknown", selector: 1n, data: [] } };
       return { kind: "return", value };
     }) }),
   });
@@ -71,6 +73,9 @@ test("what Roulette says that it owes players has to be what its rounds that are
   process.env.VITE_GATEWAY = "http://127.0.0.1:1";
   process.argv = ["node", "owed.ts", `roulette=${app}`];
   t.after(() => { process.argv = argv; });
+  await import(`./owed.ts?${says}`);
+  assert.match(said[0]!, /^ok roulette .* holds 1,043\.0000000 TESTUSD, owes 1,043\.0000000$/);
+  said.length = 0;
   says = 38n * 10_000_000n;
   await import(`./owed.ts?${says}`);
   assert.match(said[0]!, /^ok roulette .* holds 1,043\.0000000 TESTUSD, owes 1,043\.0000000$/);

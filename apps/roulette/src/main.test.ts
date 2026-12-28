@@ -23,7 +23,7 @@ const bets: unknown[][] = [];
 let options: { stays(): string | undefined; arrival(): Promise<{ isHere(): Promise<boolean> }> };
 let show: (seen: object) => void;
 /** What the session says of this player: a deposit on its way, their dollars, and the rounds that brought something. */
-const mine = { comingBack: 0n, held: 0n, owed: [] as object[], collect: async () => {} };
+const mine = { comingBack: 0n, held: 0n, owed: [] as object[], stuck: [] as object[], collect: async () => {} };
 mock.module("../../signin.ts", { namedExports: { NotSignedIn: Error, startSignIn: (given: typeof options) => (options = given, {
   who: {}, onChange() {}, wanted: () => JSON.stringify({ round: 8, spot: 17, chip: 5 }), need: () => new Promise<void>((done) => { arrive = done; }),
 }) } });
@@ -38,6 +38,7 @@ mock.module("./player.ts", { namedExports: { whyNot: String, Player: class {
   get comingBack() { return mine.comingBack; }
   funds = async () => ({ held: mine.held, may: 0n });
   owed = async () => mine.owed;
+  get stuck() { return mine.stuck; }
   collect = () => mine.collect();
   ended() {}
 } } });
@@ -109,4 +110,52 @@ test("the account menu knows of money from one cent, and of what the table still
   tick();
   await settled();
   assert.equal(options.stays(), "$36.00", "once, and in the balance");
+});
+
+test("a bet whose ball is stuck counts as theirs until the round is settled, and once", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const none = Array(SPOTS).fill(0n);
+  const bet = none.with(17, 5n * DOLLAR);
+  mine.owed = [];
+  const goTo = async (round: number, bets: bigint[]) => {
+    at = closes(round) - 1;
+    tick();
+    await settled();
+    show({ mark: guess.mark, isTold: true, round, funds: { held: 0n }, bets: { all: bets, mine: bets, computers: none }, balls: [[round, undefined], [round - 1, undefined]] });
+  };
+  await goTo(20, bet);
+  assert.equal(options.stays(), "$5.00 in bets");
+  mine.stuck = [{ round: 20, staked: 5n * DOLLAR }];
+  await goTo(21, none);
+  assert.equal(options.stays(), "$5.00 in bets");
+  await goTo(23, none);
+  assert.equal(options.stays(), "$5.00 in bets", "also once the page shows that round no more");
+  mine.stuck = [];
+  await goTo(24, none);
+  assert.equal(options.stays(), undefined);
+});
+
+test("a win counts once also if this page sees the ball only while it is being collected", async () => {
+  const none = Array(SPOTS).fill(0n);
+  const sees = (round: number, bets: bigint[], before?: object, mark = guess.mark) =>
+    show({ mark, isTold: true, round, funds: { held: 0n }, bets: { all: bets, mine: bets, computers: none }, balls: [[round, undefined], [round - 1, before]] });
+  at = closes(30) - 100;
+  tick();
+  await settled();
+  sees(30, none.with(17, DOLLAR));
+  let done = () => {};
+  mine.owed = [{ round: 30, amount: 36n * DOLLAR, staked: DOLLAR, net: 35n * DOLLAR }];
+  mine.collect = () => new Promise<void>((then) => { done = then; });
+  at = closes(30) + 7001;
+  tick();
+  await settled();
+  sees(31, none, { stage: 2n, number: 17 }, -1);
+  at = closes(30) + 12_000;
+  tick();
+  await settled();
+  assert.equal(options.stays(), "$36.00");
+  done();
+  mine.owed = [];
+  await settled();
+  assert.equal(options.stays(), "$36.00");
 });

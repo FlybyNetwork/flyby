@@ -1,7 +1,7 @@
 // What Stellar has of the table, read from Stellar itself and not from the session.
 
 import { type Flyby, openRpc, readOptions } from "@flyby/sdk";
-import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
+import { Client as Home, type Table } from "@flyby/sdk/bindings/stellar/roulette/index.js";
 import { type FeeBumpTransaction, type Operation, type rpc, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type Commit, lateCommits, newestCommit, type Server } from "../../commits.ts";
 import { hex as toHex } from "./proof.ts";
@@ -19,18 +19,19 @@ export interface Kept {
   spins: bigint;
   staked: bigint;
   paid: bigint;
-  /** What the bank had after that ball, and what players had won and not collected. */
-  bank: bigint;
-  owed: bigint;
+  /** What the bank had after that ball, and what players had won and not collected. Records from before the table counted that have neither. */
+  bank?: bigint;
+  owed?: bigint;
   /** The newest commit of the table, if there was one lately. */
   commit?: Commit;
 }
 
 export async function readKept({ status }: Pick<Flyby, "status">, home: string, table: Pick<Home, "last"> = new Home({ ...readOptions(status.network), contractId: home }), server?: Server): Promise<Kept> {
   const read = await table.last();
-  const last = read.result.unwrap();
+  // By name, as the bindings can't read an older record, which has fewer fields.
+  const last = scValToNative(read.simulationData.result.retval) as (Omit<Table, "bank" | "owed"> & Partial<Table>) | null;
   const ledger = (read.simulation as { latestLedger: number }).latestLedger;
-  const { spins, staked, paid, bank, owed } = last ?? { spins: 0n, staked: 0n, paid: 0n, bank: 0n, owed: 0n };
+  const { spins, staked, paid, bank, owed }: Partial<Table> & Pick<Table, "spins" | "staked" | "paid"> = last ?? { spins: 0n, staked: 0n, paid: 0n };
   // Without it the numbers are still worth showing.
   const commit = await newestCommit(status, home, ledger, server).catch((e) => void console.warn("Could not find the commit:", e));
   return {

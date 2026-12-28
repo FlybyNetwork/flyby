@@ -58,7 +58,9 @@ const signIn = startSignIn({
   button: $("account"),
   keeps: "Your dollars and your bets are kept by this browser. Cash out before you clear its data.",
   stays: () => {
-    const down = total([...rounds.values()].filter(({ isTold }) => !isTold).flatMap(({ mine }) => mine));
+    const stuck = (me?.stuck ?? []).filter(({ round }) => !rounds.get(round)?.isTold);
+    const running = [...rounds].filter(([of, { isTold }]) => !isTold && !stuck.some(({ round }) => round === of));
+    const down = total([...running.flatMap(([, { mine }]) => mine), ...stuck.map(({ staked }) => staked)]);
     const parts = [money !== undefined && money >= CENT ? dollars(money) : "", uncollected ? `${dollars(uncollected)} to collect` : "", down ? `${dollars(down)} in bets` : "", me?.comingBack ? `${dollars(me.comingBack)} on its way` : ""];
     return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
   },
@@ -292,7 +294,7 @@ function land(round: number, seen: Round) {
   seen.isTold = true;
   const late = clock.now() - rests(round);
   const { staked, back: won, net } = broughtBy(seen.mine, seen.run!.number);
-  if (!told.has(round)) uncollected += won;
+  if (!told.has(round) && !counted.includes(round)) uncollected += won;
   // Of an older round `settle` tells, and of one with a chip or an Undo that has no answer yet.
   if (late > 1500 || !staked || total(seen.asked) || isUndoing || told.has(round)) return;
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
@@ -306,6 +308,8 @@ function land(round: number, seen: Round) {
 let settling = false;
 /** What the rounds that are over brought, as long as the table still has it. */
 let uncollected = 0n;
+/** Whose winnings are in that by the latest read. */
+let counted: number[] = [];
 /** Collects what the rounds that are over brought. */
 async function settle() {
   if (settling || !me) return;
@@ -317,6 +321,7 @@ async function settle() {
     let [away, back, lost] = [0n, 0n, 0n];
     const all = await me.owed(last, now);
     uncollected = total(all.map(({ amount }) => amount));
+    counted = all.map(({ round }) => round);
     for (const one of all) {
       const { amount, round, staked, net } = one;
       me.ended(round, net, true);

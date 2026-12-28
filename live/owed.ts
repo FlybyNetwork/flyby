@@ -123,6 +123,8 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
     const landed = await each(rounds.map((round) => Roulette.v0_1.ball.viewRequest({ address, args: { round } })));
     const balls = new Map(rounds.map((round, i) => [round, landed[i]]));
     const open = [...balls.values()].filter((ball) => ball && Number(ball.stage) < 2).length;
+    const says = Roulette.v0_1.owed.viewRequest({ address, args: undefined });
+    const counts: any = (await client.readViews({ calls: [says] })).results[0];
     return {
       parts: [
         { ask: Roulette.v0_1.bank.viewRequest({ address, args: undefined }), owes: dollars, stays: true },
@@ -133,7 +135,8 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
           isDue: Number(balls.get(round)?.stage) >= 2,
         })),
       ],
-      says: Roulette.v0_1.owed.viewRequest({ address, args: undefined }),
+      // A table from before it counted that itself has no such call.
+      says: counts.kind === "abort" && counts.exception.kind === "unknown" ? undefined : says,
       // The bank sets whole seats aside for a round, 20 at the most, and no call says how many.
       loose: (more) => (open && more % SEAT === 0n && more <= 20n * SEAT * BigInt(open) ? `set aside for ${open} open round${open > 1 ? "s" : ""}` : undefined),
     };

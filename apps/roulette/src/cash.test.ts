@@ -46,19 +46,20 @@ async function open() {
   return { $, me, said, reads, deposits, show, answer, swap, press: async (id: string) => ($(id).press(), await turns()) };
 }
 
-test("a read that Stellar answers late does not bring back what has come to the table meanwhile", async () => {
-  const { $, said, deposits, answer, press } = await open();
+test("a read that Stellar answers late does not bring back what has come to the table meanwhile", async (t) => {
+  const { $, said, reads, deposits, answer, press } = await open();
   assert.deepEqual([$("cash").hidden, $("cash").textContent, $("sum").textContent], [false, "Bring back", "Bring dollars back"]);
   await press("cash");
   // That read stays open while the deposit is done.
   await press("bring");
+  const now = Date.now() + 25_000;
+  t.mock.method(Date, "now", () => now);
   deposits[0]!.done(true);
   await turns();
   assert.deepEqual([said, $("out").hidden], [["$990.00 is back at the table."], true]);
   await answer(SUM);
   assert.equal($("cash").hidden, true);
-  await answer(0n);
-  assert.equal($("cash").hidden, true);
+  assert.equal(reads.length, 0, "nor is it read at once, as a server that is behind would show it again");
 });
 
 test("a deposit that is still on its way goes on by itself, and ten seconds after a failure once more", async (t) => {

@@ -65,6 +65,8 @@ export class Player extends Account {
   /** The dollar's contract on Stellar. */
   readonly token: string;
   readonly chips: Chips;
+  /** As `owed` last saw it: rounds that should be over and whose ball has not landed. What this player bet on them is still theirs or lost. */
+  stuck: { round: number; staked: bigint }[] = [];
 
   constructor(flyby: Flyby, contracts: { app: string }) {
     super(flyby, engineAddress(contracts.app), { name: "roulette", start: 0n, spends: [] });
@@ -331,7 +333,9 @@ export class Player extends Account {
       // An earlier session's table is gone with it.
       return [];
     }));
-    return (await Promise.all(all)).flat();
+    const seen = (await Promise.all(all)).flat();
+    this.stuck = seen.filter(({ isOver }) => !isOver);
+    return seen.filter(({ isOver }) => isOver);
   }
 
   private async owedBy(app: ContractAddress, last: number, now: number) {
@@ -350,7 +354,7 @@ export class Player extends Account {
       };
     }));
     this.forget(app, seen.filter(({ isOver, isNone, staked }) => isNone || (isOver && !staked)).map(({ round }) => round));
-    return seen.filter(({ isOver, staked }) => isOver && staked);
+    return seen.filter(({ staked }) => staked);
   }
 
   private help(app: ContractAddress, round: number, stage: bigint, late: number) {
