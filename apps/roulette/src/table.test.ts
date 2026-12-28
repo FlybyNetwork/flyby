@@ -15,15 +15,13 @@ test("every spot keeps the bank one part in 37", () => {
   }
 });
 
-test("a table that the contract clears while the ball runs still shows everyone's chips, and whose they are", () => {
-  const seen = { all: bets([3, 5n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]) };
-  // The pots go when the number is known, and the computers' bets when they are collected.
-  assert.deepEqual(lying(seen, { all: bets(), mine: bets([3, 1n]), computers: bets() }, false), seen);
-  // A chip that this page had not seen yet.
-  assert.deepEqual(lying(seen, { all: bets(), mine: bets([3, 1n], [9, 4n]), computers: bets([37, 2n]) }, false).all, bets([3, 5n], [9, 4n], [37, 2n]));
-  // While bets are open the contract is right, also about less.
-  const less = { all: bets([3, 4n]), mine: bets(), computers: bets() };
-  assert.deepEqual(lying(seen, less, true), less);
+test("the last read is right also about less, and one that could not tell leaves what lay there", () => {
+  const seen = { all: bets([3, 5n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]), people: 2 };
+  // Somebody took four back just before the close, and is gone.
+  const less = { all: bets([3, 1n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]), people: undefined };
+  assert.deepEqual(lying(seen, less), less);
+  // The player's own go once they are collected.
+  assert.deepEqual(lying(seen, { mine: bets() }), { ...seen, mine: bets() });
 });
 
 test("a number wins its own spot, its colour, its half, its dozen and its column", () => {

@@ -14,7 +14,7 @@ import { clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run,
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
-import { digestOf, hex, isKept, isProven } from "../../apps/roulette/src/proof.ts";
+import { besideKept, digestOf, hex, isProven } from "../../apps/roulette/src/proof.ts";
 import { Roulette } from "../../apps/roulette/src/roulette.ts";
 import { closes, DOLLAR, due, roundAt, total } from "../../apps/roulette/src/table.ts";
 import { engineCode } from "../src/artifacts.ts";
@@ -102,5 +102,5 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   // The hash made here of the session's events is the one that the table sent.
   const kept = (await home.last()).result.unwrap()!;
   const there = { round: Number(kept.round), digest: hex(new Uint8Array(kept.digest)) };
-  assert.equal(isKept({ round, digest: await digestOf(asked, answered), isRight: true }, there), true);
+  assert.equal(besideKept({ round, digest: await digestOf(asked, answered), isRight: true }, there), "same");
 });

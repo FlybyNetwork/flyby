@@ -66,9 +66,12 @@ export async function digestOf({ topics: { app }, fields: { tag, count, seed, ke
   return hex(await sha256("flyby_roulette/1", app, whole(tag), whole(count), seed, key, await sha256("flyby_random/val", proof.point)));
 }
 
-/** Whether Stellar holds this very request and proof. Nothing if it holds those of another round, as it keeps only the newest. */
-export const isKept = ({ round, digest, isRight }: Pick<Proven, "round" | "digest" | "isRight">, kept: Pick<Kept, "round" | "digest">) =>
-  kept.round === round ? isRight && kept.digest === digest : undefined;
+/** What Stellar holds beside this request and proof: the same hash, the same one though the proof does not hold, or another.
+ * Nothing if it holds that of another round, as it keeps only the newest. */
+export function besideKept({ round, digest, isRight }: Pick<Proven, "round" | "digest" | "isRight">, kept: Pick<Kept, "round" | "digest">) {
+  if (kept.round !== round) return;
+  return kept.digest !== digest ? "other" : isRight ? "same" : "unproven";
+}
 
 /** Reads the operator's key at once: one that is read after a request proves less. */
 export function openProofs(flyby: Flyby, app: string) {

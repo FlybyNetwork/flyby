@@ -57,13 +57,16 @@ export interface Bets {
   mine: readonly bigint[];
   computers: readonly bigint[];
 }
-/** What lies on the table after a read. Once bets are closed the contract only clears it, before the ball rests. */
-export function lying(seen: Bets, read: Bets, isOpen: boolean): Bets {
-  if (isOpen) return read;
-  const most = (...counts: (readonly bigint[])[]) => read.all.map((_, spot) => counts.reduce((high, bets) => (bets[spot]! > high ? bets[spot]! : high), 0n));
-  const computers = most(seen.computers, read.computers);
-  return { mine: read.mine, computers, all: most(seen.all, read.all, read.mine.map((bet, spot) => bet + computers[spot]!)) };
+export interface Laid extends Bets {
+  /** Who has a bet there without being a computer, if anyone but this player has. */
+  people?: number;
 }
+/** What lies on the table after a read, and how many people that is of. `all` is missing when the read could not tell:
+ * then what was seen before stays, but for the player's own, which go once they are collected. */
+export const lying = (seen: Laid, read: Pick<Laid, "mine"> & Partial<Laid>): Laid =>
+  read.all && read.computers
+    ? { mine: read.mine, all: read.all, computers: read.computers, people: read.people }
+    : { mine: read.mine, all: seen.all, computers: seen.computers, people: seen.people };
 /** The bets that the table has said it took. The others lie there from the tap on, and may still come back. */
 export const taken = (mine: readonly bigint[], asked: readonly bigint[]) => mine.map((bet, spot) => bet - asked[spot]!);
 /** What a player's bets by spot pay once the ball is on `number`. */
