@@ -11,7 +11,7 @@ import { nameTag } from "../../names.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Bidder, LEAST, NAME, opensAlone, type Owner } from "./bidder.ts";
+import { Bidder, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
@@ -81,6 +81,8 @@ let next: { id: bigint; auction: bigint; title: string; top: bigint; ends: bigin
 let missed: bigint | undefined;
 /** Whether there is nothing more for this player to do with the chosen one. */
 const isDone = () => listed && (!lot() || ["over", "gone", "elsewhere"].includes(phase()));
+/** Whether a lot takes no bid of this player's any more, though bidding is open. */
+const isFull = ({ sale, bid, bids }: Seen) => !!sale && !sale.over && !bid && bids.length >= MOST_BIDS;
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
@@ -109,7 +111,7 @@ const { on, say, draw } = buttons(() => {
     "sell",
     ...(balance >= TOKEN ? ["out"] : []),
     ...(more ? ["older"] : []),
-    ...(now === "bidding" && !seen.bid ? ["bid"] : []),
+    ...(now === "bidding" && !seen.bid && !isFull(seen) ? ["bid"] : []),
     ...(next ? ["next"] : []),
     ...(now === "bidding" && me.isSeller(lot()!) ? ["cancel"] : []),
   ];
@@ -123,7 +125,7 @@ const { on, say, draw } = buttons(() => {
   const open = lot();
   const now = open && phase();
   if (now === "over" && !document.hidden) me.see(open!.id);
-  $("terms").hidden = $("bid").hidden = now !== "bidding" || !!seen.bid;
+  $("terms").hidden = $("bid").hidden = now !== "bidding" || !!seen.bid || isFull(seen);
   $("cancel").hidden = !open || !me.isSeller(open) || now !== "bidding";
   // Without our program there may be nothing else to bid on for long.
   const offers = selling || (isDone() && !next && !house);
@@ -231,9 +233,10 @@ function mine() {
     // Of a sale from long ago, what became of it may be too far back to look up.
     return `${own?.isBack ? "Your bid wasn't opened. " : ""}The ${top} XLM you set aside is back.`;
   }
-  if (phase() !== "bidding") return "";
+  // Once it is open the session has it no more.
+  if (!bid || !["bidding", "opening"].includes(phase()) || (phase() === "opening" && opensAlone(reader, secret, time()))) return "";
   // The session does not have it yet.
-  if (bid?.at === 0n) return "Sealing your bid. Stay a moment.";
+  if (bid.at === 0n) return "Sealing your bid. Stay a moment.";
   if (opensAlone(reader, secret, time())) return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. It opens by itself, even if you leave.`;
   return secret ? `You sealed ${xlm(secret.amount)} XLM. Keep this page open and in front: it has to open your bid.`
     : "You sealed a bid in another browser, and only that one can open it now. Open this page there and keep it in front.";
@@ -251,7 +254,7 @@ function told() {
     }
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
-    case "bidding": return `Other bidders can't see your bid until the clock runs out. ${seen.reader ? "Our program can. " : ""}Then all bids open, and the highest buys.`;
+    case "bidding": return isFull(seen) ? "It has as many bids as it can take." : `Other bidders can't see your bid until the clock runs out. ${seen.reader ? "Our program can. " : ""}Then all bids open, and the highest buys.`;
     case "opening":
       return time() < sale!.ends + 7_000_000_000n || sale!.over ? "The bids open, the lowest first."
         : `${opened().length} of ${bids.length} bids are open. The others have ${seconds(sale!.closes)} s left.`;
@@ -306,7 +309,7 @@ function choose(id: bigint, isTyping = false) {
 async function another() {
   for (const { id, title, auction, top } of lots.filter((l) => isOpen(l) && l.id !== chosen).slice(0, 5)) {
     const { sale, bid } = await me.look(auction);
-    if (sale && !sale.over && !bid && seconds(sale.ends) > 2) return { id, auction, top, title: title.toString(), ends: sale.ends };
+    if (sale && !sale.over && !bid && seconds(sale.ends) > 2 && !(await me.isFull(auction))) return { id, auction, top, title: title.toString(), ends: sale.ends };
   }
 }
 
@@ -330,7 +333,7 @@ async function look(auction: bigint): Promise<Seen> {
 async function read() {
   const id = chosen, auction = elsewhere() ? undefined : lot()?.auction, { mark } = guess;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : look(auction)]);
-  next = isDone() || missed ? await another() : undefined;
+  next = isDone() || missed || (found && isFull(found)) ? await another() : undefined;
   return { mark, id, held, approved, found };
 }
 
@@ -530,7 +533,8 @@ on("cancel", "Asking Stellar to call it off", async () => {
   const sale = await ended(async () => (await me.look(auction)).sale);
   if (!sale) return "Stellar has your request, but the session hasn't acted on it. Until it does, the sale goes on.";
   await again();
-  return sale.best ? `Too late to call it off: it was sold for ${xlm(sale.best.amount)} XLM first.` : "It's called off, and every bidder gets everything back.";
+  if (sale.is_off) return "It's called off, and every bidder gets everything back.";
+  return `Too late to call it off: ${sale.best ? `it was sold for ${xlm(sale.best.amount)} XLM` : "bidding ended"} first.`;
 });
 
 const { again } = flyby.watch({

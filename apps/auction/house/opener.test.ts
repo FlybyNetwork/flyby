@@ -34,7 +34,7 @@ function session(t: TestContext) {
   const calls: string[] = [];
   /** When it said that it is there, or that it stops. */
   const signs: [here: boolean, ms: number][] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
@@ -99,7 +99,7 @@ function session(t: TestContext) {
       getEvents: async ({ start, cursor }: { start?: { anchor: { blockHeight: bigint } }; cursor?: string }) => {
         if (start) starts.push(start.anchor.blockHeight);
         if (now.hearsNothing) return new Promise(() => {});
-        const latestIndexedBlockHeight = height();
+        const latestIndexedBlockHeight = height() - now.behind;
         const [from, end] = cursor ? cursor.split(" ").map(Number) as [number, number]
           : [events.findIndex(({ blockHeight }) => blockHeight >= start!.anchor.blockHeight), events.length];
         const seen = from < 0 ? [] : events.slice(from, Math.min(end, from + 1000));
@@ -222,6 +222,21 @@ test("a page has its moment to open a bid also if the session was away at the en
   assert.deepEqual(calls, ["openAll 4 22:0"]);
 });
 
+test("many pages have longer to open their bids, as a lot opens one a block for them", async (t) => {
+  const { start, bid, calls, to } = session(t);
+  const { act } = await start();
+  for (let i = 0; i < 100; i++) await bid(21 + i, 9, new Uint8Array(96));
+  await twice(act);
+  to(10_050);
+  await act();
+  to(15_400);
+  await act();
+  assert.equal(calls.length, 0);
+  to(15_600);
+  await act();
+  assert.equal(calls.length, 2);
+});
+
 test("a bid that goes back does not wait for its page once time is short", async (t) => {
   const { start, bid, calls, to } = session(t);
   const { act } = await start();
@@ -282,7 +297,7 @@ test("a bid that its copy does not open goes back in the same call, however ofte
   to(11_400);
   await act();
   assert.deepEqual(calls, []);
-  to(11_600);
+  to(11_700);
   await act();
   const [back, opened] = [String(calls[0]).split(" ").slice(2, 6), String(calls[0]).split(" ").slice(6)];
   assert.deepEqual([calls.length, back.toSorted(), opened], [1, ["22:0", "23:0", "24:0", "25:0"], ["21:5"]]);
@@ -455,10 +470,15 @@ test("a lot is found also if nothing comes over the stream, and without an answe
     await act();
   }
   assert.deepEqual(signs, []);
-  now.hearsNothing = false;
+  // An answer that knows nothing of the last seconds is worth no more.
+  [now.hearsNothing, now.behind] = [false, 1000n];
   to(45_000);
   await twice(act);
-  assert.deepEqual(signs, [[true, 45_000]]);
+  assert.deepEqual(signs, []);
+  now.behind = 0n;
+  to(50_000);
+  await twice(act);
+  assert.deepEqual(signs, [[true, 50_000]]);
 });
 
 test("after a page without an answer it reads on, and not from the start again", async (t) => {

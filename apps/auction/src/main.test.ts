@@ -67,7 +67,7 @@ const at = (inMs: number) => BigInt(Date.now() + inMs) * 1_000_000n;
 const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, top: 50n * TOKEN, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
 const app = "11111111111111111111111111111111";
 globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bots: [] }) })) as never;
-const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object }> = {};
+const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object; is_off?: boolean }> = {};
 /** This player's bid in each while it is sealed, and all of them. */
 const mine: Record<string, object> = {};
 const others: Record<string, { address?: string; name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
@@ -87,6 +87,10 @@ const tended: bigint[] = [];
 let dueAt = at(-1000);
 let stuck: bigint | undefined;
 let refusal: string | undefined;
+/** The lot that takes no more bids. */
+let full: bigint | undefined;
+/** The lots are this player's own. */
+let sells = false;
 /** Holds up a bid. */
 let sending: Promise<void> | undefined;
 /** What was read, as the answers came or the questions went out. */
@@ -94,7 +98,7 @@ const order: string[] = [];
 /** The lots whose end the player has seen. */
 const seen = new Set<bigint>();
 mock.module("./bidder.ts", { namedExports: {
-  LEAST: TOKEN, START: 100, NAME: "auction", opensAlone: (reader?: object) => !!reader,
+  LEAST: TOKEN, START: 100, MOST_BIDS: 150, NAME: "auction", opensAlone: (reader?: object) => !!reader,
   Bidder: class {
     lots = async () => ({ lots, more: false });
     address = player(2);
@@ -106,9 +110,11 @@ mock.module("./bidder.ts", { namedExports: {
     };
     bids = async (auction: bigint) => (order.push("bids"), others[String(auction)] ?? []);
     secret = async () => secret;
+    isFull = async (auction: bigint) => auction === full;
     balance = async () => (funded ? 100n * TOKEN : 0n);
     approved = async () => funded;
-    isSeller = () => false;
+    isSeller = () => sells;
+    cancel = async () => {};
     has = () => true;
     hasSeen = (id: bigint) => seen.has(id);
     see = (id: bigint) => void seen.add(id);
@@ -135,10 +141,11 @@ const bring = (how: string) => async () => {
 class NotSignedIn extends Error {}
 const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app, home: "CHOME" },
   flyby: {
-    status: { operator: 1, network: { passphrase: "Test" }, feeds: [{ engine: app }] },
+    status: { operator: 1, network: { passphrase: "Test" }, feeds: [{ engine: app }], tokens: [{ stellar: "XLM" }] },
     watch: ({ read, show, take }: { read: () => Promise<unknown>; show: (now: unknown) => void; take: typeof news }) => {
       news = take;
       return { again: (again = async () => show(await read())) };
@@ -225,12 +232,15 @@ test("a first bid that comes too late is offered to the next lot, for no more th
   await settled();
   sales["11"] = { ...open(), ends: at(-1000) };
   Object.assign(lots[1]!, { top: 8n * TOKEN });
+  full = 12n;
   arrive();
   await bidding;
   await settled();
   assert.deepEqual(bids, []);
   assert.match(part("#notice").textContent, /Bidding on Lot 1 closed before your bid was in/);
-  part("#next").hidden = true;
+  await again();
+  assert.doesNotMatch(part("#next").textContent, /Lot 2/, "that one takes no more");
+  full = undefined;
   await again();
   assert.equal(part("#next").hidden, false);
   assert.match(part("#next").textContent, /^Seal 8 XLM on Lot 2, \d+ s left$/);
@@ -364,6 +374,20 @@ test("a player is told to stay unless our program is there, and what became of a
   secret = { amount: 7n * TOKEN };
   await again();
   assert.equal(part("#mine").textContent, "You sealed 7 XLM. Keep this page open and in front: it has to open your bid.");
+  // Until it did.
+  Object.assign(sales["11"]!, { ends: at(-1000), closes: at(14_000) });
+  await again();
+  assert.match(part("#mine").textContent, /Keep this page open/);
+  reader = {};
+  await again();
+  assert.equal(part("#mine").textContent, "");
+  reader = undefined;
+  const sealed = mine["11"];
+  delete mine["11"];
+  others["11"] = [{ name: "You", isMine: true, amount: 7n * TOKEN }];
+  await again();
+  assert.equal(part("#mine").textContent, "");
+  [mine["11"], others["11"]] = [sealed!, []];
   secret = undefined;
   delete mine["11"];
   sales["11"] = { ...open(true), ends: at(-1000) };
@@ -440,6 +464,35 @@ test("a lot that is full says so, and the bid can go to the next", async () => {
   await again();
   await press(part("#next"));
   assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 10n * TOKEN]]);
+});
+
+test("a full lot takes no press, and another one is offered at once", async () => {
+  [sales["11"], others["11"]] = [open(), Array.from({ length: 150 }, (_, i) => ({ name: `a${i}`, isMine: false }))];
+  await choose("Lot 1");
+  assert.deepEqual([part("#bid").hidden, part("#phase").textContent], [true, "It has as many bids as it can take."]);
+  assert.match(part("#next").textContent, /Lot 2/);
+  // Whoever is in it sees it like any other.
+  mine["11"] = { at: 1n };
+  await again();
+  assert.match(part("#phase").textContent, /^Other bidders can't see your bid/);
+  delete mine["11"];
+  others["11"] = [];
+});
+
+test("whoever sells is told that it was too late to call a lot off, also if nobody bought it", async (t) => {
+  t.mock.method(signIn, "need", async () => ({ how: "wallet", signer: async () => ({}) }) as never);
+  sells = true;
+  sales["11"] = open();
+  await choose("Lot 1");
+  for (const [is_off, says] of [[true, /^It's called off/], [false, /^Too late to call it off: bidding ended first/]] as const) {
+    sales["11"] = open();
+    await again();
+    const pressed = press(part("#cancel"));
+    sales["11"] = { ...open(true), is_off };
+    await pressed;
+    assert.match(part("#notice").textContent, says);
+  }
+  sells = false;
 });
 
 test("the end of a lot counts as seen only while the page is in front", async () => {

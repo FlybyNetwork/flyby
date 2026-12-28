@@ -61,7 +61,7 @@
 } else {
     self.give_back(auction, bidder, &amp;sale);
 }</code></pre>
-    <p>If there is such a bid, the program waits a second and a half before it opens any. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time.</p>
+    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time.</p>
   </section>
   <section id="best">
     <h2>The highest bid</h2>

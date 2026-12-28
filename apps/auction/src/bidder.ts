@@ -19,13 +19,14 @@ export const START = 100;
 export const LEAST = TOKEN;
 /** Its own bid is opened by a page only this long after the end if our program is there, which does it at once for everybody. One
  * that our program cannot read is opened right at the end, before that program gives it back. */
-const OURS_MS = 5000;
+const OURS_MS = 3000;
 /** Our program says every 10 seconds that it is there, and also when it stops. */
 const AWAY_MS = 25_000;
+/** After its last sign it missed the next one by then, so nobody waits for it at the end. */
+const SILENT_MS = 15_000;
 /** One call without an answer must not use up the time that there is for the others. */
 const CALL_MS = 3000;
-/** A lot takes one bid a block, so the last of 150 that come at once can take over 6 seconds. After that there is still time to
- * open a bid on another lot, which waits for this call. */
+/** A lot takes one bid a block, and opens one a block for its pages, so the last of 150 that come at once can take over 6 seconds. */
 const BID_MS = 8000;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
@@ -35,6 +36,9 @@ const BIDS = "auction-bids-";
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 /** The bidders in a full page from the session, as in contract/src/lib.rs. */
 export const BIDDERS = 30;
+/** So many full pages of bidders a lot can have. */
+export const PAGES = 5;
+export const MOST_BIDS = PAGES * BIDDERS;
 /** Most lots in one answer from Stellar. */
 export const PAGE = 20n;
 
@@ -152,6 +156,11 @@ export class Bidder extends Account {
     return { sale: found.value ?? undefined, bid: mine.value ?? undefined, reader: opener ?? undefined };
   }
 
+  /** Whether a lot takes no more bids. */
+  async isFull(auction: bigint) {
+    return (await bidders.view({ client: this.flyby.client, address: this.app, args: { auction, page: BigInt(PAGES - 1) } })).value.length === BIDDERS;
+  }
+
   async sell(seller: Owner, title: string, top: bigint, timeMs: number) {
     await this.flyby.hasRoom();
     const id = (await this.#send(seller, (home) => home.open({ seller: seller.address, title, top, time_ms: timeMs }))).unwrap();
@@ -202,12 +211,20 @@ export class Bidder extends Account {
     const kept = bid && (await this.secret(auction, bid.seal));
     // Everyone can read a call that is refused, so none is sent before the session's own clock says that bidding is over.
     if (now < sale.ends) return sale.ends;
-    const due = sale.ends + after(opensAlone(reader, kept, now) ? OURS_MS : 0);
+    const isThere = opensAlone(reader, kept, now) && sale.ends < reader!.at + after(SILENT_MS);
+    const due = sale.ends + after(isThere ? OURS_MS : 0);
     if (now < due) return due;
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {
       const secret = { amount: kept.amount, salt: bytes32(kept.salt) };
-      await this.call(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open, CALL_MS);
+      const left = Number(sale.closes - now) / 1e6;
+      try {
+        await this.callNow(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open, Math.min(BID_MS, left));
+      } catch (e) {
+        console.warn("The bid did not open:", e);
+        // Again at once, but not all pages in the same moment.
+        return now + after(Math.round(Math.random() * 500));
+      }
     }
     return now + after(OURS_MS);
   }

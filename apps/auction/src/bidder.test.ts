@@ -86,11 +86,19 @@ test("a page opens its own bid once the session says that bidding is over, at on
   for (const [name, method] of Object.entries({ bid, open, settle })) t.mock.method(method, "invocation", (_app: unknown, _gas: unknown, args: unknown) => [name, args]);
   let there: { key: Uint8Array; at: bigint } | undefined = { key: reads.publicKey, at: 0n };
   t.mock.method(reader, "view", async () => ({ value: there }));
-  t.mock.method(bidder, "call" as never, async (args: typeof sent[0], _method: unknown, ms?: number) => {
-    // One without an answer must not hold up the player's other lots.
-    assert.equal(ms, args[0] === "bid" ? 8000 : 3000);
+  const waits: (number | undefined)[] = [];
+  let isSilent = false;
+  const send = async (args: typeof sent[0], _method: unknown, ms?: number) => {
+    waits.push(ms);
     sent.push(args);
+    if (isSilent) throw new Error("No answer");
+  };
+  t.mock.method(bidder, "call" as never, async (args: typeof sent[0], ...more: [unknown, number]) => {
+    assert.notEqual(args[0], "open");
+    await send(args, ...more);
   });
+  // Beside a cash-out that has no answer yet, as it cannot wait.
+  t.mock.method(bidder, "callNow" as never, send);
   await bidder.bid({ id: 0n, auction: 4n }, 5n);
   const { seal, copy } = sent.pop()![1];
   assert.equal(readCopy(reads, copy!)!.amount, 5n);
@@ -102,24 +110,35 @@ test("a page opens its own bid once the session says that bidding is over, at on
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   now = 10_000n * ms;
-  assert.equal(await bidder.tend(4n), 15_000n * ms);
-  now = 14_999n * ms;
+  assert.equal(await bidder.tend(4n), 13_000n * ms);
+  now = 12_999n * ms;
   await bidder.tend(4n);
   assert.equal(sent.length, 0);
-  now = 15_000n * ms;
+  now = 13_000n * ms;
   assert.ok(await bidder.tend(4n));
   const [name, { amount, salt }] = sent.pop()!;
   assert.deepEqual([name, amount, salt!.length], ["open", 5n, 32]);
   // It lost its key, was not there yet when the bid was sealed, or is gone.
   now = 10_000n * ms;
-  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 25_000n * ms }]) {
+  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 15_000n * ms }]) {
     await bidder.tend(4n);
     assert.equal(sent.pop()?.[0], "open");
   }
+  // Without an answer it goes again at once, and waits no longer than there is time.
+  isSilent = true;
+  t.mock.method(console, "warn", () => {});
+  for (const [at, most] of [[10_000n, 8000], [20_000n, 5000]] as const) {
+    now = at * ms;
+    const again = (await bidder.tend(4n))!;
+    assert.ok(again >= now && again <= now + 500n * ms);
+    assert.equal(waits.pop(), most);
+  }
+  isSilent = false;
+  sent.length = waits.length = 0;
   // Its timer stopped.
   now = 31_000n * ms;
   await bidder.tend(4n);
-  assert.deepEqual(sent.splice(0).map(([name]) => name), ["settle"]);
+  assert.deepEqual([sent.splice(0).map(([name]) => name), waits], [["settle"], [3000]]);
   // The session crashes just after the end, and loses it.
   sale.over = true;
   assert.ok(await bidder.tend(4n));

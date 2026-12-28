@@ -7,7 +7,7 @@ import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
-import { BIDDERS } from "../src/bidder.ts";
+import { BIDDERS, PAGES } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
 const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
@@ -22,6 +22,8 @@ const SOON_MS = 5000;
 /** A page has this long to open a bid that cannot be read here, as when the key was lost. Until then all others stay sealed. It
  * counts from when the session is there, as it can be away at the end. */
 const PAGES_MS = 1500;
+/** And this much more for each such bid, as a lot opens one a block for its pages. */
+const EACH_MS = 40;
 /** A sale this long past its end has lost its timer. */
 const LATE_MS = 5000;
 /** A call without an answer must not use up the time that there is for opening. */
@@ -36,8 +38,8 @@ const SIGN_MS = 10_000;
 const HEAR_MS = 3000;
 /** It says that it is there only if it could ask in this time. */
 const FRESH_MS = 10_000;
-/** So many full pages of bidders a lot can have, as in contract/src/lib.rs. */
-const PAGES = 5;
+/** Nor if the session's list of events is so many blocks behind: it finds a lot by its first bid. */
+const LATE = 500n;
 /** So many lots are looked at together. */
 const LOTS = 15;
 /** The last sign, that it stops, must not hold up the stop. */
@@ -109,6 +111,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   let heard = BigInt(saved.since);
   /** Finds the lots with bids since the last time. */
   async function hear() {
+    const { blockHeight: newest } = await soon(() => client.getChainTip());
     const filters = [BidEvent.filter({ addresses: [at.address] })];
     let cursor: string | null = null;
     let last: bigint | undefined;
@@ -128,6 +131,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
       cursor = page.nextCursor;
     } while (cursor);
     heard = last;
+    if (last + LATE < newest) throw new Error("The session's list of events is behind");
   }
 
   /** What is in a bid. One that its copy does not open comes with an amount of nought, so the contract gives it back. */
@@ -200,7 +204,8 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     if (missing && Number(sale.closes - then) / 1e6 > HURRY_MS) return TICK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
     const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
-    const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS, Number(sale.closes - then) / 1e6 - HURRY_MS);
+    const unread = bids.filter(({ amount }) => !amount).length;
+    const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), Number(sale.closes - then) / 1e6 - HURRY_MS);
     if (bids.length && !bids[0]!.amount && early > 0) return early;
     for (let i = 0; i < bids.length; i += AT_ONCE) {
       if ((await time()) >= sale.closes) return TICK_MS;

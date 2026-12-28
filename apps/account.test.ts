@@ -382,3 +382,19 @@ test("a page without https, where a browser has no locks, still gets its money, 
   await Promise.all([player.start(none, none), player.start(none, none)]);
   assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
 });
+
+test("a call that cannot wait goes beside a cash-out without an answer, and any other after it", async () => {
+  const { flyby } = session();
+  const sent: string[] = [];
+  flyby.wallet = () => ({ account: { address: address(2) }, executeAndWait: async ({ invocation }: { invocation: string }) => (sent.push(invocation), { receipt: { success: true, events: [], blockHeight: 1n } }) }) as never;
+  let answer = () => {};
+  flyby.withdraw = () => new Promise((done) => { answer = () => done({ receipt: { blockHeight: 1n } } as never); });
+  const player = new Player(flyby) as unknown as { account: string; cashOut(to: string): Promise<bigint>; call(what: string): Promise<void>; callNow(what: string): Promise<void> };
+  const leaving = player.cashOut(player.account);
+  const later = player.call("later");
+  await player.callNow("now");
+  assert.deepEqual(sent, ["now"]);
+  answer();
+  await Promise.all([leaving, later]);
+  assert.deepEqual(sent, ["now", "later"]);
+});
