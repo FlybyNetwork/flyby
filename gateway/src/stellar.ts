@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BID, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, errorCode, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -69,7 +69,7 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
 export class Refused extends Error {}
 
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
-export const refusedWith = (e: unknown) => (e instanceof Refused ? Number(/Error\(Contract, #(\d+)\)/.exec(e.message)?.[1] ?? 0) : 0);
+export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;

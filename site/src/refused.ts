@@ -9,7 +9,7 @@ export function refusedText({ failed, noTrustline = 0, tooLittle = 0 }: Status["
   const why = [
     noTrustline && `${to(noTrustline)} that can't receive the token yet`,
     tooLittle && `${to(tooLittle)} that ${tooLittle === 1 ? "doesn't" : "don't"} exist yet, which takes 1 XLM or more`,
-    other < failed && other > 0 && `${count(other)} for another reason`,
+    other < failed && other > 0 && `${count(other)} for a reason we don't know yet`,
   ].filter(Boolean);
   return `. ${count(failed)} refused by Stellar and tried again${why.length ? `: ${why.join(", ")}` : ""}`;
 }

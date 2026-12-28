@@ -864,6 +864,25 @@ test("cash-outs kept by an older version are paid", () => {
   payments.close();
 });
 
+test("cash-outs that Stellar refused before the reason was kept stay as they are, and have one from the next try", () => {
+  const file = owing([cashOut("a", 5n), cashOut("b", 7n), cashOut("c", 9n)]);
+  let payments = new Payments(file);
+  for (const n of [1, 2]) payments.failed(payments.next(false)!, true, n);
+  const owed = payments.unpaid();
+  payments.close();
+  const db = new DatabaseSync(file);
+  db.exec("ALTER TABLE payment DROP COLUMN why");
+  const rows = () => db.prepare("SELECT token, recipient, total, amount, refusals, tries, since FROM payment ORDER BY recipient").all();
+  const before = rows();
+  payments = new Payments(file);
+  assert.deepEqual(rows(), before);
+  assert.deepEqual([payments.health().failed, payments.health().noTrustline, payments.unpaid()], [2, undefined, owed]);
+  payments.failed(cashOut("a", 5n), true, 13);
+  assert.deepEqual([payments.health().failed, payments.health().noTrustline], [2, 1]);
+  payments.close();
+  db.close();
+});
+
 test("one who exits again during each of their payments does not keep the others waiting", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const payments = new Payments(owing([cashOut("again", 1n)]));
