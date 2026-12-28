@@ -58,7 +58,8 @@ export class Payer extends Account {
     const terms = { payer: who.address, to, per_second: perSecond, time: BigInt(time), from: this.address };
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
-    const { session } = (await home.stream({ payer: who.address, id }).catch(unsure)).result.unwrap();
+    // It is signed, also if this answer comes from a server of Stellar's that has yet to hear of it.
+    const { session } = await home.stream({ payer: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer: who.address }));
     await this.flyby.arrived(session).catch(unsure);
     return session;

@@ -32,7 +32,7 @@
       </div>
       <section class="from" aria-labelledby="payer">
         <h3 id="payer">You pay</h3>
-        <p class="sum"><b id="rest">30.0000</b> XLM <span id="holds">to pay</span></p>
+        <p class="sum" id="unearned"><b id="rest">30.0000</b> XLM <span id="holds">to pay</span></p>
         <a id="back" target="_blank" rel="noopener" hidden>See your account on Stellar</a>
       </section>
       <svg id="flow" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -95,6 +95,7 @@
       <section>
         <h2>Good to know</h2>
         <p>Stellar has the terms you signed: who earns, how much a second and for how long. The worker's page needs no login. Anyone with the link can press the payout button, but the money can only go to the worker.</p>
+        <p>A stream you start on another device shows here at once while this page is connected, otherwise after a reload.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/stream/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- payday --from stream</code></pre>
       </section>

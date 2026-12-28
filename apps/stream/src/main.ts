@@ -1,6 +1,6 @@
 import { engineAddress, friendbot, fromEngine, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons } from "../../buttons.ts";
@@ -76,6 +76,8 @@ const late = () => left() < -5;
 let put = 0n;
 /** It is over, and no money ever came. */
 const isUnpaid = () => !!now?.over && !put && !now.paid;
+/** It is over, and what went into it was not seen here. */
+const isUnseen = () => !!now?.over && !put && now.paid > 0n;
 /** Only the browser that opened it can put the first money in, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
 /** How much of what each stream paid out Stellar has, once that is known. */
@@ -83,7 +85,7 @@ const arrived = new Map<bigint, bigint>();
 const landed = () => (now && arrived.get(now.id)) ?? 0n;
 /** How long it took to pause it or have it go on, from the press until the session had it. */
 let took = "";
-const all = () => (!now || isUnpaid() ? 0n : !now.over ? now.left + now.owed + now.paid : put || (now.per_second * now.time) / 1_000_000_000n);
+const all = () => (!now || isUnpaid() ? 0n : !now.over ? now.left + now.owed + now.paid : put || now.paid);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
 /** What it takes to pay for all that they fill in. */
 const plan = () => {
@@ -106,6 +108,8 @@ let pressedAt = -Infinity;
 $("open").addEventListener("click", (e) => { if (e.isTrusted) pressedAt = performance.now(); });
 /** Everything is ready, and waits for a press to ask for the passkey. */
 let isAsking = false;
+/** Until when to look for a stream that may be signed. No other is started meanwhile. */
+let lookUntil = 0;
 const isTooLate = ({ how }: SignedIn) => (isAsking = how === "passkey" && performance.now() - pressedAt > 2000);
 const READY = "Ready. Press Approve, and your device asks for your passkey.";
 
@@ -121,7 +125,7 @@ const REFUSED = {
 
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
-  ...(!watched && (!now || now.over) ? ["open"] : []),
+  ...(!watched && !lookUntil && (!now || now.over) ? ["open"] : []),
   ...(isMine() && ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(isMine() && left() > 0 && all() > 0n ? ["pause"] : []),
@@ -136,7 +140,8 @@ const { on, say, draw } = buttons(() => [
     : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() > 0 ? took : "";
-  $("payer").textContent = isUnpaid() ? "Paid in" : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
+  $("payer").textContent = isUnpaid() ? "Paid in" : isUnseen() ? (watched ? `${brief(fromEngine(now!.payer))} paid` : "You paid") : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
+  $("unearned").hidden = isUnseen();
   $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
   const isKnown = !now || arrived.has(now.id);
@@ -206,6 +211,11 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
     if (!watched) me.put = put;
   }
   if (now && !now.paid) arrived.set(now.id, 0n);
+  if (isAsking && now && !now.over) {
+    isAsking = false;
+    $("steps").hidden = true;
+    say("");
+  }
   draw();
   void list();
   void follow();
@@ -334,13 +344,10 @@ async function start() {
     console.warn("Could not read Stellar:", e);
     throw new Told("Stellar didn't answer, so nothing was started. Try again in a moment.");
   });
-  if (now && !now.over) {
-    isAsking = false;
-    return RUNS;
-  }
+  if (now && !now.over) return RUNS;
   if (isComing) {
     isAsking = false;
-    seekSoon();
+    lookOut();
     return "You signed a stream that is still on its way to the session. It shows here when it arrives.";
   }
   if (!ready) {
@@ -365,10 +372,13 @@ async function start() {
   }
   say(`Signing the terms on Stellar: ${confirm(who)}`);
   const id = await me.open(who, named || who.address, rate, time).catch((e) => {
-    // It may be signed.
-    if (e instanceof NoAnswer) seekSoon();
-    throw e;
+    if (!(e instanceof NoAnswer)) throw e;
+    console.warn(e);
   });
+  if (id === undefined) {
+    lookOut();
+    return "No answer yet, so your stream may be signed. This page looks for it, for two minutes at most.";
+  }
   reached(2);
   say("Signed. Putting the money in, then it pays");
   await again();
@@ -378,21 +388,24 @@ async function start() {
   return "";
 }
 /** Whether Stellar has no such account yet. */
-const isNew = async (address: string) =>
-  address.startsWith("G") && openRpc(network).getAccountEntry(address).then(() => false, (e) => {
-    if (!/not found/i.test(String(e))) throw e;
-    return true;
-  });
+async function isNew(address: string) {
+  if (!address.startsWith("G")) return false;
+  const account = new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() });
+  return !(await openRpc(network).getLedgerEntries(xdr.LedgerKey.account(account))).entries.length;
+}
 on("fund", "Adding the money", async () => {
   await me.fund(now!.id, clock.now());
   await again();
   say("");
   return "";
 });
+/** Whoever only has the link never needed anything of the session before, and one that is nearly full gives them nothing. */
+const prepared = (whatElse: string) => patient(() => me.prepare(), say).catch((e) => {
+  throw /run out of room/.test(String(e)) ? new Told(`The session is nearly full. ${whatElse}`) : e;
+});
 on("collect", "Sending it to Stellar", async () => {
   const { id } = now!;
-  // Whoever only has the link never needed anything of the session before.
-  if (watched) await patient(() => me.prepare(), say);
+  if (watched) await prepared("Your pay comes by itself when the stream ends, or the payer can press Pay it out now.");
   await me.collect(id);
   // Until that is read, there seems to be as much to send as before.
   await again();
@@ -427,7 +440,7 @@ on("end", "Asking Stellar to end it", async () => {
 });
 
 on("close", "Paying what was earned", async () => {
-  if (watched) await patient(() => me.prepare(), say);
+  if (watched) await prepared("The payer can press Pay both sides out.");
   await me.close(now!.id);
   await again();
   say("");
@@ -459,12 +472,23 @@ async function found() {
   await again();
   return isComing;
 }
-/** The same, until Stellar answers and what is signed is on the session. */
-async function seek() {
-  if (await found().catch((e) => (console.warn("Could not read Stellar:", e), true))) seekSoon();
-}
 let seeking: ReturnType<typeof setTimeout> | undefined;
-function seekSoon() {
+/** The same every 5 seconds, as long as Stellar is silent, one is on its way to the session, or one may be signed. */
+async function seek() {
+  const isComing = await found().catch((e) => (console.warn("Could not read Stellar:", e), true));
+  clearTimeout(seeking);
+  const isHere = !!now && !now.over;
+  if (!isHere && (isComing || performance.now() < lookUntil)) {
+    seeking = setTimeout(() => void seek(), 5000);
+    return;
+  }
+  if (lookUntil) say(isHere ? "" : "Stellar shows no stream from you, so none was started. Start again.");
+  lookUntil = 0;
+  draw();
+}
+/** One may be signed. Stellar can take a while to show it. */
+function lookOut() {
+  lookUntil = performance.now() + 120_000;
   clearTimeout(seeking);
   seeking = setTimeout(() => void seek(), 5000);
 }
@@ -472,9 +496,15 @@ function seekSoon() {
 async function heard(id: bigint) {
   if (watched || !signIn.who || (now && !now.over)) return;
   const one = await me.look(id).catch((e) => console.warn("Could not see whose stream it is:", e));
-  if (one && fromEngine(one.payer) === signIn.who.address) await seek();
+  if (!one || one.over || fromEngine(one.payer) !== signIn.who.address) return;
+  lookOut();
+  await seek();
 }
-signIn.onChange(() => void seek());
+signIn.onChange(() => {
+  // Whoever is here now signed nothing.
+  lookUntil = 0;
+  void seek();
+});
 void seek();
 setInterval(draw, 250);
 $("notice").textContent = "";

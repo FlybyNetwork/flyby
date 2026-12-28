@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { NoAnswer, TOKEN, toEngine } from "@flyby/sdk";
+import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { Keypair, rpc, type xdr } from "@stellar/stellar-sdk";
 import "../../errors.ts";
 import { stream as events } from "./stream.ts";
 
@@ -51,6 +51,7 @@ const [from, elsewhere] = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2
 let stream = { payer: toEngine(payer), to: toEngine(worker), from, paused: null as bigint | null, per_second: TOKEN, since: at(-10), ends: at(100), time: 0n, left: 110n * TOKEN, owed: 0n, paid: 0n, over: false };
 /** Those that are not as that one. */
 const streams = new Map<bigint, typeof stream>();
+const running = () => ({ ...stream, ends: at(100), left: 100n * TOKEN, over: false });
 let collects = 0;
 const did: string[] = [];
 let [place, put] = [{ id: 1n, session: 2n } as { id: bigint; session: bigint } | undefined, 0n];
@@ -58,6 +59,8 @@ let [place, put] = [{ id: 1n, session: 2n } as { id: bigint; session: bigint } |
 let there: typeof place;
 /** That one is signed, and the session has yet to hear of it. */
 let isComing = false;
+/** The session is nearly full, and gives no tokens. */
+let isFull = false;
 /** Stellar does not answer. */
 let isSilent = false;
 let openFails = new Error("not signed");
@@ -93,7 +96,11 @@ mock.module("./payer.ts", { namedExports: {
       did.push(`open for ${to}`);
       throw openFails;
     };
-    prepare = async () => void did.push("prepare");
+    prepare = async () => {
+      did.push("prepare");
+      if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
+    };
+    close = async () => {};
     end = async () => {};
     pause = async (id: bigint, paused: boolean) => {
       did.push(`${paused ? "pause" : "go on"} ${id}`);
@@ -357,10 +364,10 @@ test("no second stream starts while one from another browser runs, or while nobo
 
 test("a new account is opened before its stream starts, as less than 1 XLM may be earned and that cannot open it", async (t) => {
   t.mock.method(console, "warn", () => {});
-  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
-  let isThere = false;
-  t.mock.method(rpc.Server.prototype, "getAccountEntry", async () => {
-    if (!isThere) throw new Error(`Account not found: ${worker}`);
+  let isThere = false, isAway = true;
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    if (type === "account" && isAway) throw new Error("No answer");
+    return { entries: type === "account" && isThere ? [{}] : [] };
   });
   t.mock.method(globalThis, "fetch", async (url: string) => {
     did.push(url);
@@ -369,6 +376,9 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   });
   [place, did.length] = [undefined, 0];
   await look();
+  await start(worker);
+  assert.deepEqual(did, [], "it may be there");
+  isAway = false;
   await start(worker);
   assert.deepEqual(did, [`https://friendbot.test?addr=${worker}`, "prepare", `open for ${worker}`]);
   did.length = 0;
@@ -387,45 +397,89 @@ test("while a signed stream is on its way to the session no second one is starte
   assert.deepEqual(did, []);
   // It shows by itself once it is there.
   isComing = false;
+  streams.set(6n, running());
   t.mock.timers.tick(5000);
   await settled();
   assert.deepEqual(place, there);
+  streams.clear();
   [place, there] = [undefined, undefined];
 });
 
 test("a stream that may be signed is looked for after a press without an answer", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "warn", () => {});
-  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
-  t.mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({}));
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const pass = async () => {
+    now += 5000;
+    t.mock.timers.tick(5000);
+    await settled();
+  };
   await look();
   openFails = new NoAnswer("Stellar may have taken the call");
-  await start(worker);
-  assert.equal(did.at(-1), `open for ${worker}`);
+  await start();
+  assert.match(part("notice").textContent, /your stream may be signed/);
+  // A second one is not signed meanwhile.
+  did.length = 0;
+  await start();
+  assert.deepEqual([did, part("open").disabled], [[], true]);
+  // Stellar shows it only the third time.
+  for (let i = 0; i < 2; i++) await pass();
+  assert.equal(place, undefined);
   there = { id: 5n, session: 6n };
-  t.mock.timers.tick(5000);
-  await settled();
-  assert.deepEqual(place, there);
-  [place, there, openFails] = [undefined, undefined, new Error("not signed")];
+  streams.set(6n, running());
+  await pass();
+  assert.deepEqual([place, part("end").hidden, part("notice").textContent], [there, false, ""]);
+  // Of one that never comes it says so in the end, and asks no more.
+  [place, there] = [undefined, undefined];
+  streams.clear();
+  await look();
+  await start();
+  for (let i = 0; i < 23; i++) await pass();
+  assert.equal(part("open").disabled, true);
+  await pass();
+  assert.match(part("notice").textContent, /^Stellar shows no stream from you/);
+  assert.equal(part("open").disabled, false);
+  stellarAsked.length = 0;
+  await pass();
+  assert.deepEqual(stellarAsked, []);
+  openFails = new Error("not signed");
 });
 
 test("nothing waits for the passkey any more once another browser signed a stream", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let now = 0;
   t.mock.method(performance, "now", () => now);
-  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
-  t.mock.method(rpc.Server.prototype, "getAccountEntry", async () => { now += 3000; });
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    now += 3000;
+    return { entries: type === "account" ? [{}] : [] };
+  });
+  const isStill = () => [/^Approve/.test(part("open").textContent), !part("steps").hidden, /Press Approve/.test(part("notice").textContent)];
   how = "passkey";
   await look();
+  // It runs already.
   await start(worker);
-  assert.match(part("open").textContent, /^Approve/);
+  assert.deepEqual(isStill(), [true, true, true]);
+  [place, stream] = [{ id: 5n, session: 6n }, { ...stream, over: false, ends: at(100) }];
+  await look();
+  assert.deepEqual(isStill(), [false, false, false]);
+  [place, stream] = [undefined, { ...stream, over: true }];
+  await look();
+  // The session has yet to hear of it. By now Stellar is asked everything again.
+  now += 61_000;
+  await start(worker);
+  assert.deepEqual(isStill(), [true, true, true]);
   isComing = true;
   await start(worker);
   assert.match(part("notice").textContent, /still on its way to the session/);
   await look();
-  assert.match(part("open").textContent, /^Start paying/);
-  assert.equal(part("steps").hidden, true);
-  [how, isComing] = ["wallet", false];
+  assert.deepEqual(isStill(), [false, false, false]);
+  [isComing, there] = [false, { id: 5n, session: 6n }];
+  streams.set(6n, running());
+  t.mock.timers.tick(5000);
+  await settled();
+  streams.clear();
+  [how, place, there, part("to").value] = ["wallet", undefined, undefined, ""];
 });
 
 test("a stream that this account starts in another browser shows once its money is in, and nobody else's does", async (t) => {
@@ -433,7 +487,7 @@ test("a stream that this account starts in another browser shows once its money 
   t.mock.method(events.v0_1.FundEvent, "decode", ({ stream }: { stream: bigint }) => ({ topics: { stream } }));
   await look();
   there = { id: 5n, session: 6n };
-  streams.set(6n, { ...stream, ends: at(100), left: 100n * TOKEN, over: false });
+  streams.set(6n, running());
   stellarAsked.length = 0;
   take([{ stream: 6n }]);
   await settled();
@@ -453,13 +507,15 @@ test("a press that comes too late for the passkey spares the next one what Stell
   let now = 0;
   t.mock.method(performance, "now", () => now);
   // A slow line: each answer takes a second and a half.
-  const slow = (what: string) => async () => { stellarAsked.push(what); now += 1500; return { entries: [] }; };
-  t.mock.method(rpc.Server.prototype, "getLedgerEntries", slow("memo"));
-  t.mock.method(rpc.Server.prototype, "getAccountEntry", slow("account"));
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    stellarAsked.push(type === "account" ? "account" : "memo");
+    now += 1500;
+    return { entries: type === "account" ? [{}] : [] };
+  });
   t.mock.method(console, "warn", () => {});
   [how, place, stellarAsked.length, did.length] = ["passkey", undefined, 0, 0];
   await look();
-  now = 100_000;
+  now = 1_000_000;
   await start(worker);
   assert.match(part("notice").textContent, /^Ready\. Press Approve/);
   assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
@@ -490,8 +546,13 @@ test("one that ended without any money says so, and promises nothing back", asyn
   part("steps").hidden = true;
   await look();
   assert.deepEqual(seen(), ["", "Not earned", "110.0000", "goes back to you"]);
-  [place, put] = [{ id: 3n, session: 4n }, 0n];
+  // Nobody here saw what went into this one.
+  [place, put, stream] = [{ id: 4n, session: 5n }, 0n, { ...stream, paid: 20n * TOKEN }];
   await look();
+  assert.deepEqual([seen()[1], part("unearned").hidden], ["You paid", true]);
+  [place, put, stream] = [{ id: 3n, session: 4n }, 0n, { ...stream, paid: 0n }];
+  await look();
+  assert.equal(part("unearned").hidden, false);
   assert.deepEqual(seen(), ["It never started, as no money was put in.", "Paid in", "0.0000", ""]);
   assert.equal(part("back").hidden, true);
 });
@@ -514,6 +575,18 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
   await settled();
   assert.deepEqual(did, ["prepare", "collect 7"]);
   t.mock.method(console, "warn", () => {});
+  isFull = true;
+  stream = { ...stream, since: at(-10), paused: null };
+  await look();
+  part("collect").press();
+  await settled();
+  assert.equal(part("notice").textContent, "The session is nearly full. Your pay comes by itself when the stream ends, or the payer can press Pay it out now.");
+  stream = { ...stream, ends: at(-10) };
+  await look();
+  part("close").press();
+  await settled();
+  assert.equal(part("notice").textContent, "The session is nearly full. The payer can press Pay both sides out.");
+  [isFull, stream] = [false, { ...stream, ends: at(100) }];
   isOver = true;
   stream = { ...stream, since: at(-10), paused: null };
   await look();
