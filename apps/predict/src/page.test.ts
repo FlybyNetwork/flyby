@@ -7,6 +7,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
 import { Player } from "./player.ts";
+import { ANSWER_MS, CLOSED_MS, ROUND_MS } from "./seat.ts";
 
 const { TOKEN } = sdk;
 const app = toBase58(address(1));
@@ -74,7 +75,7 @@ modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends E
 } } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void };
-const open = BigInt(Math.floor(Date.now() / 30_000));
+const open = BigInt(Math.floor(Date.now() / ROUND_MS));
 let visits = 0;
 
 /** Opens the page as somebody who has signed in, with bets of 5 XLM on these rounds. Each is over or not, and paid so much. */
@@ -175,7 +176,7 @@ test("how a bet ended stays in sight, whatever a button says after it", async ()
   at.open = open + 2n;
   at.rounds["-1"] = 0;
   moneyAgain = async () => { await again(); throw new Error("Refused"); };
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   await elements.get("stakeup")!.click();
   mock.restoreAll();
   assert.match(ended(), /^You lost 5 XLM on /);
@@ -183,7 +184,7 @@ test("how a bet ended stays in sight, whatever a button says after it", async ()
 });
 
 test("news stays, with what follows it, until the next bet, which leaves the newest", async () => {
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   const { at, again, ended } = await visit({ "-1": "runs" });
   await again();
   at.rounds["-5"] = 0;
@@ -197,7 +198,7 @@ test("news stays, with what follows it, until the next bet, which leaves the new
 });
 
 test("a bet on a round that is over but undecided counts, and nobody gets money for the next one meanwhile", async () => {
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   const { at, again, notice } = await visit({ "-2": "runs" });
   mock.method(Player.prototype, "balance", async () => 0n);
   mock.method(Player.prototype, "approved", async () => false);
@@ -217,7 +218,7 @@ test("a bet on a round that is over but undecided counts, and nobody gets money 
 });
 
 test("whoever comes back after a while isn't told that our bot is gone before the page has looked", async () => {
-  let now = Number(open) * 30_000 + 1000;
+  let now = Number(open) * ROUND_MS + 1000;
   mock.method(Date, "now", () => now);
   mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
   const offered = () => elements.get("ifup")!.textContent;
@@ -227,7 +228,7 @@ test("whoever comes back after a while isn't told that our bot is gone before th
   assert.equal(offered(), "5 gets 10 if it rises");
   page.hidden = true;
   now += 60_000;
-  at.open += 2n;
+  at.open += BigInt(60_000 / ROUND_MS);
   for (const does of ticks) does();
   await wait(5);
   house = { ...house, at: now };
@@ -239,7 +240,7 @@ test("whoever comes back after a while isn't told that our bot is gone before th
   // Its program stopped while they were gone.
   page.hidden = true;
   now += 60_000;
-  at.open += 2n;
+  at.open += BigInt(60_000 / ROUND_MS);
   page.hidden = false;
   seen();
   await wait(20);
@@ -248,7 +249,7 @@ test("whoever comes back after a while isn't told that our bot is gone before th
 });
 
 test("only an answer says that our bot is gone, and a look that failed or is from before the page rested is none", async () => {
-  let now = Number(open) * 30_000 + 1000;
+  let now = Number(open) * ROUND_MS + 1000;
   mock.method(Date, "now", () => now);
   mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
   const offered = () => elements.get("ifup")!.textContent;
@@ -262,7 +263,7 @@ test("only an answer says that our bot is gone, and a look that failed or is fro
     page.hidden = true;
     seen();
     now += ms;
-    at.open += BigInt(ms / 30_000);
+    at.open += BigInt(ms / ROUND_MS);
     page.hidden = false;
     seen();
   };
@@ -296,8 +297,8 @@ test("only an answer says that our bot is gone, and a look that failed or is fro
   [house, look] = [{}, found];
 });
 
-test("the page counts on our bot for 45 seconds after its last sign of life, and until 5 seconds before bets have to be in", async () => {
-  const from = Number(open) * 30_000;
+test("the page counts on our bot for 45 seconds after its last sign of life, and until a second before bets have to be in", async () => {
+  const from = Number(open) * ROUND_MS;
   let now = from + 1000;
   mock.method(Date, "now", () => now);
   mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
@@ -310,12 +311,13 @@ test("the page counts on our bot for 45 seconds after its last sign of life, and
     return elements.get("ifup")!.textContent;
   };
   const [covered, alone] = ["5 gets 10 if it rises", "5 comes back unless somebody bets on down"];
-  assert.deepEqual([24_900, 25_100].map(offered), [covered, alone]);
+  assert.deepEqual([-100, 100].map((ms) => offered(ROUND_MS - CLOSED_MS - ANSWER_MS + ms)), [covered, alone]);
   // The round has closed, and it has all of the next one to answer.
-  assert.equal(offered(26_100), covered);
+  assert.equal(offered(ROUND_MS - CLOSED_MS + 100), covered);
   assert.match(elements.get("tip")!.textContent, /^The next round to bet on is /);
-  at.open += 1n;
-  now = from + 31_000;
+  const later = Math.floor(45_000 / ROUND_MS);
+  at.open += BigInt(later);
+  now = from + later * ROUND_MS + 1000;
   await again();
   assert.deepEqual([44_900, 45_100].map(offered), [covered, alone]);
   house = {};
@@ -359,8 +361,8 @@ test("once the market went home, a bet that came back counts once for whoever lo
 });
 
 test("once a round's bets have closed, the buttons are for the next, but for a bet of theirs", async () => {
-  const round = Math.floor(Date.now() / 30_000), text = (id: string) => elements.get(id)!.textContent;
-  mock.method(Date, "now", () => round * 30_000 + 28_000);
+  const round = Math.floor(Date.now() / ROUND_MS), text = (id: string) => elements.get(id)!.textContent;
+  mock.method(Date, "now", () => round * ROUND_MS + ROUND_MS - 2000);
   try {
     const { at, again } = await visit({});
     at.open = BigInt(round);
@@ -377,7 +379,7 @@ test("once a round's bets have closed, the buttons are for the next, but for a b
 });
 
 test("a bet that landed is told before the market is read again, and no longer once its round is over", async () => {
-  let now = Number(open) * 30_000 + 1000;
+  let now = Number(open) * ROUND_MS + 1000;
   mock.method(Date, "now", () => now);
   const { at, again, notice, ended } = await visit({});
   await again();
@@ -393,11 +395,11 @@ test("a bet that landed is told before the market is read again, and no longer o
   answer();
   await wait(5);
   mock.method(Player.prototype, "market", async () => ({ id: 1n, open: at.open, start: 1n }));
-  now += 30_000;
+  now += ROUND_MS;
   at.open += 1n;
   await again();
   assert.match(notice(), /^5 XLM is on up for /, "it runs");
-  now += 30_000;
+  now += ROUND_MS;
   at.open += 1n;
   at.rounds["0"] = 0;
   await again();
@@ -406,7 +408,7 @@ test("a bet that landed is told before the market is read again, and no longer o
 });
 
 test("a bet that landed isn't said to have failed when the market can't be read after it", async () => {
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   const { at, again, notice } = await visit({});
   await again();
   mock.method(Player.prototype, "stake", async () => { at.fails = true; });
@@ -420,7 +422,7 @@ test("a bet that landed isn't said to have failed when the market can't be read 
 });
 
 test("the open round's bets are asked for with the market, and again if it has another round open", async () => {
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   const { at, again } = await visit({});
   await again();
   const asked: bigint[] = [];
@@ -438,7 +440,7 @@ test("the open round's bets are asked for with the market, and again if it has a
 });
 
 test("an amount that can't be read says so on the button, and a decimal comma doesn't make it larger", async () => {
-  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
   const { again } = await visit({});
   await again();
   const says = async (text: string) => { elements.get("amount")!.value = text; await again(); return elements.get("ifup")!.textContent; };
@@ -457,7 +459,7 @@ test("the command to read the market from Stellar has all that the tool asks for
 
 test("what they are told on coming back stays beside what comes of the side they had pressed", async () => {
   // Late in a round its bets have closed.
-  wanted = JSON.stringify({ up: true, round: String(Math.floor(Date.now() / 30_000)), amount: "5" });
+  wanted = JSON.stringify({ up: true, round: String(Math.floor(Date.now() / ROUND_MS)), amount: "5" });
   const { notice, ended } = await visit({ "-5": 0 });
   wanted = undefined;
   await wait(50);

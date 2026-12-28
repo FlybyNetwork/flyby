@@ -10,7 +10,7 @@ export interface Pressed {
 }
 
 /** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
-export const ROUND_MS = 30_000;
+export const ROUND_MS = 12_000;
 export const CLOSED_MS = 4_000;
 /** Our computer covers a bet about 350 ms after the press, as measured on the public session. One that comes later than this before
  * the round closes may stay uncovered. */

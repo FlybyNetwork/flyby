@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Up or down: where is Bitcoin in 30 seconds?</title>
-    <meta name="description" content="Bet test money on whether Bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
+    <title>Up or down: where is Bitcoin in 12 seconds?</title>
+    <meta name="description" content="Bet test money on whether Bitcoin rises or falls in 12 seconds. Log in with a Stellar wallet or a passkey." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Up or down" />
-    <meta property="og:title" content="Up or down: where is Bitcoin in 30 seconds?" />
-    <meta property="og:description" content="Bet test money on whether Bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
+    <meta property="og:title" content="Up or down: where is Bitcoin in 12 seconds?" />
+    <meta property="og:description" content="Bet test money on whether Bitcoin rises or falls in 12 seconds. Log in with a Stellar wallet or a passkey." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -27,7 +27,7 @@
     </header>
 
     <main>
-      <h2>Will Bitcoin rise or fall in 30 seconds?</h2>
+      <h2>Will Bitcoin rise or fall in 12 seconds?</h2>
       <div class="price"><p><b id="price">–</b> Bitcoin now</p><p id="running"></p></div>
       <div class="price"><p><b id="left">–</b> <span id="next">seconds until bets close</span></p><p id="tip">Press Up or Down to bet on the next round.</p></div>
 
@@ -54,18 +54,18 @@
       <section>
         <h2>Rounds</h2>
         <p>You bet on the next round while the current one runs. The start and end prices are each halfway between the lowest and highest price in that second. If the second has no price, the next one that has a price counts. After 30 seconds without a price, bets go back.</p>
-        <p>You can bet until 4 seconds before a round starts.</p>
+        <p>A round takes 12 seconds. Bets on it are open for the first 8 seconds of the round before.</p>
       </section>
       <section id="why">
         <h2>Why a session</h2>
-        <p>On Stellar itself, your bet would wait about 5 seconds for a ledger, and our bot's bet on the other side for another. Bets would have to close about 15 seconds before a round, half its length. In this session both are mostly in within a second.</p>
-        <p>Bitcoin's price for every second is here too, and the contract ends each round with a timer. On Stellar, somebody would have to send a price every 30 seconds.</p>
-        <p>Stellar alone would do for rounds of a few minutes, or if you don't mind betting earlier. A contract there could hold your money itself, so you wouldn't have to trust our operator with it. You'd still have to trust whoever sends the price.</p>
+        <p>On Stellar itself, your bet would wait about 5 seconds for a ledger, and our bot's bet on the other side for another. That's 10 seconds, but bets here are only open for 8. In this session both are mostly in within a second.</p>
+        <p>Bitcoin's price for every second is here too, and the contract ends each round with a timer. On Stellar, somebody would have to send a price every 12 seconds.</p>
+        <p>Stellar alone would do for longer rounds, from about half a minute on. A contract there could hold your money itself, so you wouldn't have to trust our operator with it. You'd still have to trust whoever sends the price.</p>
       </section>
       <section>
         <h2>What you can win</h2>
         <p>Only the part of your bet that the other side matches is at risk. Say there's 30 XLM on up and 10 on down. Then 10 on each side is in play. If the price rises, up shares the 10 from down. If it falls, up loses 10 of its 30.</p>
-        <p>Our bot bets on the smaller side until both are equal, up to 200 XLM a round. What the other side doesn't match comes back to you. If the price hasn't moved, you get all of it back.</p>
+        <p>Our bot bets on the smaller side until both are equal, up to 200 XLM a round. What the other side doesn't match comes back to you. If the price hasn't moved, you get all of it back. That happens in about one round in ten.</p>
       </section>
       <section id="stellar">
         <h2>On Stellar</h2>

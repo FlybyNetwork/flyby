@@ -21,6 +21,7 @@ import { startSounds } from "./sounds.ts";
 /** The price of a second is known once it is over, and a little later here. */
 const KNOWN_MS = 1200;
 const PAST = 6;
+const SECONDS = ROUND_MS / 1000;
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: NONE, mine: NONE };
@@ -96,7 +97,7 @@ const span = (round: number) => `${named(round)} to ${named(round + 1)}`;
 let scene = 0;
 let reach = 0;
 const isStill = matchMedia("(prefers-reduced-motion: reduce)");
-const ticks = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `M${((from + i) / 30) * 100} 49.2v1.6`).join("");
+const ticks = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `M${((from + i) / SECONDS) * 100} 49.2v1.6`).join("");
 
 /** The running round's price against its start price, which is the middle. The round before is left of it. */
 function chart() {
@@ -106,7 +107,7 @@ function chart() {
   const head = document.querySelector<HTMLElement>(".head")!;
   const second = Math.floor((now - from) / 1000);
   gone!.setAttribute("d", ticks(0, second));
-  ahead!.setAttribute("d", ticks(second, 30));
+  ahead!.setAttribute("d", ticks(second, SECONDS));
   // The session knows the start price a second late. Until then the first price seen has to do.
   const start = Number((Number(market?.open) === open() && market?.start) || trace.find(([at]) => at >= from)?.[1] || last?.[1]);
   head.hidden = !last;
@@ -231,7 +232,7 @@ function tell() {
   // Large, at the end of the line that decided it, for as long as the new one is far from there.
   $("result").textContent = gained ? `${size(gained).replace(/^\d/, `${gained > 0n ? "+" : "−"}$&`)} XLM` : "Returned";
   $("result").className = how;
-  $("result").animate([{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 9000);
+  $("result").animate([{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], ROUND_MS / 2);
 }
 
 /** Does this now, again after so long, and at once when they come back to the page. Not while it is hidden. */
@@ -422,7 +423,7 @@ let looks = 0;
 /** The line of this round from before this page listened. */
 async function before(at: number) {
   const look = ++looks;
-  const kept = await lately(flyby.client, feed, at, ROUND_MS / 1000, 2);
+  const kept = await lately(flyby.client, feed, at, SECONDS);
   if (look !== looks) return;
   trace = [...kept.filter((p) => p.at < trace[0]![0]).map((p): typeof trace[number] => [p.at, p.price * 1e8]), ...trace];
 }
