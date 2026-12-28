@@ -8,8 +8,8 @@ type Answer = Awaited<ReturnType<Client["getEvents"]>>;
 /** The most that the engine gives at once. Unasked it gives 50, and each page is a trip there and back. */
 const PER_PAGE = 200;
 
-/** The newest events `filters` let through, newest first, until `enough` or `most` pages. The engine looks
- * through a thousand events of a contract for one page, and a contract can have millions. */
+/** The newest events `filters` let through, newest first, until `enough` or `most` pages. With `from` those since that block, oldest
+ * first. The engine looks through a thousand events for one page, and a contract can have millions. */
 export async function past<T>(
   client: Pick<Client, "getEvents">,
   filters: Asked["filters"],
@@ -18,8 +18,10 @@ export async function past<T>(
   most = 20,
   /** Told if there was more to look through. */
   cut = () => {},
+  from?: bigint,
 ) {
-  const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
+  const start = from === undefined ? { order: "descending", anchor: { kind: "atEnd" } } as const
+    : { order: "ascending", anchor: { kind: "atHeight", blockHeight: from } } as const;
   const seen: T[] = [];
   let cursor: string | null = null;
   do {

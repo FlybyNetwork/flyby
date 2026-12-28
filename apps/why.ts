@@ -3,6 +3,9 @@ import { crowdedOut } from "./closing.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
 
+/** Whether a call to the session that failed changed nothing for sure. */
+export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
+
 const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
