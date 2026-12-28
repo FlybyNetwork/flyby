@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import "../../errors.ts";
 
 const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
@@ -85,6 +86,8 @@ const tended: bigint[] = [];
 let dueAt = at(-1000);
 let stuck: bigint | undefined;
 let refusal: string | undefined;
+/** What was read, as the answers came or the questions went out. */
+const order: string[] = [];
 /** The lots whose end the player has seen. */
 const seen = new Set<bigint>();
 mock.module("./bidder.ts", { namedExports: {
@@ -95,9 +98,10 @@ mock.module("./bidder.ts", { namedExports: {
     look = async (auction: bigint) => {
       const found = { sale: sales[String(auction)], bid: mine[String(auction)], reader };
       await slow;
+      order.push("sale");
       return found;
     };
-    bids = async (auction: bigint) => others[String(auction)] ?? [];
+    bids = async (auction: bigint) => (order.push("bids"), others[String(auction)] ?? []);
     secret = async () => secret;
     balance = async () => (funded ? 100n * TOKEN : 0n);
     approved = async () => funded;
@@ -268,17 +272,18 @@ test("what cannot work is said in plain words, and nothing is sent", async () =>
 test("the bids are turned over one after the other, the lowest first, and only then is there a winner", async (t) => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
-  others["11"] = [{ name: "a9Qx", isMine: false }, { name: "You", isMine: true }, { name: "Bn4k", isMine: false }];
+  others["11"] = [{ address: toBase58(player(5)), name: "a9Qx", isMine: false }, { name: "You", isMine: true }, { name: "Bn4k", isMine: false }];
   await again();
   const shown = () => (ticks.forEach((tick) => tick()), part("#clock").textContent);
   assert.match(shown(), /^(1:00|0:59)/);
   const amounts = [31n, 12n, 7n];
   others["11"] = others["11"]!.map((bid, i) => ({ ...bid, amount: amounts[i]! * TOKEN }));
-  sales["11"] = { ...open(true), ends: at(0), best: { bidder: "a9Qx", amount: 31n * TOKEN } };
+  sales["11"] = { ...open(true), ends: at(0), best: { bidder: player(5), amount: 31n * TOKEN } };
   await again();
   const seen = [shown()];
   for (now = 0; now <= 2000; now += 50) if (shown() !== seen.at(-1)) seen.push(shown());
   assert.deepEqual(seen, ["0:00.0", "7 XLM", "12 XLM", "31 XLM"]);
+  assert.deepEqual(part("#bids").children.map(({ className }) => className), ["shown best", "mine shown", "shown"]);
   assert.equal(part("#phase").textContent, "Sold to the highest bid.");
   assert.equal(part("#mine").textContent, "You bid 12 XLM. The 50 set aside are back.");
 });
@@ -446,6 +451,18 @@ test("a sale that was called off is not told as one whose bids stayed shut", asy
   sales["11"] = open(true);
   await again();
   assert.equal(part("#phase").textContent, "No bid was opened.");
+});
+
+test("of a finished lot it is known that it is over before its bids are read, so that once is enough", async () => {
+  await choose("Lot 1");
+  lots[0]!.over = true;
+  order.length = 0;
+  await again();
+  assert.deepEqual(order.slice(0, 2), ["sale", "bids"]);
+  lots[0]!.over = false;
+  order.length = 0;
+  await again();
+  assert.deepEqual(order.slice(0, 2), ["bids", "sale"]);
 });
 
 test("of two bids alike only the one that won is marked", async () => {

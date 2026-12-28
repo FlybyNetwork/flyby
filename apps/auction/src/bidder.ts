@@ -55,10 +55,20 @@ export async function everyone(read: (page: bigint) => Promise<{ value: Contract
 /** Whoever signed in, ready to approve what they sell. */
 export type Owner = StellarSigner | ContractSigner;
 
+/** Who bid on a lot, and what became of each bid, by bidder. */
+interface Bids {
+  all: ContractAddress[];
+  sealed: Map<string, Uint8Array>;
+  amounts: Map<string, bigint>;
+  back: Set<string>;
+}
+
 export class Bidder extends Account {
   #home: string;
   /** Who bid on a lot, as far as it was read. */
   #known = new Map<bigint, ContractAddress[]>();
+  /** The sales that were seen to be over, and what became of their bids once that is read. */
+  #over = new Map<bigint, Bids | undefined>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -90,20 +100,7 @@ export class Bidder extends Account {
   /** Everyone's bids, in the order they came. An amount is there only once it was opened.
    * One that `isBack` never was. `computers` are ours. */
   async bids(auction: bigint, computers: string[] = []) {
-    const { client } = this.flyby;
-    const all = await everyone((page) => bidders.view({ client, address: this.app, args: { auction, page } }), this.#known.get(auction));
-    if (!all.length) return [];
-    this.#known.set(auction, all);
-    const [sealed, amounts, back] = [new Map<string, Uint8Array>(), new Map<string, bigint>(), new Set<string>()];
-    const about = { addresses: [this.app], topics: { auction } };
-    // From the newest back to the first bid, before which nothing was opened.
-    await past(client, [BidEvent.filter(about), OpenEvent.filter(about), RefuseEvent.filter(about)], (event) => {
-      const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
-      if (bid) sealed.set(String(bid.fields.bidder), bid.fields.seal);
-      if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
-      if (refused) back.add(String(refused.fields.bidder));
-      return true;
-    }, () => sealed.size >= all.length);
+    const { all, sealed, amounts, back } = this.#over.get(auction) ?? await this.#bids(auction);
     // Of a sale from long ago, the contract still knows who bid, while the rest may be too far back to look up.
     return all.map((bidder) => {
       const who = String(bidder);
@@ -114,6 +111,28 @@ export class Bidder extends Account {
     });
   }
 
+  async #bids(auction: bigint): Promise<Bids> {
+    const { client } = this.flyby;
+    const wasOver = this.#over.has(auction);
+    const all = await everyone((page) => bidders.view({ client, address: this.app, args: { auction, page } }), this.#known.get(auction));
+    const [sealed, amounts, back] = [new Map<string, Uint8Array>(), new Map<string, bigint>(), new Set<string>()];
+    const found = { all, sealed, amounts, back };
+    if (!all.length) return found;
+    this.#known.set(auction, all);
+    const about = { addresses: [this.app], topics: { auction } };
+    // From the newest back to the first bid, before which nothing was opened.
+    await past(client, [BidEvent.filter(about), OpenEvent.filter(about), RefuseEvent.filter(about)], (event) => {
+      const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
+      if (bid) sealed.set(String(bid.fields.bidder), bid.fields.seal);
+      if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
+      if (refused) back.add(String(refused.fields.bidder));
+      return true;
+    }, () => sealed.size >= all.length);
+    // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not.
+    if (wasOver && (sealed.size < all.length || amounts.size + back.size >= all.length)) this.#over.set(auction, found);
+    return found;
+  }
+
   /** The auction, this player's bid and who else can open it, as they stand on the session. */
   async look(auction: bigint) {
     const ask = { client: this.flyby.client, address: this.app };
@@ -122,6 +141,9 @@ export class Bidder extends Account {
       bidOf.view({ ...ask, args: { auction, bidder: this.address } }),
       reader.view({ ...ask, args: undefined }),
     ]);
+    // A session that crashed may have lost its last blocks, and with them the end of a sale.
+    if (found.value?.over) this.#over.set(auction, this.#over.get(auction));
+    else this.#over.delete(auction);
     return { sale: found.value ?? undefined, bid: mine.value ?? undefined, reader: opener ?? undefined };
   }
 

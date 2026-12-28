@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
+import "./errors.ts";
 import { Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
 

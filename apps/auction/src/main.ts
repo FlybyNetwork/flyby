@@ -304,7 +304,10 @@ async function unfinished() {
 }
 
 async function look(auction: bigint): Promise<Seen> {
-  const [found, bids] = await Promise.all([me.look(auction), me.bids(auction, house?.bots)]);
+  const sale = me.look(auction);
+  // The bids of a sale that is known to be over are read once and kept.
+  if (lot()?.over) await sale;
+  const [found, bids] = await Promise.all([sale, me.bids(auction, house?.bots)]);
   return { ...found, bids, secret: await me.secret(auction, found.bid?.seal ?? bids.find(({ isMine }) => isMine)?.seal) };
 }
 

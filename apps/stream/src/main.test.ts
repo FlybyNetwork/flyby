@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { TOKEN } from "@flyby/sdk";
+import "../../errors.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {

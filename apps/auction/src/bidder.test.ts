@@ -168,6 +168,51 @@ test("the bids of others come without an amount until they are opened, and it sh
   assert.equal(asked, 6);
 });
 
+test("the bids of a finished lot are read once, and again only while what became of one is not there yet", async (t) => {
+  const { flyby } = session();
+  const { BidEvent, OpenEvent, RefuseEvent } = auction.v0_1;
+  const event = (kind: object, bidder: number, more = {}) => ({ event: { kind, fields: { bidder: address(bidder), ...more } }, blockHeight: 1n });
+  for (const kind of [BidEvent, OpenEvent, RefuseEvent]) {
+    t.mock.method(kind, "filter", () => ({}));
+    t.mock.method(kind, "decode", ((given: { kind: object }) => (given.kind === kind ? given : undefined)) as never);
+  }
+  const [sealed, opened, back] = [[event(BidEvent, 6, { seal: 6 }), event(BidEvent, 5, { seal: 5 })], event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 6)];
+  let [events, asked, over, nextCursor] = [sealed, 0, false, null as string | null];
+  Object.assign(flyby.client, { getEvents: async () => (asked++, { events, nextCursor }) });
+  t.mock.method(Auction.v0_1.bidders, "view", (async () => ({ value: [5, 6].map(address) })) as never);
+  t.mock.method(Auction.v0_1.sale, "view", (async () => ({ value: { over } })) as never);
+  t.mock.method(Auction.v0_1.bidOf, "view", (async () => ({ value: null })) as never);
+  t.mock.method(reader, "view", (async () => ({ value: null })) as never);
+  const bidder = new Bidder(flyby, { home, app });
+  const times = async (n: number) => {
+    asked = 0;
+    for (let i = 0; i < n; i++) await bidder.bids(4n);
+    return asked;
+  };
+  await bidder.look(4n);
+  events = [opened, back, ...sealed];
+  assert.equal(await times(3), 3, "more could still come");
+  over = true;
+  await bidder.look(4n);
+  events = [opened, ...sealed];
+  assert.equal(await times(2), 2, "one that was given back is not there yet");
+  events = [opened, back, ...sealed];
+  assert.equal(await times(3), 1);
+  await bidder.look(4n);
+  assert.equal(await times(1), 0);
+  assert.deepEqual((await bidder.bids(4n, [toBase58(address(6))])).map(({ name, amount, isBack }) => [name.replace("\u00ad", ""), amount, isBack]), [["", 31n, false], ["Computer", undefined, true]]);
+  over = false;
+  await bidder.look(4n);
+  assert.equal(await times(2), 2, "a crash undid its end");
+  over = true;
+  // From so long ago that the session no longer gives them: twenty pages, once.
+  const later = new Bidder(flyby, { home, app });
+  await later.look(4n);
+  [events, asked, nextCursor] = [[], 0, "more"];
+  for (let i = 0; i < 3; i++) assert.equal((await later.bids(4n)).length, 2);
+  assert.equal(asked, 20);
+});
+
 test("a lot with several pages of bidders has them all, and those who came later", async (t) => {
   const { flyby } = session();
   Object.assign(flyby.client, { getEvents: async () => ({ events: [], nextCursor: "more" }) });
