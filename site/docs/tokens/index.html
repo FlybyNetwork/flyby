@@ -2,10 +2,10 @@
 <meta name="description" content="Move Stellar tokens onto a session and cash them out again." />
 <article>
 <h1>Tokens</h1>
-<p class="lede">Players deposit on Stellar, spend on the session at block speed, and cash out to any Stellar address.</p>
+<p class="lede">Players deposit on Stellar, spend on the session, and cash out to any Stellar address.</p>
 <section id="from-the-page">
 <h2>In the page</h2>
-<p>The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key of this page</a>, so save its bytes before the deposit.</p>
+<p>The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key in this page</a>, so save its bytes before the deposit.</p>
 <pre data-name="Your page"><code>const xlm = flyby.status.tokens[0]!;
 const token = engineAddress(xlm.engine);
 const me = player.account.address;
@@ -23,7 +23,7 @@ await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre>
 <section id="in-your-contract">
 <h2>In your contract</h2>
 <p>Session tokens follow Thruput's ERC-20. After <code>approve</code>, take a stake with <code>transfer_from</code> and pay out with <code>transfer</code>, as <code>apps/tapline/contract</code> does.</p>
-<p>Your contract must always hold at least what it owes, so test that. Set aside the most a round can pay before you take the bet.</p>
+<p>Test that your contract always holds at least what it owes. Before you take a bet, set aside the most it can pay.</p>
 </section>
 <section id="underneath">
 <h2>Functions</h2>

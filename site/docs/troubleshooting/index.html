@@ -2,22 +2,22 @@
 <meta name="description" content="What you might see while building on Flyby, why, and what to do." />
 <article>
 <h1>Troubleshooting</h1>
-<p class="lede">Common problems and their fixes. Error codes are in the <a href="/docs/reference/errors/">list of errors</a>.</p>
+<p class="lede">Common problems and their fixes. For error codes, see the <a href="/docs/reference/errors/">list of errors</a>.</p>
 <section id="the-record-never-arrives">
 <h2>Missing records</h2>
 <p>A record you locked doesn't show up on the session.</p>
 <ul>
-<li>Your session contract refused it, or didn't answer in nine seconds, so it was released again. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
+<li>Your session contract refused it or took over nine seconds, so it was released again. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
 <li>It went to another operator. In <code>record</code> on the hub, the operator must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
 <li>The session is new, so your contract there is gone. Deploy it again and give <code>set_session</code> the new address.</li>
-<li>The hub is new too, as <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub without an error.</li>
+<li>The hub is new too, as <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub, without an error.</li>
 </ul>
 </section>
 <section id="delegate-is-refused">
 <h2>Refused locks</h2>
-<p>The hub's <code>delegate</code> locks a record. It can return:</p>
+<p>The hub's <code>delegate</code> can return:</p>
 <ul>
-<li><code>AlreadyDelegated</code>: the record is still locked. Ask for its release, or go on with it.</li>
+<li><code>AlreadyDelegated</code>: the record is still locked. Go on with it, or ask for its release.</li>
 <li><code>TooLarge</code>: the most is 4,096 bytes of state, 128 of key and 768 of data.</li>
 <li><code>NoOperator</code>: this hub has no operator with that number.</li>
 </ul>
@@ -34,8 +34,8 @@
 <section id="a-commit-does-not-show">
 <h2>Missing commits</h2>
 <ul>
-<li>Wait a ledger or two, five to ten seconds. An operator commits for one app a ledger, so each other busy app can add up to a ledger or two.</li>
-<li>Numbers may skip, as a newer commit replaces one that hasn't left yet.</li>
+<li>Wait a ledger or two, five to ten seconds. An operator commits for one app at a time, so each other busy app can add as much.</li>
+<li>Numbers may skip, as a newer commit replaces one that's still waiting.</li>
 <li>If your <code>flyby_undelegate</code> refuses a record, fix the contract. It's tried again, at most ten minutes apart.</li>
 </ul>
 </section>
@@ -49,7 +49,7 @@
 </section>
 <section id="a-timer-stopped">
 <h2>Stopped timers</h2>
-<p>The operator gives up on a timer after ten refused ticks in a row, though <code>task</code> still shows it. Schedule it again, and let <code>flyby_tick</code> return false rather than fail.</p>
+<p>After ten refused ticks in a row a timer is dropped, though <code>task</code> still shows it. Schedule it again, and let <code>flyby_tick</code> return false rather than fail.</p>
 </section>
 <section id="a-deposit-is-refused">
 <h2>Refused deposits</h2>

@@ -2,10 +2,10 @@
 <meta name="description" content="Have a session contract called back every 50 ms or slower, without a server." />
 <article>
 <h1>Timers</h1>
-<p class="lede">Your contract can ask to be called on a schedule, every 50&nbsp;ms or slower.</p>
+<p class="lede">Your contract gets called on a schedule, every 50&nbsp;ms or slower.</p>
 <section id="the-counter-counts-by-itself">
 <h2>Set a timer</h2>
-<p>The tag here is the delegation number, which names one lock of a record, so each record has its own timer.</p>
+<p>The tag here is the delegation number, so each locked record has its own timer.</p>
 <pre data-src="engine/counter/src/lib.rs"><code>/// Counts by itself, `times` times.
 pub fn count_every(&amp;mut self, delegation: u64, ms: u32, times: u32) {
     self.only_player(delegation);
@@ -37,7 +37,7 @@ pub trait FlybyTick {
 <section id="good-to-know">
 <h2>Behaviour</h2>
 <ul>
-<li>A tick can be late, and missed ones aren't made up. Move things by the time that passed.</li>
+<li>A tick can be late, and missed ones aren't made up. Go by the time that passed.</li>
 <li>Return false when the record is gone, or cancel in <code>flyby_release</code>.</li>
 <li>After ten refused ticks in a row a timer is dropped. It still reads as set, so schedule it again.</li>
 <li>One timer can serve many records, a few at a time.</li>
@@ -45,11 +45,11 @@ pub trait FlybyTick {
 </section>
 <section id="limits">
 <h2>Limits</h2>
-<p>One app can have 1,000 timers and random requests waiting, and all apps together 20,000. The session drops any beyond that for good, though they still read as set.</p>
+<p>One app can have 1,000 timers and random requests waiting, and all apps together 20,000. Any beyond that are dropped for good, though they still read as set.</p>
 <ul>
 <li>When it's full, contracts that never received a record from Stellar lose theirs first.</li>
-<li>Let anyone do by hand what a timer should have done.</li>
-<li>A dropped random request can't be done by hand, and its tag stays taken. Let the player end the round without it.</li>
+<li>Let anyone make the call that a timer should have made.</li>
+<li>Nobody can make up for a dropped random request, and its tag stays taken. Let the player end the round without it.</li>
 </ul>
 </section>
 </article>
