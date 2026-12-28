@@ -136,17 +136,18 @@ exchanges, checked against two other sources. These are stand-ins:
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
-- **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that
+- **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L556) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
   those of Reflector, RedStone and Chainlink that agree within 2%. It needs three that agree, and ours may be the
   third. A price of the last two can be up to 25 hours old, as they write when it has moved 0.5% or once a day. None of our apps settles by the guard yet, only [an example](stellar/worth/src/lib.rs#L61) asks it.
-- **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
+- **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L778) at every save.
 
 ## On testnet
 
-A counter's trip on 27 December 2026. [Every app has such a transaction](evidence/README.md#transactions), and all their hubs run
-`contracts/stellar/flyby_hub.wasm` byte for byte.
+A counter's trip on 27 December 2026. [Every app has such a transaction](evidence/README.md#transactions), and their hubs run
+`contracts/stellar/flyby_hub.wasm` byte for byte as of commit 4f2a6e8c, from before an operator could replace its keys. Hubs made since run
+the file as it is now.
 
 | Transaction | What it shows |
 |---|---|
@@ -184,11 +185,11 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine
   [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/) than Soroban. So an app has a contract for each, and
-  [the hub](stellar/hub/src/lib.rs#L310) and [the port](engine/port/src/lib.rs#L137) carry the record between them. Stellar can't run the session's rules again. Some
+  [the hub](stellar/hub/src/lib.rs#L436) and [the port](engine/port/src/lib.rs#L137) carry the record between them. Stellar can't run the session's rules again. Some
   contracts there check the result: Budget's and Stream's note a sum that the signed terms don't allow, and Tapline's refuses totals that can't be right.
 - **The lock.** On Solana the account gets another owner for that time. A Soroban contract's storage
   [can't change owner](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub
-  keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L406).
+  keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L532).
 
 ## Trust
 
@@ -199,8 +200,10 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
 - **Deposits have no way out without it.** If it goes silent, records can be taken back about an hour after asking, as of the last commit.
   Tokens and the auction's records can't. So don't use it for real money.
-- **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
-  If keys or the session's disk are lost, deposits stay in the hub.
+- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys), about a day after it says so on
+  Stellar. That takes the owner's account and as many of the present keys as a payment does, so it helps a council whose other keys
+  are safe. Without a council, whoever steals the operator's key can still take every deposit. If the operator's key or the session's
+  disk is lost, deposits stay in the hub. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
@@ -219,11 +222,11 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 
 ## Repository
 
-**The core is 2,508 lines in four files** (`wc -l`). Read them first:
+**The core is 2,656 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
-| [hub/lib.rs](stellar/hub/src/lib.rs) | 684 | The hub: locks records, checks commits, holds deposits |
+| [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 840 | The bridge: carries records, commits and tokens between the two |
 | [member.ts](gateway/src/member.ts) | 783 | A council member: runs every block again before it signs |

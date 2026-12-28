@@ -1,3 +1,4 @@
+Added later: the hub's file named below is the one of commit 4f2a6e8c, from before an operator could replace its keys.
 2026-12-28T02:19:28.244Z  Stellar testnet
 Hub CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP, new, and byte for byte contracts/stellar/flyby_hub.wasm
 App CA2U5N45IJQGB2USED4NMVVCTNVA64CGIMXHXLKPMW5TGQWSWSFDFO2L

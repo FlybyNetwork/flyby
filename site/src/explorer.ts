@@ -5,9 +5,11 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
+import { remembered } from "./last.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
+import { markCalledOff, watchChange } from "./signers.ts";
 
 const BARS = 120;
 const PAGE = 25;
@@ -49,7 +51,7 @@ function draw() {
     .reverse()
     .map((e) => ({
       // Names come later than the first events, and only the rows that they are for are made anew.
-      id: `${known.get(e.about ?? "") ?? ""} ${e.id}`,
+      id: `${known.get(e.about ?? "") ?? ""} ${e.fields.calledOff ?? ""} ${e.id}`,
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
     }));
   if (rows.length === 0) {
@@ -171,6 +173,7 @@ let caughtUp = false;
 function take(entries: Entry[], latest: number, done: boolean) {
   ledger = Math.max(ledger, latest);
   all.push(...entries);
+  for (const e of entries) markCalledOff(e, latest, hub!, status!.operator).then((is) => is && draw(), (e) => console.warn("The keys can't be read:", e));
   const kept = all.findIndex((e) => e.ledger >= ledger - BACK);
   const old = kept < 0 ? all.length : kept;
   all.splice(0, old);
@@ -184,6 +187,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+void watchChange($("keys"), onSession);
 showDraws($("draws")).catch((e) => {
   console.error(e);
   $("draws").querySelector("td")!.textContent = e instanceof NotTaken || isCrowded(e)
@@ -196,16 +200,6 @@ onLedger((l) => {
   ledger = Math.max(ledger, l.sequence);
   drawBars();
 });
-const LAST = "flyby-session";
-/** The session this browser saw last, for when it is gone: what it held is on Stellar still. */
-function remembered(): Status | undefined {
-  try {
-    return JSON.parse(localStorage.getItem(LAST) ?? "null") ?? undefined;
-  } catch {
-    return;
-  }
-}
-
 onSession((s, crowded) => {
   if (s && status && s.status.hub !== status.hub) return location.reload();
   if (status) return;
@@ -215,11 +209,6 @@ onSession((s, crowded) => {
     none.firstElementChild!.setAttribute("colspan", "6");
     $("entries").replaceChildren(none);
     return;
-  }
-  try {
-    localStorage.setItem(LAST, JSON.stringify(found));
-  } catch {
-    // Only the next visit without a session needs it.
   }
   status = found;
   hub = openHub(status.network, status.hub);

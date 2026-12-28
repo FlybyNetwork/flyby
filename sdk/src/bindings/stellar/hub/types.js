@@ -17,5 +17,6 @@ export const Error = {
     13: { message: "EmptyBundle" },
     14: { message: "TooEarly" },
     15: { message: "BadToken" },
-    16: { message: "TooLarge" }
+    16: { message: "TooLarge" },
+    17: { message: "TooLate" }
 };

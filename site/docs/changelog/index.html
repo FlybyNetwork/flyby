@@ -34,6 +34,7 @@
 <h3>New</h3>
 <ul>
 <li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now is on the old contracts, and the new page doesn't show it. The rest comes back when its time is up.</li>
+<li>Operators can <a href="/docs/operator/#new-keys">replace their signing keys</a> on hubs deployed from now on, with a day's notice.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
 <li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says why Stellar refuses a cash-out: <code>noTrustline</code> and <code>tooLittle</code>, in <code>cashOuts</code>.</li>
