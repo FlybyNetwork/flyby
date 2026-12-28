@@ -15,7 +15,7 @@
       <li>The call that opens the last bid also pays the seller on Stellar and releases the record with the result.</li>
     </ol>
     <p>Bids can be opened for 15 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them and gives those back whole.</p>
-    <p>A lot takes 64 bids, as that many surely open in one call. So who wins never depends on how many there are, or on the order they open in.</p>
+    <p>A lot takes 150 bids, as that many surely open in one call. So who wins never depends on how many there are, or on the order they open in.</p>
     <h3>Session downtime</h3>
     <p>The timer looks every second. After a gap of over 3 seconds it moves the end by as long, so there is still time to open every bid. The end of bidding moves too, unless it has passed. This happens three times at most, as an auction has to end even without its timer.</p>
     <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, a bid can stay sealed. Its bidder gets everything back.</p>
@@ -74,7 +74,7 @@ sale.closes = TimePoint::new(*sale.closes + gap);</code></pre>
     <ul>
       <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
       <li>While the program is down, someone can still seal many bids and choose. It costs them nothing.</li>
-      <li>Someone can fill a lot with 64 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
+      <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
       <li>You deliver what was sold. The contract records the buyer's address on Stellar.</li>
       <li>If the operator goes silent, the sale and the money in it wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>

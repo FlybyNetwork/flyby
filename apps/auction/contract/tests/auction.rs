@@ -63,7 +63,7 @@ impl House {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, for `costs`.
+            // What is shipped, with the memory that it gets.
             let built = concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../contracts/engine/auction.rv32a"
@@ -398,13 +398,15 @@ fn the_opener_ends_nothing_that_the_session_kept_waiting() {
     assert_eq!(seller_got(&ended), 300);
 }
 
-/// Each bidder with a name of its own, and what it bids.
+const FULL: usize = MOST_BIDS as usize;
+
+/// Each bidder with a name of its own, and what it bids. No two bid the same.
 fn crowd() -> Vec<(&'static str, i128)> {
-    let names = (0..=MOST_BIDS).map(|i| format!("bidder {i}"));
+    let names = (0..=FULL).map(|i| format!("bidder {i}"));
     let names = names.map(|name| &*Box::leak(name.into_boxed_str()));
     names
         .enumerate()
-        .map(|(i, name)| (name, (i * 37 % 100) as i128 + 1))
+        .map(|(i, name)| (name, (i * 37 % 211) as i128 + 1))
         .collect()
 }
 
@@ -420,7 +422,7 @@ impl House {
             h.run(name, allow).assert_success();
             h.leap(1);
             let bid = h.bid(name, amount);
-            if n < MOST_BIDS {
+            if n < FULL {
                 bid.assert_success();
             } else {
                 fails(bid, AuctionError::Full);
@@ -435,11 +437,10 @@ fn a_lot_full_of_bids_is_opened_in_one_call_and_the_highest_wins() {
     let crowd = crowd();
     let h = House::full(&crowd);
     h.at(TIME);
-    let taken = crowd[..MOST_BIDS].to_vec();
+    let taken = crowd[..FULL].to_vec();
     let mut found = Vec::new();
-    loop {
-        let from = found.len() as u32;
-        let page = h.run("dave", move || house().bidders(ID, from));
+    for page in 0.. {
+        let page = h.run("dave", move || house().bidders(ID, page));
         let page = page.assert_return_as::<Vec<ContractAddress>>();
         if page.is_empty() {
             break;
@@ -466,7 +467,23 @@ fn a_lot_full_of_bids_is_opened_in_one_call_and_the_highest_wins() {
     }
 }
 
-/// `BUILT=1 cargo test -p auction costs -- --ignored --nocapture` measures what was built last.
+#[test]
+fn everyone_gets_everything_back_however_many_pages_they_fill() {
+    let crowd = &crowd()[..PAGE as usize + 1];
+    let h = House::full(crowd);
+    let off = || {
+        let app = FlybyAppClient::new(&who("auction"));
+        app.flyby_release(ID)
+    };
+    h.run("operator", off).assert_success();
+    h.leap(1);
+    assert_eq!(h.balance("auction"), 0);
+    for (name, _) in crowd {
+        assert_eq!(h.balance(name), TOP);
+    }
+}
+
+/// `BUILT=1 cargo test -p auction costs -- --ignored --nocapture` measures what was built last, with `BIDS=100` for so many.
 #[test]
 #[ignore = "a measurement"]
 fn costs() {
@@ -478,10 +495,11 @@ fn costs() {
         });
         ran.assert_return_as::<u64>()
     };
-    let crowd = &crowd()[..MOST_BIDS];
-    let h = House::full(&crowd[..MOST_BIDS - 1]);
-    let (last, amount) = crowd[MOST_BIDS - 1];
-    let credit = move || port().credit(MOST_BIDS as u64 + 4, &XLM, &who(last), TOP * ONE);
+    let bids = std::env::var("BIDS").map_or(FULL, |bids| bids.parse().unwrap());
+    let crowd = &crowd()[..bids];
+    let h = House::full(&crowd[..bids - 1]);
+    let (last, amount) = crowd[bids - 1];
+    let credit = move || port().credit(bids as u64 + 4, &XLM, &who(last), TOP * ONE);
     h.run("operator", credit).assert_success();
     h.leap(1);
     h.run(last, || {

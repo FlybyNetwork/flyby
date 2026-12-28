@@ -252,12 +252,36 @@ test("a bid that came too late goes to the next lot to the last place", async ()
   sales["11"] = open();
   await again();
   sales["11"] = { ...open(), ends: at(-1000) };
-  part("#amount").value = "1.2345678";
+  part("#amount").value = "1,23";
   await press(part("#bid"));
-  part("#amount").value = "1.2345678".slice(0, 9);
+  part("#amount").value = "7";
   await again();
   await press(part("#next"));
-  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 12_345_678n]]);
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 12_300_000n]]);
+});
+
+test("nobody bids or asks for more than they are shown", async () => {
+  [sales["11"], sales["12"], bids.length] = [open(), open(), 0];
+  await choose("Lot 1");
+  for (const [text, why] of [["4.999", /two decimal places/], ["1.2345678", /two decimal places/], ["0.005", /two decimal places/], ["1,000", /without a comma/]] as const) {
+    part("#amount").value = text;
+    await press(part("#bid"));
+    assert.match(part("#notice").textContent, why, text);
+    Object.assign(part("#what"), { value: "A postcard" });
+    part("#price").value = text;
+    await press(part("#sell"));
+    assert.match(part("#notice").textContent, why, text);
+  }
+  assert.deepEqual(bids, []);
+  // A top price that this page would not take, from somewhere else.
+  sales["11"] = { ...open(), ends: at(-1000) };
+  Object.assign(lots[1]!, { top: 49_999_999n });
+  part("#amount").value = "10";
+  await press(part("#bid"));
+  await again();
+  await press(part("#next"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 49_900_000n]]);
+  Object.assign(lots[1]!, { top: 50n * TOKEN });
 });
 
 test("what is filled in first can be bid as it is", async () => {
@@ -282,6 +306,11 @@ test("a player is told to stay unless our program is there, and what became of a
   others["11"] = [{ name: "You", isMine: true, isBack: true }];
   await again();
   assert.equal(part("#mine").textContent, "Your bid was not opened. The 50 XLM set aside are back.");
+  // Too long ago to look up what became of it.
+  others["11"] = [{ name: "You", isMine: true }];
+  await again();
+  assert.equal(part("#mine").textContent, "The 50 XLM set aside are back.");
+  assert.doesNotMatch(part("#phase").textContent, /Nobody bid/);
   reader = {};
   delete others["11"];
 });

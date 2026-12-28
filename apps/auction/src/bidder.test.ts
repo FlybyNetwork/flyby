@@ -149,7 +149,7 @@ test("the bids of others come without an amount until they are opened, and it sh
   let asked = 0;
   Object.assign(flyby.client, { getEvents: async ({ cursor }: { cursor?: string }) => (asked++, { events: pages[Number(cursor ?? 0)], nextCursor: String(Number(cursor ?? 0) + 1) }) });
   const bidders = [2, 5, 6].map(address);
-  t.mock.method(Auction.v0_1.bidders, "view", (async ({ args }: { args: { auction: bigint; from: bigint } }) => ({ value: args.auction === 4n ? bidders.slice(Number(args.from)) : [] })) as never);
+  t.mock.method(Auction.v0_1.bidders, "view", (async ({ args }: { args: { auction: bigint; page: bigint } }) => ({ value: args.auction === 4n ? bidders.slice(Number(args.page) * 30, Number(args.page) * 30 + 30) : [] })) as never);
   const who = (bidder: number) => toBase58(address(bidder));
   const found = await new Bidder(flyby, { home, app }).bids(4n);
   assert.deepEqual(found, [
@@ -162,6 +162,25 @@ test("the bids of others come without an amount until they are opened, and it sh
   assert.equal(named.find(({ seal }) => Number(seal) === 6)!.name.replace("\u00ad", ""), "Computer");
   assert.deepEqual(await new Bidder(flyby, { home, app }).bids(9n), []);
   assert.equal(asked, 6);
+});
+
+test("a lot with several pages of bidders has them all, and those who came later", async (t) => {
+  const { flyby } = session();
+  Object.assign(flyby.client, { getEvents: async () => ({ events: [], nextCursor: "more" }) });
+  const who = (i: number) => new Uint8Array(32).fill(1, 0, 1 + (i % 32)).fill(i, 31) as ReturnType<typeof address>;
+  let count = 0;
+  const pages: number[] = [];
+  t.mock.method(Auction.v0_1.bidders, "view", (async ({ args: { page } }: { args: { page: bigint } }) => {
+    pages.push(Number(page));
+    return { value: Array.from({ length: count }, (_, i) => who(i)).slice(Number(page) * 30, Number(page) * 30 + 30) };
+  }) as never);
+  const bidder = new Bidder(flyby, { home, app });
+  for (const [bids, asked] of [[29, [0]], [30, [0, 1]], [31, [1]], [64, [1, 2]], [90, [2, 3]], [150, [3, 4, 5]]] as const) {
+    count = bids;
+    // Their amounts are too far back to look up, but that they bid is known.
+    assert.deepEqual((await bidder.bids(4n)).map(({ address }) => address), Array.from({ length: bids }, (_, i) => toBase58(who(i))));
+    assert.deepEqual(pages.splice(0), asked);
+  }
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {

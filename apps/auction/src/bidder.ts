@@ -28,7 +28,7 @@ const LATE_MS = 5000;
 const BIDS = "auction-bids-";
 /** None of two lists is lost: without its secret number a page cannot open a bid. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
-/** Most bidders in one answer from the session, as in contract/src/lib.rs. */
+/** The bidders in a full page from the session, as in contract/src/lib.rs. */
 export const BIDDERS = 30;
 /** Most lots in one answer from Stellar. */
 export const PAGE = 20n;
@@ -43,11 +43,20 @@ type Reader = { key: Uint8Array; at: bigint } | undefined;
 export const opensAlone = (reader: Reader, kept: Kept | undefined, now: bigint) =>
   !!reader && now < reader.at + BigInt(AWAY_MS) * 1_000_000n && (!kept?.key || String(kept.key) === String(reader.key));
 
+/** Everyone who bid on a lot, in the order they came. Nobody ever leaves, so it goes on from who is `known`. */
+export async function everyone(read: (page: bigint) => Promise<{ value: ContractAddress[] }>, known: ContractAddress[] = []) {
+  const all = known.slice(0, known.length - (known.length % BIDDERS));
+  for (let page; !page || page.length === BIDDERS; all.push(...page)) page = (await read(BigInt(all.length / BIDDERS))).value;
+  return all;
+}
+
 /** Whoever signed in, ready to approve what they sell. */
 export type Owner = StellarSigner | ContractSigner;
 
 export class Bidder extends Account {
   #home: string;
+  /** Who bid on a lot, as far as it was read. */
+  #known = new Map<bigint, ContractAddress[]>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -80,26 +89,26 @@ export class Bidder extends Account {
    * One that `isBack` never was. `computers` are ours. */
   async bids(auction: bigint, computers: string[] = []) {
     const { client } = this.flyby;
-    let count = 0;
-    for (let page; !page || page.length === BIDDERS; count += page.length) {
-      page = (await bidders.view({ client, address: this.app, args: { auction, from: BigInt(count) } })).value;
-    }
-    if (!count) return [];
-    const [sealed, amounts, back] = [new Map<string, { bidder: ContractAddress; seal: Uint8Array }>(), new Map<string, bigint>(), new Set<string>()];
+    const all = await everyone((page) => bidders.view({ client, address: this.app, args: { auction, page } }), this.#known.get(auction));
+    if (!all.length) return [];
+    this.#known.set(auction, all);
+    const [sealed, amounts, back] = [new Map<string, Uint8Array>(), new Map<string, bigint>(), new Set<string>()];
     const about = { addresses: [this.app], topics: { auction } };
     // From the newest back to the first bid, before which nothing was opened.
     await past(client, [BidEvent.filter(about), OpenEvent.filter(about), RefuseEvent.filter(about)], (event) => {
       const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
-      if (bid) sealed.set(String(bid.fields.bidder), bid.fields);
+      if (bid) sealed.set(String(bid.fields.bidder), bid.fields.seal);
       if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
       if (refused) back.add(String(refused.fields.bidder));
       return true;
-    }, () => sealed.size >= count);
-    return [...sealed].reverse().map(([who, { bidder, seal }]) => {
+    }, () => sealed.size >= all.length);
+    // Of a sale from long ago, the contract still knows who bid, while the rest may be too far back to look up.
+    return all.map((bidder) => {
+      const who = String(bidder);
       const isMine = who === String(this.address);
       const address = toBase58(bidder);
       // It breaks there in a narrow column.
-      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal, amount: amounts.get(who), isBack: back.has(who) };
+      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal: sealed.get(who), amount: amounts.get(who), isBack: back.has(who) };
     });
   }
 

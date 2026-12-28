@@ -11,7 +11,7 @@ import { copyFor, sealOf } from "../src/seal.ts";
 import { startOpener } from "./opener.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
-const APP = toBase58(address(7));
+const [APP, REPLACED] = [address(7), address(6)];
 const START = 1_800_000_000_000;
 const salt = new Uint8Array(32).fill(3);
 type Opened = { bidder: Uint8Array; amount: bigint; salt: Uint8Array };
@@ -19,30 +19,37 @@ type Opened = { bidder: Uint8Array; amount: bigint; salt: Uint8Array };
 /** A session of ours with auctions 4 and 5, that take bids of up to 10 for ten seconds. A block is a millisecond. */
 function session(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: START });
-  const height = () => BigInt(Date.now() - START + 1);
+  /** How far the session's clock is ahead of the computer's. */
+  let ahead = 0;
+  const height = () => BigInt(Date.now() + ahead - START + 1);
   const sales = new Map([4n, 5n].map((id) => [id, {
     top: 10n * TOKEN, ends: BigInt(START + 10_000) * 1_000_000n, closes: BigInt(START + 25_000) * 1_000_000n, over: false,
     bidders: [] as ContractAddress[], sealed: new Map<string, { seal: Uint8Array; copy: Uint8Array }>(),
   }]));
-  const events: { blockHeight: bigint; event?: { topics: { auction: bigint }; fields: object } }[] = [];
+  const events: { blockHeight: bigint; event?: { address: Uint8Array; topics: { auction: bigint }; fields: object } }[] = [];
   const calls: string[] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isOld: false, isBroken: false, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  const now = { reader: undefined as Uint8Array | undefined, isOld: false, isStrange: false, isBroken: false, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
-  const view = (method: object, give: (args: { auction: bigint; from: bigint; bidder: Uint8Array }) => unknown) =>
+  const view = (method: object, give: (args: { auction: bigint; page: bigint; bidder: Uint8Array }) => unknown) =>
     t.mock.method(method as typeof sale, "view", (async ({ args }: { args: Parameters<typeof give>[0] }) => ({ value: give(args) })) as never);
   const looked: bigint[] = [];
-  view(sale, ({ auction }) => (looked.push(auction), { ...sales.get(auction) }));
-  view(bidders, ({ auction, from }) => {
+  view(sale, ({ auction }) => {
+    looked.push(auction);
+    if (now.isStrange) throw new ThruputError("contractDecodeFailed", "Failed to decode", {} as never);
+    return { ...sales.get(auction) };
+  });
+  view(bidders, ({ auction, page }) => {
     if (now.isOld) throw new ThruputError("contractViewFailed", "Contract view aborted", {} as never);
-    return sales.get(auction)?.bidders.slice(Number(from), Number(from) + 30) ?? [];
+    return sales.get(auction)?.bidders.slice(Number(page) * 30, Number(page) * 30 + 30) ?? [];
   });
   view(bidOf, ({ auction, bidder }) => sales.get(auction)!.sealed.get(String(bidder)));
-  for (const [name, method] of Object.entries({ readWith, open, openAll, settle })) t.mock.method(method, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name, args }));
-  type Call = { name: string; args: { key: Uint8Array; auction: bigint; bids?: Opened[] } & Opened };
-  const executeAndWait = async ({ invocation: { name, args: { key, auction, bids: all, ...one } } }: { invocation: Call }) => {
+  for (const [name, method] of Object.entries({ readWith, open, openAll, settle })) t.mock.method(method, "invocation", (at: Uint8Array, _gas: unknown, args: unknown) => ({ at, name, args }));
+  type Call = { at: Uint8Array; name: string; args: { key: Uint8Array; auction: bigint; bids?: Opened[] } & Opened };
+  const executeAndWait = async ({ invocation: { at, name, args: { key, auction, bids: all, ...one } } }: { invocation: Call }) => {
     if (name === "readWith") {
+      if (now.isStrange) throw new Error("There is no such call");
       now.reader = key;
       calls.push(name);
       return { receipt: { success: true, events: [] } };
@@ -51,8 +58,8 @@ function session(t: TestContext) {
     if (now.stuck === auction) return new Promise(() => {});
     if (now.isBroken) throw new Error("No answer");
     const lot = sales.get(auction)!;
-    if (name === "openAll" && BigInt(Date.now()) * 1_000_000n >= lot.closes) throw new Error("WrongTime");
-    calls.push([name, auction, ...bids.map(({ bidder, amount }) => `${bidder[0]}:${amount / TOKEN}`)].join(" "));
+    if (name === "openAll" && BigInt(Date.now() + ahead) * 1_000_000n >= lot.closes) throw new Error("WrongTime");
+    calls.push([...(at[0] === APP[0] ? [] : ["replaced"]), name, auction, ...bids.map(({ bidder, amount }) => `${bidder[0]}:${amount / TOKEN}`)].join(" "));
     if (name === "open" && !lot.sealed.has(String(one.bidder))) throw new Error("NoBid");
     for (const { bidder } of bids) lot.sealed.delete(String(bidder));
     if (name === "settle" || !lot.sealed.size) lot.over = true;
@@ -81,24 +88,24 @@ function session(t: TestContext) {
   } as unknown as Flyby;
   const file = join(mkdtempSync(join(tmpdir(), "opener-")), "opener.json");
   const said: { kind: string; job?: string; unread?: number }[] = [];
-  const start = async () => {
-    const stop = await startOpener(flyby, APP, { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]));
+  const start = async (contracts = [APP]) => {
+    const stop = await startOpener(flyby, contracts.map((app) => toBase58(app)), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]));
     t.after(stop);
     // It says for whom to seal.
     await stop.act();
     return stop;
   };
-  async function bid(bidder: number, amount: number, copy?: Uint8Array, auction = 4n) {
+  async function bid(bidder: number, amount: number, copy?: Uint8Array, auction = 4n, app = APP) {
     const secret = { amount: BigInt(amount) * TOKEN, salt };
     const lot = sales.get(auction)!;
     const [seal, given] = [await sealOf(auction, address(bidder), secret), copy ?? copyFor(now.reader ?? nacl.randomBytes(32), secret)];
     lot.bidders.push(address(bidder));
     lot.sealed.set(String(address(bidder)), { seal, copy: given });
     t.mock.timers.setTime(Date.now() + 1);
-    events.push({ blockHeight: height(), event: { topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
+    events.push({ blockHeight: height(), event: { address: app, topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
     now.take!();
   }
-  return { start, bid, calls, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { start, bid, calls, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 /** Finds the lots first, and then looks at them. */
 const twice = async (act: () => Promise<void>) => { await act(); await act(); };
@@ -119,11 +126,11 @@ test("all bids open at the end and not before, in one call, however many pages t
 test("a lot with more bidders than fit in one answer is opened whole", async (t) => {
   const { start, bid, calls, to } = session(t);
   const { act } = await start();
-  for (let i = 0; i < 64; i++) await bid(21 + i, 1 + (i % 10));
+  for (let i = 0; i < 100; i++) await bid(21 + i, 1 + (i % 10));
   await twice(act);
   to(10_100);
   await act();
-  assert.equal(calls.at(-1)!.split(" ").length, 2 + 64);
+  assert.equal(calls.at(-1)!.split(" ").length, 2 + 100);
 });
 
 test("a bid that its copy does not open goes back in the same call, however often it is sealed again", async (t) => {
@@ -256,4 +263,43 @@ test("on a contract from before it opens each bid by itself, the highest first a
   to(12_000);
   await act();
   assert.deepEqual(calls.slice(1), ["open 4 22:9", "open 4 21:5", "open 4 23:2"]);
+});
+
+test("it goes by the session's clock, however wrong the computer's is", async (t) => {
+  const { start, bid, calls, to, setAhead } = session(t);
+  setAhead(-3_600_000);
+  const { act, isDue } = await start();
+  to(3_600_000);
+  await bid(21, 5);
+  await twice(act);
+  to(3_609_900);
+  await act();
+  assert.deepEqual(calls.filter((call) => call !== "readWith"), []);
+  assert.equal(isDue(), true);
+  to(3_610_100);
+  await act();
+  assert.deepEqual(calls.filter((call) => call !== "readWith"), ["openAll 4 21:5"]);
+});
+
+test("bids on a contract that was replaced are opened there", async (t) => {
+  const { start, bid, calls, to } = session(t);
+  const { act } = await start([APP, REPLACED]);
+  await bid(21, 5, undefined, 4n, REPLACED);
+  await bid(22, 9, undefined, 5n);
+  await twice(act);
+  to(10_100);
+  await act();
+  assert.deepEqual(calls.filter((call) => call !== "readWith").toSorted(), ["openAll 5 22:9", "replaced openAll 4 21:5"]);
+});
+
+test("what a contract from before never answers is asked for slowly", async (t) => {
+  const { start, bid, said, to, now } = session(t);
+  now.isStrange = true;
+  const { act } = await start();
+  await bid(21, 5);
+  for (let s = 1; s <= 300; s++) {
+    to(s * 1000);
+    await act();
+  }
+  assert.ok(said.length > 4 && said.length < 25, `${said.length} lines in five minutes`);
 });

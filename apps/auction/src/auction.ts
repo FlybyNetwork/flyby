@@ -128,7 +128,7 @@ export namespace Auction {
 
     export interface BiddersArgs {
       auction: bigint;
-      from: bigint;
+      page: bigint;
     }
     export type BiddersResult = __gh_protocol.ContractAddress[];
 
@@ -250,7 +250,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("bidders"),
           args: [
             { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("page"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Address }, max_len: 4294967295n } },
           effect: null,
@@ -624,8 +624,8 @@ export const Auction = {
           type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
         },
         {
-          abiName: "from",
-          publicName: "from",
+          abiName: "page",
+          publicName: "page",
           type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
         },
       ],

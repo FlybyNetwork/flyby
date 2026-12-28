@@ -172,8 +172,8 @@ function tick() {
   $("clock").classList.toggle("soon", now === "bidding" && tenths < 100);
   $("clock").classList.toggle("won", now === "over" && isBest());
 }
-/** What was typed for the lot before, or the most this one takes. */
-const least = ({ top }: { top: bigint }) => (missed! < top ? missed! : top);
+/** What was typed for the lot before, or the most this one takes, to the last place that is shown. */
+const least = ({ top }: { top: bigint }) => (missed! < top ? missed! : top - (top % (TOKEN / 100n)));
 
 /** The most columns there is room for. */
 const COLUMNS = 10;
@@ -214,7 +214,8 @@ function mine() {
   if (phase() === "over") {
     if (isBest()) return "";
     if (own?.amount !== undefined) return `You bid ${xlm(own.amount)} XLM. The ${top} set aside are back.`;
-    return `Your bid was not opened. The ${top} XLM set aside are back.`;
+    // Of a sale from long ago, what became of it may be too far back to look up.
+    return `${own?.isBack ? "Your bid was not opened. " : ""}The ${top} XLM set aside are back.`;
   }
   if (phase() !== "bidding") return "";
   return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${opensAlone(reader, secret, time()) ? "It opens by itself, also if you leave." : "Keep this page open, as it opens your bid."}`;
@@ -352,7 +353,7 @@ function miss(amount: bigint | undefined, title: string, why = `Bidding on ${tit
   again().catch(console.warn);
   return why;
 }
-const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(amountIn(value("amount")), lot()!.title.toString()));
+const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(offered(), lot()!.title.toString()));
 signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
   ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off);
 /** Whoever is signed in finds the money there before the first bid. */
@@ -393,17 +394,20 @@ on("out", "Cashing out", async () => {
   say("Cashing out");
   return cashOut(me, flyby, again);
 });
-/** An amount somebody typed, or nothing if it is none. */
-function amountIn(text: string) {
+/** An amount somebody typed. */
+const amountIn = (id: string) => typed(value(id), 2);
+/** The same, or nothing if it is none. */
+function offered() {
   try {
-    return typed(text);
+    return amountIn("amount");
   } catch {}
 }
 on("sell", "Putting it up for sale on Stellar", async () => {
-  const [title, top, length] = [value("what").trim(), amountIn(value("price")), Number(value("time"))];
+  const [title, length] = [value("what").trim(), Number(value("time"))];
   if (!title) return "Say what it is first.";
   if (new TextEncoder().encode(title).length > 80) return "That name is too long.";
-  if (!top || top < LEAST) return "The top price has to be 1 XLM or more.";
+  const top = amountIn("price");
+  if (top < LEAST) return "The top price has to be 1 XLM or more.";
   const id = await asSeller((seller) => me.sell(seller, title, top, length));
   await stellar().catch(unsure);
   choose(id);
@@ -446,7 +450,7 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   missed = undefined;
   return chosen === id ? heard("Your bid is sealed.") : `Your bid on ${title} is sealed.`;
 }
-on("bid", "Sealing your bid", () => place(lot()!, typed(value("amount"))));
+on("bid", "Sealing your bid", () => place(lot()!, amountIn("amount")));
 on("next", "", async () => {
   const [to, amount] = [next!, missed && least(next!)];
   choose(to.id);

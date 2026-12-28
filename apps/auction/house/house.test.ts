@@ -35,8 +35,8 @@ type Sale = { ends: bigint; closes: bigint; top: bigint; over: boolean };
 const sale = (ends: number, over = false): Sale => ({ ends: BigInt(ends) * 1_000_000n, closes: BigInt(ends + 15_000) * 1_000_000n, top: MOST, over });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, isAlone = false, other = {} }: {
-  left?: object; sales?: Record<string, Sale>; balance?: bigint; isAlone?: boolean; other?: object;
+async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, isAlone = false, blocks = 100, isOld = false, other = {} }: {
+  left?: object; sales?: Record<string, Sale>; balance?: bigint; isAlone?: boolean; blocks?: number; isOld?: boolean; other?: object;
 }) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: START });
   const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
@@ -48,8 +48,12 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
     if (toBase58(at as ContractAddress) !== APP) throw new Error("It is laid out in another way");
     return { value: sales[String(args.auction)] };
   });
-  t.mock.method(bidOf, "view", async ({ args }: { args: { auction: bigint; bidder: Uint8Array } }) => ({ value: bids[`${args.auction} ${args.bidder[0]}`] }));
+  t.mock.method(bidOf, "view", async ({ args }: { args: { auction: bigint; bidder: Uint8Array } }) => {
+    if (isOld) throw new Error("It is laid out in another way");
+    return { value: bids[`${args.auction} ${args.bidder[0]}`] };
+  });
   t.mock.method(reader, "view", async () => ({ value: { key: reads.publicKey, at: 0n } }));
+  let height = 0;
   const call = (who: number) => async ({ invocation: { name, args } }: { invocation: { name: string; args: { auction: bigint; seal: unknown; copy: Uint8Array } } }) => {
     const one = `${args.auction} ${who}`;
     calls.push(`${name} ${one}`);
@@ -60,7 +64,7 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   t.mock.method(bid, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "bid", args }));
   t.mock.method(settle, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "settle", args }));
   const flyby = {
-    client: {},
+    client: { getChainTip: async () => ({ blockHeight: BigInt(height = Math.max(height + 1, Math.floor((Date.now() - START) * blocks / 1000))) }) },
     status: { operator: 1, tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } },
     wallet: (key: Uint8Array) => ({ account: { address: address(key[0]!) }, executeAndWait: call(key[0]!) }),
     hasRoom: async () => {},
@@ -71,7 +75,7 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
     ...other,
   } as unknown as Flyby;
   const said: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, { app: APP, home: "C" }, file, (event) => said.push(event as typeof said[0]), () => isAlone);
+  const stop = await startHouse(flyby, { app: APP, home: "C", isOld }, file, (event) => said.push(event as typeof said[0]), () => isAlone);
   t.after(stop);
   /** Goes on to a time after the start, second by second. */
   const to = async (ms: number) => {
@@ -111,6 +115,11 @@ test("it rests while nobody is there, and lots that never arrive do not pile up"
     await to(60_000);
     assert.equal(shop.length, 0);
   });
+  await t.test("resting, on a session that does not say so", async (t) => {
+    const { to } = await house(t, { blocks: 5 });
+    await to(60_000);
+    assert.equal(shop.length, 0);
+  });
   const { to } = await house(t, {});
   await to(300_000);
   assert.equal(shop.length, 4);
@@ -136,11 +145,22 @@ test("both computers bid on its lots, once, with a copy for the opener, also ove
 test("lots of a contract that was replaced keep nothing from being sold, and are left in the end", async (t) => {
   shop = [];
   const lots = ["1", "2", "3", "4"].map((auction) => ({ app: toBase58(address(6)), auction, at: START }));
-  const { to, saved } = await house(t, { left: { lots } });
+  const { to, saved, said } = await house(t, { left: { lots } });
   await to(20_000);
   assert.equal(shop.length, 1);
   await to(620_000);
+  assert.ok(said.filter(({ kind }) => kind === "retrying").length <= 8 * 12);
   assert.ok(saved().lots.every(({ app }: { app: string }) => app === APP));
+});
+
+test("on a contract from before it sells, and ends what it sold, without a bid or a complaint", async (t) => {
+  shop = [];
+  const lots = [{ app: APP, auction: "9", at: START }];
+  const { to, calls, said, saved } = await house(t, { left: { lots }, sales: { 9: sale(START + LENGTH_MS) }, isAlone: true, isOld: true });
+  await to(LENGTH_MS + 60_000);
+  assert.deepEqual(calls, ["settle 9 34"]);
+  assert.deepEqual(saved().lots, []);
+  assert.deepEqual(said, []);
 });
 
 test("a lot of its own contract that cannot be read is left in the end too", async (t) => {

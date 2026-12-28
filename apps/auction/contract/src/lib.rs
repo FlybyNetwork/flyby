@@ -30,10 +30,11 @@ pub const MOST_STALLS: u32 = 3;
 pub const LEAST: i128 = 10_000_000;
 /// How long bids can be opened. It is over sooner once all of them are.
 pub const OPENING_MS: u64 = 15_000;
-/// As many as one call surely opens, so that who wins never hangs on how many bids there are.
-pub const MOST_BIDS: usize = 64;
+/// One call surely opens as many, so who wins never hangs on how many bids there are. They take a third of its gas, and most of
+/// the 64 KB of memory that it has: see `costs` in tests/auction.rs.
+pub const MOST_BIDS: u32 = 150;
 /// How many bidders fit in one answer of the session, which has 1,024 bytes at most.
-pub const PAGE: usize = 30;
+pub const PAGE: u32 = 30;
 
 #[contract_exception]
 pub enum AuctionError {
@@ -108,11 +109,11 @@ pub struct Bid {
     pub copy: Copy,
 }
 
-/// Everyone who bid, in the order they came, and how many of the bids are still sealed.
+/// How many bid, and how many of the bids are still sealed.
 #[contract_type]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Roster {
-    pub bidders: Vec<ContractAddress>,
+    pub bids: u32,
     pub sealed: u32,
 }
 
@@ -191,6 +192,8 @@ pub struct Auction {
     looks: Map<u64, Value<Look>>,
     bids: Map<(u64, ContractAddress), Value<Bid>>,
     rosters: Map<u64, Value<Roster>>,
+    /// Everyone who bid, in the order they came, `PAGE` by `PAGE`.
+    bidders: Map<(u64, u32), Value<Vec<ContractAddress>>>,
 }
 
 /// What a bidder publishes while bidding is open. The salt keeps others from
@@ -246,6 +249,11 @@ impl Auction {
     fn roster(&self, auction: u64) -> Roster {
         let roster = self.rosters.at(&auction).try_get().none_if_missing();
         roster.unwrap_or_default()
+    }
+
+    fn page(&self, auction: u64, page: u32) -> Vec<ContractAddress> {
+        let page = self.bidders.at(&(auction, page));
+        page.try_get().none_if_missing().unwrap_or_default()
     }
 
     /// Takes a bid out of those still sealed, if it is one of them.
@@ -343,9 +351,14 @@ impl Auction {
 
     /// What is still sealed goes back.
     fn finish(&mut self, auction: u64, mut sale: Sale, mut roster: Roster, is_sold: bool) {
-        for bidder in core::mem::take(&mut roster.bidders) {
-            if roster.sealed > 0 && self.take(auction, &mut roster, &bidder).is_some() {
-                self.give_back(auction, &bidder, &sale);
+        for page in 0..roster.bids.div_ceil(PAGE) {
+            if roster.sealed == 0 {
+                break;
+            }
+            for bidder in self.page(auction, page) {
+                if self.take(auction, &mut roster, &bidder).is_some() {
+                    self.give_back(auction, &bidder, &sale);
+                }
             }
         }
         let Config { port, token, .. } = self.config.get();
@@ -401,10 +414,9 @@ impl Auction {
         slot.try_get().none_if_missing()
     }
 
-    /// Who bid, some at a time: all but the first `from` of them, as far as they fit in one answer.
-    pub fn bidders(&self, auction: u64, from: u32) -> Vec<ContractAddress> {
-        let bidders = self.roster(auction).bidders.into_iter();
-        bidders.skip(from as usize).take(PAGE).collect()
+    /// Who bid, in the order they came: page 0 has the first `PAGE` of them.
+    pub fn bidders(&self, auction: u64, page: u32) -> Vec<ContractAddress> {
+        self.page(auction, page)
     }
 
     /// Seals a bid, one for each bidder, and puts down the lot's top price. `copy`
@@ -419,8 +431,14 @@ impl Auction {
             AuctionError::AlreadyBid,
         );
         let mut roster = self.roster(auction);
-        ensure(roster.bidders.len() < MOST_BIDS, AuctionError::Full);
-        roster.bidders.push(bidder);
+        ensure(roster.bids < MOST_BIDS, AuctionError::Full);
+        let at_page = roster.bids / PAGE;
+        let mut page = self.page(auction, at_page);
+        page.push(bidder);
+        self.bidders
+            .at_mut(&(auction, at_page))
+            .set_exclusive(&page);
+        roster.bids += 1;
         roster.sealed += 1;
         self.rosters.at_mut(&auction).set_exclusive(&roster);
         let mut slot = self.bids.at_mut(&(auction, bidder));
