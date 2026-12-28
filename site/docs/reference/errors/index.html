@@ -31,6 +31,7 @@
 <div class="wide" tabindex="0" role="region" aria-label="HTTP errors"><table class="plain coded"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>400</td><td>Malformed request. An unknown method gets the JSON-RPC error <code>-32601</code> instead</td></tr>
 <tr><td>404</td><td>No such endpoint</td></tr>
 <tr><td>413</td><td>The body is over 1,000,000 bytes</td></tr>
+<tr><td>424</td><td>Faucet only. The session took no call from it, so nothing was given. Ask again</td></tr>
 <tr><td>429</td><td>Too many calls, streams or faucet requests. Wait, and check the <a href="/docs/reference/limits/">limits</a></td></tr>
 <tr><td>502</td><td>The session did not answer, or the faucet can't tell whether your XLM came. Look before you ask again</td></tr>
 <tr><td>503</td><td>The gateway can't take more right now</td></tr>

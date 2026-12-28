@@ -135,7 +135,7 @@ export class Flipper extends Account {
       const seat = there.seats.find(({ player }) => same(player, this.address));
       if (seat) return { app, seat: { heads: seat.heads, stake, app } };
       if (there.flip) this.#flew = { place, flip: there.flip, at: Date.now() };
-      const landed = there.flip || sent.left ? undefined : await this.landed(sent, app);
+      const landed = there.flip ? undefined : await this.landed(sent, app);
       if (!landed && this.#flew?.place === place && Date.now() - this.#flew.at < GONE_MS) return { app, flip: this.#flew.flip };
       localStorage.removeItem(place);
       if (landed) return { app, landed };
