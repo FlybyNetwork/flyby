@@ -90,13 +90,13 @@ wallet prompt:
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A tap lands in a fraction of a second, so a square stays open until one second before its time starts |
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
-| Sealed bids | An auction with hidden bids | Bidders sign nothing, and a program opens the bids |
+| Sealed bids | An auction with hidden bids | Bidders get no wallet prompt, and a program opens the bids |
 | Up or down | Where is Bitcoin in 12 seconds? | Rounds of 12 seconds. From about half a minute on Stellar alone is enough, and the contract can hold the stakes |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone twenty times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once, in a round that takes bets for 11 seconds |
 | Coin flip | Double or nothing | The random value comes a few blocks after the stake |
-| Dice | Bank your pot before you roll a one | A roll takes a few blocks and no signature |
+| Dice | Bank your pot before you roll a one | A roll takes a few blocks and no wallet prompt |
 
 [Which template fits, and when not to use it](https://flyby.network/docs/templates/#fit). [What it costs](https://flyby.network/docs/project/#costs): on testnet
 0.018 to 0.043 XLM to lock a record, and 0.0006 to 0.0075 for a commit, which the operator pays.
@@ -170,7 +170,8 @@ if the operator signed it.
 - Our public session made 104 blocks a second over ten minutes on 28 December ([the count](evidence/pace.txt)). Count them:
   `node evidence/pace.mjs https://session.flyby.network 1`
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
-- With 200 users on the same server a call took 134 ms, and a fresh session made 73 to 81 blocks a second. [All measurements](evidence/README.md#speed)
+- With 200 users on the same server a call took 134 ms with our patches to the engine, and a fresh session made 73 to 81 blocks a second.
+  With Thruput's release, which `npm start` runs, it was 157 ms, and 52 to 56 blocks. [All measurements](evidence/README.md#speed)
 
 ## Related work
 

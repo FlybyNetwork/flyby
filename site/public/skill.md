@@ -10,9 +10,9 @@ Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
-makes a block every 10 ms while people use it. The record changes there, is committed to Stellar when the app asks, and is released
-at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a
-`delegation` is the number of one lock.
+makes a block every 10 ms while people use it, on a server like ours. With `npm start` and 50 users at once a block took 15 to 18 ms
+there. The record changes in the session, is committed to Stellar when the app asks, and is released at the end. An app is two
+contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
 `npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
