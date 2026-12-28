@@ -68,7 +68,14 @@ export class Trader extends Account {
   /** Not for one who holds dollars or offers alone, or whose own deposit is on its way. */
   override arrival(beside: HTMLElement): Arrival {
     const given = super.arrival(beside);
-    return { ...given, isHere: async () => this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()) };
+    return {
+      ...given,
+      isHere: async () => {
+        if (!(this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
+        this.had();
+        return true;
+      },
+    };
   }
 
   /** Whether a deposit of whoever signed in was approved, and has not been seen on the session yet. */

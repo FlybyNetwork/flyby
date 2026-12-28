@@ -30,6 +30,10 @@ export interface Budget {
      */
     agent: Uint8Array;
     /**
+     * Who puts the first money in on the session, which starts the time.
+     */
+    from: Uint8Array;
+    /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */
     operator: number;

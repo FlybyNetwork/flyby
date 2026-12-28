@@ -62,7 +62,7 @@ mock.module("./flipper.ts", { namedExports: {
     look = async () => ({ is_open: true, most, seats: [...seats], flip: flying });
     count = async () => undefined;
     balance = async () => held;
-    approved = async () => true;
+    approved = async () => isReady;
     isMine = () => true;
     side = (flip: Flip) => flip.heads === (flip.player.address === ME);
     seedIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.seed : flip.rival!.seed);
@@ -85,7 +85,10 @@ mock.module("./flipper.ts", { namedExports: {
   },
 } });
 let changed = () => {};
-const signIn = { who: undefined as object | undefined, wanted: () => undefined, need: async () => {}, onChange: (then: () => void) => { changed = then; }, money: async () => {} };
+let isReady = true;
+/** How the money was asked for, and by what. */
+const asked: string[] = [];
+const signIn = { who: undefined as object | undefined, wanted: () => undefined, need: async () => {}, onChange: (then: () => void) => { changed = then; }, money: async () => void asked.push("by itself"), moneyAgain: async () => { asked.push("pressed"); isReady = true; } };
 let first: (id: string) => void;
 const coin: string[] = [];
 mock.module("../../first.ts", { namedExports: { pressAgain: (button: Part) => button.click(), signInFirst: (_who: object, _in: object, _of: string, pressed: (id: string) => string) => { first = (id) => words.push(pressed(id)); } } });
@@ -131,6 +134,17 @@ test("what was pressed before the sign-in is kept, with its side and stake", asy
   changed();
   await settled();
   assert.equal(text("balance"), "100");
+});
+
+test("the page brings the first money by itself, and only a press asks for more", async () => {
+  [held, isReady] = [0n, false];
+  changed();
+  await settled();
+  assert.deepEqual(asked.splice(0), ["by itself"]);
+  await press("flip");
+  assert.deepEqual([asked, calls], [["pressed"], []]);
+  [held, isReady] = [100n * X, true];
+  await page.read().then(page.show);
 });
 
 test("what came of a coin shows only once it lies there, and the money is right before and after", async () => {

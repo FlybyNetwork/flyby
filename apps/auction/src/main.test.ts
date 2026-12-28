@@ -84,7 +84,6 @@ mock.module("./bidder.ts", { namedExports: {
     approved = async () => funded;
     isSeller = () => false;
     has = () => true;
-    start = async () => { await arrival(); funded = true; };
     tend = async () => undefined;
     sell = async () => { throw new Error("sent"); };
     bid = async (...args: unknown[]) => {
@@ -93,7 +92,14 @@ mock.module("./bidder.ts", { namedExports: {
     };
   },
 } });
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined, onChange() {} }), NotSignedIn: class extends Error {} } });
+/** How the money was asked for, and by what. */
+const asked: string[] = [];
+let bringing: Promise<void> | undefined;
+const bring = (how: string) => async () => {
+  asked.push(how);
+  await (bringing ??= arrival().then(() => { funded = true; }).finally(() => { bringing = undefined; }));
+};
+mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") }), NotSignedIn: class extends Error {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app },
   flyby: {
@@ -116,6 +122,22 @@ Object.assign(sales, { 11: { ...open(true), best }, 12: open() });
 others["11"] = [{ name: "You", isMine: true, amount: 36n * TOKEN }];
 await import("./main.ts");
 await settled();
+
+test("the page brings the first money by itself, and only a press asks for more", async () => {
+  assert.deepEqual(asked, ["by itself"]);
+  arrive();
+  await settled();
+  funded = false;
+  await again();
+  assert.deepEqual(asked.splice(0), ["by itself"]);
+  const pressed = press(part("#start"));
+  await settled();
+  assert.deepEqual(asked.splice(0), ["pressed"]);
+  arrive();
+  await pressed;
+  funded = false;
+  await again();
+});
 
 test("whoever left before the end comes back to what they won, what it costs and what comes back", async () => {
   assert.deepEqual([part("#title").textContent, part("#clock").textContent], ["Lot 1", "You won"]);

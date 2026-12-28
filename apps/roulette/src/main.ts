@@ -15,13 +15,11 @@ import { askingAgain, isShort, waiting } from "./gift.ts";
 import { layTable } from "./grid.ts";
 import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
-import { seated, tappedBefore } from "./seat.ts";
+import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
 import { type Bets, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
-/** A chip put down later than this before bets close would hardly get there. */
-const TRAVEL_MS = 150;
 /** The ball is taken off the wheel so long after it was thrown: shortly before the next one. */
 const LIFTED_MS = 17_000;
 const { PriceEvent } = flyby_engine.v0_1;
@@ -410,26 +408,27 @@ const joined = join().then(({ flyby, contracts }) => {
   });
   again = watched.again;
 
+  void clock.told();
   signIn.onChange(() => void again());
-  const tap = tappedBefore(signIn, () => roundAt(clock.now()).isOpen, say);
-  if (tap) {
+  void tappedBefore(signIn, isTaken, say, (tap) => {
     chip = CHIPS.find((one) => one === tap.chip) ?? chip;
     pickChip(chip);
-    // They may be watching their first dollars come, or close that.
-    signIn.need().then(() => bet(tap.spot), () => {});
-  }
+  }).then((tap) => tap && bet(tap.spot, tap.round));
   return { flyby, player };
 });
 
-async function bet(spot: number) {
+const isTaken = (round: number) => takes(clock, round);
+
+async function bet(spot: number, of?: number) {
+  const mine = chip, round = of ?? (await roundNow(clock, say));
+  if (round === undefined) return;
   // Before anything else: who does not sign in leaves nothing behind.
-  if (!(await seated(signIn, { spot, chip }, () => roundAt(clock.now()).isOpen, say))) return;
-  const { round, isOpen, left } = roundAt(clock.now());
-  if (!isOpen || left < TRAVEL_MS) {
+  if (!(await seated(signIn, { spot, chip: mine, round }, isTaken, say))) return;
+  if (!(await isTaken(round))) {
     play("refused");
     return say("No more bets for this ball. The next round opens in a moment.");
   }
-  const amount = inUnits(chip);
+  const amount = inUnits(mine);
   if ((rounds.get(round)?.mine[spot] ?? 0n) + amount > most(spot)) {
     play("refused");
     return say(`No more than ${dollars(most(spot))} on ${spoken(spot)} in one round.`);

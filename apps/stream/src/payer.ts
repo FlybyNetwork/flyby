@@ -10,6 +10,8 @@ import { type stream, Streams } from "./stream.ts";
 
 const { stream: read, fund, collect, close } = Streams.v0_1;
 export const START = 100;
+/** The most seconds that a stream can run, as in stellar/src/lib.rs. */
+export const LONGEST = 258_600;
 /** Of two streams the one that was opened last. The other ends by itself. */
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
 
@@ -48,7 +50,7 @@ export class Payer extends Account {
   async open(who: SignedIn, to: string, perSecond: bigint, time: number) {
     const from = await who.signer();
     const home = this.#home(from);
-    const terms = { payer: who.address, to, per_second: perSecond, time: BigInt(time) };
+    const terms = { payer: who.address, to, per_second: perSecond, time: BigInt(time), from: this.address };
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
     const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();
@@ -87,6 +89,19 @@ export class Payer extends Account {
     (await sendAs(await this.#home(from).end({ id }), from)).unwrap();
   }
 
+  /** What went into the last one, seen while it ran: the session forgets that once it is over. */
+  get put() {
+    return BigInt(localStorage.getItem(this.#putAt) ?? 0);
+  }
+  set put(amount: bigint) {
+    localStorage.setItem(this.#putAt, String(amount));
+  }
+
+  /** Another session, or the same after its contracts were replaced, uses the same numbers for its own. */
+  get #putAt() {
+    return `stream-put-${this.#contract}-${this.flyby.status.operator}-${this.place?.session}`;
+  }
+
   get #saved() {
     return this.mine(`stream-last-${this.#contract}-${this.flyby.status.operator}`, later);
   }
@@ -97,8 +112,8 @@ export class Payer extends Account {
 }
 
 /** What it takes to pay the signed rate from `now`, in milliseconds, until the end. The first money pays for all of the time, which starts with it. */
-export function needed({ per_second, since, ends, left, owed, paid }: stream.v0_1.Stream, now: number) {
-  if (left + owed + paid === 0n) return (per_second * (ends - since)) / 1_000_000_000n;
+export function needed({ per_second, ends, time, left, owed, paid }: stream.v0_1.Stream, now: number) {
+  if (left + owed + paid === 0n) return (per_second * time) / 1_000_000_000n;
   const seconds = Math.ceil((Number(ends / 1_000_000n) - now) / 1000);
   return per_second * BigInt(Math.max(1, seconds));
 }

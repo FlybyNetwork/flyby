@@ -5,6 +5,7 @@ use soroban_sdk::testutils::{Address as _, Ledger as _};
 struct World {
     chain: Env,
     hub: TestHub,
+    from: BytesN<32>,
     streams: StreamsClient<'static>,
     payer: Address,
     to: Address,
@@ -21,6 +22,7 @@ fn world() -> World {
     World {
         payer: Address::generate(&chain),
         to: Address::generate(&chain),
+        from: BytesN::from_array(&chain, &[5; 32]),
         chain,
         hub,
         streams,
@@ -29,7 +31,8 @@ fn world() -> World {
 
 impl World {
     fn open(&self) -> u64 {
-        self.streams.open(&self.payer, &self.to, &5, &60)
+        self.streams
+            .open(&self.payer, &self.to, &5, &60, &self.from)
     }
 
     fn finish(&self, id: u64, earned: i128) -> bool {
@@ -61,7 +64,10 @@ fn only_the_payer_opens_and_ends_a_stream() {
     assert_eq!(w.chain.auths()[0].0, w.payer);
     w.chain.set_auths(&[]);
     assert!(w.streams.try_end(&id).is_err());
-    assert!(w.streams.try_open(&w.payer, &w.to, &5, &60).is_err());
+    assert!(w
+        .streams
+        .try_open(&w.payer, &w.to, &5, &60, &w.from)
+        .is_err());
 }
 
 #[test]
@@ -81,14 +87,16 @@ fn a_silent_session_cannot_keep_a_stream_open() {
 fn terms_have_to_make_sense() {
     let w = world();
     let open = |per_second: i128, time: u64| {
-        let opened = w.streams.try_open(&w.payer, &w.to, &per_second, &time);
+        let opened = w
+            .streams
+            .try_open(&w.payer, &w.to, &per_second, &time, &w.from);
         opened.err().map(|e| e.unwrap())
     };
     assert_eq!(open(0, 60), Some(Error::BadRate));
     assert_eq!(open(MOST + 1, 60), Some(Error::BadRate));
     assert_eq!(open(1, 0), Some(Error::BadTime));
     assert_eq!(open(1, u64::MAX), Some(Error::BadTime));
-    // Longer than three days could outlast the session.
-    assert_eq!(open(1, 259_201), Some(Error::BadTime));
+    // Longer than three days could outlast the session, and ten minutes of those are for the first money.
+    assert_eq!(open(1, 258_601), Some(Error::BadTime));
     assert_eq!(open(MOST, LONGEST), None);
 }

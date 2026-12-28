@@ -7,7 +7,6 @@ import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
-import { patient } from "../../patient.ts";
 import { ended, unsure } from "../../send.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -340,9 +339,17 @@ async function stellar() {
 const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
-let coming: Promise<void> | undefined;
-/** The first money, once however many ask. */
-const money = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).then(again).finally(() => { coming = undefined; }));
+/** How many wait for the first money. */
+let coming = 0;
+const here = async (money: Promise<void>) => {
+  coming++;
+  try {
+    await money;
+    await again();
+  } finally {
+    coming--;
+  }
+};
 
 const FORM = ["amount", "what", "price", "time"];
 /** Offers what was typed for a lot that takes it no more to the next one. */
@@ -355,7 +362,7 @@ const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You ha
 signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
   ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off);
 /** Whoever is signed in finds the money there before the first bid. */
-const prepare = () => signIn.who && again().then(() => (ready ? undefined : money())).catch(console.warn);
+const prepare = () => signIn.who && again().then(() => (ready ? undefined : here(signIn.money(say)))).catch(console.warn);
 signIn.onChange(prepare);
 /** What was pressed before the page started over for whoever signed in. */
 async function goOn(wanted: string) {
@@ -384,7 +391,7 @@ function heard(text: string) {
   return "";
 }
 on("start", "Getting you 100 XLM", async () => {
-  await money();
+  await here(signIn.moneyAgain(say));
   return heard("Your XLM is here.");
 });
 on("out", "Cashing out", async () => {
@@ -420,7 +427,7 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   if (!amount) return "Enter an amount above zero.";
   if (amount > top) return `Bids here go up to ${xlm(top)} XLM.`;
   if (!ready) {
-    await money();
+    await here(signIn.moneyAgain(say));
     say("Sealing your bid");
   }
   const { sale } = await me.look(auction);

@@ -153,7 +153,7 @@ signInFirst(signIn, document, "#flip, #wait", pressed, () => {});
 async function has(on: bigint) {
   if (!ready) {
     say("Getting your test money");
-    await signIn.money(say);
+    await signIn.moneyAgain(say);
     await again();
     say("");
   }

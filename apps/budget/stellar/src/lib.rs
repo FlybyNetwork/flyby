@@ -10,9 +10,9 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-/// The longest a budget can run, in seconds: 3 days. Its money is in the session, which an operator
-/// replaces now and then.
-const LONGEST: u64 = 259_200;
+/// The longest a budget can run, in seconds. With the ten minutes that it waits for its first money that is
+/// 3 days: its money is in the session, which an operator replaces now and then.
+const LONGEST: u64 = 258_600;
 /// As in the contract on the session.
 const MOST: i128 = 1 << 50;
 
@@ -37,6 +37,8 @@ pub struct Budget {
     pub per_minute: i128,
     /// The seconds it runs, once money is put in on the session.
     pub time: u64,
+    /// Who puts the first money in on the session, which starts the time.
+    pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The budget's number on that session.
@@ -84,6 +86,7 @@ impl Budgets {
         agent: BytesN<32>,
         per_minute: i128,
         time: u64,
+        from: BytesN<32>,
     ) -> Result<u64, Error> {
         owner.require_auth();
         if per_minute <= 0 || per_minute > MOST {
@@ -96,7 +99,8 @@ impl Budgets {
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         let id = Self::budgets(env.clone());
         env.storage().instance().set(&Key::Budgets, &(id + 1));
-        let mut data = Bytes::from(agent.clone());
+        let mut data = Bytes::from(from.clone());
+        data.append(&Bytes::from(agent.clone()));
         data.extend_from_array(&per_minute.to_be_bytes());
         data.extend_from_array(&time.to_be_bytes());
         data.append(&owner.clone().to_xdr(&env));
@@ -113,6 +117,7 @@ impl Budgets {
             agent,
             per_minute,
             time,
+            from,
             operator,
             session,
             over: false,

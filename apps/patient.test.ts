@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { patient } from "./patient.ts";
+import { patient, together } from "./patient.ts";
 
 test("an empty faucet is asked again by itself, with a countdown and in plain words", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -22,4 +22,19 @@ test("what fails for another reason is not tried again, as it may have been sent
   let tries = 0;
   await assert.rejects(patient(async () => { tries++; throw new Error("Stellar may have taken the call"); }, () => {}), /may have taken/);
   assert.equal(tries, 1);
+});
+
+test("once one of several things failed, a countdown beside it does not hide why, and asks no more", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const said: string[] = [];
+  let asked = 0;
+  const empty = async () => { asked++; throw new Error("Too many faucet requests; try again later"); };
+  const both = together((text) => said.push(text), async () => { await null; await null; await null; throw new Error("needs a memo"); }, (say) => patient(empty, say));
+  await assert.rejects(both, /memo/);
+  const before = said.length;
+  for (let s = 0; s < 30; s++) {
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual([said.length, asked], [before, 1]);
 });
