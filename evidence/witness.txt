@@ -123,3 +123,36 @@ npm run witness -- --session https://session.flyby.network --to 10000 --rpc http
 2026-12-28T20:36:33.713Z  It came to block 10,000, made at 2026-12-28 20:10:34 UTC. On Stellar 22 commits, 2 actions and 3 cash-outs match, the last in 9bf3838683722666c66f9a40a0e43e514701fea4a3b8e1af1a98b5dea47454b3. The engine is at block 14,101, 60 a second
 2026-12-28T20:37:00.434Z  ALL RIGHT up to block 10,000, made at 2026-12-28 20:10:34 UTC. On Stellar 22 commits, 2 actions and 3 cash-outs match, the last in 9bf3838683722666c66f9a40a0e43e514701fea4a3b8e1af1a98b5dea47454b3
 It ended with 0, after 291 s. With its folder on the disk instead, at 16 to 18 blocks a second, the same check took 870 s.
+
+
+4. The first 100,000 blocks of the same session, from a fresh clone
+Commit ca274d2c. We ran it ourselves, on the same PC, while the session ran on our server. The witness had installed Thruput's release itself.
+npm run witness -- --session https://session.flyby.network --to 100000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm --dir /dev/shm/witness --port 8770
+Every eighth of the lines that say how far it is:
+2026-12-28T20:50:48.146Z  Hub CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
+2026-12-28T20:50:48.146Z  Running every block of https://session.flyby.network/ again up to 100,000. It is at 155,116
+2026-12-28T20:50:52.924Z  Still trying: Request failed with status code 429
+2026-12-28T20:52:03.669Z  It came to block 3,441, made at 2026-12-28 20:07:19 UTC. On Stellar 1 commit, 0 actions and 0 cash-outs match, the last in 7ed93a3f6397116dffe293f8a806e8608f5b7b3027012e2f2425dc0556b14517. The engine is at block 3,441, 61 a second, about 27 min to go
+2026-12-28T21:00:03.979Z  It came to block 36,001, made at 2026-12-28 20:14:46 UTC. On Stellar 46 commits, 2 actions and 7 cash-outs match, the last in c9ab33e4878a65e113cbfcc9365362051746ba0d062422ff67b43daba6e1be4c. The engine is at block 36,001, 67 a second, about 16 min to go
+2026-12-28T21:08:04.751Z  It came to block 69,441, made at 2026-12-28 20:20:40 UTC. On Stellar 86 commits, 4 actions and 15 cash-outs match, the last in 9d4f53d64b17c09f07a023b9bed89a6059f143566f1267a9a4f7b6e379fafee7. The engine is at block 69,441, 68 a second, about 8 min to go
+2026-12-28T21:16:05.062Z  It came to block 92,661, made at 2026-12-28 20:25:09 UTC. On Stellar 115 commits, 5 actions and 19 cash-outs match, the last in cd70b81c81d3937ff0cb1864779f3e8e3cafcb3f3f019787da5d3258d4b73ebc. The engine is at block 92,661, 62 a second, about 2 min to go
+2026-12-28T21:20:34.024Z  ALL RIGHT up to block 100,000, made at 2026-12-28 20:26:33 UTC. On Stellar 124 commits, 5 actions and 21 cash-outs match, the last in c53a77e38ca3b6b72798e3013f0f024faaf407ac0a2ba72f7f57723062d3c820
+It ended with 0, after 1,787 s. Its folder had 1.5 GB then.
+
+
+5. The same session without an end, so far
+Commit 92d4badc. We ran it ourselves, on the same PC, at the same time as part 4. Our engine, eatmydata, 2 CPUs, its folder on the disk.
+npm run witness -- --session https://session.flyby.network --rpc https://soroban-rpc.testnet.stellar.gateway.fm --port 9871
+It caught up with the session after about 10 minutes, and then ran each block soon after it was made. A few of its lines:
+2026-12-28T20:51:18.552Z  Hub CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
+2026-12-28T20:52:40.666Z  It came to block 29,781, made at 2026-12-28 20:13:46 UTC. On Stellar 41 commits, 2 actions and 6 cash-outs match, the last in c87fdcf290bb18a333da207ae6a37d3abf9ac3fc585dc2710695ba14227e459a. The engine is at block 29,781, 503 a second
+2026-12-28T20:56:42.497Z  It came to block 123,781, made at 2026-12-28 20:44:56 UTC. On Stellar 188 commits, 5 actions and 30 cash-outs match, the last in 9cdba5249a905121d78bf242cd30c7f2d11f6f2c1ebb63f1d0efda1824e02421. The engine is at block 123,781, 411 a second
+2026-12-28T21:00:44.434Z  It came to block 212,511, made at 2026-12-28 21:00:40 UTC. On Stellar 300 commits, 12 actions and 52 cash-outs match, the last in 01262e89620e83f4a4d6c9c9139c02845d94295c693d501c7b188db4458e24ef. The engine is at block 212,809, 392 a second
+2026-12-28T21:19:05.343Z  It came to block 306,749, made at 2026-12-28 21:18:55 UTC. On Stellar 430 commits, 15 actions and 74 cash-outs match, the last in 51bd3206706a8dc1f790837e35a8d4e369831d7d0dd9e4c4059a22414db4670f. The engine is at block 307,435, 187 a second
+2026-12-28T21:27:15.382Z  It came to block 341,722, made at 2026-12-28 21:27:05 UTC. On Stellar 498 commits, 15 actions and 83 cash-outs match, the last in 41b5ca0c88645098ad801638d72166cd9981a938c64c52219ea26a4fbf1cc83b. The engine is at block 342,414, 160 a second
+2026-12-28T21:28:16.598Z  It came to block 343,955, made at 2026-12-28 21:28:04 UTC. On Stellar 505 commits, 15 actions and 84 cash-outs match, the last in d75ddff402ef5994109d89ee4399f122a0ded7fa898b3beb2453879ee7f8b2ca. The engine is at block 344,307, 157 a second
+2026-12-28T21:29:17.847Z  It came to block 346,438, made at 2026-12-28 21:29:01 UTC. On Stellar 511 commits, 15 actions and 85 cash-outs match, the last in cba0965fab82032bff394c2a26aa84843d2195e46231d00ec943cc12f9ebc41d. The engine is at block 347,610, 154 a second
+2026-12-28T21:32:21.924Z  It came to block 364,127, made at 2026-12-28 21:32:11 UTC. On Stellar 531 commits, 16 actions and 90 cash-outs match, the last in cf8da34cb3601790375b670dbc2efdab2a2839a7863f285efd0179e5c70d8a5c. The engine is at block 365,103, 150 a second
+At 21:27:33 and 21:28:05 UTC we restarted the session, the second time by killing it. By its blocks it stood still for 7.9 s, before block 343,256, and for 3.6 s, before block 343,969. The witness ran on through both.
+Nothing had differed by the last line here. A few minutes later we stopped it, after about three quarters of an hour, as the PC was needed for something else.
+While it catches up with a running session, it can name a transaction as open whose block it hasn't run yet. A later line settles it.
