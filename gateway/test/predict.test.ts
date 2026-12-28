@@ -20,6 +20,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -96,6 +97,6 @@ test("a round pays the side that was right, and a contract on Stellar can read h
 
   spent.claim = (await run(alice, claim.invocation(app, gas(), { round }), claim)).receipt.gasUsed;
   await run(bob, claim.invocation(app, gas(), { round }), claim);
-  assert.deepEqual([await held(alice.account.address), await held(bob.account.address)], [has[0]! + 5n * TOKEN, has[1]! - 5n * TOKEN]);
+  await shows(() => Promise.all([held(alice.account.address), held(bob.account.address)]), [has[0]! + 5n * TOKEN, has[1]! - 5n * TOKEN]);
   t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}`);
 });

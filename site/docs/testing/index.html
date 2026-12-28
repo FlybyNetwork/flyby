@@ -10,7 +10,7 @@
     let env = TestEnvironment::no_cost();
     flyby_port::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("port"));
     flyby_token::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("token"));
-    flyby_counter::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("counter"));
+    ::flyby_counter::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("counter"));
     let s = Session(env);
     s.run("operator", || {
         port().initialize(&amp;who("operator"));

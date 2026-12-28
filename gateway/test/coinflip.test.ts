@@ -21,6 +21,7 @@ import { past } from "../../apps/past.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -87,6 +88,8 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const requestOf = async (seed: string) =>
     (await past(client, [RandomRequestEvent.filter(about)], (e) => RandomRequestEvent.decode(e)?.fields, (some) => some.some((one) => hex(one.seed) === seed))).find((one) => hex(one.seed) === seed);
 
+  await shows(banked, BANK);
+
   // Until she has both won and lost.
   const outcomes = new Set<boolean>();
   let flips = 0n;
@@ -101,7 +104,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
     const { tag, count } = (await requestOf(seed))!;
     assert.deepEqual([slot, count], [{ tag, count }, flips + 1n]);
     const won = heads ? STAKE : -STAKE;
-    assert.deepEqual([await held(alice), await banked()], [had + won, was - won]);
+    await shows(() => Promise.all([held(alice), banked()]), [had + won, was - won]);
     outcomes.add(heads!);
   }
 
@@ -109,14 +112,14 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const [had, other, was] = [await held(alice), await held(bob), await banked()];
   await put(bob, false, true);
   await run(bob, leave.invocation(app, gas(), { heads: false, stake: STAKE }), leave);
-  assert.equal(await held(bob), other);
+  await shows(() => held(bob), other);
   await put(bob, false, true);
-  assert.equal((await seen()).seats.length, 1);
+  await shows(async () => (await seen()).seats.length, 1);
   const met = await landed(await put(alice, true));
   flips++;
   assert.equal(toBase58(met.flip.rival!.address), toBase58(bob.account.address));
   const won = met.heads ? STAKE : -STAKE;
-  assert.deepEqual([await held(alice), await held(bob), await banked()], [had + won, other - won, was]);
+  await shows(() => Promise.all([held(alice), held(bob), banked()]), [had + won, other - won, was]);
 
   // The number behind it is the only one there could be, and both had a part in it.
   const newest = async <T>(event: { filter(of: typeof about): never; decode(e: never): T | null }) =>

@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use auction::*;
+use ::auction::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
@@ -72,7 +72,7 @@ impl House {
             env.setup_create_contract(&contract);
             env.setup_create_deployment(&who("auction"), &contract);
         } else {
-            auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
+            ::auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
         }
         let mut h = House {
             env,
@@ -1112,7 +1112,7 @@ fn only_the_opener_says_who_reads_the_bids() {
     let kept = || {
         let kept = h
             .run("alice", reader)
-            .assert_return_as::<Option<auction::Reader>>();
+            .assert_return_as::<Option<::auction::Reader>>();
         kept.unwrap()
     };
     let first = kept();

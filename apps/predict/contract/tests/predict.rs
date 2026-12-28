@@ -1,6 +1,6 @@
+use ::predict::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
-use predict::*;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
@@ -51,7 +51,7 @@ impl Game {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
-        predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
+        ::predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
         for name in [
             "operator", "port", "token", "tasks", "feed", "alice", "bob", "carol",
         ] {
@@ -826,7 +826,12 @@ fn three_rounds_in_a_row_each_pay_by_their_own_prices() {
     assert_eq!(commits(&g.tick(3)), [g.number(3)]);
     assert_eq!(
         [1, 2, 3, 4].map(|round| g.outcome(round)),
-        [Some(Outcome::Up), Some(Outcome::Down), Some(Outcome::Up), None]
+        [
+            Some(Outcome::Up),
+            Some(Outcome::Down),
+            Some(Outcome::Up),
+            None
+        ]
     );
     for round in 1..=3 {
         g.claim("alice", round).assert_success();

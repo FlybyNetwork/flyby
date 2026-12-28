@@ -688,6 +688,10 @@
             "type": "integer",
             "description": "The operator to lock records for"
           },
+          "engine": {
+            "type": "string",
+            "description": "The version of the engine it runs. Older gateways leave it out"
+          },
           "account": {
             "type": "string",
             "description": "The account the operator acts with on the session"

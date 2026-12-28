@@ -1,5 +1,4 @@
-// What a player may be called. The gateway decides by these rules, and a page asks them first.
-// Not in the index, as the word lists are larger than most of a page.
+// What a player may be called. The gateway decides by these rules.
 
 import { profaneWords } from "@2toad/profanity";
 import { cuss as english } from "cuss";

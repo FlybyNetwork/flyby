@@ -76,6 +76,68 @@
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
   </section>
+  <section id="witness">
+    <h2>Check a session yourself</h2>
+    <p>You don't have to be a member. Anybody can be a witness: this command runs a session's blocks again on your own engine, with the
+      <a href="#what-a-member-checks">checks above</a>, and compares every commit and cash-out that reached Stellar with the result.
+      Nobody has to name you, and you don't need a key.</p>
+    <pre data-name="In the repository, after npm start has installed the engine"><code>npm run witness -- --session https://session.flyby.network \
+  --to 100000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm</code></pre>
+    <p>The last address is a Stellar server. Name any that you trust and that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
+      Ctrl-C, and it goes on from there the next time. It ends with a number that a script can read:</p>
+    <table class="few">
+      <thead><tr><th>It ends with</th><th>What that proves</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and cash-out that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
+        <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it. Or a block's calls make something else than the block says. Or a block takes in another deposit or record than Stellar shows, or tokens that came from nowhere. It names which</td></tr>
+        <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it within the seven days that they keep events, the operator made that deposit or record up</td></tr>
+      </tbody>
+    </table>
+    <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
+      paid out wrongly don't come back.</p>
+    <p>We tried it on testnet with a session of our own. It found the session right. Then we used the operator's own key to commit a count of
+      1,000,000 that nobody had tapped. The hub took it, as it wants no other signature there, and <a href="https://testnet.steexp.com/tx/b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0">the witness named the transaction</a>.
+      To repeat that with new keys, run <code>node evidence/witness.ts</code>. It takes about 10 minutes. We ran both sides, so this shows that the
+      check works. It doesn't show that anybody independent does it.</p>
+    <h3>What it can't tell</h3>
+    <ul>
+      <li><b>Whether it's your session.</b> It prints the hub and the operator. Compare them with the ones that your app names.</li>
+      <li><b>What the operator left out.</b> Calls, deposits and records that it never let in aren't in its blocks. A commit, an action or a cash-out
+        that the blocks make and that never reached Stellar isn't reported either, unless not one of them did.</li>
+      <li><b>What an operator commits through another contract.</b> It can't read such a transaction. It names the first one and ends with 21, and
+        nothing after it is compared. An honest operator's gateway never sends one.</li>
+      <li><b>Whether the blocks tell the right time.</b> It prints the time of the last one, and what landed on Stellar after that isn't
+        checked yet. If a transaction landed one to five minutes before the block that says it, a clock may be wrong, so that counts as "couldn't check".
+        After more than five minutes it counts as a difference, even if a later block does say it. Otherwise an operator could make
+        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so.</li>
+      <li><b>Anything about a session of another version.</b> The hub, the contracts and the engine have to be the ones in your copy of the
+        repository. If they aren't, it says which one differs and ends with 21. Then take the version that the session was opened with. Older ones
+        may not have this command yet.</li>
+      <li><b>Whether the engine was updated while the session ran.</b> <code>/status</code> names only the present version. If older blocks came from another one
+        and differ, that ends with 20, and the message says that this may be why. If the session names no engine at all, it ends with 21.</li>
+      <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
+    </ul>
+    <h3>How long it takes</h3>
+    <p>A session makes about 100 blocks a second in use, and 10 or fewer at rest. Our public one made 45 a second on average over its first 30 hours.
+      With <a href="/docs/operator/#our-engine">our patches to the engine</a>, one PC ran its blocks again at
+      <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">57 a second, and at 429 without waiting for the disk</a>.</p>
+    <ul>
+      <li>An engine waits after each block until the disk has it. A witness can make everything again, so it needn't. On Linux, install
+        <code>eatmydata</code> and put it before the command: <code>eatmydata npm run witness</code>. For a short check, a folder in memory does the
+        same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
+      <li>So with these patches and <code>eatmydata</code>, a day of our session takes three to four hours. With the engine that <code>npm start</code>
+        installs, check a session's first hours, with <code>--to</code>.</li>
+      <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. If the session's engine has more memory, as our public one
+        with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
+        <a href="/docs/operator/">8.4 million</a>.</li>
+      <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
+        If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
+        once it has compared something.</li>
+      <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
+        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more. If a session is
+        nearly that old, a slow check can run out of events halfway, and ends with 21.</li>
+    </ul>
+  </section>
   <section id="what-it-does-not-do">
     <h2>Limits</h2>
     <ul>

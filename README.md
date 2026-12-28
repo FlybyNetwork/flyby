@@ -68,6 +68,9 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
+Without this repository, `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own, which uses
+our public session. [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
+
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies one of
 [five other templates](https://flyby.network/docs/templates/). To build contracts you also need:
 
@@ -226,14 +229,14 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 
 ## Repository
 
-**The core is 2,656 lines in four files** (`wc -l`). Read them first:
+**The core is 2,759 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 840 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 783 | A council member: runs every block again before it signs |
+| [member.ts](gateway/src/member.ts) | 886 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has a folder for each app and the price oracle. The files beside those are shared, such as `signin.ts` and `account.ts`.

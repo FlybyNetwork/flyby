@@ -152,6 +152,18 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   await Promise.all(members.map((m) => m.stop()));
   unsent.mock.restore();
   await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > from);
+  /** What a Stellar server that is behind still says of the keys. */
+  let isBehind = false;
+  const { simulateTransaction } = rpc.Server.prototype;
+  let old: rpc.Api.SimulateTransactionResponse | undefined;
+  mock.method(rpc.Server.prototype, "simulateTransaction", async function (this: rpc.Server, ...args: Parameters<typeof simulateTransaction>) {
+    if (!Buffer.from(args[0].toEnvelope().toXdr()).includes("\0\0\0\x08operator")) return simulateTransaction.apply(this, args);
+    const answer = isBehind ? old! : await simulateTransaction.apply(this, args);
+    isBehind = false;
+    old ??= answer;
+    return answer;
+  });
+  await hub.operator({ operator });
   (await (await hub.accept_signers({ operator, signatures: accepted })).signAndSend()).result.unwrap();
 
   assert.equal(await count(), 0n);
@@ -164,7 +176,11 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   assert.equal((await hub.paid({ operator, token: xlm!.stellar, player, to: user.publicKey() })).result, 20n * TOKEN);
   members = before ? [await stays()] : [];
   if (drops) await assert.rejects(open(council), /Start it without them/);
+  if (!before) await assert.rejects(open({ urls: ["http://127.0.0.1:9670/"], threshold: 2 }), /has no council, or none any more\. Start it without/);
+  // A member that starts may ask first, and would keep the old key.
+  isBehind = !before;
   session = await open(drops ? undefined : council);
+  assert(!isBehind, "it heard of the old keys first");
   if (before) assert.equal(session.council!.members[0]!.url, "http://127.0.0.1:9670/");
   await until("the cash-out that waited", async () => (await paid()) === 27n * TOKEN);
   await until("the commit that waited", async () => (await count()) === 1n);

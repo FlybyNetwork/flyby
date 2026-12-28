@@ -238,6 +238,25 @@ test("the site never has the oracle of an earlier session, and keeps that of its
   }
 });
 
+test("a new build of the site keeps every SDK file that was released", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "dist/site/index.html": "before",
+    "dist/site/assets/old.js": "",
+    "dist/site/flyby-sdk-11111111.tgz": "only served",
+    "dist/site/flyby-sdk.tgz": "older",
+    "site/data/flyby-sdk-22222222.tgz": "only kept",
+    "site/data/flyby-sdk.tgz": "newest",
+    "node_modules/vite/bin/vite.js": 'import { mkdirSync, writeFileSync } from "node:fs"; const out = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(out, { recursive: true }); writeFileSync(`${out}/index.html`, "after");',
+  });
+  const { child, over } = run(dir, "--live", "--apps", "site");
+  const page = join(dir, "dist/site/index.html");
+  while (!existsSync(page) || readFileSync(page, "utf8") !== "after") await sleep(20);
+  const files = Object.fromEntries(["flyby-sdk-11111111.tgz", "flyby-sdk-22222222.tgz", "flyby-sdk.tgz"].map((file) => [file, readFileSync(join(dir, "dist/site", file), "utf8")]));
+  assert.deepEqual(files, { "flyby-sdk-11111111.tgz": "only served", "flyby-sdk-22222222.tgz": "only kept", "flyby-sdk.tgz": "newest" });
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "apps/auction/house/main.ts": 'console.error("Stellar does not answer"); setTimeout(() => {}, 60_000);',

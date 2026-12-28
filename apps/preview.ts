@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, normalizePath } from "vite";
 import { CELL, named } from "./cell.ts";
 
-/** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. */
-export const server = { fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/data/**", "**/keys.json"] } };
+const root = normalizePath(join(import.meta.dirname, ".."));
+/** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. One above it, such as a disk's, is fine. */
+export const server = { fs: { allow: [root], deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", `${root.replace(/[\\$^*+?()[\]{}|!@]/g, "\\$&")}/**/data/**`, "**/keys.json"] } };
 
 /** A page carries code and fonts of others, whose licences have to go along. */
 export const license = { fileName: "licenses.txt" };
@@ -61,17 +62,18 @@ export const COLOURS: Record<string, string> = {
   coinflip: "#6fd3ff",
   dice: "#6fd3ff",
 };
-const ICON = readFileSync(new URL("../site/public/favicon.svg", import.meta.url), "utf8").trim(), WHITE = "#f7f8f8";
-const MARK = `<svg viewBox="9 5 48 56" aria-hidden="true">${/<circle.*(?=<\/g>)/.exec(ICON)![0].replaceAll(WHITE, "currentColor")}</svg>`;
 
 /** Puts our mark on the page's tab and before our name in its foot. An app that is not ours has neither. */
 export function marked(html: string, at: string) {
   const colour = COLOURS[at.slice("VITE_".length).toLowerCase()];
   if (!colour) return html;
-  const icon = ICON.replaceAll(WHITE, colour).replaceAll('"', "'").replaceAll("#", "%23");
+  // A project made with npx has no site.
+  const white = "#f7f8f8", svg = readFileSync(join(import.meta.dirname, "../site/public/favicon.svg"), "utf8").trim();
+  const mark = `<svg viewBox="9 5 48 56" aria-hidden="true">${/<circle.*(?=<\/g>)/.exec(svg)![0].replaceAll(white, "currentColor")}</svg>`;
+  const icon = svg.replaceAll(white, colour).replaceAll('"', "'").replaceAll("#", "%23");
   return html
     .replace('<link rel="icon" href="data:," />', `<link rel="icon" href="data:image/svg+xml,${icon}" />\n    <link rel="apple-touch-icon" href="http://localhost:5172/apple-touch-icon.png" />`)
-    .replace("Built on Flyby</a>", `Built on ${MARK}Flyby</a>`);
+    .replace("Built on Flyby</a>", `Built on ${mark}Flyby</a>`);
 }
 
 /** Makes the app's name a button for the list of them all. An app that is not ours keeps its name alone. */

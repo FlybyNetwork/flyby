@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Plugin } from "vite";
-import { whyNotName } from "../sdk/src/names.ts";
+import { whyNotName } from "../gateway/src/name-rules.ts";
 import { FOOTER } from "../site/src/frame.ts";
 import { CELL, named as filled } from "./cell.ts";
 import { APPS, COLOURS, footed, marked, preview, switched } from "./preview.ts";
@@ -177,5 +177,5 @@ test("the cell game has one name wherever people read it", () => {
   assert.match(filled(text("apps/outgrow/index.html")), new RegExp(`<h1>${CELL}</h1>`));
   // Those two can't take it from cell.ts.
   assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
-  for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `sdk/src/names.ts: no player may be called ${name}`);
+  for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `gateway/src/name-rules.ts: no player may be called ${name}`);
 });

@@ -32,7 +32,7 @@ Signed: ${date(issued)}
 Until: ${date(ends)}`;
 
 /** Has the owner sign, and gives what the key contract takes. */
-export async function signKey(owner: Keypair | MessageSigner, terms: KeyTerms) {
+export async function signKey(owner: Keypair | MessageSigner, terms: KeyTerms): Promise<{ app: ContractAddress; pass: { account: ReturnType<typeof bytes32>; issued: bigint; ends: bigint }; signature: Uint8Array & { readonly length: 64 } }> {
   const text = keyMessage(terms);
   const signature = "address" in owner
     ? Uint8Array.from(atob((await owner.signMessage(text)).signedMessage), (c) => c.charCodeAt(0))
