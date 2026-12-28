@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, tell, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, few, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -15,7 +15,7 @@ const program = (line: string, stop: () => void, again = false, isStopping = () 
     children.push(child);
     return child;
   },
-  ready: '"kind":"ready"', again, old, patience: 500, isStopping, stop,
+  ready: '"kind":"ready"', again, old, patience: 500, pause: 50, isStopping, stop,
 });
 const READY = `console.log('{"kind":"ready"}');`;
 const quiet = (t: TestContext) => {
@@ -61,6 +61,66 @@ test("a program that stops ends everything, unless it said that its contracts ar
   assert.equal(await ran(`${old} process.exitCode = 1`), "goes on, old");
   assert.equal(await ran(`${old} process.exitCode = 1`, true), "goes on, old");
   assert.equal(await ran(`${old} setTimeout(() => {}, 60_000)`), "goes on, old");
+});
+
+/** A program that fails the first `times`, and what it says and does. */
+function failing(t: TestContext, times: number, line = "") {
+  t.mock.method(console, "log", () => {});
+  const said = t.mock.method(console, "error", () => {});
+  let runs = 0;
+  const spawned = () => {
+    const child = spawn(process.execPath, ["-e", ++runs > times ? line : "process.exitCode = 1"], { stdio: ["ignore", "pipe", "ignore"] });
+    children.push(child);
+    return child;
+  };
+  return { spawn: spawned, pause: 20, isStopping: () => false, runs: () => runs, said: () => said.mock.calls.map(({ arguments: [text] }) => text) };
+}
+
+test("a setup or a program that fails is named and tried again before anything stops", { timeout: 20_000 }, async (t) => {
+  const setUp = failing(t, 2);
+  await untilDone("budget setup", { ...setUp, again: () => false, stop: () => assert.fail("stopped") });
+  assert.deepEqual([setUp.runs(), setUp.said()], [3, Array(2).fill("budget setup failed (1). Trying again")]);
+  const house = failing(t, 2, `${READY} setTimeout(() => {}, 60_000)`);
+  let isOver = false;
+  assert.equal(await untilReady("auction", { ...house, ready: '"kind":"ready"', again: false, isStopping: () => isOver, stop: () => assert.fail("stopped") }), false);
+  // It is stopped with the rest of the test.
+  isOver = true;
+  assert.deepEqual([house.runs(), house.said()], [3, Array(2).fill("auction stopped (1). Trying again")]);
+});
+
+test("one that fails three times stops everything, unless the rest goes on without it", { timeout: 20_000 }, async (t) => {
+  const setUp = failing(t, 9);
+  await new Promise<void>((stop) => void untilDone("budget setup", { ...setUp, again: () => false, stop }));
+  assert.deepEqual([setUp.runs(), setUp.said().at(-1)], [3, "budget setup failed (1)"]);
+  const live = failing(t, 4);
+  await untilDone("budget setup", { ...live, again: () => true, stop: () => assert.fail("stopped") });
+  assert.equal(live.runs(), 5);
+  // Once it was ready, a program that stops is no setup that failed.
+  const ready = failing(t, 0, READY);
+  await new Promise<void>((stop) => void untilReady("auction", { ...ready, ready: '"kind":"ready"', again: false, stop }));
+  assert.equal(ready.runs(), 1);
+});
+
+test("only a few come up at a time, in their order, and one that fails keeps no place", async () => {
+  const inTurn = few(2);
+  const did: string[] = [];
+  const ends = new Map<string, () => void>();
+  const all = ["a", "b", "c", "d"].map((name) => inTurn(() => new Promise<void>((done, fail) => {
+    did.push(name);
+    ends.set(name, name === "b" ? () => fail(new Error("no")) : done);
+  })).catch(() => did.push(`${name} failed`)));
+  const turn = () => new Promise(setImmediate);
+  await turn();
+  assert.deepEqual(did, ["a", "b"]);
+  ends.get("b")!();
+  await turn();
+  assert.deepEqual(did, ["a", "b", "c", "b failed"]);
+  ends.get("a")!();
+  await turn();
+  ends.get("c")!();
+  ends.get("d")!();
+  await Promise.all(all);
+  assert.deepEqual(did, ["a", "b", "c", "b failed", "d"]);
 });
 
 test("a page that stays up is told that its contracts are old, and one without the file gets none", (t) => {
