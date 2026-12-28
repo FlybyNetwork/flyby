@@ -133,11 +133,16 @@ impl Session {
 
     /// Lets the timer of the record run once. Returns what it saved, if it did.
     fn tick_of(&self, record: u64) -> Option<Vec<u64>> {
+        let saved = self.look(record);
+        self.pass(LOOK_MS as u64);
+        saved
+    }
+
+    fn look(&self, record: u64) -> Option<Vec<u64>> {
         let ran = self.run("anyone", move || {
             FlybyTasksClient::new(&who("tasks")).run(&who("oracle"), record)
         });
         ran.assert_success();
-        self.pass(LOOK_MS as u64);
         saved(&ran)
     }
 
@@ -311,6 +316,28 @@ fn the_low_and_high_do_not_reach_over_a_silence() {
     assert_eq!(now[2..5], [BTC * 2, BTC * 2, start]);
 }
 
+#[test]
+fn a_spike_right_after_a_save_is_still_in_the_second_save_after_it() {
+    let s = Session::new();
+    // As it runs: a price every second and a look every two.
+    let next = |spike: u64| {
+        for seconds in 1.. {
+            s.steady(BTC + if seconds == 1 { spike } else { 0 }, 1);
+            if seconds % 2 == 0 {
+                if let Some(saved) = s.look(1) {
+                    return saved;
+                }
+            }
+        }
+        unreachable!()
+    };
+    next(0);
+    next(0);
+    let spike = BTC / MOVE - 1;
+    assert_eq!(next(spike)[3], BTC + spike);
+    assert_eq!(next(0)[3], BTC + spike);
+}
+
 /// The gateway runs a timer with 25 million gas.
 #[test]
 fn a_save_of_the_most_feeds_leaves_gas_to_spare() {
@@ -351,7 +378,7 @@ fn a_save_of_the_most_feeds_leaves_gas_to_spare() {
 }
 
 #[test]
-fn keeps_the_last_price_of_each_of_nine_earlier_minutes() {
+fn keeps_the_last_price_of_each_of_ten_earlier_minutes() {
     let s = Session::new();
     let mut minutes: Vec<(u64, u64)> = Vec::new();
     let mut n = 0;
@@ -431,7 +458,7 @@ fn a_price_older_than_the_last_one_does_not_replace_it() {
 }
 
 #[test]
-fn a_minute_longer_ago_than_nine_is_dropped() {
+fn a_minute_longer_ago_than_ten_is_dropped() {
     let s = Session::new();
     let first = s.post(BTC, XLM);
     s.tick().unwrap();
@@ -439,7 +466,7 @@ fn a_minute_longer_ago_than_nine_is_dropped() {
     let second = s.post(BTC + 1, XLM);
     let now = s.tick().unwrap();
     assert_eq!(past(&now), [(BTC, first)]);
-    s.pass(60_000 * 5);
+    s.pass(60_000 * 6);
     s.post(BTC + 2, XLM);
     let now = s.tick().unwrap();
     assert_eq!(past(&now), [(BTC + 1, second)]);

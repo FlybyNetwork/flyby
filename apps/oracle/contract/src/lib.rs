@@ -19,11 +19,12 @@ pub const MOVE: u64 = 1_000;
 /// Saves at least this often while prices arrive: soon enough to be on Stellar
 /// within the 60 seconds that it promises there.
 pub const EVERY_S: u64 = 45;
-/// The minutes kept for each asset, besides the one its last price is from.
-pub const PAST: usize = 9;
+/// The minutes kept for each asset, besides the one its last price is from: ten also for a ledger
+/// that is not in that one yet.
+pub const PAST: usize = 10;
 /// The low and high go back this many seconds. A save can be dropped when a newer one comes before
-/// its turn on Stellar, so each covers the one before it too.
-pub const REACH_S: u64 = 90;
+/// its turn on Stellar, so each covers the one before it too, with some seconds for late looks.
+pub const REACH_S: u64 = 2 * (EVERY_S + LOOK_MS as u64 / 1_000) + 6;
 /// Reading that far for each costs most of a save, which has to fit in the gas of one timer.
 pub const MOST: usize = 4;
 /// An asset in the record, all as big-endian u64: price, its Unix second, the low and high since

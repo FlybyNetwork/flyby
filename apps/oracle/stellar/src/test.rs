@@ -214,16 +214,18 @@ fn ten_minutes_are_kept() {
         btc.extend([100 - i, 6000 - 60 * i]);
     }
     assert!(w.commit(session, 1, &w.record(&btc, &btc), false));
-    w.at(6000);
-    for name in ["BTC", "XLM"] {
-        let asset = Asset::Other(Symbol::new(&w.chain, name));
-        let kept = w.oracle.prices(&asset, &100).unwrap();
-        assert_eq!(kept.len(), 10);
-        for (i, p) in kept.iter().enumerate() {
-            assert_eq!(
-                (p.price, p.timestamp),
-                (100 - i as i128, 6000 - 60 * i as u64)
-            );
+    // Also while the ledger is still in the minute before the last price's.
+    for (now, first) in [(5999, 1), (6000, 0), (6059, 0)] {
+        w.at(now);
+        for name in ["BTC", "XLM"] {
+            let asset = Asset::Other(Symbol::new(&w.chain, name));
+            let kept = w.oracle.prices(&asset, &100).unwrap();
+            let kept: std::vec::Vec<_> = kept.iter().map(|p| (p.price, p.timestamp)).collect();
+            let wanted = (first..first + 10).map(|i| (100 - i as i128, 6000 - 60 * i));
+            assert_eq!(kept, wanted.collect::<std::vec::Vec<_>>());
+            let oldest = 6000 - 60 * (first + 9);
+            assert!(w.oracle.price(&asset, &oldest).is_some());
+            assert_eq!(w.oracle.price(&asset, &(oldest - 1)), None);
         }
     }
 }

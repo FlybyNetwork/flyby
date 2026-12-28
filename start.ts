@@ -243,9 +243,11 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
 /** Whether a setup left contracts in use that are older than this code. */
 const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
-const setUpSite = () => Promise.all([
+const setUpOracle = (...more: string[]) =>
+  finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...more, ...at]);
+const setUpSite = (...more: string[]) => Promise.all([
   finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
-  finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...at]),
+  setUpOracle(...more),
 ]);
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
 function letOut(file: string) {
@@ -265,7 +267,8 @@ function letOut(file: string) {
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => setUpSite().then(() => page("flyby", "site", ports.site, ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
+  // The prices may be on a session that takes minutes to release them, and the page need not wait for that.
+  site: () => setUpSite("--quick").then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))).then(() => void setUpOracle()),
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`)), page("tapline", "apps/tapline", ports.tapline, old))),
   overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
@@ -295,7 +298,7 @@ const often = async (step: () => Promise<unknown>) => {
   }
 };
 // Each by itself, so that one that fails keeps no other waiting.
-for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name)).map((name) => () => setUp(name))]) void often(step);
+for (const step of [...(wanted.includes("site") ? [() => setUpSite()] : []), ...Object.keys(templates).filter((name) => wanted.includes(name)).map((name) => () => setUp(name))]) void often(step);
 if (live) {
   // A session that hangs does not exit, so nothing would start it again.
   let [last, still] = [0, 0];

@@ -1,6 +1,6 @@
 // Puts the oracle on Stellar, once for each hub, and its prices on a session. Run again, it wakes the oracle, brings changed
 // contracts in at the same address, and takes the prices over from the session before.
-// Usage: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out ../../site/public/oracle.json] [--served ../../dist/site]
+// Usage: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out ../../site/public/oracle.json] [--served ../../dist/site] [--quick]
 
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,6 +27,8 @@ const { values } = parseArgs({
     out: { type: "string", default: "../../site/public/oracle.json" },
     /** The built site, once there is one: it has a copy of its own. */
     served: { type: "string" },
+    /** Asks another session for the prices, and leaves waiting for them to the next run. */
+    quick: { type: "boolean", default: false },
   },
 });
 
@@ -50,16 +52,22 @@ interface Home {
   hash?: string;
   /** Its assets, in its order. */
   assets?: string[];
+  /** The size of its record, which stays what it was made with. */
+  bytes?: number;
   /** The example that reads it, and a transaction of that. */
   worth?: { home: string; hash: string; tx?: string };
 }
 
+/** Of an asset in the record, as both contracts have it. */
+const BYTES = 200;
 /** As many as the contract on the session takes, which has a test for it. */
 const MOST = 4;
 /** How long to wait for the session before to release the prices: one that runs may only be busy. */
 const RELEASE_MS = { runs: 300_000, isOff: 60_000 };
 /** A session saves prices every 45 seconds, unless their sources are quiet. */
 const LATELY_S = 600;
+/** How far a session's clock can be ahead of this one. */
+const LEEWAY_S = 60;
 const LEDGER_S = 5;
 
 const seed = () => randomBytes(32).toString("hex");
@@ -102,7 +110,7 @@ if (!saved.home) {
   const wasmHash = await uploadCode(network, owner, wasm);
   const made = await StellarOracle.deploy({ hub, owner: owner.publicKey(), assets }, { ...options, wasmHash });
   const home = (await made.signAndSend()).result.options.contractId;
-  Object.assign(saved, { home, assets, hash: hashOf(wasm) });
+  Object.assign(saved, { home, assets, bytes: assets.length * BYTES, hash: hashOf(wasm) });
   save(homeFile, saved);
 }
 const home = saved.home!;
@@ -110,24 +118,30 @@ const oracle = new StellarOracle({ ...options, contractId: home });
 const onHub = openHub(network, hub, owner);
 const record = async () => (await onHub.record({ app: home, key: Buffer.from("prices") })).result;
 
-if (!here.app || here.hash !== hashOf(code) || here.madeFor !== home) {
+/** Why this session cannot have the prices, if it cannot. */
+function unfit() {
+  const anew = `For a new oracle, at a new address, move ${homeFile} away`;
+  const bytes = saved.assets!.length * BYTES;
+  if (saved.bytes !== bytes) return `its record has ${saved.bytes} bytes, and this version keeps ${bytes}. ${anew}`;
+  const missing = saved.assets!.map((name) => `${name}/USD`).filter((name) => !feeds.some((feed) => feed.name === name));
+  if (missing.length) return `it carries ${missing.join(" and ")}, which this session has no feed for. Start the gateway with --feed for each. ${anew}`;
+}
+
+/** Puts the contract on the session, unless the one there is up to date. Returns its address. */
+async function onSession() {
+  if (here.app && here.hash === hashOf(code) && here.madeFor === home) return engineAddress(here.app);
   const config = {
     port: engineAddress(port),
     home: toEngine(home),
     tasks: engineAddress(tasks),
-    feeds: saved.assets!.map((name) => {
-      const feed = feeds.find((feed) => feed.name === `${name}/USD`);
-      if (!feed) throw new Error(`The oracle carries ${name}, and this session has no feed called ${name}/USD. Start it with one, or move ${homeFile} away for a new oracle`);
-      return engineAddress(feed.engine);
-    }),
+    feeds: saved.assets!.map((name) => engineAddress(feeds.find((feed) => feed.name === `${name}/USD`)!.engine)),
   };
   const app = await deploy(wallet, code, 50n * TOKEN, (at) => Oracle.v0_1.initialize.invocation(at, gas(), { config }));
   await lasting(flyby);
   Object.assign(here, { app: toBase58(app), hash: hashOf(code), madeFor: home });
   save(hereFile, here);
+  return app;
 }
-const app = engineAddress(here.app!);
-await topUp(flyby, app);
 
 /** Whether the session of this operator still runs. */
 async function runs(other: number) {
@@ -139,7 +153,9 @@ async function runs(other: number) {
   if (found) return found === other;
   // It gave no address, or only its gateway is off.
   const saves = await Promise.all(saved.assets!.map(async (name) => (await oracle.last_save({ asset: { tag: "Other", values: [name] } })).result));
-  return saves.some((last) => last && Number(last.second) > Date.now() / 1000 - LATELY_S);
+  const ago = (last: { second: bigint } | null | undefined) => Date.now() / 1000 - Number(last?.second ?? 0);
+  // One that lies ahead came from a clock that was wrong, and tells nothing.
+  return saves.some((last) => ago(last) < LATELY_S && ago(last) > -LEEWAY_S);
 }
 
 /** Has the prices released by the session that has them, or takes them back. Returns how many ledgers are left
@@ -153,14 +169,22 @@ async function bringHome(from: { rollback_from?: number | null }, wait: number) 
       void (await (await oracle.rollback()).signAndSend()).result;
       return 0;
     }
-    if (Date.now() > end) return ready - sequence;
+    if (Date.now() >= end) return ready - sequence;
   }
 }
 
 /** Whether the prices are on this session in the end. */
 async function takeOver() {
+  const why = unfit();
+  if (why) {
+    console.log(`Oracle: the prices stay where they are: ${why}.`);
+    return false;
+  }
+  const app = await onSession();
+  await topUp(flyby, app);
   const now = await record();
-  const isHere = now?.operator === operator && Buffer.from(now.engine_app).equals(Buffer.from(app));
+  // One that was asked for is about to leave, and has to be opened again.
+  const isHere = now?.operator === operator && Buffer.from(now.engine_app).equals(Buffer.from(app)) && !now.rollback_from;
   if (now && !isHere) {
     const itRuns = await runs(now.operator);
     // Two sessions that both run this would take them from each other for ever.
@@ -168,7 +192,13 @@ async function takeOver() {
       console.log(`Oracle: a newer session, of operator ${now.operator}, has the prices. They stay there while it runs. To have them here, stop that one, and run this again after ten minutes.`);
       return false;
     }
-    const left = await bringHome(now, itRuns ? RELEASE_MS.runs : RELEASE_MS.isOff);
+    const wait = values.quick ? 0 : itRuns ? RELEASE_MS.runs : RELEASE_MS.isOff;
+    if (wait) console.log(`Oracle: waiting up to ${wait / 60_000} min for the session of operator ${now.operator} to release the prices`);
+    const left = await bringHome(now, wait);
+    if (left && values.quick) {
+      console.log(`Oracle: asked the session of operator ${now.operator} to release the prices`);
+      return false;
+    }
     if (left) {
       console.log(`Oracle: the session of operator ${now.operator} has not released the prices, and they stand still. Run this again in about ${Math.ceil((left * LEDGER_S) / 60)} minutes, which takes them back. \`npm start\` does so by itself.`);
       return false;

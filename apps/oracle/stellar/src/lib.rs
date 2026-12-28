@@ -14,8 +14,11 @@ mod test;
 
 /// The bytes of a number in the record.
 const NUMBER: u32 = 8;
-/// The earlier minutes kept for each asset.
-const PAST: u32 = 9;
+/// The minutes that `price` and `prices` go back, with the present one.
+const MINUTES: u32 = 10;
+/// The earlier minutes kept for each asset: with the last price's own, one more than are told, as
+/// the ledger may not be in that one yet.
+const PAST: u32 = MINUTES;
 /// An asset's numbers in the record: price, its Unix second, the low and high since an earlier
 /// second, that second, and the last price saved in each earlier minute with its second, newest first.
 /// A build with another count cannot use what this one stored: it needs a new contract, not `upgrade`.
@@ -52,7 +55,7 @@ pub struct Save {
     pub price: i128,
     /// The exact Unix second of the price. It can be a few seconds ahead of the ledger's time.
     pub second: u64,
-    /// The lowest and highest price posted from the second `since` up to this one: 90 seconds, or
+    /// The lowest and highest price posted from the second `since` up to this one: 100 seconds, or
     /// fewer after a silence. They leave out what came after an earlier save and before `since`.
     pub low: i128,
     pub high: i128,
@@ -156,7 +159,7 @@ impl Oracle {
         if timestamp > env.ledger().timestamp() {
             return None;
         }
-        let kept = Self::prices(env, asset, 1 + PAST)?;
+        let kept = Self::prices(env, asset, MINUTES)?;
         kept.iter().find(|p| p.timestamp == minute(timestamp))
     }
 
@@ -164,7 +167,7 @@ impl Oracle {
     /// at most. A minute in which nothing was saved is left out.
     pub fn prices(env: Env, asset: Asset, records: u32) -> Option<Vec<PriceData>> {
         let now = minute(env.ledger().timestamp());
-        let oldest = now.saturating_sub(u64::from(PAST * RESOLUTION));
+        let oldest = now.saturating_sub(u64::from((MINUTES - 1) * RESOLUTION));
         minutes(&env, asset, records, oldest)
     }
 

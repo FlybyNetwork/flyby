@@ -82,11 +82,14 @@ mock.method(globalThis, "fetch", async (url: string) => {
   return Response.json({ operator });
 });
 
-const upToDate = { home: HOME, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "worth-tx" } };
+const rust = (half: string) => readFileSync(new URL(`oracle/${half}/src/lib.rs`, import.meta.url), "utf8");
+/** Of an asset in the record, as both contracts say. */
+const BYTES = 200;
+const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "worth-tx" } };
 const running = { app: APP, hash: hashOf("engine/oracle.rv32a"), madeFor: HOME, funded: true };
 let runs = 0;
 /** Runs the setup with these files, and returns what it left in them, what it said and what it wrote for the page. */
-async function setUp({ home = upToDate as object, here = running as object, served = false } = {}) {
+async function setUp({ home = upToDate as object, here = running as object, served = false, flags = [] as string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "oracle-"));
   const [homeFile, hereFile, out] = [`oracle-${HUB}.json`, `oracle-${flyby.status.port}.json`, "oracle.json"].map((name) => join(dir, name)) as [string, string, string];
   writeFileSync(homeFile, JSON.stringify({ stellar: "11".repeat(32), ...home }));
@@ -96,7 +99,7 @@ async function setUp({ home = upToDate as object, here = running as object, serv
   const said: string[] = [];
   const log = mock.method(console, "log", (text: string) => void said.push(text));
   const args = process.argv;
-  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, "--served", site];
+  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, "--served", site, ...flags];
   const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
   try {
     await import(`./oracle/deploy.ts?${runs++}`);
@@ -190,4 +193,64 @@ test("a transaction found on a later run reaches the site that is built", async 
   const { page, served } = await setUp({ home: { ...upToDate, worth: { ...upToDate.worth, tx: undefined } }, served: true });
   assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
   assert.deepEqual(served, page);
+});
+
+test("prices that are about to leave are opened again", async () => {
+  heldBy(1);
+  record!.rollback_from = ledger + 500;
+  const start = now;
+  later = () => {
+    if (now - start > 10_000 && record?.rollback_from) record = undefined;
+  };
+  assert.match((await setUp()).said, /waiting up to 5 min for the session of operator 1 to release/);
+  assert.deepEqual(did, ["open"]);
+});
+
+test("a changed build goes to the same address", async () => {
+  heldBy(1);
+  const { home } = await setUp({ home: { ...upToDate, hash: "of another build" } });
+  assert.deepEqual(did, ["upgrade", "wake"]);
+  assert.deepEqual([home.home, home.hash], [HOME, upToDate.hash]);
+});
+
+test("a build with another record leaves the oracle as it is", async () => {
+  heldBy(1);
+  const { said, page, home } = await setUp({ home: { ...upToDate, bytes: 184, hash: "of another build" }, here: { ...running, hash: "of another build" } });
+  assert.match(said, /stay where they are: its record has 184 bytes, and this version keeps 200\. For a new oracle.*move /);
+  assert.deepEqual(did, []);
+  assert.equal(home.hash, "of another build");
+  assert.equal(page.home, HOME);
+});
+
+test("both contracts and the setup agree on the size of the record", async () => {
+  const past = { contract: /PAST: usize = (\d+);/, stellar: /MINUTES: u32 = (\d+);/ };
+  for (const [half, found] of Object.entries(past)) assert.equal((5 + 2 * Number(rust(half).match(found)?.[1])) * 8, BYTES, half);
+  assert.equal((await setUp({ home: {}, here: {} })).home.bytes, BYTES);
+});
+
+test("a session without one of the oracle's feeds goes on, and the prices stay", async () => {
+  heldBy(2);
+  const { said, page } = await setUp({ home: { ...upToDate, assets: ["BTC", "SOL"], bytes: 2 * BYTES } });
+  assert.match(said, /it carries SOL\/USD, which this session has no feed for/);
+  assert.deepEqual(did, []);
+  assert.equal(page.home, HOME);
+});
+
+test("the first run asks for the prices and does not wait for them", async () => {
+  flyby.status.operator = 3;
+  heldBy(2);
+  sessions["http://session-2"] = 2;
+  const start = now;
+  const { said, page } = await setUp({ flags: ["--quick"] }).finally(() => (flyby.status.operator = 1));
+  assert.match(said, /asked the session of operator 2 to release/);
+  assert(now - start < 2000);
+  assert.deepEqual(did, ["close"]);
+  assert.equal(page.home, HOME);
+});
+
+test("a price from the future does not say that a session runs", async () => {
+  heldBy(2);
+  savedAt = now / 1000 + 3600;
+  await setUp();
+  assert.deepEqual(did, ["close"]);
 });
