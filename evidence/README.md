@@ -8,7 +8,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
 | A tap from a home took 76 ms at the median, 158 at worst | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 26 December 2026 |
 | Tapline's odds kept 4.3% of blind taps, from 2.1% to 6.6% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 26 December 2026 |
-| On XLM's board players got back 88 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC |
+| On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC |
 | Tests hold the hub's rules | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | Apple M1 Max, 27 December 2026 |
 | A build on a Mac gives the same bytes | [build.txt](build.txt) | `npm run contracts -- dice`, then `git status` | Apple M1 Max, 27 December 2026 |
 
@@ -29,7 +29,7 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls 
 - **The taps.** We clicked 40 squares, and the page showed a time for 33. We kept only the median and the worst, not each
   time, and not the 47 ms there and back either. `taps.mjs` is a tidied copy of that day's script, and prints each time.
   It hasn't been run for a new result yet.
-- **Tapline on XLM.** Those are the first eight hours of the recording: 87.9%. All ten hours give 88.6%. It's one night of prices.
+- **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end one second ahead: 85.0%, give or take 1.7. It's one night of prices.
 - **The hub.** Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
   sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.
 - **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
