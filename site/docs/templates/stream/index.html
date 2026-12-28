@@ -28,7 +28,8 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   </section>
   <section id="pause">
     <h2>Pauses</h2>
-    <p><code>pause</code> stops the pay in the block that has the call, without a signature, and takes the same call to go on. It's the reason to run this on a session: on Stellar alone each pause would be a signed transaction that waits for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <p><code>pause</code> stops the pay in the block that has the call, and takes the same call to go on. Nobody is prompted, as a key in the browser signs it. On Stellar alone each pause would wait for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <p>It's the only thing here that needs a session. The pay is the rate times the time, so a contract on Stellar could count it by the ledger's clock and hold the money itself, with no operator to trust.</p>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>stream.earn(now);
 stream.paused = Some(now);</code></pre>
     <ul>
@@ -61,7 +62,7 @@ stream.paused = Some(now);</code></pre>
       <li>A stream you start on another device shows here at once while this page is connected, otherwise after a reload.</li>
       <li>The page looks for a running stream before it asks for a signature. If the same payer starts one on another device while the wallet or passkey prompt is open here, both can pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
-      <li>An early end takes a few seconds, and pay goes on until then. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
+      <li>An early end takes a few seconds. The page pauses the pay first, but only in the browser that opened the stream. From another one pay goes on until the session acts. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
       <li>The contract doesn't renew a payer's list of streams on Stellar, so the testnet archives it after a week. The next stream brings it back, for a small fee.</li>

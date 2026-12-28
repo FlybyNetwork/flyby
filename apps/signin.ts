@@ -64,8 +64,9 @@ export interface SignInOptions {
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
 export class NotSignedIn extends Error {}
 
+export const EXPLORER = "https://testnet.steexp.com";
 /** Its page at an explorer. */
-export const pageOf = (address: string) => `https://testnet.steexp.com/${address.startsWith("C") ? "contract" : "account"}/${address}`;
+export const pageOf = (address: string) => `${EXPLORER}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
 
 /** An account whose payments have to say who they are for, as at an exchange. */
 class NeedsMemo extends Error {}

@@ -30,11 +30,17 @@ interface Place {
 
 export class Payer extends Account {
   #contract: string;
+  /** What the next stream takes: with less than that a press brings more test money. */
+  takes = TOKEN;
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
     super(flyby, engineAddress(contracts.app), { name: "stream", start: BigInt(START) * TOKEN, spends: [token] });
     this.#contract = contracts.home;
+  }
+
+  protected get least() {
+    return this.takes;
   }
 
   /** The last stream that this player opened in this browser on this session. */
@@ -90,7 +96,8 @@ export class Payer extends Account {
     this.changed(receipt.blockHeight);
   }
 
-  /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. */
+  /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. Gives
+   * all that was sent there by then, for any stream. */
   async landed(id: bigint, to: string, coming: (amount: bigint) => void, hub: Pick<ReturnType<typeof openHub>, "paid"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
     const { client, status: { operator, tokens } } = this.flyby;
     const token = engineAddress(tokens[0]!.engine);
@@ -125,7 +132,8 @@ export class Payer extends Account {
     while (!(await isDone()) && sent.nextCursor) sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
     if (!last) throw new Error("The session does not show what it sent");
     coming(left);
-    return this.flyby.paidOut(token, { events: [last.event] }, to);
+    await this.flyby.paidOut(token, { events: [last.event] }, to);
+    return last.total;
   }
 
   /** Looks on Stellar for the last stream of whoever signed in that still runs, and keeps it as the last one here: another
