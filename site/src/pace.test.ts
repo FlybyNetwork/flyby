@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { heard, perSecond, type Reading } from "./pace.ts";
+import { heard, lasts, perSecond, type Reading } from "./pace.ts";
 
 test("the pace is that of the last seconds, and begins anew after a rest of the page or of the session", () => {
   let readings: Reading[] = [];
@@ -26,4 +26,10 @@ test("a session at rest without prices has a pace, and one that stopped has none
     for (let at = 20_500; at <= 23_500; at += 500) read(at, 20_000);
     assert.equal(perSecond(readings), 0);
   }
+});
+
+test("the room on the disk is told in hours, then in days, and not at all in months or unknown", () => {
+  const say = (hours: number) => /enough for (.+) at the present rate/.exec(lasts(hours))?.[1];
+  assert.deepEqual([0, 1, 7, 47, 48, 95, 1440].map(say), ["less than an hour", "about 1 hour", "about 7 hours", "about 47 hours", "about 2 days", "about 3 days", "about 60 days"]);
+  assert.deepEqual([lasts(1441), lasts(undefined)], ["", ""]);
 });

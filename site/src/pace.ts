@@ -27,3 +27,10 @@ export function perSecond(readings: Reading[]) {
   const span = last.at - first.at;
   return span > (last.block > first.block ? 400 : NONE_MS) ? ((last.block - first.block) * 1000) / span : undefined;
 }
+
+/** What to say beside the room on a disk that lasts for so many hours. Nothing of months, which no present rate tells. */
+export function lasts(hours?: number) {
+  if (hours === undefined || hours > 24 * 60) return "";
+  const [n, unit] = hours < 48 ? [hours, "hour"] : [Math.floor(hours / 24), "day"];
+  return `, ${n ? `enough for about ${n} ${unit}${n > 1 ? "s" : ""}` : "enough for less than an hour"} at the present rate`;
+}

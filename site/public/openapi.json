@@ -802,6 +802,10 @@
             "type": "number",
             "description": "Room left on the disk"
           },
+          "hoursLeft": {
+            "type": "integer",
+            "description": "For how long that lasts, until the session takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told"
+          },
           "memory": {
             "type": "number",
             "description": "The share of the engine's memory in use, from 0 to 1. Left out where the gateway cannot tell"

@@ -37,6 +37,8 @@ export interface Status {
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
+  /** For how many hours that lasts, until it takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told. */
+  hoursLeft?: number;
   /** The share of the engine's memory in use, if it runs on Linux: above 0.55 it takes only cash-outs. */
   memory?: number;
   /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
