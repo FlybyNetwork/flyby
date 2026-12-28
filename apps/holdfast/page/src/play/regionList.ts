@@ -42,7 +42,9 @@ const PICK_MS = 1500;
 /** What a region's row says beside its name. */
 export function standing(look: Look | null | undefined): string[] {
   if (look === undefined) return ["Looking…"];
-  return look ? [`${look.people.length} playing`, `${look.ms} ms`] : ["Not answering"];
+  if (!look) return ["Not answering"];
+  const { people, bots, ms } = look;
+  return [people.length || !bots ? `${people.length} playing` : `${bots} ${bots === 1 ? "bot" : "bots"}`, `${ms} ms`];
 }
 
 /** The line that offers a region where people are. */

@@ -20,6 +20,7 @@
 <h3>New</h3>
 <ul>
 <li>The oracle follows the first four dollar prices of the session it was first deployed with. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
+<li>In the <a href="/docs/templates/dice/">dice</a> template people play at once and can keep their best round under an account later. Until then it belongs to the browser, and on a shared one whoever logs in next may keep it.</li>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
 <li>The standings on Stellar are a contract of their own, <code>stellar/standings</code>, for any game. In rooms deployed from now on, a player's number there is called <code>score</code> instead of <code>wins</code>.</li>
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM. Its contract on Stellar, <code>apps/engulf/stellar</code>, keeps the last ten rounds and refuses one whose money doesn't add up. Other contracts can read them with <code>rounds</code> and <code>round</code>. An arena deployed before has no such contract: start its host with a fresh data folder.</li>
@@ -30,6 +31,7 @@
 <li><code>refill</code> in the SDK also tops up a contract account, such as a passkey's.</li>
 <li>In <a data-app="roulette">Roulette</a> you can take a chip back with Undo while bets are open. The contract's call is <code>take_back</code>, and it sends a <code>BackEvent</code>.</li>
 <li>Roulette's number no longer depends on the bets. Its record on Stellar now ends with the SHA-256 of the last ball's request and random value. <code>laid</code> also says how many players have a bet, and can be read until the next ball lands.</li>
+<li>One address may <a href="/docs/reference/limits/">send up to 400 calls a second</a> to a session on our engine. With the SDK it was 100 before.</li>
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>
 </ul>
 </section>
@@ -45,7 +47,7 @@
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
-<li>A session in use aims for a block every 10 ms, even when no call comes in.</li>
+<li>A session in use makes a block about every 10 ms, even when no call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>

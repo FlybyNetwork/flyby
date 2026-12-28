@@ -10,7 +10,7 @@ type Sting = "win" | "lose";
 /** Under public/audio, without the extension (CC0). */
 export const MUSIC_FILE: Record<Track | Sting, string> = { menu: "music/menu", win: "music/win", lose: "music/lose" };
 /** Each one's gain on the music bus: the tension loop sits well under other players' footsteps. */
-export const MUSIC_GAIN: Record<Track | Sting, number> = { menu: 0.45, win: 0.6, lose: 0.6 };
+export const MUSIC_GAIN: Record<Track | Sting, number> = { menu: 0.2, win: 0.6, lose: 0.6 };
 /** Seconds for a loop to fade in or out. */
 const FADE_S = 2;
 /** The music's level under another player's step, and seconds it stays there after the step. */

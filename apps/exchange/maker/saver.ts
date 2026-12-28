@@ -82,7 +82,7 @@ export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, ca
     if (!had) came();
     [had, lent] = [true, 0];
     if (isDue(value, Date.now() / 1000, isAlone?.())) await run(wallet, save.invocation(app, gas()), save);
-    if (Date.now() < renewAt) return LOOK_MS;
+    if (Date.now() < renewAt || isPaying?.()) return LOOK_MS;
     renewAt = Date.now() + DEAR_MS;
     await stellar.renew();
     renewAt = Date.now() + RENEW_MS;

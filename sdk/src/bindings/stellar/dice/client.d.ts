@@ -3,15 +3,40 @@ import { Result, AssembledTransaction, Client as ContractClient, ClientOptions a
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
     /**
+     * Puts the user's place, now and later, under an account. The account signs the call. The
+     * user, a key in a browser, has signed this contract's address and the account's. It is for
+     * good, or an account that had it once could use that signature again.
+     */
+    keep(args: {
+        user: string | Address;
+        account: string | Address;
+        signature: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * Puts a player or an account back into the table with the best round that this contract has of
+     * them. Somebody can push others out with many keys and then make one place of their own. So
+     * anyone may ask for this, for anyone.
+     */
+    offer(args: {
+        who: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * The score on Stellar: the last one banked while on a session.
      */
     score(args: {
         user: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Score, Error>>>;
     /**
-     * The largest pots banked at once, best first, one for each player.
+     * The best rounds, best first, one for each player.
      */
     table(options?: MethodOptions): Promise<AssembledTransaction<Array<Place>>>;
+    /**
+     * The best round of a player, or of all the players of an account, whatever its place. Of a
+     * player with an account it is the account's, and the answer names that.
+     */
+    best_of(args: {
+        who: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Place, Error>>>;
     /**
      * Hands the user's score to a session, where `player` may roll.
      */
@@ -35,7 +60,7 @@ export interface Client {
         engine_app: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * A player beat their own best pot: `data` is the pot, then their address.
+     * A player beat their own best round: `data` is its sum, then their address.
      */
     flyby_action(args: {
         app: string | Address;
@@ -71,8 +96,11 @@ export declare class Client extends ContractClient {
         format?: never;
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
+        keep: (json: string) => AssembledTransaction<Result<null, Error>>;
+        offer: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
+        best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
@@ -82,8 +110,11 @@ export declare class Client extends ContractClient {
     };
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
+        keep: (json: string) => AssembledTransaction<Result<null, Error>>;
+        offer: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
+        best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;

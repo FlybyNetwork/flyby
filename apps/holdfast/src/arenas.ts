@@ -37,8 +37,11 @@ export function choose(region: string) {
 /** What to send to somebody who is to come to the same match. */
 export const inviteTo = (region?: string) => `${location.origin}/${region ? `?region=${encodeURIComponent(region)}` : ""}`;
 
-/** What a region last said: the people in its match, and how many milliseconds its quickest answer took. `isShut` if it lets nobody else in. */
-export interface Look { people: string[]; ms: number; isShut: boolean }
+/** Bots fill the dock up to this many players: one seat stays free for whoever comes. */
+export const COMPANY = 7;
+
+/** What a region last said: the people in its match, how many bots play with the first to come, and how many milliseconds its quickest answer took. `isShut` if it lets nobody else in. */
+export interface Look { people: string[]; bots: number; ms: number; isShut: boolean }
 /** By the region's name. One that has yet to answer is not in it, and one that does not answer is null. */
 export type Looks = ReadonlyMap<string, Look | null>;
 

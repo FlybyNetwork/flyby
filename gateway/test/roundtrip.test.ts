@@ -71,7 +71,8 @@ before(async () => {
   const wasmHash = await uploadCode(net, alice, "flyby_counter");
   const hub = session.hub.options.contractId;
   const made = await Counter.deploy({ hub, owner: user }, { ...clientOptions(net, alice), wasmHash });
-  counter = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  counter = new Counter({ ...clientOptions(net, alice), contractId: (await made.signAndSend()).result.options.contractId });
   game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: {
@@ -201,7 +202,8 @@ test("whoever knows the hub finds the session that holds a record", async (t) =>
 test("a flood of records, some as large as allowed, all come home unchanged", async () => {
   const wasmHash = await uploadCode(net, alice, "flyby_probe");
   const made = await contract.Client.deploy(null, { ...clientOptions(net, alice), wasmHash });
-  const probe: any = (await made.signAndSend()).result;
+  const { contractId } = (await made.signAndSend()).result.options;
+  const probe: any = await contract.Client.from({ ...clientOptions(net, alice), contractId });
   const hub = session.hub.options.contractId;
   const nowhere = randomBytes(32);
   const hand = async (first: number, count: number, state: Buffer) => {

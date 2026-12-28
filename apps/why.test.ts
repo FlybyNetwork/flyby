@@ -30,6 +30,7 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed"), /very busy.*Try again later/],
     [new Error("The transaction 1f2e did not land in time"), /too slow or busy, so nothing was sent. Try again/],
     [new Error("Stellar cannot say whether the transaction 1f2e landed"), /Look at what you have/],
+    [new Error("Transaction failed! Cannot parse result."), /failed, so nothing changed\. Try again/],
     [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
     [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
     [new Error("StillRolling"), /look at what you have/],
