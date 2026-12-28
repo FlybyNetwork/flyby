@@ -8,6 +8,8 @@ import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/st
 /** What went to Stellar. */
 const sent: { call: { user: string; account: string; signature: Uint8Array }; payer: string; from: object }[] = [];
 const funded: string[] = [];
+/** What the contract answers of whom. */
+let bests: Record<string, { account?: string; best: number }> = {};
 /** The accounts that Stellar knows. */
 const known = new Set<string>();
 let events: { value: xdr.ScVal; txHash: string }[] = [];
@@ -25,6 +27,8 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   options;
   constructor(options: { publicKey: string }) { this.options = options; }
   keep = async (call: object) => ({ call, payer: this.options.publicKey });
+  best_of = async ({ who }: { who: string }) => ({ result: { unwrap: () => ({ user: who, best: 0, ...bests[who] }) } });
+  table = async () => ({ result: [] });
 } } });
 mock.module("../../agree.ts", { namedExports: { sendAs: async (tx: object, from: object) => (sent.push({ ...tx, from } as never), { unwrap() {} }) } });
 const { Game, wordOf } = await import("./game.ts");
@@ -71,23 +75,25 @@ test("the proof is of the last roll, and holds only with the face it had on the 
   const game = new Game({ client, status, wallet: () => ({}) } as never, contracts, keys);
   const roll = { delegation: 1n, seed: "09".repeat(32), key };
   game.asked = roll;
-  const { face, isRight, asked, answered } = await game.proof();
-  assert.deepEqual([face, isRight, asked, answered], [last.face, true, 20n, 23n]);
+  const proven = async () => (await game.proof())!;
+  const { face, isLast, isRight, asked, answered } = await proven();
+  assert.deepEqual([face, isLast, isRight, asked, answered], [last.face, true, true, 20n, 23n]);
   faces = [last.face % 6 + 1, before.face];
-  assert.equal((await game.proof()).isRight, false);
+  assert.equal((await proven()).isRight, false);
   faces = [last.face, before.face];
   game.asked = { ...roll, key: new Uint8Array(32).fill(4) };
-  assert.equal((await game.proof()).isRight, false);
+  assert.equal((await proven()).isRight, false);
   // Rolled again while the proof is on its way.
   game.asked = roll;
-  const proof = game.proof();
+  const proof = proven();
   game.asked = { ...roll, seed: "03".repeat(32) };
   assert.deepEqual(await proof.then(({ isRight, asked }) => [isRight, asked]), [true, 20n]);
+  assert.equal((await proven()).isLast, false);
   game.asked = { ...roll, seed: "aa".repeat(32) };
   await assert.rejects(game.proof(), /Too many others have rolled since/);
-  // The game was over before it landed.
+  // It is in the air, or the game was over before it landed.
   [game.asked, faces] = [roll, []];
-  await assert.rejects(game.proof(), /has not landed/);
+  assert.equal(await game.proof(), undefined);
 });
 
 const hub = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
@@ -109,6 +115,15 @@ test("an account that keeps a round signs the call itself, and a wallet's pays f
     assert.deepEqual(signature, wordOf(Keypair.fromRawEd25519Seed(keys.stellar), contracts.home, account));
   }
   assert.deepEqual(sent.map(({ call }) => call.account), [wallet, wallet, passkey]);
+});
+
+test("the best round is this player's or that of the account that is signed in, whichever is better", async () => {
+  const [game, account] = [player(), Keypair.random().publicKey()];
+  bests = { [game.user]: { best: 40 }, [account]: { best: 60 } };
+  assert.deepEqual(await game.onStellar(), { mine: { account: undefined, best: 40n }, best: 40n, table: [] });
+  assert.deepEqual(await game.onStellar(account), { mine: { account: undefined, best: 40n }, best: 60n, table: [] });
+  bests = { [game.user]: { account, best: 60 } };
+  assert.deepEqual((await game.onStellar()).mine, { account, best: 60n });
 });
 
 test("the commit is the last of this player's, among those of this game and operator", async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
+import { Told } from "../../money.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -69,7 +70,7 @@ let inAir = false;
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
-const games: { asked?: { seed: string }; proof: () => Promise<object>; isFunded: boolean; fund: () => Promise<void>; onStellar: () => Promise<{ score: typeof kept; table: typeof table }> }[] = [];
+const games: { asked?: { seed: string }; proof: () => Promise<object | undefined>; isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
 const kept = { total: 100n, best: 10n };
 const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
 const left = { turns: 0n, round: 0n, rolling: false };
@@ -81,6 +82,12 @@ let isUnheard = false;
 let refuses = false;
 /** What the session says of the last roll, if it has landed. */
 let proven: number | undefined;
+/** No other tab rolled after it. */
+let isLast = true;
+/** The seed never got there. */
+let isUnsent = false;
+/** The account that has this player's best round, and its own best one. */
+let [holder, theirs]: [string | undefined, bigint] = [undefined, 0n];
 mock.module("./game.ts", { namedExports: {
   Game: class {
     user = "ME";
@@ -100,8 +107,9 @@ mock.module("./game.ts", { namedExports: {
       return isAway;
     };
     proof = async () => {
-      if (!proven) throw new Error("Not landed");
-      return { face: proven, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, isRight: true };
+      if (isUnsent) throw new Told("Too many others have rolled since.");
+      if (!proven) return;
+      return { face: proven, isLast, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, isRight: true };
     };
     roll = async (asking: () => void) => {
       calls.push("roll");
@@ -129,9 +137,11 @@ mock.module("./game.ts", { namedExports: {
       calls.push(`keep ${who.address}`);
       const place = table.find((place) => place.user === this.user);
       if (place) place.account = who.address;
+      holder = who.address;
       if (isUnheard) throw new Error("No answer to keep");
       isDown = true;
     };
+    offer = async (who: string) => { calls.push(`offer ${who}`); };
     bringHome = async () => {
       calls.push("home");
       const isHome = await home.promise;
@@ -139,9 +149,10 @@ mock.module("./game.ts", { namedExports: {
       return isHome;
     };
     loan = async () => ({ away: isAway, asked: false, late: false });
-    onStellar = async () => {
+    onStellar = async (signedIn?: string) => {
       if (isDown) throw new Error("No answer");
-      return { score: { ...kept }, table: table.map((place) => ({ ...place })) };
+      const best = signedIn && theirs > kept.best ? theirs : kept.best;
+      return { mine: { account: holder, best: kept.best }, best, table: table.map((place) => ({ ...place })) };
     };
     watch(guess: { mark: number; isOld(mark: number): boolean }, land: typeof landed, show: (now: typeof state) => void) {
       landed = land;
@@ -168,8 +179,10 @@ const signIn = {
     if (closes) throw new NotSignedIn();
     return (signIn.who ??= ACCOUNT);
   },
-  onChange() {},
+  onChange(tell: () => void) { changed = tell; },
 };
+/** Tells the page that somebody signed in. */
+let changed = () => {};
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
 mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
   localStorage.setItem(place, "{}");
@@ -291,8 +304,7 @@ test("a player hears before they sign in what becomes of the game that the accou
   assert.match(options.line, /you go on with its game, and the one you have now is back when you log out\.$/);
   assert.equal(options.goesAlong(), false);
   assert.equal(asked!.goesAlong, true);
-  for (const place of Object.keys(localStorage)) if (place.includes("-kept-")) localStorage.removeItem(place);
-  [table.at(-1)!.account, signIn.who, closes] = [undefined, undefined, true];
+  [table.at(-1)!.account, holder, signIn.who, closes] = [undefined, undefined, undefined, true];
   await look();
   await press("keep");
   assert.match(asked!.line, /you play on here, and a game it left open or a best round it didn't keep is lost\.$/);
@@ -464,25 +476,54 @@ test("the proof is of the roll that the session has, also if the page missed how
   assert.equal(isUp(4), true);
 });
 
-test("a roll in the air during a reload can be checked, and one that was never sent is forgotten", async () => {
+test("the proof puts nothing back into a game that was ended", async () => {
+  [home, opens] = [later<boolean>(), later()];
+  await press("home");
+  proven = 2;
+  await open();
+  assert.match(text("verdict"), /^This 2 checks out/);
+  assert.deepEqual([isUp(4), part(".run").innerHTML], [true, ""]);
+  home.resolve(true);
+  opens.resolve();
+  next = 5;
+  await press("roll");
+});
+
+test("after a reload this tab's last roll can be checked if it was sent and no other tab has rolled since", async () => {
   const load = async (name: string) => {
     const page = `./main.ts?${name}`;
     await import(page);
     await settled();
     return games.at(-1)!;
   };
+  /** The die in the air lands. */
+  const lands = async (face: number) => {
+    [state, inAir, proven] = [{ ...state!, rolling: false }, false, proven ?? face];
+    landed(face, 20, 0);
+    await settled();
+  };
   [isAway, inAir, proven] = [true, true, undefined];
-  const game = await load("air");
-  [state, inAir] = [{ ...state!, rolling: false }, false];
-  landed(6, 20, 0);
-  await settled();
-  assert.deepEqual([game.asked?.seed, isUp(6)], ["0a", true]);
+  const mine = await load("air");
+  await lands(6);
+  assert.deepEqual([mine.asked?.seed, isUp(6)], ["0a", true]);
   // It lands before the page knows of its game again.
   [onResume, proven] = [() => landed(2, 22, 0), 2];
   assert.equal((await load("early")).asked?.seed, "0a");
-  [onResume, proven] = [undefined, undefined];
+  onResume = undefined;
+  // Another tab's is in the air, after this one's has landed.
+  [inAir, proven] = [true, 3];
+  const both = await load("other");
+  assert.equal(both.asked?.seed, "0a", "not known yet");
+  isLast = false;
+  await open();
+  assert.match(text("verdict"), /^Another tab has rolled since/);
+  await lands(5);
+  assert.deepEqual([both.asked, isUp(5)], [undefined, true]);
+  [isLast, isUnsent] = [true, true];
+  sessionStorage.setItem("dice-last-roll", JSON.stringify({ delegation: "7", seed: "0b", key: [5] }));
   assert.equal((await load("unsent")).asked, undefined);
-  isAway = false;
+  assert.equal(sessionStorage.getItem("dice-last-roll"), null);
+  [isAway, isUnsent] = [false, false];
 });
 
 test("a roll that was refused leaves nothing for one of another tab", async () => {
@@ -496,16 +537,15 @@ test("a roll that was refused leaves nothing for one of another tab", async () =
 });
 
 test("a best round that is not in the table can be kept as well, and is asked for once", async () => {
-  for (const place of Object.keys(localStorage)) if (place.includes("-kept-")) localStorage.removeItem(place);
   table.splice(2);
-  signIn.who = undefined;
+  [holder, signIn.who] = [undefined, undefined];
   await look();
   assert.deepEqual([part("#offer").hidden, part("#keep").hidden], [true, false]);
   calls.length = 0;
   // Whether it went through or not, the account can sign it again.
   isUnheard = true;
   await press("keep");
-  isUnheard = false;
+  [isUnheard, holder] = [false, undefined];
   assert.doesNotMatch(text("notice"), /is under/);
   assert.deepEqual([asked!.goesAlong, part("#keep").hidden], [true, false]);
   await press("keep");
@@ -516,9 +556,10 @@ test("a best round that is not in the table can be kept as well, and is asked fo
   assert.equal(part("#keep").hidden, true);
 });
 
-test("the best round is the account's, if that did better elsewhere", async () => {
-  table.unshift({ user: "ELSEWHERE", account: ACCOUNT.address, best: 90 });
-  await look();
+test("the best round is the account's, if that did better elsewhere, whatever its place", async () => {
+  theirs = 90n;
+  changed();
+  await settled();
   assert.deepEqual([text("score"), text("there")], ["90", "kept on Stellar"]);
   state = { ...state!, turns: 9n, round: 30n, best: 30n, pot: 8n, rolling: false };
   next = 2;
@@ -526,4 +567,37 @@ test("the best round is the account's, if that did better elsewhere", async () =
   await press("bank");
   assert.match(text("notice"), /Round over with 40\. Your best is 90\.$/);
   assert.deepEqual([text("score"), text("more")], ["90", ""]);
+  // It is named if it stays behind: this player's own, also before it reaches Stellar, and not the account's.
+  assert.equal(options.stays(), undefined);
+  holder = undefined;
+  await look();
+  assert.equal(options.stays(), "Your unkept round of 40");
+  assert.equal(text("keep"), "Put your 22 under GDOW…JGED");
+});
+
+test("a row that others pushed out of the table is offered once more, if it belongs there", async () => {
+  [kept.best, theirs, holder, isAway] = [50n, 0n, undefined, false];
+  signIn.who = undefined;
+  table.splice(0, table.length, ...Array.from({ length: 10 }, (_, i) => ({ user: `R${i}`, best: 60 })));
+  const page = "./main.ts?missing";
+  await import(page);
+  await settled();
+  calls.length = 0;
+  await look();
+  await look();
+  assert.deepEqual(calls, [], "nine others and a tenth did better");
+  table.splice(1);
+  await look();
+  assert.deepEqual(calls, [], "it may be on its way");
+  await look();
+  await look();
+  assert.deepEqual(calls, ["offer ME"]);
+  // The account did better with another key.
+  [theirs, signIn.who] = [90n, ACCOUNT];
+  const again = "./main.ts?theirs";
+  await import(again);
+  await settled();
+  calls.length = 0;
+  await look();
+  assert.deepEqual(calls, [`offer ${ACCOUNT.address}`]);
 });

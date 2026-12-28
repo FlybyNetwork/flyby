@@ -136,8 +136,8 @@ export class Game {
     });
   }
 
-  /** The face that the last roll had on the session, the number behind it, and whether that is the only one there could be and
-   * says this face. */
+  /** The face that this page's last roll had on the session, the number behind it, whether that is the only one there could be and
+   * says this face, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
   async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
@@ -154,14 +154,14 @@ export class Game {
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
     // It lands in the transaction that answers it.
     const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
-    if (asked && !landed) throw new Told("This roll has not landed.");
+    if (asked && !landed) return;
     if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, so it can't be checked any more.");
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
     const face = Number(landed.fields.face);
     return {
-      face, value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
+      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
       isRight: 1 + first % 6 === face && await checkRandom(asked, answered, key),
     };
   }
@@ -212,12 +212,19 @@ export class Game {
     return events.findLast(({ value }) => hex(scValToNative(value).key) === mine)?.txHash;
   }
 
-  /** What Stellar holds: this player's score, and the ten best rounds of all. */
-  async onStellar() {
+  /** What Stellar holds: this player's best round and the account that has it, if one does, the better one of theirs and that of the
+   * account which is signed in, whatever its place, and the ten best of all. */
+  async onStellar(signedIn?: string) {
     // Read without the account, which may not exist yet.
     const home = new Home({ ...readOptions(this.#flyby.status.network), contractId: this.contracts.home });
-    const [score, table] = await Promise.all([home.score({ user: this.user }), home.table()]);
-    return { score: score.result.unwrap(), table: table.result };
+    const bestOf = async (who: string) => (await home.best_of({ who })).result.unwrap();
+    const [mine, theirs, table] = await Promise.all([bestOf(this.user), signedIn ? bestOf(signedIn) : undefined, home.table()]);
+    return { mine: { account: mine.account, best: BigInt(mine.best) }, best: BigInt(Math.max(mine.best, theirs?.best ?? 0)), table: table.result };
+  }
+
+  /** Asks the contract to put a player or an account back into the table, with the best round that it has of them. */
+  async offer(who: string) {
+    (await send(await this.#home.offer({ who }))).unwrap();
   }
 
   async #delegate() {
