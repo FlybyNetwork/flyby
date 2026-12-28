@@ -362,6 +362,7 @@ test("nothing that another tab does changes a page that is busy, until it loads 
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   for (const event of ["storage", "focus", "pageshow"]) await look(event);
   assert.deepEqual([page.reloads, signIn.who, localStorage.getItem("app-test-keys")], [0, undefined, keys]);
+  localStorage.setItem(`app-keys-${another}`, keys);
   localStorage.removeItem("app-test-keys");
   assert.deepEqual([again(), localStorage.getItem("app-test-keys")], [keys, null]);
   const next = await open();

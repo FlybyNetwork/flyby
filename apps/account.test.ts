@@ -261,6 +261,9 @@ test("a page goes on with the keys it began with, whatever other tabs do with th
   // The other tab signs out, and plays as a new guest.
   (await page()).playerKeys("app-test-keys", () => "three");
   assert.equal(playing.playerKeys("app-test-keys", () => "four"), "one");
+  // Where all was cleared, this page has the only copy.
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  assert.deepEqual([playing.playerKeys("app-test-keys", () => "five"), stored("app-test-keys")], ["one", "one"]);
 });
 
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {

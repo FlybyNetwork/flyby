@@ -412,11 +412,15 @@ const owner = () => claimed?.account;
 /** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
  * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
 export function playerKeys(free: string, fresh: () => string) {
-  // Another tab may have moved them since, and this page goes on with those it began with.
-  const played = inUse.get(free);
-  if (played !== undefined) return played;
   const isOurs = claimed && FREE.some((end) => free === claimed!.app + end);
   const place = isOurs ? placeOf(claimed!.app, claimed!.account) : free;
+  // Another tab may have moved them since, and this page goes on with those it began with.
+  const played = inUse.get(free);
+  if (played !== undefined) {
+    // Where all was cleared, this page has the only copy.
+    if (localStorage.getItem(place) === null && !Object.values(localStorage).includes(played)) localStorage.setItem(place, played);
+    return played;
+  }
   let text = localStorage.getItem(place);
   if (text === null) localStorage.setItem(place, (text = fresh()));
   inUse.set(free, text);
