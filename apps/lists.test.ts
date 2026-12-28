@@ -96,5 +96,5 @@ test("the cell game has one name wherever people read it", () => {
   assert.match(filled(text("apps/engulf/index.html")), new RegExp(`<h1>${CELL}</h1>`));
   // Those two can't take it from cell.ts.
   assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
-  assert.ok(whyNotName(CELL), "sdk/src/names.ts: no player may be called that");
+  for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `sdk/src/names.ts: no player may be called ${name}`);
 });
