@@ -450,11 +450,24 @@ fn oversized_records_are_refused() {
     for (key, state, data) in [(129, 0, 0), (1, 4097, 0), (1, 0, 769)] {
         assert_eq!(delegate(key, state, data), Err(Ok(Error::TooLarge)));
     }
-    let d = delegate(128, 4096, 768).unwrap().unwrap();
-    let mut c = w.commit(d, 1, 0, false);
-    c.key = bytes(128);
-    c.state = bytes(4097);
-    assert_eq!(w.send_one(op, c), Err(Some(Error::TooLarge)));
+    assert_eq!(delegate(128, 4096, 768), Ok(Ok(1)));
+}
+
+#[test]
+fn a_commit_takes_a_state_of_4096_bytes_and_no_more() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let c = w.commit(w.delegate(op), 1, 0, false);
+    let state = || w.hub.record(&w.counter.address, &c.key).unwrap().state;
+    let before = state();
+    let send = |size: usize| {
+        let state = Bytes::from_slice(&w.env, &std::vec![7u8; size]);
+        w.send_one(op, Commit { state, ..c.clone() })
+    };
+    assert_eq!(send(4097), Err(Some(Error::TooLarge)));
+    assert_eq!(state(), before);
+    assert_eq!(send(4096), Ok(()));
+    assert_eq!(state(), Bytes::from_slice(&w.env, &[7; 4096]));
 }
 
 // Tokens
@@ -1031,12 +1044,21 @@ fn only_its_owner_says_where_an_operator_is() {
     assert_eq!(w.hub.url(&op), None);
     w.hub.set_url(&op, &url("https://one.example"));
     assert_eq!(w.hub.url(&op), Some(url("https://one.example")));
-    let long = String::from_bytes(&w.env, &[b'a'; 201]);
-    assert_eq!(w.hub.try_set_url(&op, &long), Err(Ok(Error::TooLarge)));
     assert_eq!(w.hub.try_set_url(&9, &url("x")), Err(Ok(Error::NoOperator)));
     w.env.set_auths(&[]);
     assert!(w.hub.try_set_url(&op, &url("https://two.example")).is_err());
     assert_eq!(w.hub.url(&op), Some(url("https://one.example")));
+}
+
+#[test]
+fn an_operators_address_has_200_bytes_and_no_more() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let url = |size: usize| String::from_bytes(&w.env, &std::vec![b'a'; size]);
+    assert_eq!(w.hub.try_set_url(&op, &url(201)), Err(Ok(Error::TooLarge)));
+    assert_eq!(w.hub.url(&op), None);
+    assert_eq!(w.hub.try_set_url(&op, &url(200)), Ok(Ok(())));
+    assert_eq!(w.hub.url(&op), Some(url(200)));
 }
 
 #[test]
