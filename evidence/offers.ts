@@ -2,7 +2,7 @@
 // signed until its result is known. The offer is 10 test XLM at a price nobody takes.
 // Usage: node evidence/offers.ts [rounds] [gateway] [page]
 // Only for Stellar's test network. Its accounts are new, and their keys are thrown away. Ctrl-C ends it once its open offer is
-// cancelled, and an offer on Exchange ends by itself after a minute.
+// cancelled, and an offer on Exchange ends by itself after a minute. A round in which anything fails is printed and not counted.
 
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,7 +23,7 @@ const server = openRpc(net);
 const [seller, issuer] = [Keypair.random(), Keypair.random()];
 await Promise.all([seller, issuer].map((key) => friendbot(net, key.publicKey())));
 const buying = new Asset("TESTUSD", issuer.publicKey());
-const account = await server.getAccount(seller.publicKey());
+let account = await server.getAccount(seller.publicKey());
 const LIMIT = 60;
 /** How far this computer's clock is behind, in seconds. */
 const late = await lateBy(server);
@@ -66,7 +66,8 @@ if (flyby.status.network.passphrase !== net.passphrase) throw new Error("That se
 const market = (await (await fetch(new URL("/market.json", page))).json()) as { app: string };
 const app = engineAddress(market.app);
 const wallet = flyby.wallet(randomBytes(32));
-if (!(await flyby.faucet(wallet.account.address, undefined, undefined, XLM))) throw new Error("The session's faucet has no XLM now");
+// For ten offers, as one that a failed round leaves holds its XLM for a minute.
+if (!(await flyby.faucet(wallet.account.address, undefined, undefined, 10 * XLM))) throw new Error("The session's faucet has no XLM now");
 await flyby.approve(wallet, engineAddress(flyby.status.tokens.find((t) => t.symbol === "XLM")!.engine), app, BigInt(Number(rounds) * XLM) * TOKEN);
 const { place, cancel, depth } = Exchange.v0_1;
 // Like Exchange's page, it hears of every price and trade and keeps reading the book, so it knows the newest block and has a line open.
@@ -87,7 +88,7 @@ process.once("SIGINT", () => {
   console.log("Stopping after this round. Press Ctrl-C again to stop at once");
 });
 console.log(`${new Date().toISOString()}, seller ${seller.publicKey()}, book ${market.app}\nat operator ${flyby.status.operator} of the hub ${flyby.status.hub}, where the seller is ${toBase58(wallet.account.address)}\n`);
-for (let i = 1; i <= Number(rounds) && !isStopped; i++) {
+async function round(i: number) {
   const placed = await onStellar(offer(XLM));
   const gone = await onStellar(offer(0, made(placed.result)));
   const order = { buy: false, price: BigInt(PRICE) * TOKEN / BigInt(LOTS_PER_XLM), lots: BigInt(XLM * LOTS_PER_XLM), rest: true, until: BigInt(Math.floor(Date.now() / 1000) + late + LIMIT) };
@@ -108,7 +109,19 @@ for (let i = 1; i <= Number(rounds) && !isStopped; i++) {
    ${gateway}/blocks?from=${here.result.receipt.blockHeight} ${toBase58(here.result.transactionHash)}
    ${gateway}/blocks?from=${taken.result.receipt.blockHeight} ${toBase58(taken.result.transactionHash)}`);
 }
-console.log("");
+let [tried, counted] = [0, 0];
+while (tried < Number(rounds) && !isStopped) {
+  try {
+    await round(++tried);
+    counted++;
+  } catch (e) {
+    console.log(`${tried}. Failed and not counted: ${e instanceof Error ? e.message : e}`);
+    // One that Stellar never took leaves our number for the next ahead of its own, and one it did take needs a ledger to show.
+    await sleep(10_000);
+    account = await server.getAccount(seller.publicKey()).catch(() => account);
+  }
+}
+console.log(`\n${counted} of ${tried} rounds counted`);
 for (const [what, all] of Object.entries(times)) {
   if (!all.length) break;
   all.sort((a, b) => a - b);

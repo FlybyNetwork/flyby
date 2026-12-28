@@ -117,4 +117,4 @@ const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e)
 fill();
 setInterval(fill, 600_000);
 
-endAfter(() => Promise.all([...keepers, ...ending].map((keeper) => keeper.stop())), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
+endAfter(() => [...keepers, ...ending].map((keeper) => keeper.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
