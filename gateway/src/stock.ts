@@ -13,6 +13,8 @@ export interface StockOptions {
   newest: () => Promise<bigint>;
   /** Order below this much. */
   low: bigint;
+  /** Ready with this much, if that is before it is full. */
+  enough?: bigint;
   /** When to look again for an order that nobody answered, or that may not be made. */
   lostMs?: number;
   /** When to order again after Stellar did not take one. */
@@ -24,7 +26,7 @@ export interface StockOptions {
 /** Why Stellar may not have queued it, which it then can soon: too much to do, or another call of the account took its number. */
 const isUntaken = (e: unknown) => /TRY_AGAIN_LATER|tx_bad_seq/.test(String(e)) || (e as { code?: unknown } | null)?.code === -32004;
 
-export function startStock({ held, order, due, newest, low, lostMs = 60_000, busyMs = 5000, roundMs = 2000, onError }: StockOptions) {
+export function startStock({ held, order, due, newest, low, enough = low, lostMs = 60_000, busyMs = 5000, roundMs = 2000, onError }: StockOptions) {
   let next = 0;
   let busy = false;
   /** Nothing is ordered before the session has this arrival: a link that stands still would let orders pile up. */
@@ -46,7 +48,7 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
         // Before the balance, which then has what arrived.
         const isHere = coming === undefined || (await due()) > coming;
         const has = await held();
-        if (has >= low) filled();
+        if (has >= enough) filled();
         if (!isHere || has >= low || Date.now() < next) return;
         coming = undefined;
         if (!unsure) break;

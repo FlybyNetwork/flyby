@@ -37,7 +37,7 @@
 ) -> Result&lt;u32, Error></code></pre>
     <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays.</p>
     <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says when either happens.</p>
-    <p>Commits and the faucet's orders share an account on Stellar. When two meet, the commit goes out some seconds later, or up to a minute if that happens several times in a row.</p>
+    <p>Commits and the faucet's orders share an account on Stellar. When two meet, one waits some seconds for the other, or a minute if Stellar loses it.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>

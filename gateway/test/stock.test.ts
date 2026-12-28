@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Networks } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
-import { leastLimit, raised } from "../src/session.ts";
+import { leastLimit, mostStock, raised } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
+import { oneAtATime } from "../src/turns.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -177,6 +178,38 @@ test("the stock is ready once it is full", async (t) => {
   assert.equal(held, 60n);
 });
 
+test("the stock is ready with enough, and filled up afterwards", async (t) => {
+  let held = 0n;
+  const { stock } = stocked(t, { held: async () => held, order: async () => ((held += 30n), 0n), low: 200n, enough: 50n });
+  await stock.ready();
+  assert(held >= 50n && held < 200n, `${held}`);
+  await sleep(200);
+  assert.equal(held, 210n);
+});
+
+test("an order and a commit wait for each other, also after one that failed, and a stop ends the wait", async () => {
+  const run = oneAtATime(5);
+  let [now, most] = [0, 0];
+  const work = (fails = false) => async () => {
+    most = Math.max(most, ++now);
+    await sleep(20);
+    now--;
+    if (fails) throw new Error("did not land");
+    return 1;
+  };
+  const all = await Promise.allSettled([run(work()), run(work(true)), run(work()), run(work())]);
+  assert.deepEqual([most, all.filter((r) => r.status === "fulfilled").length], [1, 3]);
+  const order = run(() => sleep(200));
+  const stop = new AbortController();
+  let sent = false;
+  const commit = run(async () => (sent = true), stop.signal);
+  const start = Date.now();
+  stop.abort();
+  await assert.rejects(commit, { name: "AbortError" });
+  assert(Date.now() - start < 100 && !sent);
+  await order;
+});
+
 test("the faucet says whether a gift came, and that it does not know when nobody answered", async () => {
   const errors: unknown[] = [];
   const said = (gift: Promise<unknown>) => came(gift, (e) => errors.push(e));
@@ -190,6 +223,14 @@ test("a limit is enough if the faucet can be filled from half of it", () => {
   assert.equal(leastLimit(9000n, 13_500n), 36_000n);
   assert.equal(leastLimit(1_000_000n, 500_000n), 2_000_000n);
   assert.equal(leastLimit(10n, 20n), 40n);
+});
+
+test("a stock is filled with whole orders from half of the limit, and no more than it needs", () => {
+  const most = (cap: bigint) => mostStock(cap, 9000n, 180_000n);
+  assert.equal(most(36_000n), 18_000n);
+  assert.equal(most(100_000n), 45_000n);
+  for (const cap of [360_000n, 100_000_000_000n]) assert.equal(most(cap), 180_000n);
+  assert.equal(mostStock(2_000_000n, 1_000_000n, 500_000n), 500_000n);
 });
 
 test("only the limit that every session had is raised, for test XLM only", () => {

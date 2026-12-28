@@ -43,7 +43,7 @@ import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { type ServerOptions, startServer } from "../src/server.ts";
-import { XLM_LOW } from "../src/session.ts";
+import { XLM_FULL } from "../src/session.ts";
 import { Unsure } from "../src/stock.ts";
 
 const url = "http://127.0.0.1:9621";
@@ -921,7 +921,7 @@ test("one address cannot empty the faucet of XLM, and 300 players behind one get
   };
   // Those past it get the rest, and hear that no XLM came.
   assert.deepEqual(await ask("4.1.1.1", 32, 1000), [...Array(30).fill(true), false, false]);
-  assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_LOW, "less than the faucet holds");
+  assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_FULL, "less than the faucet holds");
   assert.deepEqual(await ask("4.1.1.2", 300, 100), Array(300).fill(true));
   // Anyone can rent a range that shares three parts.
   assert.deepEqual(await ask("2001:db8:7:1::1", 16, 1000), Array(16).fill(true));

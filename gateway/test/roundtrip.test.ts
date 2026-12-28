@@ -41,7 +41,7 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { startSession, XLM_LOW } from "../src/session.ts";
+import { startSession, XLM_FULL } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
@@ -183,7 +183,8 @@ test("whoever knows the hub finds the session that holds a record", async (t) =>
   const on = { network: net, hub: hub.options.contractId };
   const key = new Address(user).toScVal().toXdr();
   const find = () => findSession(on, counter.options.contractId, key);
-  const say = async (url: string) => (await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap();
+  // Stellar takes one transaction at a time from an account, and the faucet's orders come from this one too.
+  const say = (url: string) => until(`Stellar to take ${url}`, async () => ((await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap(), true));
   assert.equal(await find(), undefined);
   await arrived(await delegate(game));
   await assert.rejects(find(), /has not said where/);
@@ -257,8 +258,8 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args: { addr: session.wallet.account.address } }))).value;
   const stock = await until("the faucet's stock", async () => {
     const { amount } = await stocked({ hub: session.hub.options.contractId, tokens: session.tokens }, dir, since);
-    return amount >= XLM_LOW && amount === (await inFaucet()) ? amount : undefined;
-  });
+    return amount >= XLM_FULL && amount === (await inFaucet()) ? amount : undefined;
+  }, 400);
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
   assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN + stock, 25n * TOKEN]);
   // With nothing on its way, what Stellar holds is what all accounts have, to the last unit.
@@ -497,11 +498,11 @@ test("a session from before may hold more XLM from its next start, and one with 
     session = await open(next);
     return (await xlmPool()).cap;
   };
-  await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW);
+  await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_FULL, 400);
   assert.equal(await limit(1_000_000n * TOKEN, true), 100_000_000_000n * TOKEN);
   // From then on it is one that the operator chose.
   assert.equal(await limit(1_000_000n * TOKEN), 1_000_000n * TOKEN);
-  const own = 40_000n * TOKEN;
+  const own = 2n * XLM_FULL;
   await assert.rejects(open(next, { caps: new Map([["EUR", own]]) }), /no EUR/);
   await session.stop();
   session = await open(next, { caps: new Map([["XLM", own]]) });
@@ -511,7 +512,7 @@ test("a session from before may hold more XLM from its next start, and one with 
   assert.equal((await xlmPool()).cap, own);
   const { held } = await xlmPool();
   await giveAway(8);
-  // Long enough for an order, which would leave less than this deposit.
+  // Long enough for an order, which would take from the half that is left for deposits.
   await sleep(20_000);
   assert.equal((await xlmPool()).held, held);
   assert.equal(errors.filter((e) => String(e).includes("The faucet brings no more XLM")).length, 1);
@@ -603,7 +604,7 @@ test("the faucet is filled with the least limits it takes, and says so when it b
   const none = () => errors.map((e) => /The faucet brings no (\w+):.* (\d+) or more/.exec(String(e))?.slice(1).join(" ")).filter(Boolean);
   errors.length = 0;
   session = await open(at, limits(36_000n, 2_000_000n));
-  await until("both stocks", async () => (await inFaucet(0)) >= XLM_LOW && (await inFaucet(1)) === 1_000_000n * TOKEN);
+  await until("both stocks", async () => (await inFaucet(0)) === 18_000n * TOKEN && (await inFaucet(1)) === 1_000_000n * TOKEN);
   assert.deepEqual(none(), []);
   await session.stop();
   session = await open(at, limits(35_999n, 1_999_999n));
