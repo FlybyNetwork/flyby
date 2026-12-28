@@ -97,11 +97,26 @@ test("it plays while its deposit takes long, and one that cannot be made is not 
   const never = () => new Promise(() => {});
   const slow = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit: never });
   await slow.act();
-  assert.deepEqual(slow.calls, ["stake 5 down"]);
+  assert.equal(slow.calls[0], "stake 5 down");
 
   const refused = await house(t, { app: toBase58(address(6)) }, 20n * TOKEN, { approve: async () => { throw new Error("no"); } });
   for (let i = 0; i < 5; i++) await refused.act();
   assert.deepEqual(refused.calls, ["faucet"], "nor does it stake in a market that may not take its tokens");
+});
+
+test("a bet that failed is tried once more at once, if the round still lacks it, and no third time", async (t) => {
+  // Its purse stays under way, as it would look again once that is full.
+  const deposit = () => new Promise(() => {});
+  const { calls, signs, act } = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit });
+  await act();
+  assert.deepEqual([calls, signs], [["stake 5 down", "stake 5 down"], []]);
+  // The first got in, and only its answer was lost.
+  let isIn = false;
+  const executeAndWait = async () => { isIn = true; throw new Error("lost"); };
+  const lost = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit, wallet: () => ({ account: { address: address(9) }, executeAndWait }) });
+  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: isIn ? [2n * TOKEN, 2n * TOKEN] : [2n * TOKEN, 0n] }));
+  await lost.act();
+  assert.deepEqual([lost.calls, lost.signs], [["stake 5 down"], [1]]);
 });
 
 test("it gives a sign of life only while it can cover bets", async (t) => {

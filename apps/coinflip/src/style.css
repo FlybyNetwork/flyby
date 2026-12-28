@@ -63,6 +63,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 [data-state="won"] #sum { color: var(--mine); }
 [data-state="lost"] #sum { color: var(--bad); }
 #last { display: flex; gap: 0.3rem; height: 1.5rem; margin-top: 0.75rem; list-style: none; }
+#last:empty { display: none; }
 #last li { display: grid; place-items: center; width: 1.5rem; font: 0.75rem var(--mono); color: var(--soft); border: 1px solid var(--edge); border-radius: 50%; }
 #last .won { color: var(--mine); border-color: var(--mine); }
 #fast { max-width: 15rem; min-height: 3em; margin-top: 0.75rem; font-size: 0.8125rem; color: var(--soft); }
@@ -119,8 +120,9 @@ dd { overflow-wrap: anywhere; }
 }
 #verdict { color: var(--ink); }
 [data-state="right"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--mine); }
+[data-state="part"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--flying); }
 [data-state="wrong"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--bad); }
-#proof:not([data-state="right"], [data-state="wrong"]) #shown { visibility: hidden; }
+#proof:not([data-state="right"], [data-state="part"], [data-state="wrong"]) #shown { visibility: hidden; }
 #value { display: grid; grid-template-columns: repeat(17, 1.125rem); margin-bottom: 1.4rem; }
 #value .hex { grid-column: span 2; width: 2.25rem; margin-bottom: -0.65rem; color: var(--soft); }
 #value .hex:nth-child(16n + 9) { grid-column: 2 / span 2; }
@@ -134,6 +136,8 @@ dd { overflow-wrap: anywhere; }
   header button { padding: 0 0.75rem; }
   main { grid-template: "on odds" auto "coin coin" minmax(0, 1fr) "do do" auto / 1fr auto; gap: 0.5rem; padding: 1rem; }
   .on, .odds { align-self: start; }
+  #fast { max-width: 11.25rem; }
+  .table { min-height: 12rem; }
   #sum { font-size: 3.5rem; }
   .row, #buttons { width: 100%; }
   .do { justify-items: stretch; }

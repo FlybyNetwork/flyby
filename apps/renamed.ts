@@ -5,6 +5,7 @@ export function renamed(text: string, from: string, name: string) {
     `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
     // What its bindings export, wherever that is in the list.
     `(?<=\\bimport (?:type )?\\{[^}]*\\b)${from}(?=\\b[^}]*\\} from "[^"]*/${from}\\.ts")`,
+    `(?<=\\bconst \\{[^}]*\\b)${from}(?=\\b[^}]*\\} = await import\\("[^"]*/${from}\\.ts"\\))`,
     // Where its page keeps the players' keys, which have to be each account's own.
     `(?<=")${from}(?=-test-keys?")`,
   ];
