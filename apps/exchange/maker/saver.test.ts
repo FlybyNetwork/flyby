@@ -33,7 +33,7 @@ test("after a trade the market is saved within about a minute, and in ten withou
 });
 
 /** Runs a saver on a clock of its own. */
-function start(t: TestContext, lent: () => boolean) {
+function start(t: TestContext, lent: () => boolean, isAlone?: () => boolean) {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 1) });
   const asked = { opened: 0, renewed: 0 };
   const said: string[] = [];
@@ -41,7 +41,7 @@ function start(t: TestContext, lent: () => boolean) {
   const stop = startSaver(flyby, {} as never, new Uint8Array(32) as ContractAddress, "home", {
     open: async () => void asked.opened++,
     renew: async () => void asked.renewed++,
-  }, (e) => said.push(String(e.kind)));
+  }, (e) => said.push(String(e.kind)), isAlone);
   t.after(() => {
     stop();
     mock.timers.reset();
@@ -70,6 +70,18 @@ test("it lends the record once, and saves while there is something to tell", asy
   assert.deepEqual([saves, asked.renewed], [1, 1]);
   market.tally = { ...tally, lots: 1n };
   await wait(20);
+  assert.equal(saves, 2);
+});
+
+test("with nobody there it saves what was traded once, and then nothing until somebody comes", async (t) => {
+  let rests = true;
+  const { wait } = start(t, () => true, () => rests);
+  market = { tally: { ...tally, lots: 5n }, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
+  saves = 0;
+  await wait(3600);
+  assert.equal(saves, 1);
+  rests = false;
+  await wait(10);
   assert.equal(saves, 2);
 });
 

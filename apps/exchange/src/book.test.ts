@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { foresee, forget, inTheWay, limit, meet, type Offer, reach, rejoin, rows, stillCosts } from "./book.ts";
+import { foresee, forget, inTheWay, isMakers, limit, meet, type Offer, reach, rejoin, rows, stillCosts } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -26,7 +26,7 @@ test("an order that waited for a sign-in goes in only if the price it was presse
 test("an order goes no further past the offers shown than the page says", () => {
   assert.equal(limit(true, 5000), 5010);
   assert.equal(limit(false, 5000), 4990);
-  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /up to 0\.2% past the worst price in the quote/);
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /worst price already allows 0\.2%/);
 });
 
 test("an order meets the player's offers on the other side, at its price or better", () => {
@@ -111,4 +111,9 @@ test("the depth chart reaches over the book, but not to one small offer far away
   assert.equal(reach(bids, [{ price: 101, lots: 100 }, { price: 200, lots: 1 }], 100), 5);
   assert.equal(reach(bids, [{ price: 101, lots: 100 }, { price: 110, lots: 100 }], 100), 10);
   assert.equal(reach([], [], 100), 0);
+});
+
+test("a price is the market maker's only while nobody else offers there", () => {
+  const makers = [{ price: 11, lots: 5 }, { price: 11, lots: 3 }, { price: 12, lots: 9 }];
+  assert.deepEqual([{ price: 11, lots: 8 }, { price: 11, lots: 9 }, { price: 13, lots: 1 }].map((level) => isMakers(level, makers)), [true, false, false]);
 });

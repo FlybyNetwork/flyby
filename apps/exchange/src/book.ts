@@ -86,6 +86,9 @@ interface Row extends Level {
   mine: number;
 }
 
+/** Whether all that is on offer at a price is the market maker's. */
+export const isMakers = (level: Level, makers: Level[]) => makers.reduce((sum, o) => (o.price === level.price ? sum + o.lots : sum), 0) >= level.lots;
+
 /** The best `most` prices of a side, each with what is on offer up to there. */
 export function rows(levels: Level[], own: Offer[], most = Infinity): Row[] {
   let total = 0;

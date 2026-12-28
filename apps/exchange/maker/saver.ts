@@ -25,10 +25,10 @@ export async function makeHome({ status: { network, hub } }: Flyby, owner: Keypa
 
 type Kept = Awaited<ReturnType<typeof Exchange.v0_1.kept.view>>["value"];
 
-/** Whether the market has something to tell Stellar. */
-export function isDue({ tally, record }: Kept, now: number) {
+/** Whether the market has something to tell Stellar. With nobody there that is only what was traded since the last save. */
+export function isDue({ tally, record }: Kept, now: number, isAlone = false) {
   const past = record ? now - Number(record.saved) : 0;
-  return past > (tally.lots ? SAVE_S : QUIET_S);
+  return past > (tally.lots ? SAVE_S : isAlone ? Infinity : QUIET_S);
 }
 
 /** What it asks of Stellar itself. */
@@ -40,7 +40,7 @@ export const stellarOf = ({ status: { network, operator } }: Flyby, owner: Keypa
   };
 };
 
-export function startSaver(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, home: string, stellar: ReturnType<typeof stellarOf>, report: (event: Record<string, unknown>) => void) {
+export function startSaver(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, home: string, stellar: ReturnType<typeof stellarOf>, report: (event: Record<string, unknown>) => void, isAlone = () => false) {
   const { kept, save } = Exchange.v0_1;
   let renewed = 0;
   /** Tries in a row that brought no record and no save. */
@@ -55,7 +55,7 @@ export function startSaver(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, ap
       await stellar.open();
       return report({ kind: "lent", home });
     }
-    if (isDue(value, Date.now() / 1000)) await run(wallet, save.invocation(app, gas()), save);
+    if (isDue(value, Date.now() / 1000, isAlone())) await run(wallet, save.invocation(app, gas()), save);
     vain = 0;
     if (Date.now() < renewed + RENEW_MS) return;
     renewed = Date.now();

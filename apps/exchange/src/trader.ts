@@ -16,6 +16,12 @@ export const steps = (how: SignedIn["how"]) => [
   "Letting the exchange take what you trade",
 ];
 
+/** Signs nothing, for what goes on by itself. */
+function silent(signer: StellarSigner | ContractSigner): StellarSigner | ContractSigner {
+  const no = () => Promise.reject(new WalletError("Nobody was there to approve it"));
+  return "payer" in signer ? { ...signer, approve: no } : { ...signer, signTransaction: no };
+}
+
 type At = (step: number) => void;
 type Sent = (hash: string) => void;
 
@@ -83,6 +89,41 @@ export class Trader extends Account {
     return !!this["kept"](this.account).get();
   }
 
+  /** Whether they had test money here before. */
+  get wasHere() {
+    return localStorage.getItem(this["given"]) !== null;
+  }
+
+  /** Not among the deposits that `balance` forgets once there is money: there may be some already. */
+  private get more() {
+    const { hub, operator } = this.flyby.status;
+    const place = `exchange-more-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
+    return {
+      get: () => localStorage.getItem(place),
+      set: (xdr?: string) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
+    };
+  }
+
+  /** Whether `bringMore` was approved, and Stellar has not said yet that it has it. */
+  get isMoreComing() {
+    return !!this.more.get();
+  }
+
+  /** Deposits once more, for one who has money here. The transaction is kept until Stellar has it: pressing again, or after a
+   * reload, goes on with that one and makes no second. With `isResuming` it asks for nothing. */
+  async bringMore(who: SignedIn, sent: Sent, isResuming = false, fill = refill) {
+    const signer = await who.signer();
+    const { network, tokens } = this.flyby.status;
+    if (!this.more.get() && !("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
+    const hash = await this.flyby.deposit(isResuming ? silent(signer) : signer, tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, this.more);
+    this.more.set();
+    sent(hash);
+  }
+
+  cashOutDollars(to: string, paid?: () => void) {
+    return this.cashOut(to, paid, this.dollar);
+  }
+
   /** Moves the deposit from the account that signed in, which has to approve it, and lets the exchange take what is traded. */
   async bring(who: SignedIn, at: At, sent: Sent, fill = refill) {
     const signer = await who.signer();
@@ -98,10 +139,7 @@ export class Trader extends Account {
 
   /** Goes on with what `bring` had begun when the page was closed. It asks for no approval, as nobody pressed anything. */
   async finish(who: SignedIn, at: At, sent: Sent) {
-    const signer = await who.signer();
-    const no = () => Promise.reject(new WalletError("Nobody was there to approve it"));
-    const silent: StellarSigner | ContractSigner = "payer" in signer ? { ...signer, approve: no } : { ...signer, signTransaction: no };
-    await this.start(at, sent, silent);
+    await this.start(at, sent, silent(await who.signer()));
   }
 
   protected override async inPlay() {

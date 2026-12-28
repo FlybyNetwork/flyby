@@ -317,7 +317,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   })();
 
   // A book from before there was a record goes on without one.
-  const endSaves = saved.home ? startSaver(flyby, wallet, app, saved.home, stellarOf(flyby, owner, saved.home, app), report) : undefined;
+  const endSaves = saved.home ? startSaver(flyby, wallet, app, saved.home, stellarOf(flyby, owner, saved.home, app), report, isAlone) : undefined;
 
   return {
     app,

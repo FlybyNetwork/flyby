@@ -29,10 +29,13 @@
         <div><dt>High</dt><dd id="high">–</dd></div>
         <div><dt>Low</dt><dd id="low">–</dd></div>
       </dl>
-      <dl id="have" hidden>
-        <div><dt>XLM</dt><dd id="xlm">–</dd></div>
-        <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
-      </dl>
+      <div id="purse" hidden>
+        <dl id="have">
+          <div><dt>XLM</dt><dd id="xlm">–</dd></div>
+          <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
+        </dl>
+        <button id="more" type="button" title="Bring 1,000 test XLM from your account on Stellar">Deposit</button>
+      </div>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
@@ -54,21 +57,6 @@
         </div>
         <canvas id="depth" tabindex="0" role="application" aria-label="All that is wanted and offered up to each price. Left and right arrow keys say what an order that far would cost."></canvas>
       </section>
-      <div id="middling">
-        <section id="book" aria-label="Order book">
-          <h2>Order book</h2>
-          <p class="columns" aria-hidden="true"><span>Price</span><span>XLM</span><span>Total</span></p>
-          <div id="asks" class="side" role="group" aria-label="Offers to sell"></div>
-          <p id="between"><b id="middle">–</b><span id="spread"></span></p>
-          <div id="bids" class="side" role="group" aria-label="Offers to buy"></div>
-          <p id="whose" class="hint">Most offers here are our own market maker's.</p>
-        </section>
-        <section id="tape" aria-label="Latest trades">
-          <h2>Latest trades</h2>
-          <p id="share" class="hint"></p>
-          <ul id="trades"></ul>
-        </section>
-      </div>
       <aside>
         <form id="ticket" aria-label="Trade" novalidate>
           <div id="side" role="radiogroup" aria-label="Buy or sell"></div>
@@ -93,7 +81,7 @@
           </dl>
           <p id="short" aria-live="polite"></p>
           <button id="send" type="submit"></button>
-          <p id="rule" class="hint">If offers move first: up to 0.2% past the worst price in the quote.</p>
+          <p id="rule" class="hint">The worst price already allows 0.2% for offers that move first.</p>
         </form>
         <section id="state" hidden>
           <p id="head"></p>
@@ -115,9 +103,40 @@
         <section id="holds" hidden>
           <h2>Your money</h2>
           <p><b id="all"></b> in all <span id="change"></span></p>
-          <button id="cash" type="button">Cash out XLM</button>
+          <div id="ways">
+            <button id="cash" type="button">Cash out XLM</button>
+            <button id="cash-dollars" type="button">Cash out TESTUSD</button>
+          </div>
+          <p class="hint">Cash out sends all you have of that coin to your account on Stellar. Deposit, at the top, brings 1,000 test XLM from there.</p>
+        </section>
+        <section id="kept" aria-labelledby="keeping">
+          <h2 id="keeping">On Stellar</h2>
+          <dl id="stored" hidden>
+            <div><dt>Last price</dt><dd></dd></div>
+            <div><dt>Trades so far</dt><dd></dd></div>
+            <div><dt>XLM held / owed to offers</dt><dd></dd></div>
+            <div><dt>TESTUSD held / owed to offers</dt><dd></dd></div>
+          </dl>
+          <p id="saved" class="hint"></p>
+          <p class="hint">One operator runs this market. It orders the trades, holds your money and signs what Stellar gets. <a href="/about/#trust">What you trust</a></p>
+          <p class="hint">Stellar has an order book of its own. Here no wallet asks you about each offer. <a href="/about/#stellar">How they differ</a></p>
         </section>
       </aside>
+      <div id="middling">
+        <section id="book" aria-label="Order book">
+          <h2>Order book</h2>
+          <p class="columns" aria-hidden="true"><span>Price</span><span>XLM</span><span>Total</span></p>
+          <div id="asks" class="side" role="group" aria-label="Offers to sell"></div>
+          <p id="between"><b id="middle">–</b><span id="spread"></span></p>
+          <div id="bids" class="side" role="group" aria-label="Offers to buy"></div>
+          <p id="whose" class="hint">Most offers here are our own market maker's program.</p>
+        </section>
+        <section id="tape" aria-label="Latest trades">
+          <h2>Latest trades</h2>
+          <p id="share" class="hint"></p>
+          <ul id="trades"></ul>
+        </section>
+      </div>
     </main>
     <footer>
       <span>XLM price from five exchanges</span>

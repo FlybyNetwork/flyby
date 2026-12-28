@@ -76,6 +76,12 @@ export function partOf(has: Has, part: number, buy: boolean, price: number | und
 
 /** What stands in the way of an order for `wanted` lots, in words. `cost` is what a buyer needs, and `found` the lots that the
  * book has for an order that trades at once. */
+/** That a limit price is more than 2% through the best offer it would meet. It names no number, as it is read out again whenever it changes. */
+export function farOf(buy: boolean, price: number, best?: number) {
+  if (!best || (buy ? price <= best * 1.02 : price >= best * 0.98)) return "";
+  return `Your price is more than 2% ${buy ? "above" : "below"} the best offer. What doesn't trade at once waits there for anyone to take.`;
+}
+
 export function shortOf(buy: boolean, wanted: number, cost: number, has?: Has, found = wanted) {
   if (has && buy && !has.dollars) return "You have no TESTUSD to buy with yet. Sell some XLM first.";
   if (has && buy && has.dollars < cost) return `This takes ${dollarsOf(cost)} TESTUSD, and you have ${dollarsOf(has.dollars)}.`;

@@ -15,12 +15,13 @@ import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
-import { changeOf, count, dollarsOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, startPutIn, worth, xlmOf } from "./amount.ts";
-import { foresee, forget, inTheWay, type Level, limit, meet, type Offer, rejoin, rows, stillCosts, type Trade, withNew } from "./book.ts";
+import { changeOf, count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, startPutIn, worth, xlmOf } from "./amount.ts";
+import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, stillCosts, type Trade, withNew } from "./book.ts";
 import { add, type Candle, candlesOf, earlier, finder, inParallel, joined, type Point, type Range } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
 import { Exchange, exchange } from "./exchange.ts";
+import { agoOf, type Kept, readKept, rowsOf } from "./kept.ts";
 import { FEED, fromFeed, LEAST, LOT, LOTS_PER_XLM } from "./market.ts";
 import { startSounds } from "./sounds.ts";
 import { type NewOrder, START, steps, Trader } from "./trader.ts";
@@ -101,7 +102,7 @@ const signIn = startSignIn({
       money.xlm >= TOKEN ? `${count(units(money.xlm), 2)} XLM` : "",
       money.dollars >= TOKEN ? `${count(units(money.dollars), 2)} TESTUSD` : "",
       mine.length ? (mine.length > 1 ? `${mine.length} open offers` : "an open offer") : "",
-      trader?.isComing ? "a deposit on its way" : "",
+      trader?.isComing || trader?.isMoreComing ? "a deposit on its way" : "",
     ].filter(Boolean);
     return parts.length ? parts.join(", ").replace(/, ([^,]*)$/, " and $1") : undefined;
   },
@@ -246,8 +247,8 @@ $("book").addEventListener("keydown", (e) => {
   all[at + by]?.focus();
 });
 
-/** Lots of ours in the book, once they are known. */
-let ours: number | undefined;
+/** What our market maker offers, once it is known. */
+let ours: Record<"asks" | "bids", Level[]> | undefined;
 function showBook() {
   const sides = { asks: rows(withNew(asks, mine, false), staying(), LADDER), bids: rows(withNew(bids, mine, true), staying(), LADDER) };
   const most = Math.max(1, ...Object.values(sides).map((side) => side.at(-1)?.total ?? 0));
@@ -256,22 +257,27 @@ function showBook() {
       const level = sides[side][i];
       row.value = level ? String(level.price) : "";
       row.disabled = !level;
-      row.className = level?.mine ? "mine" : "";
+      const isOurs = !!level && !!ours && isMakers(level, ours[side]);
+      row.className = level?.mine ? "mine" : isOurs ? "ours" : "";
       const texts = level ? [priceOf(level.price), shortXlm(level.lots), shortXlm(level.total)] : ["", "", ""];
       texts.forEach((text, k) => {
         const cell = row.children[k]!;
         if (cell.textContent !== text) cell.textContent = text;
       });
       row.style.setProperty("--part", String(level ? level.total / most : 0));
-      row.title = level?.mine ? `${xlmOf(level.mine)} XLM of it is yours` : "";
-      row.ariaLabel = level ? `${priceOf(level.price)}, ${xlmOf(level.lots)} XLM${level.mine ? `, ${xlmOf(level.mine)} of it yours` : ""}. Use this price` : "Empty";
+      row.title = level?.mine ? `${xlmOf(level.mine)} XLM of it is yours` : isOurs ? "Offered by our market maker" : "";
+      row.ariaLabel = level ? `${priceOf(level.price)}, ${xlmOf(level.lots)} XLM${level.mine ? `, ${xlmOf(level.mine)} of it yours` : isOurs ? ", our market maker's" : ""}. Use this price` : "Empty";
     });
   }
   const [bid, ask] = [bids[0]?.price, asks[0]?.price];
   put("middle", bid && ask ? priceOf((bid + ask) / 2) : "–");
   put("spread", bid && ask ? `Spread ${priceOf(ask - bid)}, ${(((ask - bid) * 200) / (ask + bid)).toFixed(2)}%` : isBookRead ? "One side has no offers" : "");
-  const all = [...bids, ...asks].reduce((sum, l) => sum + l.lots, 0);
-  if (ours !== undefined && all) put("whose", `${Math.min(100, Math.floor((ours / all) * 100))}% of these offers are our market maker's.`);
+  const lotsOf = (levels: Level[]) => levels.reduce((sum, l) => sum + l.lots, 0);
+  const all = lotsOf([...bids, ...asks]);
+  if (ours && all) {
+    put("whose", `Marked: our market maker's program, ${Math.min(100, Math.floor((lotsOf([...ours.bids, ...ours.asks]) / all) * 100))}% of all offers.`);
+    $("whose").classList.add("known");
+  }
   depth.wake();
 }
 
@@ -366,7 +372,7 @@ function showForm() {
   put("worst", isLimit ? "Waits in the book" : "Worst price");
   put("limit", !order ? "–" : at ? `${xlmOf(order.lots - at.lots)} XLM` : priceOf(order.price));
   const asked = readAmount(typedAmount.value).value ?? 0;
-  put("short", wrong ?? shortOf(buy, asked, cost, own, isLimit ? asked : order!.lots));
+  put("short", (wrong ?? shortOf(buy, asked, cost, own, isLimit ? asked : order!.lots)) || (isLimit ? farOf(buy, order!.price, (buy ? asks : bids)[0]?.price) : ""));
   put("send", order ? `${verb} ${xlmOf(order.lots)} XLM${isLimit ? ` at ${priceOf(order.price)}` : ` for $${dollarsOf(cost)}`}` : verb);
   $<HTMLButtonElement>("send").disabled = !order || (!!own && (buy ? own.dollars < cost : own.lots < order.lots));
   $("rule").hidden = isLimit;
@@ -568,6 +574,7 @@ function keeping(job: () => Promise<void>, pause = 0) {
 
 /** Whether this page has gone on with a deposit already, which it does once by itself. */
 let isResumed = false;
+let isMoreResumed = false;
 
 async function look() {
   const player = trader, { mark } = guess;
@@ -589,6 +596,10 @@ async function look() {
     void bring(true);
   }
   isLooked = true;
+  if (ready && !isAdding && !isMoreResumed && player.isMoreComing) {
+    isMoreResumed = true;
+    void addMore(true);
+  }
   showCards();
 }
 const showMine = keeping(look);
@@ -608,8 +619,9 @@ function showCards() {
   const { who } = signIn;
   $("bring").classList.toggle("busy", settingUp);
   // Without XLM they can still buy some, but may rather bring more.
-  $("bring").hidden = !who || !(settingUp || (isLooked && ready && money.xlm < TOKEN && !mine.length));
-  $("have").hidden = !who || !isLooked;
+  $("bring").hidden = !who || !(settingUp || (isLooked && !arriving && !isAdding && (ready || trader?.wasHere) && money.xlm < TOKEN && !mine.length));
+  $("purse").hidden = !who || !isLooked;
+  $("more").hidden = !ready || !$("bring").hidden;
   $("holds").hidden = !ready;
   // What they pressed goes in after the deposit, so there is nothing to choose meanwhile.
   $("ticket").hidden = settingUp;
@@ -617,9 +629,10 @@ function showCards() {
   if (isWaiting) say("One moment", "Looking up what you have here.");
   isIdle ||= isWaiting;
   $("state").hidden = isIdle && !isWaiting;
-  const held = $("cash") === document.activeElement;
+  const held = document.activeElement;
   $("cash").hidden = !ready || !money.xlm;
-  if (held && $("cash").hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
+  $("cash-dollars").hidden = !ready || !money.dollars;
+  if (held instanceof HTMLButtonElement && held.hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
   if (!who || $("bring").hidden) return;
   $("bringing").textContent = settingUp ? "Setting up" : "Deposit again to trade on";
   $("from").textContent = brief(who.address);
@@ -665,7 +678,7 @@ const putIn = startPutIn(() => trader?.putInAt);
 function showWorth() {
   const now = all();
   put("all", Number.isFinite(now) ? `$${dollarsOf(now)}` : "–");
-  const change = putIn.change(now);
+  const change = isAdding ? undefined : putIn.change(now);
   put("change", change === undefined ? "" : `${changeOf(change)} since you started`);
 }
 
@@ -799,11 +812,106 @@ async function bring(isResuming = false) {
   showWorth();
   goOn();
 }
+/** A further deposit has left Stellar or is about to, and is not in the balance yet. */
+let isAdding = false;
+
+/** Brings more from Stellar to one who can trade already, and lets them trade meanwhile. With `isResuming` it goes on with a
+ * deposit from before a reload. */
+async function addMore(isResuming = false) {
+  const { who } = signIn;
+  if (isAdding || !who || !trader) return;
+  isAdding = true;
+  const button = $<HTMLButtonElement>("more");
+  able(button, false);
+  const HEAD = "Depositing";
+  /** Not over what they did meanwhile. */
+  const go = (head: string, text: string) => {
+    if (isIdle || $("head").textContent === HEAD) say(head, text);
+  };
+  const flyby = await session;
+  isIdle ||= !isResuming;
+  try {
+    go(HEAD, "Getting your account on Stellar ready.");
+    if (!isResuming) await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, (text) => go(HEAD, `${text}.`));
+    if (!isResuming) go(HEAD, `Approve ${START.toLocaleString("en")} test XLM ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`);
+    let line: Node | undefined;
+    await trader.bringMore(who, (hash) => {
+      line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
+      // What they put in is no gain once it is here.
+      const now = all();
+      putIn.begin(now)(now + START * LOTS_PER_XLM * (prices.at(-1)?.price ?? NaN));
+    }, isResuming);
+    go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
+    for (let [was, end] = [money.xlm, Date.now() + 90_000]; ; was = money.xlm) {
+      await new Promise((done) => setTimeout(done, 500));
+      await look().catch(console.warn);
+      if (money.xlm - was >= (BigInt(START) * TOKEN) / 2n) break;
+      if (Date.now() > end) throw new Error("The deposit has not arrived");
+    }
+    if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
+    go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
+  } catch (e) {
+    console.warn(e);
+    if (!(isResuming && e instanceof WalletError)) go("Not finished", whyNot(e));
+  }
+  isAdding = false;
+  able(button, true);
+  showCards();
+  showWorth();
+}
+$("more").onclick = () => {
+  if ($("more").ariaDisabled !== "true") void addMore();
+};
 $("deposit").onclick = () => {
   if ($("deposit").ariaDisabled !== "true") void bring();
 };
 signIn.onChange(() => void showMine());
 showCards();
+
+// What Stellar has of the market
+
+let kept: Kept | undefined;
+let isKeptSilent = false;
+let keptAt: { tx?: (hash: string) => string | undefined; home?: string } = {};
+
+/** Reads it from Stellar now, and again while the page is looked at: it changes once a minute at most. */
+async function followKept(flyby: Flyby, home: string) {
+  keptAt = { tx: (hash) => explorer(flyby, "tx", hash), home: explorer(flyby, "contract", home) };
+  for (;;) {
+    if (!document.hidden) {
+      await readKept(flyby, home).then((now) => {
+        // Without word of the commit, the one known may still be the newest.
+        kept = { ...now, commit: now.commit ?? (now.market?.at === kept?.market?.at ? kept?.commit : undefined) };
+        isKeptSilent = false;
+      }, (e) => {
+        console.warn("Could not read Stellar:", e);
+        isKeptSilent = true;
+      });
+      showKept();
+    }
+    await new Promise((done) => setTimeout(done, 20_000));
+  }
+}
+
+function showKept() {
+  const market = kept?.market;
+  $("stored").hidden = !market;
+  if (market) $("stored").querySelectorAll("dd").forEach((cell, i) => (cell.textContent = rowsOf(market)[i]!));
+  const link = (text: string, href?: string) => (href ? Object.assign(document.createElement("a"), { href, target: "_blank", textContent: text }) : text);
+  $("saved").replaceChildren(...(market
+    ? ["Saved ", link("", kept!.commit && keptAt.tx?.(kept!.commit.tx)), " in the market's ", link("contract", keptAt.home), ", for other contracts to read."]
+    : [isKeptSilent ? "Stellar isn't answering. This page asks again." : "Nothing is saved yet. The first save comes within ten minutes."]));
+  showSaved();
+}
+
+/** How long ago the last save was, which goes on by itself. */
+function showSaved() {
+  const market = kept?.market;
+  const at = $("saved").childNodes[1];
+  if (!market || !at) return;
+  const text = agoOf(Date.now() / 1000 - Number(market.at));
+  if (at.textContent !== text) at.textContent = text;
+}
 
 const isFaucetEmpty = (e: unknown) => /Too many faucet|session tokens/.test(String(e));
 
@@ -811,7 +919,7 @@ const isFaucetEmpty = (e: unknown) => /Too many faucet|session tokens/.test(Stri
 whenMoved("/market.json", () => location.reload());
 
 async function open() {
-  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string }>);
+  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string; home?: string }>);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   opened(flyby);
@@ -936,6 +1044,7 @@ async function open() {
         const change = BookEvent.decode(e) ?? PushedOutEvent.decode(e);
         if (!change) continue;
         book = true;
+        if (change.topics.owner.join() === maker) void makers();
         if (change.topics.owner.join() !== me) continue;
         player.changed(BigInt(e.block));
         own = true;
@@ -947,26 +1056,30 @@ async function open() {
     },
   });
 
-  $("cash").onclick = async () => {
-    const button = $<HTMLButtonElement>("cash");
-    if (button.ariaDisabled === "true" || money.xlm <= 0n) return;
-    able(button, false);
+  /** Sends all they have of a coin to the account they signed in with, and nothing asks where to. */
+  const cashOut = async (symbol: "XLM" | "TESTUSD") => {
+    const isXlm = symbol === "XLM";
+    const buttons = [$<HTMLButtonElement>("cash"), $<HTMLButtonElement>("cash-dollars")];
+    if (buttons.some((b) => b.ariaDisabled === "true") || (isXlm ? money.xlm : money.dollars) <= 0n) return;
+    for (const b of buttons) able(b, false);
     let isSending = false;
     let settle: ReturnType<typeof putIn.begin> | undefined;
     try {
       const who = await signIn.need();
-      await payable(status.network, who, status.tokens[0]!.stellar, (text) => say("Cashing out", `${text}.`));
+      await payable(status.network, who, status.tokens.find((t) => t.symbol === symbol)!.stellar, (text) => say("Cashing out", `${text}.`));
       isSending = true;
       settle = putIn.begin(all());
       const account = onTestnet(flyby) ? pageOf(who.address) : undefined;
+      const paid = () => {
+        if (line) line.textContent = `${sum} back on Stellar`;
+        if ($("head").textContent === "Cashing out") say("Cashed out", `${sum} is back in your account on Stellar.`);
+      };
       let line: Node | undefined;
-      const sent = await player.cashOut(who.address, () => {
-        if (line) line.textContent = `${count(units(sent), 2)} XLM back on Stellar`;
-        if ($("head").textContent === "Cashing out") say("Cashed out", `${count(units(sent), 2)} XLM is back in your account on Stellar.`);
-      });
-      line = log(`${count(units(sent), 2)} XLM on its way back to Stellar`, account);
-      say("Cashing out", `${count(units(sent), 2)} XLM is on its way to ${brief(who.address)} on Stellar.`);
-      money = { ...money, xlm: money.xlm - sent };
+      const sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
+      const sum = `${count(units(sent), 2)} ${symbol}`;
+      line = log(`${sum} on its way back to Stellar`, account);
+      say("Cashing out", `${sum} is on its way to ${brief(who.address)} on Stellar.`);
+      money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
       settle(all());
       drawMine();
     } catch (e) {
@@ -974,25 +1087,31 @@ async function open() {
       if (refusal(e) || e instanceof NotTaken) settle?.(all());
       say(
         "Not cashed out",
-        e instanceof NotTaken ? whyNot(e) : !isSending
+        e instanceof NotTaken || e instanceof WalletError ? whyNot(e) : !isSending
           ? "Your account isn't ready yet, so nothing was sent. Try again."
           : refusal(e)
           ? "The session refused the cash-out. Your balance is untouched."
           : "No answer yet. Your balance will show whether it went through.",
       );
     } finally {
-      able(button, true);
+      for (const b of buttons) able(b, true);
       void showMine();
     }
   };
+  $("cash").onclick = () => void cashOut("XLM");
+  $("cash-dollars").onclick = () => void cashOut("TESTUSD");
   void pressedBefore();
   const makers = keeping(async () => {
     const { value } = await Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } });
-    ours = Number([...value.bids, ...value.asks].reduce((sum, o) => sum + o.lots, 0n));
-  }, 2000);
+    const side = (orders: { price: bigint; lots: bigint; until: bigint }[]) => orders.map((o) => ({ price: Number(o.price), lots: Number(o.lots) }));
+    ours = { bids: side(value.bids), asks: side(value.asks) };
+    showBook();
+  }, 100);
   void makers();
+  if (market.home) void followKept(flyby, market.home);
   setInterval(() => {
     showChain();
+    showSaved();
     if (!document.hidden) showWorth();
     const quiet = !document.hidden && prices.length > 0 && engineNow() - prices.at(-1)!.at > 6000;
     const text = quiet ? "The price has stopped. Your offers stay in the book, and this page goes on once it's back." : prices.length ? "" : "Opening the order book";

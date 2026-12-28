@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startPutIn, worth } from "./amount.ts";
+import { changeOf, farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startPutIn, worth } from "./amount.ts";
 import { meet, type Offer } from "./book.ts";
 import { LEAST } from "./market.ts";
 import { START } from "./trader.ts";
@@ -108,4 +108,10 @@ test("a change counts from what was put in, and is not known after a page closed
   put.begin(3000, 0)(Number.NaN);
   assert.equal(put.change(3000), undefined, "no price, so no change");
   assert.deepEqual([12_300_000, -4_000, 0, -12_300_000].map(changeOf), ["+$1.23", "+$0.00", "+$0.00", "−$1.23"]);
+});
+
+test("a limit price far through the market says so, and one beside it does not", () => {
+  assert.match(farOf(true, 10_300, 10_000), /2% above the best offer/);
+  assert.match(farOf(false, 9_700, 10_000), /2% below the best offer/);
+  for (const quiet of [farOf(true, 10_200, 10_000), farOf(true, 5_000, 10_000), farOf(false, 20_000, 10_000), farOf(true, 10_300)]) assert.equal(quiet, "");
 });

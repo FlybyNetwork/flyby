@@ -121,3 +121,47 @@ test("the first test money comes once, and not to one who has dollars or offers,
   await trader.cashOut(who.address);
   assert.deepEqual(asked.exits, [first]);
 });
+
+test("a further deposit comes on top of what they have, and a reload in between makes no second one", async () => {
+  const { flyby, asked, balances } = session();
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  balances[XLM] = 400n * TOKEN;
+  const sent: string[] = [];
+  await trader.bringMore(who, (hash) => sent.push(hash));
+  assert.deepEqual([balances[XLM], asked.deposits, sent, trader.isMoreComing], [(400n + BigInt(START)) * TOKEN, [first], ["hash"], false]);
+  const open = closing(flyby);
+  await assert.rejects(trader.bringMore(who, none), /gone/);
+  open();
+  const next = new Trader(flyby, address(1));
+  // There is money here, so a look at the balance must not forget it.
+  await next.balance();
+  assert.deepEqual([next.isMoreComing, next.isComing], [true, false]);
+  const { deposit } = flyby;
+  flyby.deposit = async (...args) => {
+    assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
+    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), WalletError);
+    return deposit(...args);
+  };
+  await next.bringMore(who, none, true);
+  assert.equal(next.isMoreComing, false);
+});
+
+test("a wallet with too little for a further deposit is filled up first", async () => {
+  const { flyby } = session();
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  const filled: [string, bigint | undefined][] = [];
+  await trader.bringMore(who, none, false, async (_net, account, below) => void filled.push([account, below]));
+  assert.deepEqual(filled, [[first, 2000n * TOKEN]]);
+});
+
+test("each coin leaves by itself, and only to the account that signed in", async () => {
+  const { flyby, asked, balances } = session();
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  [balances[XLM], balances[DOLLAR]] = [30n * TOKEN, 200n * TOKEN];
+  await assert.rejects(trader.cashOutDollars(second), /only to/);
+  assert.equal(await trader.cashOutDollars(who.address), 200n * TOKEN);
+  assert.deepEqual([asked.exits, balances[XLM], balances[DOLLAR]], [[first], 30n * TOKEN, 0n]);
+});
