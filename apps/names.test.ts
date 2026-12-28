@@ -166,6 +166,29 @@ test("a name that is taken away does not come back by itself", async () => {
   assert.deepEqual(sent.filter((name) => name === "Ash").length, 2);
 });
 
+test("a late answer from the session just left names nobody in the one shown now", async () => {
+  const { playAs, nameOf } = await open();
+  const own = wallet(), late: (() => void)[] = [];
+  answers = async (url) => {
+    const [name] = url.searchParams.get("of")!.split(",");
+    if (url.host !== "left") return Response.json({ names: { [name!]: "Here" }, at: Date.now() });
+    await new Promise<void>((done) => late.push(done));
+    return late.length > 1 ? nothing() : Response.json({ names: { [name!]: "There" }, at: Date.now() });
+  };
+  for (let i = 0; i < 2; i++) {
+    playAs({ url: "http://left" }, own);
+    mock.timers.tick(30);
+    while (late.length <= i) await wait(5);
+    playAs({ url: "http://shown" }, own);
+    mock.timers.tick(30);
+    for (let n = 0; n < 200 && nameOf(accountOf(own)) !== "Here"; n++) await wait(5);
+    assert.equal(nameOf(accountOf(own)), "Here");
+    late[i]!();
+    await pass();
+    assert.equal(nameOf(accountOf(own)), "Here");
+  }
+});
+
 test("a page that plays for a guest, or for another account, takes no name from whoever signed in elsewhere", async () => {
   const other = Keypair.random().publicKey();
   for (const played of [undefined, other]) {
