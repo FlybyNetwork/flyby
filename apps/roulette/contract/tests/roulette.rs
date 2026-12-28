@@ -2,6 +2,7 @@ use flyby_engine::*;
 use flyby_random::prover::{key, prove, value};
 use flyby_token::ERC20Client;
 use roulette::*;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
@@ -183,6 +184,20 @@ impl Table {
 
     fn try_bets(&self, name: &str, round: u64, bets: Vec<Bet>) -> TransactResult {
         self.run(name, move || game().bet(round, &bets))
+    }
+
+    /// In the smallest unit, from the first round.
+    fn take_back(&self, name: &str, spot: u32, amount: i128) -> TransactResult {
+        let round = self.first;
+        let back = self.run(name, move || game().take_back(round, spot, amount));
+        self.env.advance_block();
+        back
+    }
+
+    fn bets_of(&self, name: &str, round: u64) -> Vec<i128> {
+        let who = who(name);
+        self.run("operator", move || game().bets_of(round, &who))
+            .assert_return_as()
     }
 
     fn pots(&self, round: u64) -> Vec<i128> {
@@ -571,10 +586,7 @@ fn plays_at_random(seed: u64, bank: i128) {
             for name in PLAYERS {
                 if step == 6 {
                     // Last they bet all that still fits on what one number wins on.
-                    let who = who(name);
-                    let own: Vec<i128> = t
-                        .run("operator", move || game().bets_of(round, &who))
-                        .assert_return_as();
+                    let own = t.bets_of(name, round);
                     let (pots, seats) = (t.pots(round), (bank - t.bank()) / SEAT);
                     for spot in [7, RED, 39, 41, 43, 46] {
                         let i = spot as usize;
@@ -598,6 +610,21 @@ fn plays_at_random(seed: u64, bank: i128) {
                     })
                     .collect();
                 t.try_bets(name, round, bets);
+            }
+            if step < 6 {
+                t.env.advance_block();
+                let name = PLAYERS[any(3) as usize];
+                let own = t.bets_of(name, round);
+                let on: Vec<usize> = (0..own.len()).filter(|spot| own[*spot] > 0).collect();
+                if !on.is_empty() {
+                    let spot = on[any(on.len() as u64) as usize];
+                    let part = LEAST * (1 + any((own[spot] / LEAST) as u64) as i128);
+                    let had = t.held(name);
+                    t.run(name, move || game().take_back(round, spot as u32, part))
+                        .assert_success();
+                    t.env.advance_block();
+                    assert_eq!(t.held(name), had + part);
+                }
             }
             t.env.advance_block();
             let pots = t.pots(round);
@@ -645,6 +672,126 @@ fn plays_at_random(seed: u64, bank: i128) {
 }
 
 #[test]
+fn a_bet_that_is_taken_back_is_back_to_the_last_unit() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    t.try_bet("alice", t.first, 17, 5 * ONE + 1)
+        .assert_success();
+    t.env.advance_block();
+    t.bet("bob", 17, 3);
+    let aside = t.aside();
+    let back = t.take_back("alice", 17, 5 * ONE + 1);
+    back.assert_success();
+    let told = back.filter_events::<BackEvent>(&who("roulette"));
+    let told = told[0].payload();
+    assert_eq!((told.spot, told.amount), (17, 5 * ONE + 1));
+    assert_eq!(t.held("alice"), 9990 * ONE);
+    assert_eq!(t.bets_of("alice", t.first)[17], 10 * ONE);
+    assert_eq!(t.pots(t.first)[17], 13 * ONE);
+    t.take_back("alice", 17, 10 * ONE).assert_success();
+    assert_eq!(t.held("alice"), 10_000 * ONE);
+    assert_eq!(t.aside(), aside);
+    fails(t.take_back("alice", 17, LEAST), RouletteError::BadAmount);
+    // The ball lands on it, and only what still lies there is paid.
+    let proof = t.close();
+    t.land(proof).assert_success();
+    fails(t.collect("alice", &[17]), RouletteError::NothingToCollect);
+    t.collect("bob", &[17]).assert_success();
+    assert_eq!(t.held("bob"), (10_000 - 3 + 108) * ONE);
+    assert_eq!(t.bank(), (BANK + 3 - 108) * ONE);
+    t.assert_settled();
+}
+
+#[test]
+fn nobody_takes_back_more_than_their_own_bet() {
+    let t = Table::new();
+    fails(t.take_back("alice", 17, ONE), RouletteError::Closed);
+    t.bet("alice", 17, 10);
+    t.bet("alice", 18, 10);
+    fails(t.take_back("bob", 17, ONE), RouletteError::BadAmount);
+    // The last would leave less than a bet.
+    for amount in [0, -ONE, 10 * ONE + 1, i128::MAX, 10 * ONE - LEAST + 1] {
+        fails(t.take_back("alice", 17, amount), RouletteError::BadAmount);
+    }
+    fails(t.take_back("alice", SPOTS, ONE), RouletteError::NoSuchSpot);
+    // Twice in one block.
+    let round = t.first;
+    let twice = [0, 1].map(|_| t.run("alice", move || game().take_back(round, 17, 10 * ONE)));
+    assert_eq!(twice.iter().filter(|one| one.is_success()).count(), 1);
+    t.env.advance_block();
+    assert_eq!(t.held("alice"), 9990 * ONE);
+    assert_eq!(t.pots(round)[17..19], [0, 10 * ONE]);
+}
+
+/// What was on its way as bets closed stays on the table, and wins or loses.
+#[test]
+fn nothing_is_taken_back_once_bets_are_closed() {
+    let t = Table::new();
+    let closed = |spot| fails(t.take_back("alice", spot, ONE), RouletteError::Closed);
+    t.bet("alice", 17, 10);
+    t.bet("alice", RED, 10);
+    t.at(BETS_MS - 10);
+    t.take_back("alice", 17, ONE).assert_success();
+    t.at(BETS_MS);
+    closed(17);
+    let proof = t.close();
+    closed(17);
+    closed(RED);
+    t.land(proof).assert_success();
+    closed(17);
+    closed(RED);
+    t.at(ROUND_MS + 50);
+    closed(17);
+    t.collect("alice", &[17, RED]).assert_success();
+    assert_eq!(t.held("alice"), (10_000 - 19 + 9 * 36) * ONE);
+    t.assert_settled();
+}
+
+#[test]
+fn a_round_that_never_lands_gives_back_only_what_was_left_on_it() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    t.take_back("alice", 17, 4 * ONE).assert_success();
+    t.at(BETS_MS + LOST_MS);
+    let round = t.first;
+    t.run("bob", move || game().void(round)).assert_success();
+    t.env.advance_block();
+    fails(t.take_back("alice", 17, ONE), RouletteError::Closed);
+    t.collect("alice", &[17]).assert_success();
+    assert_eq!(t.held("alice"), 10_000 * ONE);
+    assert_eq!(t.bank(), BANK * ONE);
+    t.assert_settled();
+}
+
+/// The bank set aside enough for one player here, and what goes back makes room for as much again, not more.
+#[test]
+fn what_is_taken_back_makes_room_for_as_much_and_no_more() {
+    let t = Table::with_bank(5000);
+    let round = t.first;
+    let aside = 5000 * ONE - {
+        t.bet("alice", 17, 50);
+        t.bank()
+    };
+    assert_eq!(aside, SEAT);
+    fails(t.try_bet("bob", round, 17, LEAST), RouletteError::SpotFull);
+    t.take_back("alice", 17, 20 * ONE).assert_success();
+    fails(
+        t.try_bet("bob", round, 17, 20 * ONE + 1),
+        RouletteError::SpotFull,
+    );
+    t.bet("bob", 17, 20);
+    fails(t.try_bet("bob", round, 17, LEAST), RouletteError::SpotFull);
+    assert_eq!(t.bank(), 5000 * ONE - aside);
+    assert_eq!(t.held("roulette"), 5050 * ONE);
+    let proof = t.close();
+    t.land(proof).assert_success();
+    t.collect("alice", &[17]).assert_success();
+    t.collect("bob", &[17]).assert_success();
+    assert_eq!(t.bank(), (5000 + 50 - 50 * 36) * ONE);
+    t.assert_settled();
+}
+
+#[test]
 fn nothing_that_is_bet_moves_the_number() {
     // The operator's own last bet, on any spot and of any size, is one of these.
     let landed = [(RED, 1), (17, 50), (0, 3)].map(|(spot, dollars)| {
@@ -688,6 +835,8 @@ fn costs() {
     measure("the first bet of a round", "alice", bet(one));
     measure("a bet", "bob", bet(two));
     measure("bets on ten spots in a call", "bob", bet(ten));
+    let back = move || game().take_back(round, 10, ONE);
+    measure("taking a bet back", "bob", Box::new(back));
     t.at(BETS_MS + 1);
     let throw = move || FlybyTasksClient::new(&who("tasks")).run(&who("roulette"), round);
     measure("throwing the ball", "operator", Box::new(throw));
@@ -835,12 +984,29 @@ fn stellar_gets_the_latest_numbers() {
     let landed = t.land(proof);
     let commits = landed.filter_events::<CommitEvent>(&who("port"));
     let state = commits[0].payload().state.as_slice().to_vec();
-    assert_eq!(state.len(), 48 + KEPT);
+    assert_eq!(state.len(), 48 + KEPT + 32);
     assert_eq!(state[..8], 1u64.to_be_bytes());
     assert_eq!(state[8..16], t.first.to_be_bytes());
     assert_eq!(state[16..32], (10 * ONE).to_be_bytes());
     assert_eq!(state[32..48], (360 * ONE).to_be_bytes());
     assert_eq!(state[48..51], [17, 255, 255]);
+    let (round, secret) = (t.first, t.secret);
+    let digest: [u8; 32] = t
+        .run("operator", move || {
+            let whole = [
+                b"flyby_roulette/1".as_slice(),
+                who("roulette").as_slice(),
+                &round.to_be_bytes(),
+                &1u64.to_be_bytes(),
+                &[0; 32],
+                &key(secret),
+                &value(&proof),
+            ]
+            .concat();
+            *sha256(&whole)
+        })
+        .assert_return_as();
+    assert_eq!(state[48 + KEPT..], digest);
 }
 
 /// The state that a landing sent to Stellar.
@@ -866,7 +1032,7 @@ fn numbers_move_up_until_the_oldest_drops_out() {
     }
     latest.truncate(KEPT);
     assert_eq!(state[..8], (KEPT as u64 + 3).to_be_bytes());
-    assert_eq!(state[48..], latest);
+    assert_eq!(state[48..48 + KEPT], latest);
 
     // It goes home and comes back with them.
     let release = || FlybyAppClient::new(&who("roulette")).flyby_release(ID);

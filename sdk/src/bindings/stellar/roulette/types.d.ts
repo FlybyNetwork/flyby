@@ -11,6 +11,10 @@ export declare const Error: {
  */
 export interface Table {
     /**
+     * The SHA-256 of the request and the answer behind the newest round, as `digest` in the session's contract makes it.
+     */
+    digest: Uint8Array;
+    /**
      * The latest numbers, newest first.
      */
     numbers: Array<number>;
