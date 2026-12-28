@@ -9,7 +9,8 @@ const TWISTS: [f64; 7] = [-MAX_TWIST, -0.75, -0.3, 0.0, 0.3, 0.75, MAX_TWIST];
 /// hips.
 const UPPER: usize = 8;
 /// Thousandths, little-endian 16-bit. Metres from the square body's, per angle,
-/// pitch and shape, its end a then its end b, each right, up and ahead. Measured on the soldier the page draws.
+/// pitch and shape, its end a then its end b, each right, up and ahead. Measured on the soldier the page draws, which
+/// is bought and not here.
 static TABLE: &[u8; 2 * TWISTS.len() * PITCHES.len() * UPPER * 6] = include_bytes!("twists.bin");
 fn at(k: usize) -> f64 {
     crate::gait::baked(TABLE, k) / 1000.0

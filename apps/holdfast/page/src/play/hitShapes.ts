@@ -1,56 +1,8 @@
-import climbs from "virtual:climbs";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { FLAGS } from "../net/protocol.ts";
 import type { Pose } from "../net/view.ts";
 
 const SHAPES = 12;
-/** Each climb kind's time (rules movement.rs TRAVERSALS), seconds. */
-const CLIMB_S = [0.3, 0.67, 0.67, 0.67, 0.67, 1.67];
-
-/** A climbing body's shapes where the bought clips draw it: the rules pose theirs by other moves, up to 0.7 m off. None on
- *  a page without those clips. */
-function drawnClimb(p: Pose, yaw: number): number[][] | null {
-  const poses = p.climb && climbs[p.climb.kind];
-  if (!p.climb || !poses?.length) return null;
-  const f = Math.min(1, Math.max(0, p.climb.t / CLIMB_S[p.climb.kind])) * (poses.length - 1),
-    j = Math.min(Math.floor(f), poses.length - 2),
-    [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
-  return poses[j].map((from, i) => {
-    const s = from.map((v, k) => v + (poses[j + 1][i][k] - v) * (f - j)),
-      place = ([right, up, ahead]: number[]) => [
-        p.pos[0] + right * cos - ahead * sin,
-        p.pos[1] + up,
-        p.pos[2] - right * sin - ahead * cos,
-      ];
-    return [...place(s.slice(0, 3)), ...place(s.slice(3, 6)), s[6]];
-  });
-}
-
-/** How far along the unit `u` from `p` a round shape is met, or Infinity. */
-function roundMet(p: readonly number[], u: readonly number[], [ax, ay, az, bx, by, bz, r]: number[]): number {
-  const w = [p[0] - ax, p[1] - ay, p[2] - az],
-    v = [bx - ax, by - ay, bz - az],
-    dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const vv = dot(v, v),
-    vu = dot(v, u),
-    vw = dot(v, w),
-    a = vv - vu * vu,
-    b = vv * dot(u, w) - vw * vu,
-    c = vv * dot(w, w) - vw * vw - r * r * vv;
-  /** Where the ball around `m` is entered. */
-  const ball = (m: number[]) => {
-    const o = [p[0] - m[0], p[1] - m[1], p[2] - m[2]],
-      along = dot(o, u),
-      h = along * along - dot(o, o) + r * r;
-    return h < 0 || Math.sqrt(h) < along ? Infinity : Math.max(0, -along - Math.sqrt(h));
-  };
-  const ends = Math.min(ball([ax, ay, az]), ball([bx, by, bz])),
-    h = b * b - a * c;
-  if (a < 1e-9 || h < 0) return ends;
-  const t = (-b - Math.sqrt(h)) / a,
-    along = vw + t * vu;
-  return t >= 0 && along > 0 && along < vv ? Math.min(t, ends) : ends;
-}
 
 export type JudgeSim = Pick<
   SimExports,
@@ -136,20 +88,11 @@ export function judgedBody(sim: JudgeSim) {
       if (!pose) return [];
       io().set(gait);
       if (sim.hf_body_at(...args(pose), 1, ...hips(pose)) !== SHAPES) return [];
-      const drawn = drawnClimb(pose, yaw);
-      return Array.from({ length: SHAPES }, (_, k) => {
-        const row = Array.from(io().subarray(k * 8, k * 8 + 8));
-        return drawn ? [...drawn[k], row[7]] : row;
-      });
+      return Array.from({ length: SHAPES }, (_, k) => Array.from(io().subarray(k * 8, k * 8 + 8)));
     },
     /** How far a round from `p` along unit `u` runs before it strikes it, Infinity past `max`. */
     meets(p: readonly number[], u: readonly number[], max: number) {
       if (!pose) return Infinity;
-      const drawn = drawnClimb(pose, yaw);
-      if (drawn) {
-        const at = Math.min(...drawn.map((shape) => roundMet(p, u, shape)));
-        return at <= max ? at : Infinity;
-      }
       io().set(gait);
       return sim.hf_body_met(...args(pose), p[0], p[1], p[2], u[0], u[1], u[2], max, 1, ...hips(pose));
     },

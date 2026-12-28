@@ -24,15 +24,15 @@ struct Climb {
     w: World,
 }
 
-/// Forward and up against a wall `top` high and `deep` through, begun `from` metres over the ground.
-fn climb(top: f64, deep: f64, from: f64) -> Option<Climb> {
+/// Forward and up against a wall `top` high and `deep` through, begun `from` metres over the ground and `away` from it.
+fn climb(top: f64, deep: f64, from: f64, away: f64) -> Option<Climb> {
     let w = World {
         boxes: vec![Bx { min: [-3.0, 0.0, FACE - deep], max: [3.0, top, FACE] }],
         floor: 0.0,
         terrain: None,
         ..Default::default()
     };
-    let mut s = spawn(0.0, from, FACE + 0.45);
+    let mut s = spawn(0.0, from, FACE + away);
     let ahead = MoveInput { forward: 1.0, ..IDLE };
     step(&mut s, &MoveInput { jump: true, mantle: true, ..ahead }, &w, TICK);
     let kind = s.traverse?.kind;
@@ -129,7 +129,7 @@ fn climbs_take_as_long_and_end_where_they_are_known_to() {
     for deep in [0.1, 0.3, 3.0] {
         for top in [0.5, 0.81, 1.1, 1.3, 1.5] {
             for from in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] {
-                if let Some(c) = climb(top, deep, from) {
+                if let Some(c) = climb(top, deep, from, 0.45) {
                     got.push((top, deep, from, c.kind, c.ticks, c.way, c.high));
                 }
             }
@@ -152,12 +152,15 @@ fn climbs_take_as_long_and_end_where_they_are_known_to() {
 #[test]
 fn feet_go_no_deeper_into_a_vaulted_wall_than_thirty_centimetres() {
     let mut deepest = [0.0f64; 6];
-    for top in 8..36 {
-        for deep in 1..11 {
-            for from in 0..5 {
-                let (top, deep) = (top as f64 * 0.05, deep as f64 * 0.1);
-                if let Some(c) = climb(top, deep, from as f64 * 0.25) {
-                    deepest[c.kind] = deepest[c.kind].max(c.sunk);
+    // A body at the wall stands its radius from it.
+    for away in [0.3 + 1e-6, 0.35, 0.45, 0.6] {
+        for top in 8..36 {
+            for deep in 1..11 {
+                for from in 0..8 {
+                    let (top, deep, from) = (top as f64 * 0.05, deep as f64 * 0.1, from as f64 * 0.15);
+                    if let Some(c) = climb(top, deep, from, away) {
+                        deepest[c.kind] = deepest[c.kind].max(c.sunk);
+                    }
                 }
             }
         }
@@ -181,7 +184,7 @@ fn whoever_lands_from_a_vault_goes_on_as_known() {
     let mut rows = String::new();
     let mut same = true;
     for (what, asked, way, speed, eye) in AFTER {
-        let Climb { mut s, w, .. } = climb(0.9, 0.3, 0.0).unwrap();
+        let Climb { mut s, w, .. } = climb(0.9, 0.3, 0.0, 0.45).unwrap();
         for _ in 0..15 {
             step(&mut s, &asked, &w, TICK);
         }

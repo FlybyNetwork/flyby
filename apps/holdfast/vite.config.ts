@@ -25,11 +25,7 @@ const pin = Object.fromEntries(packs.map((pack) => [pack.path.replace(/^packs\/|
   entries: pack.entries.map(({ id }) => id),
 }]));
 
-/** The hit shapes of a climbing body as the bought moves pose it, which come with those. */
-const climbs = join(bought, "packs/climbs.json");
-
 const made: Record<string, string> = {
-  "virtual:climbs": `export default ${has && existsSync(climbs) ? readFileSync(climbs, "utf8") : "[]"};`,
   "virtual:packs": `export const standIns = ${!has};\nexport const packs = ${JSON.stringify(packs.map(({ path }) => `/${path}`))};\nexport default ${JSON.stringify(pin)};`,
   "virtual:notices": `export default ${JSON.stringify(notices)};`,
 };

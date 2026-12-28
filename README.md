@@ -371,7 +371,8 @@ They're the core, about 1,700 lines.
   are what the apps share. Start with `signin.ts` (signing in), `account.ts` (deposits and cash-outs), `wallet.ts` (wallets) and
   `launch.ts` (puts an app on both chains).
 - `apps/holdfast/`: a big game, and more than half of the code here. The parts to read are its contract, `contract/src/`, and its link to the
-  session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`.
+  session, `page/src/link/link.ts`. Run it with `npm start -- --apps holdfast`. A few tables in its code are numbers that we measured on the
+  soldier we bought: how it stands, aims, swims, turns and strides.
 - `site/`: flyby.network and its docs. `live/`: how we serve the public session.
 - `contracts/`: the built contracts, so running Flyby needs no contract build. `fast-engine/`: our engine patches.
 
