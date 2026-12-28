@@ -7,7 +7,7 @@ import { type Flyby, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Predict } from "../src/predict.ts";
 import { Predict as Rounds } from "../src/rounds.ts";
-import { LOW, PURSE, startHouse } from "./house.ts";
+import { LOW, MOST, PURSE, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7)), BEFORE = toBase58(address(6));
@@ -58,6 +58,23 @@ async function house(t: TestContext, left: object, world: World) {
 test("it fills a bank that is low, and leaves another alone", async (t) => {
   assert.deepEqual((await house(t, {}, { banked: LOW - 1n, held: PURSE })).calls, ["fund 2000"]);
   assert.deepEqual((await house(t, {}, { banked: LOW, held: PURSE })).calls, []);
+});
+
+test("it fills the bank five times an hour at most, also when it is started again, and says once that it holds back", async (t) => {
+  const { calls, reports, saved } = await house(t, {}, { banked: 0n, held: PURSE });
+  assert.deepEqual([calls.length, saved.fills.length, reports.map(({ kind }) => kind)], [1, 1, ["stocked"]]);
+  const ago = (...minutes: number[]) => minutes.map((one) => Date.now() - one * 60_000);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const full = await house(t, { fills: ago(59, 40, 30, 20, 10) }, { banked: 0n, held: PURSE });
+  const { bank } = Predict.v0_1 as unknown as { bank: { view: { mock: { callCount(): number } } } };
+  // Its next look.
+  t.mock.timers.tick(5000);
+  for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+  assert.equal(bank.view.mock.callCount(), 2);
+  t.mock.timers.reset();
+  assert.deepEqual([MOST, full.calls, full.reports.map(({ kind }) => kind)], [5, [], ["holding back"]]);
+  const again = await house(t, { fills: ago(61, 40, 30, 20, 10) }, { banked: 0n, held: PURSE });
+  assert.deepEqual([again.calls, again.saved.fills.length], [["fund 2000"], 5]);
 });
 
 test("a deposit that was under way when it stopped is ended, not made again", async (t) => {

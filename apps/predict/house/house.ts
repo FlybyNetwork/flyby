@@ -13,6 +13,9 @@ const { result, stakeOf, claim } = Rounds.v0_1;
 /** The bank gets this much when it has less than `LOW` on no bet. The contract puts a tenth of that on one bet at most. */
 export const PURSE = 2000n * TOKEN;
 export const LOW = 1000n * TOKEN;
+/** So often an hour at most, as its XLM comes from Friendbot, which every app here needs. */
+export const MOST = 5;
+const HOUR_MS = 3_600_000;
 const FOREVER = 1n << 60n;
 const LOOK_MS = 5000;
 
@@ -23,6 +26,8 @@ interface Saved {
   deposit?: string;
   /** The market that may take its tokens. */
   app?: string;
+  /** When it filled the bank in the last hour. */
+  fills?: number[];
   /** What it had on rounds, in the market before this one. */
   stakes?: { app: string; round: string }[];
 }
@@ -71,12 +76,20 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
   }
 
+  let told = 0;
   /** Fills the bank if it is low. */
   async function act() {
     if ((await bank.view({ ...at, args: undefined })).value >= LOW) return;
+    const fills = (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+    if (fills.length >= MOST) {
+      if (told !== fills[0]) report({ kind: "holding back", why: `It filled the bank ${MOST} times in an hour`, until: new Date((told = fills[0]!) + HOUR_MS).toISOString() });
+      return;
+    }
     await approve();
     await bring();
     await run(wallet, fund.invocation(at.address, gas(), { amount: PURSE }), fund);
+    saved.fills = [...fills, Date.now()];
+    store();
     report({ kind: "stocked", symbol: "XLM" });
   }
 
