@@ -4,7 +4,7 @@ import { engineAddress, NotTaken, refusal } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { countUp, SHORT } from "../../arrival.ts";
-import { $, choices, guesses } from "../../buttons.ts";
+import { $, choices, guesses, whyNot as plainly } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
@@ -220,7 +220,7 @@ $("undo").onclick = async () => {
     say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
       : e instanceof Error && e.message.includes("Closed") ? `Bets closed first. Your ${sum} stays down.`
       : crowdedOut(e) ? `Too many calls from your network just now, so your ${sum} stays down. Wait a few seconds, then press Undo again.`
-      : refusal(e) || e instanceof NotTaken ? `The table did not give your ${sum} back.` : "No answer to that. What is down shows on the table.");
+      : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : "No answer to that. What is down shows on the table.");
     if (isShort(e)) gift.ready().catch(console.warn);
   } finally {
     isUndoing = false;
@@ -470,7 +470,7 @@ let refused: { why: unknown; sum: bigint } = { why: undefined, sum: 0n };
 
 function why(e: unknown, isReady: boolean, sum: string) {
   if (isShort(e)) return isReady ? "Your account needs a free top-up first, so nothing was bet. Getting it now." : "Nothing was bet, as you have no test dollars yet.";
-  if (e instanceof NotTaken) return `${e.message}.`;
+  if (e instanceof NotTaken) return plainly(e);
   if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
   return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table did not answer, so nothing was bet. Tap again.";

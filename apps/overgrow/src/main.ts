@@ -4,6 +4,7 @@ import { toBase58 } from "@thruputchain/client";
 import { playerKeys } from "../../account.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { whyNot } from "../../why.ts";
 import { nameOf, nameTag } from "../../names.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import {
@@ -324,7 +325,7 @@ async function plant(cell: number) {
     }
     if (e instanceof Error && e.message === "RoundOver") notice("The round ended before your seed got there.", 2500, true);
     if (e instanceof Error && e.message === "TooSoon") notice("Your next seed isn't ready yet.", 2500, true);
-    else if (e instanceof NotTaken) notice(`${e.message}.`, 5000, true);
+    else if (e instanceof NotTaken) notice(whyNot(e), 5000, true);
     else if (!refusal(e)) notice("No answer. If your seed was placed, it shows on the board.", 5000, true);
   } finally {
     answered(taken);
@@ -554,7 +555,7 @@ async function open() {
         retryAt = performance.now() + RETRY_MS;
         say(`${denied} Trying again in ${RETRY_MS / 1000} seconds.`);
       }
-      else denied = e instanceof NotTaken ? `${e.message}.` : "Couldn't take a seat. Try again.";
+      else denied = e instanceof NotTaken ? whyNot(e) : "Couldn't take a seat. Try again.";
     } finally {
       taking = false;
       start.ariaBusy = null;

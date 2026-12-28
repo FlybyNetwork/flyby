@@ -76,7 +76,7 @@ let page: { read(): Promise<object>; show(now: object): void; take(events: objec
 
 const hex = (seed: Uint8Array) => Buffer.from(seed).toString("hex");
 mock.module("./flipper.ts", { namedExports: {
-  STAKES: [1n, 5n, 10n, 25n].map((one) => one * X), LOST_MS: 60_000, GONE_MS: 4000, began: ({ at }: Flip) => Number(at), idOf: ({ player, at }: Flip) => `${hex(player.address)}-${at}`, isSure: (e: Error) => e.message !== "NoAnswer",
+  START: 100, STAKES: [1n, 5n, 10n, 25n].map((one) => one * X), LOST_MS: 60_000, GONE_MS: 4000, began: ({ at }: Flip) => Number(at), idOf: ({ player, at }: Flip) => `${hex(player.address)}-${at}`, isSure: (e: Error) => e.message !== "NoAnswer",
   TossEvent: { decode: (e: { toss?: object }) => e.toss && { fields: { flip: e.toss } } },
   LandEvent: { decode: (e: { land?: object }) => e.land && { fields: e.land } },
   Flipper: class {

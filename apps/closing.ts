@@ -4,7 +4,7 @@ import { type Flyby, isCrowded, NotTaken } from "@flyby/sdk";
 export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken && e.message.startsWith("Too many calls"));
 
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
-export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : crowdedOut(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
+export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;
 
 /** Whether nobody was there, so that the session's programs sleep. It throws what `silent` can tell. */
 export async function restsNow(url: string) {

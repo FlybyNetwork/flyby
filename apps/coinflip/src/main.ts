@@ -10,7 +10,7 @@ import { nameTag } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { startCoin } from "./coin.ts";
-import { began, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, TossEvent, type Waiting } from "./flipper.ts";
+import { began, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
 import { startSounds } from "./sounds.ts";
 
 const part = (name: string) => document.querySelector<HTMLElement>(name)!;
@@ -171,7 +171,7 @@ async function has(on: bigint) {
     await again();
     say("");
   }
-  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM.`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or cash out: your next flip then starts with ${START} again.`);
 }
 
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */

@@ -43,7 +43,11 @@ export class Late extends Told {
 class Refused extends Error {}
 
 /** The wallet's account has too little for a deposit. */
-export class TooLittle extends Error {}
+export class TooLittle extends Told {
+  constructor() {
+    super("Your account on Stellar has too little XLM for this deposit. Add some and try again.");
+  }
+}
 
 export interface AccountOptions {
   /** Names what is kept in the browser. */

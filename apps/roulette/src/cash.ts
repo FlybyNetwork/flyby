@@ -1,7 +1,8 @@
 // The way out: the button in the header, and what it opens.
 
 import { type Flyby, NotTaken, refusal } from "@flyby/sdk";
-import { $ } from "../../buttons.ts";
+import { $, whyNot } from "../../buttons.ts";
+import { Told } from "../../money.ts";
 import { pageOf, type SignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
@@ -40,8 +41,8 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
       const to = brief(who.address);
       await payable(network, who, me.token, step);
       // They went back to the table meanwhile.
-      if (out.hidden) throw new NotTaken("Nothing was sent. Your account is ready for it now");
-      if (!(await me.funds()).held) throw new NotTaken("There is nothing to send right now");
+      if (out.hidden) throw new Told("Nothing was sent. Your account is ready for it now.");
+      if (!(await me.funds()).held) throw new Told("There is nothing to send right now.");
       sending = true;
       step(`Sending it to ${to}`);
       const link = isTestnet ? { href: pageOf(who.address), text: "See the account" } : undefined;
@@ -79,14 +80,12 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
 
 function whyNotSent(e: unknown) {
   if (isShort(e)) return "Your account needs a free top-up first, so nothing was sent. Try again in a minute.";
-  if (e instanceof NotTaken) return `${e.message}.`;
+  if (e instanceof NotTaken) return whyNot(e);
   if (refusal(e)) return "The cash-out was refused. Your balance is untouched.";
   return "No answer to the cash-out. Your balance will show whether it went through.";
 }
 
 function whyNotReady(e: unknown) {
-  if (e instanceof NotTaken) return `${e.message}.`;
-  if (e instanceof WalletError) return "You did not approve it in your wallet, so nothing was sent.";
-  if (String(e).includes("did not sign this transaction")) return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with.";
+  if (e instanceof Told || e instanceof NotTaken || e instanceof WalletError || String(e).includes("did not sign this transaction")) return whyNot(e);
   return "Your account is not ready yet, and nothing was sent. Try again.";
 }
