@@ -1,4 +1,5 @@
-// Does what somebody without this repository does: makes a project with npx in an empty folder, then builds, tests and typechecks it.
+// Does what somebody without this repository does: makes a project with npx in an empty folder, follows
+// /docs/first-app/ in it, then builds, tests and typechecks it.
 // The packed SDK comes from a server here instead of the site, and the Rust crates from the last commit instead of GitHub.
 // Usage: npm run check:create [-- --keep]
 
@@ -9,6 +10,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { followTutorial } from "../copy.ts";
 import { FILE, pack } from "./pack.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -33,7 +35,8 @@ async function run(folder: string, command: string, ...args: string[]) {
 }
 try {
   await run(".", "npx", "--yes", url, "garden", url);
-  await run("garden", "npm", "run", "contracts");
+  followTutorial(join(at, "garden"));
+  await run("garden", "npm", "run", "contracts", "--", "garden");
   await run("garden", "npm", "run", "check");
   await run("garden/engine", "cargo", "test", "-q");
   await run("garden/stellar", "cargo", "test", "-q");
