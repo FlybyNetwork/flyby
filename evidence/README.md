@@ -63,8 +63,8 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 |  | [22e208d6…](https://testnet.steexp.com/tx/22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559) | The same record is committed, and a call of a Stellar contract runs in that transaction |
 |  | [d9e6b982…](https://testnet.steexp.com/tx/d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d) | Its contract asks for its release |
 |  | [8b53d411…](https://testnet.steexp.com/tx/8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1) | It's released, two ledgers later |
-| Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
-|  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same user cashes it out, 15 seconds later |
+| Tokens, for any app | [a7de9832…](https://testnet.steexp.com/tx/a7de9832e3cb444121bcbd13ebfabddc8c61f5747cae9a8fc3b161bb6d3d1423) | 50 XLM is deposited: the hub holds it |
+|  | [73944811…](https://testnet.steexp.com/tx/73944811601cbd9ddaf148d842cdca986f9cac3dd4c83178e012446e8187f8ea) | The same user cashes 20 of them out to another account, 5 seconds later |
 | Exchange | [5e82bc02…](https://testnet.steexp.com/tx/5e82bc021db47f14727b5ed3acb4fe845b27b3f7ae58616b955f793f2752395f) | The last price, the best offers and the totals are committed |
 | Tapline | [59411567…](https://testnet.steexp.com/tx/5941156782756bd97a7592ce750b17764ba19a5b8e0e18804bc737cf106b86c9) | The Bitcoin board's totals are committed, and its contract keeps a hash of two minutes of prices in that transaction |
 | Stream | [c960b030…](https://testnet.steexp.com/tx/c960b0306c5fe07cda77d90690ac8a69b749268134d20cfb34a72c53773ca548) | A stream is released, one ledger after it was asked for |
