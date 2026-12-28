@@ -1,4 +1,4 @@
-// Writes public/match.json, the match that the start page shows while nobody plays. Somebody has to be in the arena for the
+// Writes public/match.json, the match that the start page plays over and over. Somebody has to be in the arena for the
 // computer players to fight, and only those are kept. Usage: node scripts/record.ts <gateway> <game.json's address> <seconds>
 import { writeFileSync } from "node:fs";
 import { engineAddress, openFlyby } from "@flyby/sdk";
@@ -18,7 +18,8 @@ clearInterval(timer);
 const names = Array.from({ length: SEATS }, (_, seat) => match.fighters.get(seat)?.name ?? "").map((name) => (game.bots.includes(name) ? name : null));
 const start = recorder.scenes[0]!.time, since = (time: number) => Math.round(time - start);
 const recorded: Recorded = {
-  names, ends: since(match.round.ends),
+  // Pages from before the loop show this day.
+  on: new Date().toISOString().slice(0, 10), names, ends: since(match.round.ends),
   scenes: recorder.scenes.map(({ time, places, kills }) => ({ kills, time: since(time), places: places.map((p, seat) => (names[seat] ? p : null)) })),
   shots: recorder.shots.filter((s) => names[s.seat] && (s.hit === undefined || names[s.hit])).map((s) => ({ ...s, time: since(s.time) })),
 };

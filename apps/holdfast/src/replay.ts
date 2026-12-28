@@ -14,7 +14,7 @@ export interface Scene {
 }
 export interface Trace { time: number; seat: number; from: [number, number, number]; to: [number, number, number]; hit?: number; isKill?: true }
 /** What a page carries of a match that is over. */
-export interface Recorded { names: (string | null)[]; ends: number; scenes: Scene[]; shots: Trace[] }
+export interface Recorded { on: string; names: (string | null)[]; ends: number; scenes: Scene[]; shots: Trace[] }
 
 export const EVERY_MS = 200;
 /** A scene is of a moment that long ago: what is between two steps is only known with the second one. */

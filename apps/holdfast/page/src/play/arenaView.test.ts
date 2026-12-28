@@ -40,17 +40,19 @@ class Part {
   getBoundingClientRect = () => this.box;
 }
 
-/** Two who stand `apart` centimetres from each other, one of them out in the third scene. */
-const NAMES = ["2", "3"].map((last) => "1".repeat(31) + last);
-const match = (apart: number[]) => ({
+/** Two who stand `apart` centimetres from each other, the second one out where that is less than 0. That one can get `ahead` in a scene. */
+const NAMES = ["6aobKoYCb3osbEt9qfFpfTFFfvo79zk94V3qJKW8gsK5", "EoUnmvCHbjnA8HgCLbHMxi5crRt9VSspqwewHxb61AEE"];
+const match = (apart: number[], ahead = apart.length) => ({
+  on: "2026-12-27",
   names: NAMES,
   ends: 60_000,
   shots: [],
-  scenes: apart.map((x, i) => ({ time: i * 200, kills: [1, 0], places: [[0, 0, 0, 0], x < 0 ? null : [x, 0, 0, 0]] })),
+  scenes: apart.map((x, i) => ({ time: i * 200, kills: [1, i < ahead ? 0 : 2], places: [[0, 0, 0, 0], x < 0 ? null : [x, 0, 0, 0]] })),
 });
 
 describe("the match on the start page", () => {
-  let next: ((t: number) => void) | undefined, resized: () => void, seen: (isIn: boolean) => void, calm: { matches: boolean }, now: number;
+  let next: ((t: number) => void) | undefined, resized: () => void, seen: (isIn: boolean, part?: Part) => void, calm: { matches: boolean }, now: number;
+  let watched: Part[];
   const stage = () => Object.assign(new Part(), { box: { width: 500.4, height: 400 } });
   const opened = async (recorded: object, on = stage()) => {
     vi.stubGlobal("fetch", async () => ({ json: async () => recorded }));
@@ -79,11 +81,13 @@ describe("the match on the start page", () => {
       disconnect() {}
     });
     vi.stubGlobal("IntersectionObserver", class {
-      constructor(f: (all: { isIntersecting: boolean }[]) => void) {
-        seen = (isIntersecting) => f([{ isIntersecting }]);
+      constructor(f: (all: { target: Part; isIntersecting: boolean }[]) => void) {
+        watched = [];
+        seen = (isIntersecting, part) => f((part ? [part] : watched).map((target) => ({ target, isIntersecting })));
       }
-      observe() {
-        seen(true);
+      observe(part: Part) {
+        watched.push(part);
+        seen(true, part);
       }
       disconnect() {}
     });
@@ -162,6 +166,38 @@ describe("the match on the start page", () => {
     all.slice(1).forEach(({ seen }, i) => expect(Math.abs(seen - all[i]!.seen)).toBeLessThan(0.05));
   });
 
+  it("has the clock, the names and the kills of the moment shown, also when it starts anew", async () => {
+    const { list } = await opened(match(Array.from({ length: 12 }, () => 5000), 6)),
+      [head, rows] = list.children as [Part, Part];
+    const names = new Set<string>();
+    for (let n = 0; n < 300; n++) {
+      picture();
+      // The first picture is 100 ms on.
+      const at = (100 + n * 16) % 2200;
+      const [first, second] = rows.children.map((row) => row.children.map((cell) => cell.textContent)) as [string[], string[]];
+      expect([at, head.children[1]!.textContent]).toEqual([at, at < 1000 ? "1:00" : at < 2000 ? "0:59" : "0:58"]);
+      expect([at, first[0], first[2], second[0], second[2]]).toEqual([at, "1", at < 1200 ? "1" : "2", "2", at < 1200 ? "0" : "1"]);
+      names.add(`${at < 1200} ${first[1]} ${second[1]}`);
+    }
+    // Two orders, and they change places.
+    const [before, after] = [...names].map((one) => one.split(" ").slice(1).join(" "));
+    expect(names.size).toBe(2);
+    expect(before).not.toBe(after);
+  });
+
+  it("is as fast on a screen with twice the pictures", async () => {
+    const places: number[] = [];
+    for (const [pictures, ms] of [[60, 16], [120, 8]] as const) {
+      const { drawn } = await opened(match(Array.from({ length: 12 }, (_, i) => i * 100)));
+      picture();
+      for (let i = 0; i < pictures; i++) picture(ms);
+      places.push(drawn.dots.at(-1)![0]!);
+    }
+    // Five metres a second, for 1,060 ms.
+    const x = onFrame(framed(500.4, 400), [5.3, 0, 0])[0];
+    for (const place of places) expect(place).toBeCloseTo(x, 3);
+  });
+
   it("is not drawn while it is scrolled away", async () => {
     const { drawn } = await opened(match([0, 100, 200]));
     picture();
@@ -171,6 +207,47 @@ describe("the match on the start page", () => {
     seen(true);
     picture();
     expect(drawn.cleared).toBe(2);
+  });
+
+  it("goes on from where it was after a time that nobody saw, and after a stall", async () => {
+    const { on, drawn } = await opened(match(Array.from({ length: 40 }, (_, i) => i * 100))),
+      x = () => drawn.dots.at(-1)![0]!;
+    for (let i = 0; i < 100; i++) picture();
+    const [one, two] = [x(), (picture(), x())],
+      step = two - one;
+    for (const away of [
+      () => picture(3000),
+      () => {
+        seen(false);
+        now += 3000;
+        seen(true);
+        picture();
+      },
+    ]) {
+      const was = x();
+      away();
+      expect(x() - was).toBeGreaterThan(0);
+      expect(x() - was).toBeLessThan(step * 7);
+      expect(on.children[1]!.style.opacity).toBe("1");
+    }
+  });
+
+  it("keeps the list going while only that is in view, and draws nobody", async () => {
+    const { on, list, drawn } = await opened(match([0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100]));
+    const [head, rows] = list.children as [Part, Part];
+    picture();
+    expect([head.children[1]!.textContent, rows.style.opacity === "1"]).toEqual(["1:00", false]);
+    seen(false, on);
+    const cleared = drawn.cleared;
+    for (let i = 0; i < 80; i++) picture();
+    expect([head.children[1]!.textContent, rows.style.opacity, drawn.cleared]).toEqual(["0:59", "1", cleared]);
+    seen(false, list);
+    expect(next).toBeUndefined();
+    // And at once where it is by then, also for whoever has one a second.
+    calm.matches = true;
+    seen(true, on);
+    picture();
+    expect(drawn.cleared).toBe(cleared + 1);
   });
 
   it("shows no list if the recording does not come", async () => {

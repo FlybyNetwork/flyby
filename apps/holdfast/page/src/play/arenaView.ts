@@ -7,7 +7,9 @@ import { drawDock, type Frame, framed, onFrame, type Spot } from "./dockDrawing.
 const SHOT_MS = 450,
   FALL_MS = 1800,
   /** Everyone fades out before the start and in after it, or they would hop there. */
-  FADE_MS = 600;
+  FADE_MS = 600,
+  /** The most that it goes on with one picture: after a time that nobody saw, everyone goes on from where they were. */
+  STEP_MS = 100;
 
 const metres = (p: readonly number[]): Spot => [p[0] / 100, p[1] / 100, p[2] / 100];
 /** Those on the score list, best first, by seat. */
@@ -57,8 +59,10 @@ export function arenaView(stage: HTMLElement, list: HTMLElement) {
   sized.observe(stage);
 
   let recorded: Recorded | undefined,
-    began = 0,
+    /** How far the recording has come, and what of it was drawn last. */
+    went = 0,
     at = 0,
+    before = 0,
     raf = 0,
     last = 0,
     told: { scene: Scene; board: ReturnType<typeof ranked>; most: number } | undefined;
@@ -71,12 +75,11 @@ export function arenaView(stage: HTMLElement, list: HTMLElement) {
         // Only computer players are in it.
         match.names.forEach((name) => name && machines.add(name));
         recorded = match;
-        began = performance.now();
         list.append(head, rows);
       },
       () => {},
     );
-  const tell = ({ names, ends }: Recorded, scene: Scene, at: number) => {
+  const tell = ({ names, ends }: Recorded, scene: Scene) => {
     const left = clock(Math.max(0, Math.ceil((ends - at) / 1000)));
     if (time.textContent !== left) time.textContent = left;
     if (told?.scene === scene) return told;
@@ -102,7 +105,8 @@ export function arenaView(stage: HTMLElement, list: HTMLElement) {
 
   const paint = (match: Recorded) => {
     const scenes = around(match.scenes, at)!,
-      { board, most } = tell(match, scenes[1], at);
+      { board, most } = tell(match, scenes[1]);
+    if (!inView.has(stage)) return;
     g.clearRect(0, 0, wide, high);
     g.lineWidth = 1;
     for (const s of match.shots) {
@@ -161,31 +165,37 @@ export function arenaView(stage: HTMLElement, list: HTMLElement) {
     raf = requestAnimationFrame(turn);
     const isDue = !calm.matches || t - last >= 1000,
       isCleared = (isResized || scale !== sharp()) && fit();
-    if (!recorded || !wide || (!isDue && !isCleared)) return;
+    if (!recorded || !wide) return;
+    const long = recorded.scenes.at(-1)!.time;
+    went = (went + Math.max(0, Math.min(STEP_MS, t - before))) % long;
+    before = t;
+    if (!isDue && !isCleared) return;
     if (isDue) {
       last = t;
-      const long = recorded.scenes.at(-1)!.time,
-        next = Math.max(0, t - began) % long;
-      if (next < at) covered.clear();
-      at = next;
+      if (went < at) covered.clear();
+      at = went;
       const seen = calm.matches ? 1 : Math.min(1, at / FADE_MS, (long - at) / FADE_MS);
       canvas.style.opacity = time.style.opacity = rows.style.opacity = String(seen);
     }
     paint(recorded);
   };
-  // Nothing is drawn while the stage is scrolled away.
-  const inView = new IntersectionObserver((all) => {
+  // The list can be seen while the stage is scrolled away. With neither in view nothing goes on.
+  const inView = new Set<Element>();
+  const watched = new IntersectionObserver((all) => {
+    for (const { target, isIntersecting } of all) inView[isIntersecting ? "add" : "delete"](target);
     cancelAnimationFrame(raf);
-    if (all.at(-1)!.isIntersecting) raf = requestAnimationFrame(turn);
+    last = Number.NEGATIVE_INFINITY;
+    if (inView.size) raf = requestAnimationFrame(turn);
   });
   fit();
   stage.classList.add("on");
-  inView.observe(stage);
+  watched.observe(stage);
+  watched.observe(list);
   return {
     stop() {
       cancelAnimationFrame(raf);
       sized.disconnect();
-      inView.disconnect();
+      watched.disconnect();
     },
   };
 }
