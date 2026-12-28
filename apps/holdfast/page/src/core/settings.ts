@@ -671,8 +671,7 @@ export const loadedFrom = (s: Settings): string =>
 
 /** ?preset=low|medium|high|ultra: that graphics tier for this visit, not saved by visiting; a graphics change made in it
  *  is saved on top of it. */
-export function visitTier(store: SettingsStore, search: string): void {
-  const tier = new URLSearchParams(search).get("preset");
+export function visitTier(store: SettingsStore, tier?: string): void {
   if (tier === "low" || tier === "medium" || tier === "high" || tier === "ultra") store.showTier(tier);
 }
 

@@ -149,6 +149,6 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   }
 
   mkdirSync(dirname(values.out), { recursive: true });
-  writeFileSync(values.out, JSON.stringify({ hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(stays && { old: true }) }));
+  writeFileSync(values.out, JSON.stringify({ network, hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(stays && { old: true }) }));
   console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
 }

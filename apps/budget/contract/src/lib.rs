@@ -43,6 +43,8 @@ pub enum BudgetError {
     /// Less than that is left.
     NotEnough = 9,
     NotOver = 10,
+    /// More than the total that its owner signed.
+    TooMuch = 11,
 }
 
 #[contract_type]
@@ -70,6 +72,8 @@ pub struct Budget {
     pub ends: TimePoint,
     /// How long it runs from the first money on, in nanoseconds.
     pub time: u64,
+    /// The most that can be put in.
+    pub total: i128,
     /// Who puts the first money in, or anyone could start its time.
     pub from: ContractAddress,
     pub left: i128,
@@ -172,7 +176,7 @@ impl Budgets {
         self.budgets.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds to a budget. Anyone may once `from` did, but what is left goes to its owner.
+    /// Adds to a budget, up to the total that its owner signed. Anyone may once `from` did, but what is left goes to its owner.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut budget = self.running(id);
         let now = get_block_timepoint();
@@ -184,7 +188,10 @@ impl Budgets {
             budget.full_at = now;
         }
         budget.left += amount;
-        ensure(budget.left <= MOST, BudgetError::BadAmount);
+        ensure(
+            budget.left + budget.spent <= budget.total,
+            BudgetError::TooMuch,
+        );
         self.budgets.at_mut(&id).set_exclusive(&budget);
         let token = self.config.get().token;
         token
@@ -252,7 +259,7 @@ impl FlybyApp for Budgets {
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
         // Who puts the first money in, the program's key, whom it can pay, its limit, the seconds it
-        // runs, and the owner.
+        // runs, the most that can be put in, and the owner.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(BudgetError::BadTerms);
         let (agent, rest) = rest
@@ -265,9 +272,12 @@ impl FlybyApp for Budgets {
         // A payment to this contract would belong to no budget.
         ensure(to != get_current_address(), BudgetError::BadTerms);
         let (per_minute, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
-        let (time, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
+        let (time, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
+        let (total, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let per_minute = i128::from_be_bytes(*per_minute);
         ensure(per_minute > 0 && per_minute <= MOST, BudgetError::BadTerms);
+        let total = i128::from_be_bytes(*total);
+        ensure(total > 0 && total <= MOST, BudgetError::BadTerms);
         let time = u64::from_be_bytes(*time).checked_mul(SECOND);
         let time = time.or_throw(BudgetError::BadTerms);
         ensure(time <= LONGEST - WAIT, BudgetError::BadTerms);
@@ -279,6 +289,7 @@ impl FlybyApp for Budgets {
             per_minute,
             ends,
             time,
+            total,
             from: ContractAddress::from(*from),
             left: 0,
             spent: 0,

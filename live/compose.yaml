@@ -6,7 +6,7 @@
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
-# With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
+# With COUNCIL=2 in front, its first start makes a council of two, which runs beside it. Leave it out once a member was dropped.
 name: flyby-live
 x-names: &names
   VITE_FLYBY: https://flyby.network

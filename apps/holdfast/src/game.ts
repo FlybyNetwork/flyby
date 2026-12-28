@@ -84,7 +84,7 @@ export interface Fighter {
 export interface Round { number: number; starts: number; ends: number }
 /** Zones are head 0, chest 1, stomach 2, leg 4. */
 export interface Hit { seat: number; zone: number; damage: number; health: number; armor: number }
-export interface Shot { seat: number; time: number; from: Point; to: Point; hit?: Hit }
+export interface Shot { seat: number; time: number; block: number; from: Point; to: Point; hit?: Hit }
 
 export interface Watcher {
   shot?(shot: Shot): void;
@@ -326,7 +326,7 @@ export class Match {
       }
       // Also of one who left in that block, and is gone here.
       if (struck && !struck.health && shooter) shooter.kills++;
-      this.#on.shot?.({ seat: Number(seat), time: Number(time), from: narrow(from), to: narrow(to), hit: struck ?? undefined });
+      this.#on.shot?.({ seat: Number(seat), time: Number(time), block, from: narrow(from), to: narrow(to), hit: struck ?? undefined });
       if (struck && !struck.health) this.#on.seats?.();
     } else if (event.name === "SpawnEvent") {
       const { seat, time, at, yaw, round } = event.fields;
@@ -433,9 +433,9 @@ export class Shooter {
     return mine && Number(mine.rounds);
   }
 
-  /** Whether `name` is among the players whose wins go to Stellar. Someone new is not while the table is full and the last has as many. */
-  async isKept(name = this.name) {
-    return (await best(this.#flyby, this.#app)).winners.some((one) => one.name === name);
+  /** How many wins of `name` go to Stellar. None of someone new while the table is full and the last has as many. */
+  async winsOf(name = this.name) {
+    return (await best(this.#flyby, this.#app)).winners.find((one) => one.name === name)?.wins ?? 0;
   }
 
   /** Milliseconds to the session and back. */

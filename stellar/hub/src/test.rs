@@ -668,6 +668,361 @@ fn an_operator_with_one_member_cannot_have_two_histories_signed() {
     }
 }
 
+// Changing signers
+
+impl World {
+    fn list(&self, keys: &[usize]) -> Vec<BytesN<32>> {
+        let mut list = Vec::new(&self.env);
+        for i in keys {
+            let key = self.keys[*i].verifying_key();
+            list.push_back(BytesN::from_array(&self.env, key.as_bytes()));
+        }
+        list
+    }
+
+    /// What the present signers sign for change `number`, to these keys.
+    fn new_signers(&self, operator: u32, number: u64, to: &[usize], threshold: u32) -> NewSigners {
+        NewSigners {
+            domain: Symbol::new(&self.env, "flyby_change_signers_v1"),
+            network: self.env.ledger().network_id(),
+            hub: self.hub.address.clone(),
+            operator,
+            number,
+            signers: self.list(to),
+            threshold,
+        }
+    }
+
+    /// Signatures by keys that stand in the order of the list, from its first place on.
+    fn sign_in_order(&self, by: &[usize], message: Bytes) -> Vec<Signature> {
+        let mut out = Vec::new(&self.env);
+        for (place, s) in (0u32..).zip(self.sign(by, message).iter()) {
+            out.push_back(Signature { signer: place, ..s });
+        }
+        out
+    }
+
+    fn change(&self, m: &NewSigners, s: &Vec<Signature>) -> Result<u32, Option<Error>> {
+        self.hub
+            .try_change_signers(&m.operator, &m.signers, &m.threshold, s)
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn change_signed(&self, m: &NewSigners, by: &[usize]) -> Result<u32, Option<Error>> {
+        self.change(m, &self.sign_in_order(by, m.clone().to_xdr(&self.env)))
+    }
+
+    fn accept(&self, m: &NewSigners, by: &[usize]) -> Result<(), Option<Error>> {
+        let m = NewSigners {
+            domain: Symbol::new(&self.env, "flyby_accept_signers_v1"),
+            ..m.clone()
+        };
+        let signatures = self.sign_in_order(by, m.clone().to_xdr(&self.env));
+        self.hub
+            .try_accept_signers(&m.operator, &signatures)
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn pay_by(&self, m: &CashOut, by: &[usize]) -> Result<i128, Option<Error>> {
+        self.pay(m, &self.sign_in_order(by, m.clone().to_xdr(&self.env)))
+    }
+
+    fn wait(&self, ledgers: u32) {
+        let now = self.env.ledger().sequence();
+        self.env.ledger().set_sequence_number(now + ledgers);
+    }
+}
+
+#[test]
+fn new_signers_take_over_after_a_day_with_the_same_money_and_records() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let to = Address::generate(&w.env);
+    w.deposit(op, 7, 500).unwrap();
+    let d = w.delegate(op);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 100)), Ok(100));
+    // Signed before the change, and not sent yet.
+    let late = w.cash_out(op, 7, &to, 300);
+    let old = w.sign(&[0], late.clone().to_xdr(&w.env));
+    let operator = w.hub.operator(&op);
+    let pool = w.hub.pool(&op, &w.token);
+
+    let m = w.new_signers(op, 1, &[1], 1);
+    let from = w.change_signed(&m, &[0]).unwrap();
+    assert_eq!(from, w.env.ledger().sequence() + SIGNERS_WAIT);
+    assert_eq!(w.hub.signer_change(&op).unwrap().from, Some(from));
+    // The old key goes on until then, and the new one can do nothing yet.
+    assert_eq!(w.hub.operator(&op), operator);
+    assert!(w.send_one(op, w.commit(d, 1, 5, false)).is_ok());
+    assert!(w.pay_by(&late, &[1]).is_err());
+    w.wait(SIGNERS_WAIT - 1);
+    assert_eq!(w.accept(&m, &[1]), Err(Some(Error::TooEarly)));
+    w.wait(1);
+    assert_eq!(w.accept(&m, &[1]), Ok(()));
+
+    let signers = w.list(&[1]);
+    assert_eq!(w.hub.operator(&op), Operator { signers, ..operator });
+    assert_eq!(w.hub.pool(&op, &w.token), pool);
+    assert_eq!(w.balance(&w.hub.address), 400);
+    // What the old key signed is worth nothing now. Signed again it pays, once.
+    assert!(w.pay(&late, &old).is_err());
+    assert!(w.send_one(op, w.commit(d, 2, 6, false)).is_err());
+    assert_eq!(w.pay_by(&late, &[1]), Ok(200));
+    assert_eq!(w.pay_by(&late, &[1]), Err(Some(Error::NothingDue)));
+    assert_eq!((w.balance(&to), w.balance(&w.hub.address)), (300, 200));
+
+    // The record comes home by the new key.
+    let bundle = Bundle {
+        domain: Symbol::new(&w.env, "flyby_bundle_v1"),
+        network: w.env.ledger().network_id(),
+        hub: w.hub.address.clone(),
+        operator: op,
+        app: w.counter.address.clone(),
+        commits: vec![&w.env, w.commit(d, 2, 6, true)],
+        actions: vec![&w.env],
+    };
+    let signed = w.sign_in_order(&[1], bundle.clone().to_xdr(&w.env));
+    w.hub
+        .commit(&op, &bundle.app, &bundle.commits, &bundle.actions, &signed);
+    assert_eq!(w.hub.held(&op, &bundle.app).records, 0);
+}
+
+#[test]
+fn what_was_signed_before_can_be_sent_until_the_new_signers_come() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.deposit(op, 7, 500).unwrap();
+    let out = w.cash_out(op, 7, &Address::generate(&w.env), 200);
+    let old = w.sign(&[0], out.clone().to_xdr(&w.env));
+    let m = w.new_signers(op, 1, &[1], 1);
+    w.change_signed(&m, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    assert_eq!(w.pay(&out, &old), Ok(200));
+    w.accept(&m, &[1]).unwrap();
+    // The new key cannot pay it a second time.
+    assert_eq!(w.pay_by(&out, &[1]), Err(Some(Error::NothingDue)));
+}
+
+/// An app that asks when it hears of a change can have its record back in time.
+#[test]
+fn a_record_can_be_back_before_new_signers_come() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.delegate(op);
+    let m = w.new_signers(op, 1, &[1], 1);
+    let from = w.change_signed(&m, &[0]).unwrap();
+    let back = w.counter.request_undelegation(&w.alice);
+    assert!(back < from);
+    w.env.ledger().set_sequence_number(back);
+    w.counter.rollback(&w.alice);
+    assert_eq!(w.accept(&m, &[1]), Err(Some(Error::TooEarly)));
+}
+
+#[test]
+fn a_change_needs_the_owner_and_all_that_a_payment_needs() {
+    let w = world();
+    let op = w.operator(5, 4);
+    let m = w.new_signers(op, 1, &[1], 1);
+    let by = |who: &[usize]| w.change(&m, &w.sign(who, m.clone().to_xdr(&w.env)));
+    assert_eq!(by(&[]), Err(Some(Error::NotEnoughSignatures)));
+    // One stolen key, a member's or the operator's.
+    assert_eq!(by(&[1]), Err(Some(Error::NotEnoughSignatures)));
+    assert_eq!(by(&[0]), Err(Some(Error::NotEnoughSignatures)));
+    assert_eq!(by(&[0, 1, 2]), Err(Some(Error::NotEnoughSignatures)));
+    assert_eq!(by(&[0, 0, 1, 2]), Err(Some(Error::BadSignatureOrder)));
+    // The council alone, though it is enough of them.
+    assert_eq!(by(&[1, 2, 3, 4]), Err(Some(Error::BadSigners)));
+
+    let good = w.sign(&[0, 1, 2, 3], m.clone().to_xdr(&w.env));
+    let none = w.hub.try_change_signers(&9, &m.signers, &1, &good);
+    assert_eq!(none, Err(Ok(Error::NoOperator)));
+    let owner = w.hub.operator(&op).owner;
+    w.env.set_auths(&[]);
+    assert!(w.change(&m, &good).is_err());
+    assert_eq!(w.hub.signer_change(&op), None);
+    w.env.mock_all_auths();
+    assert!(w.change(&m, &good).is_ok());
+    assert_eq!(w.env.auths()[0].0, owner);
+}
+
+#[test]
+fn a_change_is_signed_for_one_hub_operator_list_and_turn() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let twin = w.operator(1, 1);
+    let good = w.new_signers(op, 1, &[1, 2], 2);
+    let changes: [fn(&World, &mut NewSigners); 8] = [
+        |w, m| m.domain = Symbol::new(&w.env, "flyby_accept_signers_v1"),
+        |w, m| m.network = w.id(0xee),
+        |w, m| m.hub = w.counter.address.clone(),
+        |_, m| m.operator += 1,
+        |_, m| m.number = 0,
+        |_, m| m.number = 2,
+        |w, m| m.signers = w.list(&[2, 1]),
+        |_, m| m.threshold = 1,
+    ];
+    for change in changes {
+        let mut other = good.clone();
+        change(&w, &mut other);
+        let foreign = w.sign(&[0], other.to_xdr(&w.env));
+        assert!(w.change(&good, &foreign).is_err());
+    }
+    let signed = w.sign(&[0], good.clone().to_xdr(&w.env));
+    let mut foreign = good.clone();
+    foreign.operator = twin;
+    assert!(w.change(&foreign, &signed).is_err());
+    assert!(w.change(&good, &signed).is_ok());
+    // Not twice: while it waits, or after the old key has come back.
+    assert!(w.change(&good, &signed).is_err());
+    w.wait(SIGNERS_WAIT);
+    assert_eq!(w.accept(&good, &[1, 2]), Ok(()));
+    let back = w.new_signers(op, 2, &[0], 1);
+    assert!(w.change_signed(&back, &[1, 2]).is_ok());
+    w.wait(SIGNERS_WAIT);
+    assert_eq!(w.accept(&back, &[0]), Ok(()));
+    assert!(w.change(&good, &signed).is_err());
+    assert_eq!(w.hub.operator(&op).signers, w.list(&[0]));
+}
+
+#[test]
+fn new_signers_follow_the_rules_of_registration() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let bad: [(&[usize], u32); 6] = [
+        (&[], 0),
+        (&[1], 0),
+        (&[1], 2),
+        (&[1, 1], 2),
+        (&[1, 2], 1),
+        (&[1, 2, 3, 4], 3),
+    ];
+    for (to, threshold) in bad {
+        let m = w.new_signers(op, 1, to, threshold);
+        assert_eq!(w.change_signed(&m, &[0]), Err(Some(Error::BadSigners)));
+    }
+    let m = w.new_signers(op, 1, &[1, 2, 3, 4], 4);
+    assert!(w.change_signed(&m, &[0]).is_ok());
+}
+
+/// Or a mistyped key would lock up all that the operator holds.
+#[test]
+fn signers_that_cannot_sign_never_take_over() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.deposit(op, 7, 500).unwrap();
+    let m = w.new_signers(op, 1, &[1, 2, 3, 4], 4);
+    assert_eq!(w.accept(&m, &[1, 2, 3, 4]), Err(Some(Error::TooEarly)));
+    let signed = w.sign(&[0], m.clone().to_xdr(&w.env));
+    w.change(&m, &signed).unwrap();
+    w.wait(SIGNERS_WAIT);
+    let few = w.accept(&m, &[1, 2, 3]);
+    assert_eq!(few, Err(Some(Error::NotEnoughSignatures)));
+    // The old key, and one of the new in another's place.
+    assert!(w.accept(&m, &[0, 2, 3, 4]).is_err());
+    assert!(w.accept(&m, &[1, 2, 3, 3]).is_err());
+    // What the new ones signed as if to start a change.
+    let other = w.sign_in_order(&[1, 2, 3, 4], m.clone().to_xdr(&w.env));
+    assert!(w.hub.try_accept_signers(&op, &other).is_err());
+    assert_eq!(w.hub.operator(&op).signers, w.list(&[0]));
+    let to = Address::generate(&w.env);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 100)), Ok(100));
+
+    assert_eq!(w.accept(&m, &[1, 2, 3, 4]), Ok(()));
+    let again = w.accept(&m, &[1, 2, 3, 4]);
+    assert_eq!(again, Err(Some(Error::TooEarly)));
+}
+
+/// Four of five are enough to pay, but not to let in a fifth that nobody can sign with.
+#[test]
+fn every_new_signer_has_to_sign_to_take_over() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let m = w.new_signers(op, 1, &[0, 1, 2, 3, 4], 4);
+    w.change_signed(&m, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    let four = w.accept(&m, &[0, 1, 2, 3]);
+    assert_eq!(four, Err(Some(Error::NotEnoughSignatures)));
+    assert!(w.accept(&m, &[0, 1, 2, 3, 3]).is_err());
+    assert_eq!(w.hub.operator(&op).signers, w.list(&[0]));
+    assert_eq!(w.accept(&m, &[0, 1, 2, 3, 4]), Ok(()));
+    assert_eq!(w.hub.operator(&op).threshold, 4);
+    w.deposit(op, 7, 100).unwrap();
+    let out = w.cash_out(op, 7, &Address::generate(&w.env), 100);
+    assert_eq!(w.pay_by(&out, &[0, 1, 2, 3]), Ok(100));
+}
+
+#[test]
+fn a_change_that_nobody_finishes_lapses_after_a_week() {
+    let w = world();
+    let late = w.operator(1, 1);
+    let in_time = w.operator(1, 1);
+    let lapses = w.new_signers(late, 1, &[1], 1);
+    let lands = w.new_signers(in_time, 1, &[1], 1);
+    w.change_signed(&lapses, &[0]).unwrap();
+    w.change_signed(&lands, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT + SIGNERS_OPEN - 1);
+    assert_eq!(w.accept(&lands, &[1]), Ok(()));
+    w.wait(1);
+    assert_eq!(w.accept(&lapses, &[1]), Err(Some(Error::TooLate)));
+    assert_eq!(w.hub.operator(&late).signers, w.list(&[0]));
+    // The present key can announce it anew.
+    let again = w.new_signers(late, 2, &[1], 1);
+    w.change_signed(&again, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    assert_eq!(w.accept(&again, &[1]), Ok(()));
+}
+
+#[test]
+fn a_newer_change_replaces_or_cancels_one_that_waits() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let first = w.new_signers(op, 1, &[1], 1);
+    w.change_signed(&first, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    // It waits a day of its own.
+    let second = w.new_signers(op, 2, &[2], 1);
+    w.change_signed(&second, &[0]).unwrap();
+    assert_eq!(w.accept(&second, &[2]), Err(Some(Error::TooEarly)));
+    w.wait(SIGNERS_WAIT);
+    assert!(w.accept(&first, &[1]).is_err());
+
+    let cancel = w.new_signers(op, 3, &[0], 1);
+    w.change_signed(&cancel, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    assert!(w.accept(&second, &[2]).is_err());
+    assert_eq!(w.hub.operator(&op).signers, w.list(&[0]));
+}
+
+/// What it is for: one key of a council is stolen or lost.
+#[test]
+fn a_council_drops_a_key_while_deposits_come_in() {
+    let w = world();
+    let op = w.operator(5, 4);
+    let other = w.operator(1, 1);
+    w.deposit(op, 7, 300).unwrap();
+    w.deposit(other, 7, 200).unwrap();
+    let m = w.new_signers(op, 1, &[0, 1, 2, 3], 4);
+    w.change_signed(&m, &[0, 1, 2, 3]).unwrap();
+    assert_eq!(w.deposit(op, 8, 100), Ok(2));
+    w.wait(SIGNERS_WAIT);
+    w.accept(&m, &[0, 1, 2, 3]).unwrap();
+    assert_eq!(w.hub.operator(&op).arrivals, 2);
+    assert_eq!(w.deposit(op, 8, 50), Ok(3));
+
+    let to = Address::generate(&w.env);
+    let by = |total: i128, who: &[usize]| {
+        let m = w.cash_out(op, 7, &to, total);
+        w.pay(&m, &w.sign(who, m.clone().to_xdr(&w.env)))
+    };
+    assert_eq!(by(450, &[0, 1, 2, 4]), Err(Some(Error::BadSigners)));
+    // The other operator's tokens stay out of reach.
+    assert_eq!(by(451, &[0, 1, 2, 3]), Err(Some(Error::Underfunded)));
+    assert_eq!(by(450, &[0, 1, 2, 3]), Ok(450));
+    assert_eq!(w.balance(&w.hub.address), 200);
+}
+
 #[test]
 fn only_its_owner_says_where_an_operator_is() {
     let w = world();

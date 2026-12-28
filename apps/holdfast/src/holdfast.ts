@@ -46,7 +46,7 @@ export namespace holdfast {
 
   export namespace v0_1 {
 
-    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
+    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "bots": __gh_protocol.ContractAddress[]; }
 
     export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "told": bigint; "shot": __gh_codegen.holdfast$v0_1$Mark | null; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "armor": bigint; "hurt": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
 
@@ -353,6 +353,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+          { name: __gh_s("bots"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Address }, max_len: 4294967295n } } },
         ],
       },
     },

@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
+import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
@@ -51,14 +52,12 @@ const memberAt = (i: number) => (live && process.env.VITE_GATEWAY ? `${process.e
 const council = Number(values.council);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 // A session keeps its council and where each member is, so members that ran here have to run again.
-const ours = ({ url }: { url: string }, i: number) => url === memberAt(i) || url === here(i);
-const elsewhere = saved.filter((member, i) => !ours(member, i));
-const moved = saved.findIndex((m, i) => !ours(m, i) && m.url.endsWith(`/council/${i + 1}/`) && existsSync(join(root, "gateway", folderOf(i))));
-if (moved >= 0) {
-  console.error(`Member ${moved + 1} of this session's council ran here as ${saved[moved]!.url}, and is now at ${memberAt(moved)}. The session would look for it at the old address, and nothing would go to Stellar. Change its url in ${session}, or go back to the old address.`);
+const { elsewhere, members, moved: away, urls } = membersHere(saved, values.council ? council : undefined, (i) => [memberAt(i), here(i)]);
+const moved = away.find((i) => existsSync(join(root, "gateway", folderOf(i))));
+if (moved !== undefined) {
+  console.error(`Member ${moved + 1} of this session's council ran here as ${elsewhere.find((m) => m.url.endsWith(`/council/${moved + 1}/`))!.url}, and is now at ${memberAt(moved)}. The session would look for it at the old address, and nothing would go to Stellar. Change its url in ${session}, or go back to the old address.`);
   process.exit(1);
 }
-const members = values.council ? Array.from({ length: council }, (_, i) => i) : [...saved.keys()].filter((i) => ours(saved[i]!, i));
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
@@ -272,7 +271,7 @@ for (const i of members) {
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : [])];
-if (council) gateway.push("--council", members.map((i) => (saved[i] && ours(saved[i], i) ? saved[i].url : memberAt(i))).join());
+if (council) gateway.push("--council", urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
 if (!live) {
@@ -382,8 +381,8 @@ const parts = {
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
     setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
-    program: ["auction", "predict", "roulette", "coinflip"].includes(name)
-      ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
+    program: ["auction", "predict", "roulette", "coinflip", "budget"].includes(name)
+      ? (old) => start(name, `apps/${name}`, [name === "budget" ? "shop/main.ts" : "house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
     page: (old) => page(name, `apps/${name}`, port, old), say, network,
   })])) as Record<keyof typeof templates, () => Promise<void>>),
 };

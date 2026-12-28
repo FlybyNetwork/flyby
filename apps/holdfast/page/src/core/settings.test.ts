@@ -96,11 +96,11 @@ describe("saved settings", () => {
       setItem: (k: string, v: string) => void kept.set(k, v),
     };
     const visit = new SettingsStore(storage);
-    visitTier(visit, "?play&preset=low");
+    visitTier(visit, "low");
     expect(visit.value.video).toMatchObject({ preset: "low", ...PRESETS.low });
     visit.update({ audio: { master: 0.5 } });
     expect(new SettingsStore(storage).value.video).toMatchObject({ preset: "medium", ...PRESETS.medium });
-    visitTier(visit, "?play&preset=nonsense");
+    visitTier(visit, "nonsense");
     expect(visit.value.video.preset).toBe("low");
   });
 
@@ -111,7 +111,7 @@ describe("saved settings", () => {
       setItem: (k: string, v: string) => void kept.set(k, v),
     };
     const visit = new SettingsStore(storage);
-    visitTier(visit, "?play&preset=low");
+    visitTier(visit, "low");
     expect(visit.tierUnsaved).toBe(true);
     visit.update({ video: { preset: "custom", fov: 100 } });
     expect(new SettingsStore(storage).value.video).toMatchObject({ ...PRESETS.low, preset: "custom", fov: 100 });
@@ -119,7 +119,7 @@ describe("saved settings", () => {
 
     kept.clear();
     const again = new SettingsStore(storage);
-    visitTier(again, "?preset=ultra");
+    visitTier(again, "ultra");
     expect(kept.size).toBe(0);
     again.applyPreset("ultra");
     expect(new SettingsStore(storage).value.video).toMatchObject({ preset: "ultra", ...PRESETS.ultra });
@@ -340,7 +340,7 @@ describe("saved settings", () => {
     };
     const visit = new SettingsStore(storage);
     visit.autoPicked("high", "apple metal-3");
-    visitTier(visit, "?play&preset=low");
+    visitTier(visit, "low");
     visit.update({ video: { fov: 100, exposure: 0.9 } });
     expect(new SettingsStore(storage).value.video).toMatchObject({
       preset: "high",
@@ -393,7 +393,7 @@ describe("saved settings", () => {
     };
     const visit = new SettingsStore(storage);
     visit.autoPicked("medium", "apple metal-3");
-    visitTier(visit, "?play&preset=low");
+    visitTier(visit, "low");
     expect(visit.value.video.preset).toBe("low");
     expect(new SettingsStore(storage).value.video).toMatchObject({ preset: "medium", auto: true });
   });

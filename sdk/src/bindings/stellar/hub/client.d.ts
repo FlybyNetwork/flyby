@@ -1,4 +1,4 @@
-import { Held, Pool, Commit, ActionCall, Signature, Record, Operator, ContractEvent } from './types.js';
+import { Held, Pool, Commit, ActionCall, Signature, Record, Operator, SignerChange, ContractEvent } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
@@ -94,6 +94,32 @@ export interface Client {
         app: string | Address;
         key: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Uint8Array, Error>>>;
+    signer_change(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<SignerChange | null>>;
+    /**
+     * Puts the announced signers in place of the present ones, within a week of the
+     * announcement. Every new one signs, not only the threshold, so a mistyped or lost
+     * key cannot get in unseen. Anyone may send it.
+     */
+    accept_signers(args: {
+        operator: number;
+        signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * Announces new signers, who can take over a day later with `accept_signers`.
+     * It needs all that a commit needs, so nobody gains a way to the money: the
+     * owner, and the threshold of the present signers with the operator's own first.
+     *
+     * Until then the present signers stay, and what they signed can still be sent.
+     * Another change replaces this one, and one to the present signers cancels it.
+     */
+    change_signers(args: {
+        operator: number;
+        signers: Array<Uint8Array>;
+        threshold: number;
+        signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
      * The first signer is the operator itself: nothing is taken without it. The
      * others are its council. `threshold` counts all of them. An operator could show
@@ -139,6 +165,9 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        signer_change: (json: string) => AssembledTransaction<SignerChange | null>;
+        accept_signers: (json: string) => AssembledTransaction<Result<null, Error>>;
+        change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };
@@ -157,6 +186,9 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        signer_change: (json: string) => AssembledTransaction<SignerChange | null>;
+        accept_signers: (json: string) => AssembledTransaction<Result<null, Error>>;
+        change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };
@@ -205,6 +237,18 @@ export declare class Client extends ContractClient {
     rolledBackEventFilter(topicValues?: {
         operator?: number;
         app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "SignersChanged" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    signersChangedEventFilter(topicValues?: {
+        operator?: number;
+    }): string[];
+    /**
+     * Build a topics filter row for the "SignersChanging" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    signersChangingEventFilter(topicValues?: {
+        operator?: number;
     }): string[];
     /**
      * Build a topics filter row for the "OperatorRegistered" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.

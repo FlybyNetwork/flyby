@@ -22,12 +22,11 @@ export interface Drawable {
 }
 const DRAWN: Drawable = { models: EVERY_MODEL, skins: {} };
 export const drawable = (): Drawable => DRAWN;
-/** Whether a weapon may be put in the hands: a gun key, the address and the Welcome give only one the build draws. */
 /** The model and hold a weapon is drawn with: one the build cannot draw, or an unknown one, is the rifle. */
 export const modelFor = (id: string | undefined, d = DRAWN) => (id !== undefined && d.models[id]) || d.models.warden;
-/** The model the body and others carry for a weapon's look: its own look is its third-person model where it has one. */
 // Third-person models whose file did not load (a copy where the bake has not run): the weapon keeps its own model.
 const UNBUILT = new Set<string>();
+/** The model the body and others carry for a weapon's look: its own look is its third-person model where it has one. */
 export const seenAs = (id: string | undefined, file: string, d = DRAWN, unbuilt: ReadonlySet<string> = UNBUILT) => {
   const m = id === undefined ? undefined : d.models[id];
   return m?.third && file === m.file && !unbuilt.has(m.third) ? m.third : file;

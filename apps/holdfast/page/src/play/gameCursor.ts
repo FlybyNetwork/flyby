@@ -374,10 +374,24 @@ export function gameCursor(
     if (e.type !== "pointerdown") e.preventDefault();
     return true;
   };
+  // A key held since play must not press the button that has come up under it, as Space would when let go.
+  const pressed = new Set<string>();
+  win.addEventListener(
+    "keydown",
+    (e) => {
+      if (!on || !/^(Space|(Numpad)?Enter)$/.test(e.code)) return;
+      if (!e.repeat) pressed.add(e.code);
+      else if (!pressed.has(e.code)) e.preventDefault();
+    },
+    true,
+  );
+  win.addEventListener("keyup", (e) => pressed.delete(e.code), true);
   for (const type of MOUSE)
     win.addEventListener(
       type,
       (e) => {
+        // One with no count is a key's press of a button.
+        if (type === "click" && !(e as MouseEvent).detail) return;
         if (!take(e)) return;
         const m = e as WheelEvent;
         if (type === "mousemove") {

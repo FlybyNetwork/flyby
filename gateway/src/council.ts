@@ -101,7 +101,7 @@ export async function reachedBy({ threshold, members }: Council) {
   return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
 }
 
-const place = (url: string) => url.replace(/\/*$/, "/");
+export const place = (url: string) => url.replace(/\/*$/, "/");
 
 export function isCouncil({ threshold, members }: Council, asked: { urls: string[]; threshold: number }) {
   return threshold === asked.threshold && members.map((m) => m.url).join() === asked.urls.map(place).join();
@@ -111,7 +111,7 @@ export function isCouncil({ threshold, members }: Council, asked: { urls: string
  * share two members, so an operator needs two of them to have two histories signed. */
 export const leastThreshold = (members: number) => Math.min(members + 1, Math.ceil(members / 2) + 2);
 
-/** Asks each for the key it signs with, which the hub then keeps for good. */
+/** Asks each for the key it signs with. */
 export async function meetCouncil(urls: string[], threshold: number): Promise<Council> {
   const [least, most] = [leastThreshold(urls.length), urls.length + 1];
   if (!(threshold >= least && threshold <= most)) {
@@ -131,7 +131,7 @@ export async function meetCouncil(urls: string[], threshold: number): Promise<Co
     }
   }));
   for (const { url, hub } of members) {
-    // It would never sign for this one, and the hub keeps its signers for good.
+    // It would never sign for this one.
     if (hub) throw new Error(`The council member at ${url} watches another session. Start it with an empty folder; it may keep its key.json`);
   }
   return { threshold, members: members.map(({ url, key }) => ({ url, key })) };

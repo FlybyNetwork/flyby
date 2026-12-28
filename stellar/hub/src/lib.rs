@@ -10,6 +10,12 @@
 //! - pay out more of a token than was deposited with that operator;
 //! - use one signed cash-out twice;
 //! - use a signature on another hub, network or operator.
+//!
+//! An operator can change its signers, with the owner's account and as many of the
+//! present signers as sign a commit, its own among them. Whoever has all of those can
+//! take the money anyway. So it helps when a key of a council is stolen or lost, or
+//! before one is. It saves no operator that signs alone and whose key is stolen, and
+//! none that has lost its own key.
 #![no_std]
 
 use flyby_stellar::{ActionClient, AppClient, Record};
@@ -27,6 +33,10 @@ pub mod testutils;
 const TTL: u32 = 518_400;
 /// About an hour: how long an operator has to answer a request for a record.
 const ROLLBACK_WAIT: u32 = 720;
+/// About a day: how long everyone has before an operator's new signers can take over.
+const SIGNERS_WAIT: u32 = 17_280;
+/// About six days: how long they then have. A forgotten change must not wait for its keys to leak.
+const SIGNERS_OPEN: u32 = 103_680;
 /// Stellar storage keys are limited to 250 bytes, ours included.
 const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
@@ -53,6 +63,7 @@ pub enum Error {
     TooEarly = 14,
     BadToken = 15,
     TooLarge = 16,
+    TooLate = 17,
 }
 
 #[contracttype]
@@ -140,6 +151,31 @@ pub struct CashOut {
     pub total: i128,
 }
 
+/// The last change of an operator's signers.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SignerChange {
+    /// Counts the operator's changes, so that none is signed for twice.
+    pub number: u64,
+    pub signers: Vec<BytesN<32>>,
+    pub threshold: u32,
+    /// The ledger from which they can take over. Nothing once they have.
+    pub from: Option<u32>,
+}
+
+/// Signed by the present signers to change them, and by the new ones to take over.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NewSigners {
+    pub domain: Symbol,
+    pub network: BytesN<32>,
+    pub hub: Address,
+    pub operator: u32,
+    pub number: u64,
+    pub signers: Vec<BytesN<32>>,
+    pub threshold: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Signature {
@@ -157,6 +193,7 @@ enum Key {
     Pool(u32, Address),
     Paid(u32, Address, BytesN<32>, Address),
     Url(u32),
+    SignerChange(u32),
 }
 
 #[contractevent]
@@ -164,6 +201,23 @@ pub struct OperatorRegistered {
     #[topic]
     pub operator: u32,
     pub owner: Address,
+}
+
+#[contractevent]
+pub struct SignersChanging {
+    #[topic]
+    pub operator: u32,
+    pub number: u64,
+    pub signers: Vec<BytesN<32>>,
+    pub threshold: u32,
+    pub from: u32,
+}
+
+#[contractevent]
+pub struct SignersChanged {
+    #[topic]
+    pub operator: u32,
+    pub number: u64,
 }
 
 #[contractevent]
@@ -263,11 +317,7 @@ impl FlybyHub {
         threshold: u32,
     ) -> Result<u32, Error> {
         owner.require_auth();
-        let all = signers.len();
-        let enough = threshold == all || 2 * threshold as u64 >= all as u64 + 3;
-        if threshold == 0 || threshold > all || !enough || has_duplicate(&signers) {
-            return Err(Error::BadSigners);
-        }
+        check_signers(&signers, threshold)?;
         let instance = env.storage().instance();
         let id: u32 = instance.get(&Key::Operators).unwrap_or(0) + 1;
         instance.set(&Key::Operators, &id);
@@ -288,6 +338,82 @@ impl FlybyHub {
 
     pub fn operator(env: Env, operator: u32) -> Result<Operator, Error> {
         load_operator(&env, operator)
+    }
+
+    /// Announces new signers, who can take over a day later with `accept_signers`.
+    /// It needs all that a commit needs, so nobody gains a way to the money: the
+    /// owner, and the threshold of the present signers with the operator's own first.
+    ///
+    /// Until then the present signers stay, and what they signed can still be sent.
+    /// Another change replaces this one, and one to the present signers cancels it.
+    pub fn change_signers(
+        env: Env,
+        operator: u32,
+        signers: Vec<BytesN<32>>,
+        threshold: u32,
+        signatures: Vec<Signature>,
+    ) -> Result<u32, Error> {
+        let op = load_operator(&env, operator)?;
+        op.owner.require_auth();
+        check_signers(&signers, threshold)?;
+        let last = Self::signer_change(env.clone(), operator);
+        let from = env.ledger().sequence() + SIGNERS_WAIT;
+        let change = SignerChange {
+            number: last.map_or(0, |c| c.number) + 1,
+            signers,
+            threshold,
+            from: Some(from),
+        };
+        let message = new_signers(&env, "flyby_change_signers_v1", operator, &change);
+        check_signatures(&env, &op, message, &signatures)?;
+        save(&env, &Key::SignerChange(operator), &change);
+        SignersChanging {
+            operator,
+            number: change.number,
+            signers: change.signers,
+            threshold,
+            from,
+        }
+        .publish(&env);
+        Ok(from)
+    }
+
+    /// Puts the announced signers in place of the present ones, within a week of the
+    /// announcement. Every new one signs, not only the threshold, so a mistyped or lost
+    /// key cannot get in unseen. Anyone may send it.
+    pub fn accept_signers(
+        env: Env,
+        operator: u32,
+        signatures: Vec<Signature>,
+    ) -> Result<(), Error> {
+        let mut op = load_operator(&env, operator)?;
+        let mut change = Self::signer_change(env.clone(), operator).ok_or(Error::TooEarly)?;
+        match change.from {
+            Some(ledger) if env.ledger().sequence() >= ledger + SIGNERS_OPEN => {
+                return Err(Error::TooLate)
+            }
+            Some(ledger) if env.ledger().sequence() >= ledger => {}
+            _ => return Err(Error::TooEarly),
+        }
+        op.signers = change.signers.clone();
+        op.threshold = op.signers.len();
+        let message = new_signers(&env, "flyby_accept_signers_v1", operator, &change);
+        check_signatures(&env, &op, message, &signatures)?;
+        op.threshold = change.threshold;
+        save(&env, &Key::Operator(operator), &op);
+        change.from = None;
+        save(&env, &Key::SignerChange(operator), &change);
+        SignersChanged {
+            operator,
+            number: change.number,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn signer_change(env: Env, operator: u32) -> Option<SignerChange> {
+        let key = Key::SignerChange(operator);
+        env.storage().persistent().get(&key)
     }
 
     /// Says where the operator's session answers, so that whoever finds one of its
@@ -651,6 +777,28 @@ fn save<V: IntoVal<Env, Val>>(env: &Env, key: &Key, value: &V) {
     store.set(key, value);
     store.extend_ttl(key, TTL / 2, TTL);
     env.storage().instance().extend_ttl(TTL / 2, TTL);
+}
+
+fn check_signers(signers: &Vec<BytesN<32>>, threshold: u32) -> Result<(), Error> {
+    let all = signers.len();
+    let enough = threshold == all || 2 * threshold as u64 >= all as u64 + 3;
+    if threshold == 0 || threshold > all || !enough || has_duplicate(signers) {
+        return Err(Error::BadSigners);
+    }
+    Ok(())
+}
+
+fn new_signers(env: &Env, domain: &str, operator: u32, change: &SignerChange) -> Bytes {
+    NewSigners {
+        domain: Symbol::new(env, domain),
+        network: env.ledger().network_id(),
+        hub: env.current_contract_address(),
+        operator,
+        number: change.number,
+        signers: change.signers.clone(),
+        threshold: change.threshold,
+    }
+    .to_xdr(env)
 }
 
 fn has_duplicate(signers: &Vec<BytesN<32>>) -> bool {
