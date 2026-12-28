@@ -1,0 +1,37 @@
+import type { PriceSource } from "./prices.ts";
+
+const CHECK_MS = 60_000;
+/** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
+const AWAY_MS = 10_000;
+
+/** Says when prices stop on their way to an app, and when they are back. */
+export function startAlarm(log: (event: { kind: string; why: string }) => void, onError: (error: unknown) => void) {
+  const timers: NodeJS.Timeout[] = [];
+  return {
+    /** Says when what a price is compared with goes away, and when it is back. */
+    noticed(name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") {
+      let there = true;
+      let heard = Date.now();
+      timers.push(setInterval(() => {
+        if (source.latest()) heard = Date.now();
+        const now = Date.now() - heard < AWAY_MS;
+        if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
+        there = now;
+      }, 1000));
+      return source;
+    },
+    /** A price that the contract refuses is no error to who posts it. `newest` reads when its last one is from. */
+    taken(name: string, source: PriceSource, newest: () => Promise<number | undefined>) {
+      let taken = true;
+      const read = async () => {
+        if (!source.latest()) return;
+        const at = await newest();
+        const now = at !== undefined && Date.now() - at < CHECK_MS;
+        if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
+        taken = now;
+      };
+      timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
+    },
+    stop: () => timers.forEach((timer) => clearInterval(timer)),
+  };
+}

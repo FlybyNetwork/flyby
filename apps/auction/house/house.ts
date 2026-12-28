@@ -34,8 +34,8 @@ const LOTS = 4;
 const LOST_MS = 600_000;
 /** A sale this long past its end has lost its timer. */
 const LATE_MS = 5000;
-/** A session makes about two blocks a second while it rests, and ours and other programs' calls add a few. With someone
- * there it makes ten at least. */
+/** A session makes a block or two a second while it rests, and ours and other programs' calls add a few. With someone
+* there it makes ten at least. */
 const RESTING = 8;
 
 interface Saved {
@@ -44,7 +44,7 @@ interface Saved {
   bidders: { engine: string; deposit?: string }[];
   /** The auctions that may take their tokens. */
   app?: string;
-  /** What it put up that is not over, also in auctions that these replaced. */
+  /** What it put up that is not over. */
   lots: { app: string; auction: string; at: number }[];
 }
 
@@ -63,7 +63,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), bidders: [{ engine: seed() }, { engine: seed() }], lots: [] }));
   const store = () => save(file, saved);
-  // What it bid on a contract that was replaced comes back by itself.
+  // Lots on a contract that was replaced are not looked after: they have to be over before that.
   saved.lots = saved.lots.filter((lot) => lot.app === app);
   const { client, status } = flyby;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
