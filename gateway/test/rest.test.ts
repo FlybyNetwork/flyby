@@ -30,6 +30,7 @@ import { postPrices, together } from "../src/prices.ts";
 import { startServer } from "../src/server.ts";
 import { whole } from "../src/whole.ts";
 import { startServices } from "../src/services.ts";
+import { shows } from "./shows.ts";
 
 /** Longer than the minute of unbroken prices that Tapline asks for. */
 const RESTS_MS = 70_000;
@@ -178,7 +179,8 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
       assert(!pace.resting() || !keeper.openTaps(), "it rests with a bet open");
     }
     for (const end = Date.now() + 90_000; !pace.resting(); await sleep(50)) assert(Date.now() < end, "it never rests again");
-    assert(rest.rests());
+    // Tapline's keeper looks every half a second.
+    await shows(async () => rest.rests(), true, "the keeper doesn't see that it rests");
   }
   if (trouble.length) t.diagnostic(`the keeper: ${JSON.stringify(trouble).slice(0, 600)}`);
   t.diagnostic(`visits in ms, at load ${loadavg()[0]!.toFixed(1)}: ${JSON.stringify(visits)}`);

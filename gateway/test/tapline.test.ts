@@ -117,7 +117,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   price = row * ROW + ROW / 2n;
   await until("the touch", async () => run(owner, settle.invocation(app, gas(), { ...args, player: them }), settle).then(({ receipt }) => ((spent.settle = receipt.gasUsed), true), () => false), 10);
   price = PRICE;
-  assert.equal(await held(them), had - DOLLAR + bet.payout);
+  await shows(() => held(them), had - DOLLAR + bet.payout);
   await until("the column's end", async () => Date.now() > (column + 1) * COLUMN * 1000 + 1000);
   await run(owner, close.invocation(app, gas(), { column: args.column }), close);
 
