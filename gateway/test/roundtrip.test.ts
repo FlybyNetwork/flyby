@@ -40,6 +40,9 @@ import {
   TOKEN,
   type Wallet,
 } from "@flyby/sdk";
+import { claim } from "../../apps/account.ts";
+import { localStorage } from "../../apps/pretend.ts";
+import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
@@ -177,7 +180,7 @@ async function gateway(t: TestContext, operator = session.operator) {
     if (req.url === "/status") {
       const tokens = session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) }));
       const block = Number((await session.client.getChainTip()).blockHeight);
-      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens, block, blockMs: 10, cashOuts: session.cashOuts() }));
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, port: toBase58(session.port), keys: toBase58(session.keys), tokens, block, blockMs: 10, cashOuts: session.cashOuts() }));
     }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
@@ -346,6 +349,28 @@ test("the faucet's test dollars go back out to Stellar", async () => {
   await run(wallet, FlybyToken.v0_1.exit.invocation(dollar.engine, gas(), { to: toEngine(user), amount }));
   const paid = { operator: session.operator, token: dollar.stellar, player: wallet.account.address, to: user };
   await until("the dollars", async () => (await session.hub.paid(paid)).result === amount);
+});
+
+test("those dollars come back to Roulette, all but what the account offers for sale on Stellar", async (t) => {
+  const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
+  localStorage.setItem(`roulette-keys-${user}`, JSON.stringify({ stellar: [...randomBytes(32)], engine: [...randomBytes(32)] }));
+  assert(claim("roulette", user));
+  const me = new Player(await openFlyby(await gateway(t)), { app: toBase58(game) });
+  assert.equal(await me.there(), 400n * TOKEN);
+
+  const server = new rpc.Server(net.rpcUrl, { allowHttp: true });
+  const offer = new TransactionBuilder(await server.getAccount(user), { fee: "10000", networkPassphrase: net.passphrase })
+    .addOperation(Operation.manageSellOffer({ selling: new Asset("TESTUSD", session.hub.options.publicKey!), buying: Asset.native(), amount: "100", price: "1000" }))
+    .setTimeout(60)
+    .build();
+  offer.sign(alice);
+  assert.equal((await server.pollTransaction((await server.sendTransaction(offer)).hash)).status, "SUCCESS");
+  assert.equal(await me.there(), 300n * TOKEN);
+
+  let asked = 0;
+  const signer = { address: user, signTransaction: contract.basicNodeSigner(alice, net.passphrase).signTransaction };
+  assert.equal(await me.bringBack({ address: user, how: "wallet", signer: async () => signer } as never, { prepare: async () => {}, asks: () => void asked++ }), true);
+  assert.deepEqual([asked, (await me.funds()).held, await me.there(), me.comingBack], [1, 300n * TOKEN, 0n, 0n]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {
