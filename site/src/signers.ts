@@ -1,0 +1,82 @@
+// Tells whoever has tokens or records on a session that its operator has announced new signing keys.
+
+import { openHub, type Status } from "@flyby/sdk";
+import type { Client as Hub, Operator, SignerChange } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import type { Entry } from "./ledger.ts";
+import { lastPlace, type Place, remember } from "./last.ts";
+
+/** How many ledgers the new keys have to take over, as in stellar/hub/src/lib.rs. */
+export const OPEN = 103_680;
+const LEDGER_MS = 5000;
+const EVERY_MS = 30_000;
+/** One failure after a good answer is only a busy server. */
+const FAILURES = 3;
+
+type Keys = { signers: Uint8Array[]; threshold: number };
+/** Announcing the present keys calls off another change. */
+function isSame(a: Keys, b: Keys) {
+  const list = ({ signers, threshold }: Keys) => [threshold, ...signers.map((key) => [...key].join())].join(";");
+  return list(a) === list(b);
+}
+
+/** What to say about an operator's last change of keys at a ledger. Nothing once it's over, or if it only calls off another. */
+export function changeText(change: SignerChange | undefined, present: Operator, ledger: number, now = Date.now()) {
+  if (change?.from == null || ledger >= change.from + OPEN) return "";
+  if (isSame(change, present)) return "";
+  const at = (then: number) => {
+    const time = new Date(now + (then - ledger) * LEDGER_MS);
+    return `ledger ${then.toLocaleString("en")}, about ${time.toLocaleString("en", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`;
+  };
+  return ledger < change.from
+    ? `This session's operator has announced new signing keys. They can take over from ${at(change.from)}. If you don't trust the change, cash out before then.`
+    : `This session's operator has announced new signing keys, and they can take over at any moment until ${at(change.from + OPEN)}. If you don't trust the change, cash out now.`;
+}
+
+export async function readChange(hub: Pick<Hub, "signer_change" | "operator">, operator: number) {
+  try {
+    const { result, simulation } = await hub.signer_change({ operator });
+    if (result?.from == null) return "";
+    return changeText(result, (await hub.operator({ operator })).result.unwrap(), simulation!.latestLedger);
+  } catch (e) {
+    // A hub from before keys could be replaced has no such function.
+    if (String(e).includes("MissingValue")) return "";
+    throw e;
+  }
+}
+
+/** Marks an announcement that only calls off another. Before its keys can take over, the hub still has those it was made with. */
+export async function markCalledOff(e: Entry, ledger: number, hub: Pick<Hub, "operator">, operator: number) {
+  const change = e.fields as unknown as Keys & { from: number };
+  if (e.name !== "signers_changing" || ledger >= change.from) return false;
+  return (e.fields.calledOff = isSame(change, (await hub.operator({ operator })).result.unwrap()));
+}
+
+/** Shows it in `line` for as long as the page is open. */
+export async function watchChange(line: HTMLElement, onSession: (take: (session?: { status: Status }) => void) => void) {
+  let place: Place | undefined;
+  let saved = "";
+  // It is stopped while its keys are changed, and its hub still says so.
+  onSession((s) => {
+    if (!s) return void (place ?? lastPlace().then((last) => (place ??= last)));
+    place = s.status;
+    if (saved === place.hub) return;
+    saved = place.hub;
+    remember(s.status);
+  });
+  let left = 1;
+  for (;;) {
+    const asked = document.hidden ? undefined : place;
+    if (asked) {
+      try {
+        line.textContent = await readChange(openHub(asked.network, asked.hub), asked.operator);
+        left = FAILURES;
+      } catch (e) {
+        console.warn("The hub can't be asked about new keys:", e);
+        // What was announced still holds.
+        if (--left <= 0 && !line.textContent) line.textContent = "Stellar isn't answering, so this page can't tell whether the operator has announced new signing keys.";
+      }
+      line.hidden = !line.textContent;
+    }
+    await new Promise((done) => setTimeout(done, asked ? EVERY_MS : 1000));
+  }
+}

@@ -1,3 +1,4 @@
+Added later: the hub's file named below is the one of commit 4f2a6e8c, from before an operator could replace its keys.
 Commit 738b618e. node evidence/council.ts
 2026-12-28T14:14:11.089Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
 Hub CDILE6BK3EZ6CNQKI73OG7C4OXGJ6BZANYXQWGKB4RK2IVIF2MODM6YG, new, and byte for byte contracts/stellar/flyby_hub.wasm

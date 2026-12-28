@@ -6,6 +6,7 @@ import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { refusedText } from "./refused.ts";
 import { APPS } from "./shell.ts";
+import { watchChange } from "./signers.ts";
 
 /** A price is given this long to move on, by this browser's clock, before it counts as stuck. */
 const STUCK_MS = 20_000;
@@ -133,7 +134,7 @@ async function money() {
 
 async function council() {
   if (!status) return;
-  if (!status.council) return show("council", null, "None. The operator signs alone, and nobody checks it");
+  if (!status.council?.members.length) return show("council", null, "None. The operator signs alone, and nobody checks it");
   const { members, threshold } = status.council;
   const states = await Promise.all(members.map(async ({ url }) => {
     const answer = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => undefined);
@@ -163,4 +164,5 @@ async function often(check: () => Promise<void>) {
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
+void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));

@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, scValToNative, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -34,7 +34,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
-import { type Council, isCouncil, meetCouncil } from "./council.ts";
+import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
@@ -89,7 +89,7 @@ export interface SessionOptions {
   port: number;
   blockMs: number;
   /** Where the members of the council answer, and how many must sign with the operator
-   * among them. Fixed once the session is set up. */
+   * among them. What the session was set up with, or the hub's keys were changed to since. */
   council?: { urls: string[]; threshold: number };
   /** Names of feeds to have besides our own. New ones are added to a session that runs already. */
   feeds?: string[];
@@ -165,14 +165,16 @@ export async function startSession(options: SessionOptions) {
       save(file, await setUp(options, keys, wallet, numbersFile));
     }
     const saved: Saved = load(file);
+    // Operators write them by hand too.
+    for (const member of saved.council?.members ?? []) member.url = place(member.url);
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
     if (options.council && !saved.council) {
-      throw new Error(`${dir} was opened without a council, which the hub cannot change; use another folder`);
+      throw new Error(`${dir} was opened without a council; use another folder`);
     }
     if (options.council && !isCouncil(saved.council!, options.council)) {
-      throw new Error(`${dir} was opened with another council or threshold, which the hub cannot change. If a member moved, change its url in session.json`);
+      throw new Error(`${dir} has another council or threshold than --council and --threshold say. Start it without them, or without COUNCIL for live/compose.yaml, and it keeps its own. If a member moved, change its url in session.json`);
     }
     if (saved.code && saved.code !== sessionCode()) {
       options.onError(new Error("This session's own contracts were made from other code than is here, and stay as they are. If calls to them fail, go back to that code"));
@@ -203,6 +205,11 @@ export async function startSession(options: SessionOptions) {
     });
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
+    const onHub = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap();
+    const known = [keys.signer, ...(saved.council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key))].map((k) => k.publicKey());
+    if (onHub.signers.map((key) => StrKey.encodeEd25519PublicKey(key)).join() !== known.join() || onHub.threshold !== (saved.council?.threshold ?? 1)) {
+      throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
+    }
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       // For a minute, as an order from before the start can still be on its way.
       await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 8);

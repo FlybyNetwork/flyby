@@ -41,8 +41,10 @@ For the players behind one address, Holdfast's bots have to run too: `node host/
 ## Transactions
 
 These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise. A new session can have a new hub, so they can be on
-others than the public session's, which the [explorer](https://flyby.network/explorer/) names. All these hubs run
-`contracts/stellar/flyby_hub.wasm` byte for byte. For the public session's, the last two lines print the same hash:
+others than the public session's, which the [explorer](https://flyby.network/explorer/) names. The hubs in these tables run
+`contracts/stellar/flyby_hub.wasm` byte for byte as of commit 4f2a6e8c, from before an operator could replace its keys. Its SHA-256 is
+`c68a441865a1de0e140f4d6a28dd38005201ef1814fdedb786e9df4bd6ecd84d`. Hubs made since run the file as it is now.
+For the public session's, the last two lines print the same hash, or the first of them prints the older one:
 
 ```sh
 hub=$(curl -s https://session.flyby.network/status | grep -o '"hub":"[^"]*' | cut -d'"' -f4)
@@ -60,7 +62,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 |  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It's released, two ledgers later |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
 |  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same user cashes it out, 15 seconds later |
-| Exchange | [1bb45451…](https://testnet.steexp.com/tx/1bb454511e8554182739908533229a83a8793efac50e76893296273c77364c25) | The last price, the best offers and the totals are committed after trades (28 December). This one is on another session's hub, [`CAPT2EQS…WJLFU`](https://testnet.steexp.com/contract/CAPT2EQSL7NQV6LHP6LNVQRH26D6PWKYSCFFXDCIM63LEEFH7N3WJLFU), of the same code |
+| Exchange | [1bb45451…](https://testnet.steexp.com/tx/1bb454511e8554182739908533229a83a8793efac50e76893296273c77364c25) | The last price, the best offers and the totals are committed after trades (28 December). This one is on another session's hub, [`CAPT2EQS…WJLFU`](https://testnet.steexp.com/contract/CAPT2EQSL7NQV6LHP6LNVQRH26D6PWKYSCFFXDCIM63LEEFH7N3WJLFU), of the same commit |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Stream | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
@@ -77,7 +79,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 ## The way out
 
 On 28 December 2026 we killed an operator of our own for good, then used its keys to cheat. This was on
-[a new hub](https://testnet.steexp.com/contract/CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP) of the same code.
+[a new hub](https://testnet.steexp.com/contract/CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP) of the same commit.
 
 | Transaction | What it shows |
 |---|---|
@@ -89,6 +91,9 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 Its owner also had 30 XLM on the session. They're still in the hub, as deposits have no way out without the operator. The hub can't tell a wrong
 state from a right one if the operator signed it. Nor does it know who owns what on the session, so an operator could pay everyone's
 deposits to one player.
+
+For this recording and the council's, the hub was `contracts/stellar/flyby_hub.wasm` as of commit 4f2a6e8c, from before an operator
+could replace its keys. Another try deploys the file as it is now.
 
 `way-out.ts` starts an operator of its own on testnet, with new keys and a new hub, and kills it. It takes about 65 minutes, as the hub
 gives an operator 720 ledgers to answer. It uses ports 9871 and 9872, or the one you name and the next.
@@ -186,7 +191,7 @@ can use a little more than the file says.
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
   one second ahead. All ten hours gave back 85.0%, give or take 1.7, and the first eight 83.8%. It's one night of prices. The file
   also has the runs with the smaller squares of before, which gave back 87.9%, and 88.6% over all ten hours.
-- **The hub.** Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
+- **The hub**, before it had `change_signers` and `accept_signers`. Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
   sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.
 - **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
   of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
