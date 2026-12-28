@@ -2,13 +2,13 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby is for teams on Stellar whose app needs an answer faster than a ledger, which closes about every five seconds. Your
-contract locks a record for a *session*, a fast chain with a block about every 10 ms ([measured](evidence/pace.txt)), and gets it
-back when it's released.
+Flyby is for teams on Stellar whose app can't wait for a ledger, which closes about every five seconds: a live market, a program
+that pays many times a second, or a game. Your contract locks a record for a *session*, a fast chain with a block every 10 ms
+([measured](evidence/pace.txt)), and gets it back when it's released.
 
 - Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app.
-  [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped, and [Holdfast](https://holdfast.flyby.network) is a
-  shooter where a contract decides every step and every shot.
+  [Exchange](https://exchange.flyby.network) is an order book for XLM, [Tapline](https://tapline.trade) pays if Bitcoin's price touches the
+  square you tapped, and [Holdfast](https://holdfast.flyby.network) is a shooter where a contract decides every step and every shot.
 - If whoever runs the session goes silent, your contract can take its record back about an hour after asking. We
   [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
 - It's a testnet prototype that nobody has audited, and [you trust that operator](#trust). You can
@@ -24,10 +24,11 @@ in one block can run side by side, even when they change the same data, and have
 build if compute stopped being a limit". Flyby is our answer. Thruput has only a development network so far, and how it will relate to
 Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
-- **Thruput's:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool.
-- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](fast-engine) to the engine. The public session runs with
-  them, `npm start` without. With one player on the same server, 27 of them brought a change back in 12 ms instead of 20
-  ([measured](evidence/engines.txt)). [Run or build our engine](https://flyby.network/docs/operator/#our-engine)
+- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool.
+- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine: short
+  blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release. In our setup, one user on the
+  same server, a change came back in 12 ms with 27 of them and in 20 ms with the release ([measured](evidence/engines.txt)).
+  [Run or build it with the patches](https://flyby.network/docs/operator/#our-engine)
 
 ## How to run
 
@@ -66,7 +67,7 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
-It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from dice` copies one of
+It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies one of
 [five other templates](https://flyby.network/docs/templates/). To build contracts you also need:
 
 - `rustup target add wasm32v1-none`
@@ -85,14 +86,14 @@ is a signed transaction with a fee:
 
 | App | What it is | On Stellar alone |
 |---|---|---|
-| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | Many taps would land too late: a square covers five seconds, and closes one second before they start |
-| [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Can't run. Each player sends up to forty calls a second, and a contract checks them all |
 | [Exchange](https://exchange.flyby.network) | An order book for XLM | Works. Stellar has its own, better for real assets. An offer took [4.1 seconds there and 66 ms here](evidence/offers.txt) |
-| [Budget](https://budget.flyby.network) | A program spends within your limits | Better for a few payments a minute: a smart account can have a limit, and the money stays yours. Many a second need a session |
+| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | Many taps would land too late: a square covers five seconds, and closes one second before they start |
 | [Stream](https://stream.flyby.network) | Pay by the second | Steady pay works. A pause needs a signature, and pay runs on until the next ledger |
+| [Budget](https://budget.flyby.network) | A program spends within your limits | Better for a few payments a minute: a smart account can have a limit, and the money stays yours. Many a second need a session |
 | Sealed bids | An auction with hidden bids | Nearly works, but bidders sign again to open their bids. Here they sign for none, and a program opens them |
-| Outgrow | Sixteen cells eat each other | Can't run. The contract moves everyone twenty times a second |
 | Up or down | Where is Bitcoin in 12 seconds? | Works for rounds from about half a minute on, and the contract can hold the stakes |
+| [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Can't run. Each player sends up to forty calls a second, and a contract checks them all |
+| Outgrow | Sixteen cells eat each other | Can't run. The contract moves everyone twenty times a second |
 | Roulette | One table for everyone | A chip or an Undo waits about five seconds, in a round that takes bets for 11 |
 | Coin flip | Double or nothing | About ten seconds a flip: the random value may only come after the stake |
 | Dice | Bank your pot before you roll a one | Nearly works, with a signature and five to ten seconds for each roll |
@@ -168,7 +169,7 @@ if the operator signed it.
 - Our public session made 104 blocks a second over ten minutes on 28 December ([the count](evidence/pace.txt)). Count them:
   `node evidence/pace.mjs https://session.flyby.network 1`
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
-- With 200 players on the same server a call took 134 ms. [All measurements](evidence/README.md#speed)
+- With 200 users on the same server a call took 134 ms, and a fresh session made 73 to 81 blocks a second. [All measurements](evidence/README.md#speed)
 
 ## Related work
 
@@ -228,7 +229,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 | [bridge.ts](gateway/src/bridge.ts) | 840 | The bridge: carries records, commits and tokens between the two |
 | [member.ts](gateway/src/member.ts) | 783 | A council member: runs every block again before it signs |
 
-- `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `fast-engine/` our patches.
+- `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has a folder for each app and the price oracle. The files beside those are shared, such as `signin.ts` and `account.ts`.
   `site/` is flyby.network, `live/` how we serve it.
 - `apps/holdfast/` is one big game, about half of the code here.
@@ -247,7 +248,7 @@ npm test                       # most of the TypeScript: what the apps share, ea
 npm run check:templates        # an app from every template. Needs what building contracts does
 ```
 
-[One test](gateway/test/crash.test.ts) kills the gateway five times during play, then counts every token.
+[One test](gateway/test/crash.test.ts) kills the gateway five times while it's in use, then counts every token.
 [In another](gateway/test/council.test.ts) the operator lies.
 
 ## Contributing
@@ -259,4 +260,4 @@ For a bug, open an issue with your commit and what the gateway printed. A hole t
 
 ## Licence
 
-Apache 2.0, like Thruput, which is installed separately. The patches in `fast-engine` are to its code.
+Apache 2.0, like Thruput, which is installed separately. The patches in `engine-patches` are to its code.
