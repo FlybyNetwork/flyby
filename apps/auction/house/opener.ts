@@ -13,6 +13,8 @@ const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auctio
 const { BidEvent } = events.v0_1;
 const TICK_MS = 100;
 const LOOK_MS = 1000;
+/** An open lot is only looked at again so long after, or when it ends: anyone can put up hundreds, and one that ends has to come first. */
+const OPEN_MS = 60_000;
 const RETRY_MS = 500;
 /** The session is kept awake from this long before bidding ends. */
 const SOON_MS = 5000;
@@ -28,7 +30,11 @@ const READ_MS = 1500;
 const HURRY_MS = 7500;
 /** Between two signs that it is there, while somebody is. A page takes it for gone after `AWAY_MS` in src/bidder.ts. */
 const SIGN_MS = 10_000;
-/** So many lots are looked at together. After a start from the first block there can be hundreds, most of them over. */
+/** It asks for new bids this often while one can come, as nothing tells whether the stream of events is still there. */
+const HEAR_MS = 3000;
+/** It says that it is there only if it could ask in this time. */
+const FRESH_MS = 10_000;
+/** So many lots are looked at together. */
 const LOTS = 15;
 /** The last sign, that it stops, must not hold up the stop. */
 const LEAVE_MS = 3000;
@@ -54,10 +60,13 @@ interface Lot {
   pages: ContractAddress[][];
   /** Each bid that was read and is still sealed. */
   bids: Map<string, Opened>;
-  /** When to look at it again, by the clock here. */
+  /** When to look at it again, by `performance.now()`: the time of day can be set back meanwhile. */
   at: number;
   /** By the session's clock, as all that has to do with a sale. */
   ends?: number;
+  closes?: number;
+  /** What the time was, once it was seen to be over. */
+  over?: bigint;
   isBusy?: boolean;
 }
 
@@ -91,7 +100,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   async function time() {
     const { blockHeight } = await soon(client.getChainTip());
     const now = BigInt((await soon(client.getBlockByHeight({ blockHeight: blockHeight - 1n })))!.blockTimepoint);
-    ahead = Number(now / 1_000_000n) - Date.now();
+    ahead = Number(now / 1_000_000n) - performance.now();
     return now;
   }
   let heard = BigInt(saved.since);
@@ -101,12 +110,14 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     let cursor: string | null = null;
     let last: bigint | undefined;
     do {
-      const page: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
+      const page: Awaited<ReturnType<typeof client.getEvents>> = await soon(client.getEvents(
         cursor ? { filters, limit: 200, cursor } : { filters, limit: 200, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: heard } } },
-      );
+      ));
       for (const { event, blockHeight: block } of page.events) {
         const bid = BidEvent.decode(event);
         if (bid && !lots.has(bid.topics.auction)) lots.set(bid.topics.auction, { block, pages: [], bids: new Map(), at: 0 });
+        // Without an answer to a later page it goes on from here.
+        heard = block;
       }
       // Of a block that comes while it reads on, the pages may have nothing.
       last ??= page.latestIndexedBlockHeight;
@@ -149,13 +160,19 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const now = await time();
     const { value: sale } = await soon(saleOf.view({ ...at, args: { auction } }));
     if (!sale) return LOOK_MS;
-    if (sale.over) return;
+    if (sale.over) {
+      // An engine that crashes can lose its last block, and with it the end, so it looks once more after that.
+      if (lot.over !== undefined && now > lot.over) return;
+      lot.over ??= await time();
+      return LOOK_MS;
+    }
+    lot.over = undefined;
     /** Milliseconds until then. */
     const until = (then: bigint) => Number(then - now) / 1e6;
-    lot.ends = Number(sale.ends / 1_000_000n);
+    [lot.ends, lot.closes] = [sale.ends, sale.closes].map((then) => Number(then / 1_000_000n));
     // Anyone can read a call that is refused, so none goes out before the session's own clock says that bidding is over. That is
-    // sooner if it is called off, and later if the session is away.
-    if (now < sale.ends) return Math.min(until(sale.ends), LOOK_MS);
+    // later if the session is away.
+    if (now < sale.ends) return Math.min(until(sale.ends), OPEN_MS);
     if (until(sale.closes) < -LATE_MS) {
       await run(wallet, settle.invocation(at.address, gas(), { auction }), settle, CALL_MS);
       return LOOK_MS;
@@ -185,27 +202,33 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     lot.isBusy = true;
     const wait = await tend(auction, lot).catch((e) => (failed(`lot ${auction}`, e), RETRY_MS));
     if (wait === undefined) lots.delete(auction);
-    else Object.assign(lot, { isBusy: false, at: Date.now() + wait });
+    else Object.assign(lot, { isBusy: false, at: performance.now() + wait });
   }
   /** Bidders seal for its key, and are told whether it is there. */
   const sign = (here: boolean) => run(wallet, readWith.invocation(at.address, gas(), { key: bytes32(key.publicKey), here }), readWith, CALL_MS);
-  let [hearAt, signAt, hasSigned] = [0, 0, false];
+  let [hearAt, signAt, hasSigned, heardAt, isAsked] = [0, 0, false, -Infinity, true];
   let signing: Promise<void> | undefined;
   let isHearing = false;
   /** None of its jobs waits for another, as each can take seconds without an answer. */
   async function act() {
-    const now = Date.now();
+    const now = performance.now();
     const busy = [...lots.values()].filter(({ isBusy }) => isBusy).length;
-    // The newest first, as they are the ones that can still be open.
-    const jobs = [...lots].filter(([, lot]) => !lot.isBusy && now >= lot.at).reverse().slice(0, Math.max(0, LOTS - busy)).map((lot) => look(...lot));
-    if (now >= signAt && !(hasSigned && isAlone())) {
+    // Those first whose bids can be opened now, by their end. Then those that it knows nothing of yet, the newest first: after a
+    // start from the first block there can be hundreds, most of them over.
+    const rank = ({ ends, closes, over }: Lot) => over !== undefined ? 2 : ends === undefined ? 1 : now + ahead > ends - SOON_MS && now + ahead < closes! ? 0 : 2;
+    const due = [...lots].filter(([, lot]) => !lot.isBusy && now >= lot.at).reverse()
+      .sort(([, a], [, b]) => rank(a) - rank(b) || (a.ends ?? 0) - (b.ends ?? 0));
+    const jobs = due.slice(0, Math.max(0, LOTS - busy)).map((lot) => look(...lot));
+    // Of a lot with bids somebody may still watch the page, however long nobody touched it.
+    const isNeeded = !hasSigned || !isAlone() || lots.size > 0;
+    if (isNeeded && now >= signAt && now - heardAt < FRESH_MS) {
       signAt = now + SIGN_MS;
-      signing = sign(true).then(() => { hasSigned = true; }, (e) => { failed("sign", e); signAt = Date.now() + LOOK_MS; });
+      signing = sign(true).then(() => { hasSigned = true; }, (e) => { failed("sign", e); signAt = performance.now() + LOOK_MS; });
       jobs.push(signing);
     }
-    if (now >= hearAt && !isHearing) {
-      [hearAt, isHearing] = [Infinity, true];
-      jobs.push(hear().catch((e) => { failed("hear", e); hearAt = Date.now() + LOOK_MS; }).finally(() => { isHearing = false; }));
+    if ((isAsked || isNeeded) && now >= hearAt && !isHearing) {
+      [hearAt, isAsked, isHearing] = [now + HEAR_MS, false, true];
+      jobs.push(hear().then(() => { heardAt = now; }, (e) => { failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
     }
     if (!jobs.length) return;
     await Promise.all(jobs);
@@ -213,12 +236,12 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const first = [...lots.values()].reduce((least, { block }) => (block < least ? block : least), heard);
     if (String(first) !== saved.since) save(file, Object.assign(saved, { since: String(first) }));
   }
-  const ask = () => { hearAt = 0; };
+  const ask = () => { [hearAt, isAsked] = [0, true]; };
   const unfollow = flyby.follow({ contracts: [at.address], connected: ask, take: ask });
   const tick = setInterval(act, TICK_MS);
   /** Whether bids open now or soon. */
   const isDue = () => {
-    const now = Date.now() + ahead;
+    const now = performance.now() + ahead;
     return [...lots.values()].some(({ ends }) => !!ends && now > ends - SOON_MS && now < ends + 60_000);
   };
   const stop = () => {

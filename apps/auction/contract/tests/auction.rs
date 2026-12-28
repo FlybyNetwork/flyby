@@ -159,12 +159,16 @@ impl House {
 
     /// A lot takes one bid in each block.
     fn bid(&self, name: &'static str, amount: i128) -> TransactResult {
-        let bid = self.run(name, move || {
-            let seal = seal(ID, &who(name), amount * ONE, &salt(name));
-            house().bid(ID, seal, bytes(&[1; 96]), account(name))
-        });
+        let bid = self.bid_in_this_block(name, amount);
         self.leap(self.now.get());
         bid
+    }
+
+    fn bid_in_this_block(&self, name: &'static str, amount: i128) -> TransactResult {
+        self.run(name, move || {
+            let seal = seal(ID, &who(name), amount * ONE, &salt(name));
+            house().bid(ID, seal, bytes(&[1; 96]), account(name))
+        })
     }
 
     /// Opened by someone who is none of the bidders.
@@ -610,6 +614,19 @@ fn a_seal_copied_from_another_bidder_opens_nothing() {
     h.at(TIME);
     let copied = || house().open(ID, &who("bob"), 300, salt("alice"));
     fails(h.run("bob", copied), AuctionError::WrongSeal);
+}
+
+#[test]
+fn of_two_bids_in_one_block_one_counts_and_the_other_costs_nothing() {
+    let h = House::new();
+    h.bid_in_this_block("alice", 100).assert_success();
+    assert!(!h.bid_in_this_block("bob", 300).is_success());
+    h.at(2);
+    assert_eq!([h.balance("alice"), h.balance("bob")], [FUND - TOP, FUND]);
+    // The session sends it again in a later block.
+    h.bid("bob", 300).assert_success();
+    assert_eq!(h.sealed(), [who("alice"), who("bob")]);
+    assert_eq!(h.balance("auction"), 2 * TOP);
 }
 
 #[test]

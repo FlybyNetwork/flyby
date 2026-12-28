@@ -69,6 +69,8 @@ export class Bidder extends Account {
   #known = new Map<bigint, ContractAddress[]>();
   /** The sales that were seen to be over, and what became of their bids once that is read. */
   #over = new Map<bigint, Bids | undefined>();
+  /** What the time was on the session, once a sale was seen to be over. */
+  #ended = new Map<bigint, bigint>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -176,7 +178,7 @@ export class Bidder extends Account {
     // Kept before it is sent, so that this page can open it too.
     this.#keep(auction, [...this.#secrets(auction), { ...secret, key: new Uint8Array(opener?.key ?? []) }]);
     const [seal, copy] = [await sealOf(auction, this.address, secret), opener ? copyFor(opener.key, secret) : new Uint8Array()];
-    await this.call(bid.invocation(this.app, gas(), { auction, seal, copy, buyer: toEngine(this.account) }), bid);
+    await this.call(bid.invocation(this.app, gas(), { auction, seal, copy, buyer: toEngine(this.account) }), bid, CALL_MS);
   }
 
   /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
@@ -185,7 +187,14 @@ export class Bidder extends Account {
     const { sale, bid, reader } = await this.look(auction);
     const after = (ms: number) => BigInt(ms) * 1_000_000n;
     if (!sale) return now + after(LATE_MS);
-    if (sale.over) return;
+    if (sale.over) {
+      // A session that crashes can lose its last block, and with it the end, so it looks once more after that.
+      const seen = this.#ended.get(auction);
+      if (seen !== undefined && now > seen) return;
+      if (seen === undefined) this.#ended.set(auction, await this.#time());
+      return now + after(OURS_MS);
+    }
+    this.#ended.delete(auction);
     const kept = bid && (await this.secret(auction, bid.seal));
     // Everyone can read a call that is refused, so none is sent before the session's own clock says that bidding is over.
     if (now < sale.ends) return sale.ends;
