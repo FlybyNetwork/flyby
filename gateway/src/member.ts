@@ -326,7 +326,7 @@ export async function startMember(options: MemberOptions) {
       } catch (e) {
         signal.throwIfAborted();
         if (tries % 60 === 10) options.report({ kind: "retrying", why: e instanceof Error ? e.message : String(e) });
-        await sleep(1000, undefined, { signal });
+        await sleep(options.isWitness && /\b429\b/.test(String(e)) ? WITNESS_REST_MS : 1000, undefined, { signal });
       }
     }
   }

@@ -571,7 +571,20 @@ test("it ends without an answer if another session answers at the address by the
     assert.equal(is.code, code, is.text);
     assert.match(is.text, text);
   }
-  // And when all was right up to then.
+  // One answer that fails is asked for again.
+  const { ending, report, status } = await run(t, {}, { engine: THRUPUT });
+  let asked = 0;
+  Object.defineProperty(status, "block", { enumerable: true, get: () => (asked++ ? 5000 : "x".repeat(MOST_BODY + 1)) });
+  report({ kind: "disagrees", why });
+  assert.equal((await ending).code, ENDS.differs);
+  assert.equal(asked, 2);
+  // And when it's stopped, or all was right up to then.
+  const stop = new AbortController();
+  const stopped = await run(t, { at }, { stop });
+  await until(stopped.compared);
+  stopped.status.operator = 2;
+  stop.abort();
+  assert.equal((await stopped.ending).code, ENDS.unchecked);
   const is: Shape = { at };
   const right = await run(t, is, { upTo: 4000 });
   right.status.operator = 2;

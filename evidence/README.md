@@ -176,8 +176,7 @@ Between the two it takes the operator's keys from the session's folder and commi
 operator's signature is all it asks for there. The witness ends with 20 and names the transaction. We run both sides, so it shows that the
 check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
 
-- **The files are from earlier versions of the check.** There 1 stands for "differs" and 2 for "couldn't check", and it reported up to a block somewhat after the
-  one that was named. It didn't look yet at what landed before the first block, or whether an action's commit was on Stellar before it.
+- **The second part of the file is from an earlier version of the check.** It reported up to a block somewhat after the one that was named. It didn't look yet at what landed before the first block, or whether an action's commit was on Stellar before it.
 - **What its answers prove.** 0, "all right": every commit, action and cash-out that the operator brought to Stellar up to that block follows from the
   blocks that the session gives. 20, "differs": a transaction or a block that it names does not, or a block takes in something
   that isn't what Stellar shows. 21, "couldn't check": nothing, for or against the operator.

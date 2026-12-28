@@ -321,18 +321,24 @@ export interface WitnessOptions {
 /** Ends when all of it was compared, and throws why it did not get there. `verdict` says what that means. */
 export async function witness(options: WitnessOptions, stop: AbortSignal, start = startMember, onStellar?: OnStellar) {
   const { session, dir, port, stellar, upTo, say } = options;
-  const get = async (path: string, most: number) => {
-    const answer = await fetch(new URL(path, session), { signal: AbortSignal.any([stop, AbortSignal.timeout(20_000)]) });
+  const status = async (signal = AbortSignal.any([stop, AbortSignal.timeout(20_000)])) => {
+    const answer = await fetch(new URL("status", session), { signal });
     if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-    return said(answer, most);
+    return await said(answer, MOST_BODY) as Status;
   };
-  const status = async () => await get("status", MOST_BODY) as Status;
   const { block, hub, operator, engine } = await status();
   /** The newest block, if it's still the same session. */
-  const look = async () => {
-    const now = await status();
+  const look = async (signal?: AbortSignal) => {
+    const now = await status(signal);
     if (now.hub === hub && now.operator === operator && now.engine === engine) return now.block;
     throw new Replaced(`Another session answers at ${session} now, or this one's engine was changed: it has hub ${now.hub}, operator ${now.operator} and engine ${now.engine ?? "not named"}`);
+  };
+  /** Why the last look, which a stop doesn't end, doesn't show the same session. */
+  const lastLook = async (tries: number): Promise<unknown> => {
+    const why = await look(AbortSignal.timeout(5000)).then(() => undefined, (e: unknown) => e);
+    if (!why || why instanceof Replaced || tries === 1) return why;
+    await timers.setTimeout(LEDGER_MS);
+    return lastLook(tries - 1);
   };
   if (engine && engine !== THRUPUT) throw new Error(`The session runs engine ${engine}, and this is a witness with ${THRUPUT}. Take the version of Flyby that the session runs`);
   if (upTo !== undefined && !(Number.isInteger(upTo) && upTo >= 2 && upTo < block)) throw new Error(`The session is at block ${number(block)}, so name one from 2 to ${number(block - 1)}`);
@@ -450,11 +456,10 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     if (ended) throw ended;
     if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here${missing() && `. ${missing()}`}`);
     if (stop.aborted && (missing() || busy)) throw new Error(`It was stopped while it waited: ${missing() || busy}`);
-    if (!stop.aborted) await look().catch((e) => {
-      if (e instanceof Replaced) throw e;
-    });
+    const other = await lastLook(1);
+    if (other instanceof Replaced) throw other;
   } catch (e) {
-    const doubt = await look().then(() => undefined, (e: unknown) => e);
+    const doubt = await lastLook(e instanceof Differs ? 3 : 1);
     if (doubt instanceof Replaced) throw doubt;
     if (e instanceof Differs && doubt) throw new Error(`The session didn't say whether it's still the same one (${words(doubt)}), and only then this would be proven: ${e.message}`);
     throw e;
