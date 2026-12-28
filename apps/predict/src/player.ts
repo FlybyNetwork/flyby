@@ -94,10 +94,10 @@ export class Player extends Account {
 
   #rounds = (key: string): bigint[] => JSON.parse(localStorage.getItem(key) ?? "[]").map(BigInt);
 
-  /** Collects what rounds of the contracts before this one still owe. Returns what came, and what could not be collected. */
+  /** Collects what rounds of the contracts before this one still owe. Returns what came, what could not be collected, and whether a round still runs. */
   async collect() {
     const mine = `-${toBase58(this.address)}`;
-    let [came, left] = [0n, 0n];
+    let [came, left, isWaiting] = [0n, 0n, false];
     for (const key of Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))) {
       const app = engineAddress(key.slice(ROUNDS.length, -mine.length));
       for (const round of this.#rounds(key)) {
@@ -108,7 +108,10 @@ export class Player extends Account {
           ]);
           const [up, down] = stake.value;
           // One that isn't decided yet is looked at again later.
-          if (!closed.value && (up || down)) continue;
+          if (!closed.value && (up || down)) {
+            isWaiting = true;
+            continue;
+          }
           amount = closed.value ? due(closed.value, stake.value) : 0n;
           if (amount) await this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim);
           came += amount;
@@ -125,6 +128,6 @@ export class Player extends Account {
         else localStorage.removeItem(key);
       }
     }
-    return { came, left };
+    return { came, left, isWaiting };
   }
 }

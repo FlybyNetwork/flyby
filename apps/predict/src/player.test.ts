@@ -113,18 +113,18 @@ function owed(of: string, rounds: string[]) {
 
 test("what rounds of the contracts before this one owe is collected once, from the contract that owes it", async () => {
   const { player, claimed, kept } = owed(before, ["1", "2", "3", "4"]);
-  assert.deepEqual(await player.collect(), { came: 13n, left: 0n });
+  assert.deepEqual(await player.collect(), { came: 13n, left: 0n, isWaiting: true });
   assert.deepEqual([claimed, kept()], [[`${before} 1`], ["4"]]);
-  assert.deepEqual(await player.collect(), { came: 0n, left: 0n });
+  assert.deepEqual(await player.collect(), { came: 0n, left: 0n, isWaiting: true });
   assert.equal(claimed.length, 1);
 });
 
 test("what could not be collected stays on the list and is told, and what another tab collected is off it", async () => {
   const { player, call, kept } = owed(before, ["1"]);
   call.mock.mockImplementation((async () => { throw new NoAnswer("lost"); }) as never);
-  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n }, ["1"]]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n, isWaiting: false }, ["1"]]);
   call.mock.mockImplementation((async () => { throw new Error("NothingToClaim"); }) as never);
-  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n }, []]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false }, []]);
 });
 
 test("a contract that is gone hides nothing that another one owes", async () => {
@@ -134,7 +134,7 @@ test("a contract that is gone hides nothing that another one owes", async () => 
     if (toBase58(asked.address) === before) throw new Error("No such contract");
     return read(asked as never);
   });
-  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n }, ["1"]]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n, isWaiting: false }, ["1"]]);
 });
 
 test("the first player gets the rounds from before there was a sign-in, and nobody gets another's", async () => {

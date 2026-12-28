@@ -19,7 +19,9 @@ import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type Settled, Table } from "./table.ts";
 
-/** Without a price for this long nobody can bet, and no bet is said to win. */
+/** A bet starts at no price that is older, as in contract/src/lib.rs. */
+const STALE_MS = 700;
+/** Without a price for this long the page says so, and no bet is said to win. */
 const SILENT_MS = 3000;
 /** So long the line is kept. */
 const PAST_MS = 20_000;
@@ -31,12 +33,15 @@ const LATE_MS = 1500;
 const STAKES = [1, 5, 25];
 const MOST = 5;
 const NO_PRICE = "No live price right now";
-const EMPTY = "Our bank is nearly empty right now, so nothing was bet. It fills by itself, so try again in a minute.";
+const AWAY_MS = 10_000;
+/** So long a round of the earlier contracts took. */
+const ROUND_MS = 12_000;
+const EMPTY = "Our bank is nearly empty right now, so nothing was bet. Try again later.";
 const ONCE = "predict-same-told";
 
 const REFUSED = {
   NotHere: "The market takes no bets right now, so nothing was bet. Try again in a few seconds.",
-  NoPrice: `${NO_PRICE}, so nothing was bet.`,
+  NoPrice: "The price was a moment late, so nothing was bet. Press again.",
   TooSmall: "That bet is too small, so nothing was bet.",
   TooLarge: "That's more than our bank takes on one bet right now, so nothing was bet. Bet less.",
   SideFull: "Our bank has as much on that side as it takes, so nothing was bet. Try again in ten seconds, or the other side.",
@@ -78,8 +83,9 @@ let now: Awaited<ReturnType<Player["look"]>> | undefined;
 /** Their first test money is on its way. */
 let isBringing = false;
 const isIn = () => !!signIn.who;
-const isLive = () => clock.now() - (prices.at(-1)?.at ?? 0) < SILENT_MS;
-const isOn = () => isLive() && (!isIn() || !!now?.is_open);
+const age = () => clock.now() - (prices.at(-1)?.at ?? 0);
+const isLive = () => age() < SILENT_MS;
+const isOn = () => age() <= STALE_MS && (!isIn() || !!now?.is_open);
 
 const { on, say, draw } = buttons(() => ["real", ...(balance >= TOKEN ? ["out"] : [])], () => {
   $("real").hidden = isIn();
@@ -90,11 +96,11 @@ const { on, say, draw } = buttons(() => ["real", ...(balance >= TOKEN ? ["out"] 
 }, REFUSED);
 
 let timer = 0;
-/** Says something below the board for as long as it takes to read. */
-function notice(text: string) {
+/** Says something below the board for as long as it takes to read. What happened while they were away stands longer. */
+function notice(text: string, ms = Math.max(3000, text.length * 65)) {
   say(text);
   clearTimeout(timer);
-  timer = window.setTimeout(() => { if ($("notice").textContent === text) say(""); }, Math.max(3000, text.length * 65));
+  timer = window.setTimeout(() => { if ($("notice").textContent === text) say(""); }, ms);
 }
 /** For who cannot see it on the board. */
 const heard = (text: string) => { $("said").textContent = text; };
@@ -119,7 +125,7 @@ function began(up: boolean) {
   draw();
 }
 function practise(up: boolean) {
-  if (!isLive()) return notice(`${NO_PRICE}.`);
+  if (age() > STALE_MS) return notice(isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
   if (practice.bet(up, stake, prices.at(-1)!, clock.now(), performance.now())) return began(up);
   if (!practice.again(STAKES[0]!)) return notice(`You have ${written(practice.points)} points left for a bet.`);
   notice(`You have ${START} new points.`);
@@ -128,7 +134,7 @@ function practise(up: boolean) {
 
 /** Bets once for each press. It is drawn at once, and taken off again if the session refuses. */
 async function send(up: boolean) {
-  if (!isLive()) return notice(`${NO_PRICE}, so nothing was bet.`);
+  if (age() > STALE_MS) return notice(isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
   if (!now) return;
   if (!now.is_open) return notice(REFUSED.NotHere);
   const [amount, on] = [BigInt(stake) * TOKEN, stake];
@@ -240,7 +246,7 @@ async function missed(ids: bigint[]) {
     for (const id of undone) table.undo(id);
     me.open = me.open.filter((id) => !settled.some(({ bet }) => bet.id === id) && !undone.includes(id));
     for (const bet of unseen.toReversed()) latest(bet);
-    if (unseen.length) notice(away(unseen));
+    if (unseen.length) notice(away(unseen), AWAY_MS);
     else if (undone.length) notice("The session started over and undid a bet. Its stake is back.");
     draw();
   } catch (e) {
@@ -251,10 +257,13 @@ async function missed(ids: bigint[]) {
 }
 
 /** What earlier contracts of this page still owe comes by itself. */
+let collects = 0;
 async function collectOld() {
-  const { came, left } = await me.collect();
+  const { came, left, isWaiting } = await me.collect();
+  clearTimeout(collects);
+  if (isWaiting) collects = window.setTimeout(() => void collectOld().catch(console.warn), ROUND_MS);
   if (came) {
-    notice(`${xlm(came)} XLM came in from bets on earlier rounds.`);
+    notice(`${xlm(came)} XLM came in from bets on earlier rounds.`, AWAY_MS);
     await again();
   }
   return left;
@@ -332,9 +341,9 @@ requestAnimationFrame(function frame(at) {
   requestAnimationFrame(frame);
   table.bets = table.bets.filter((bet) => !isGone(bet, at));
   practice.bets = practice.bets.filter((bet) => !isGone(bet, at));
-  const why = !prices.length || isOn() ? "" : isLive() ? now ? "The market takes no bets right now." : "" : `${NO_PRICE}. Your bets go on.`;
+  const why = !prices.length ? "" : !isLive() ? `${NO_PRICE}. Your bets go on.` : isIn() && now?.is_open === false ? "The market takes no bets right now." : "";
   if ($("closed").textContent !== why) $("closed").textContent = why;
-  board.draw({ now: clock.now(), prices, bets: isIn() ? table.bets : practice.bets, isOn: isOn() });
+  board.draw({ now: clock.now(), prices, bets: isIn() ? table.bets : practice.bets, isOn: isOn(), isLive: isLive() });
 });
 signIn.onChange(() => {
   practice.bets = [];

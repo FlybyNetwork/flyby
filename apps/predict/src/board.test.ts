@@ -12,7 +12,7 @@ function board() {
   const canvas = { clientWidth: 1000, clientHeight: 600, style: {}, addEventListener: (kind: string, does: (e: Event) => void) => { on[kind] = does; },
     getContext: () => anything({ measureText: () => ({ width: 10 }), createLinearGradient: () => ({ addColorStop() {} }) }) };
   const made = new Board(canvas as unknown as HTMLCanvasElement);
-  made.draw({ now: 10_000, prices: [{ at: 9000, price: 48_000 }], bets: [], isOn: true });
+  made.draw({ now: 10_000, prices: [{ at: 9000, price: 48_000 }], bets: [], isOn: true, isLive: true });
   const key = (key: string, more: Event = {}) => {
     const picked = made.keyed({ key, preventDefault() {}, ...more } as KeyboardEvent);
     if (picked?.isBet) pressed.push(picked.up);

@@ -57,7 +57,7 @@ let now = 0;
 modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => now, heard() {} }) } });
 let side = true;
 const press = (up: boolean) => { side = up; void elements.get("chart")!.click(); };
-let drawn: { bets: Bet[]; isOn: boolean } = { bets: [], isOn: false };
+let drawn: { bets: Bet[]; isOn: boolean; isLive: boolean } = { bets: [], isOn: false, isLive: false };
 modules.module("./board.ts", { namedExports: {
   isGone: () => false,
   Board: class { clicked() { return side; } draw(scene: typeof drawn) { drawn = scene; } },
@@ -87,7 +87,7 @@ async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[]
   const told = (id: bigint, up = true, stake = 5n, start = 48_000): Told => ({ id, up, stake: stake * TOKEN, start: BigInt(start) * 100_000_000n, since: BigInt(now), ends: BigInt(now) + 10_000n });
   const at = {
     market: { is_open: true, most_up: 100n * TOKEN, most_down: 100n * TOKEN, bets: open.map((id) => told(id)) }, has: 100n * TOKEN, approved: true,
-    past: { settled: [] as Settled[], isWhole: true }, came: { came: 0n, left: 0n },
+    past: { settled: [] as Settled[], isWhole: true }, came: { came: 0n, left: 0n, isWaiting: false },
     sent: [] as [boolean, bigint][], settles: [] as bigint[], answer: async (up: boolean, stake: bigint) => told(BigInt(T0 + at.sent.length), up, stake / TOKEN),
   };
   let given: Watch;
@@ -167,7 +167,7 @@ test("a press that gets no answer is not sent again, nor called not taken, and s
 });
 
 test("a refused bet comes off the board, the money is back, and the reason is in plain words", async () => {
-  for (const [why, says] of [[new NotTaken("The gateway said no"), /nothing was sent/], [refusal("SideFull"), /^Our bank has as much on that side/], [refusal("NoPrice"), /^No live price right now, so nothing was bet/]] as const) {
+  for (const [why, says] of [[new NotTaken("The gateway said no"), /nothing was sent/], [refusal("SideFull"), /^Our bank has as much on that side/], [refusal("NoPrice"), /^The price was a moment late, so nothing was bet/]] as const) {
     const { at, has, bets, notice } = await visit();
     at.answer = async () => { throw why; };
     press(true);
@@ -205,24 +205,26 @@ test("nothing is sent that the page knows will be refused", async () => {
   await refuses(/^The market takes no bets right now/);
   at.market = { ...at.market, is_open: true };
   await again();
-  now += 3000;
+  now += 701;
+  await refuses(/^The price was a moment late, so nothing was bet/);
+  now += 2300;
   await refuses(/^No live price right now, so nothing was bet/);
   take({ price: 48_001 });
   press(true);
   assert.equal(at.sent.length, 1);
 });
 
-test("three seconds without a price put the fields off and say so, and the next price puts them on", async () => {
+test("a price that is too old for a bet puts the fields off, and after three seconds no bet is said to win", async () => {
   const { take, text, bets } = await visit();
-  now += 2999;
-  bets();
-  assert.deepEqual([drawn.isOn, text("closed")], [true, ""]);
+  const looks = () => (bets(), [drawn.isOn, drawn.isLive, text("closed")]);
+  now += 700;
+  assert.deepEqual(looks(), [true, true, ""]);
   now += 1;
-  bets();
-  assert.deepEqual([drawn.isOn, text("closed")], [false, "No live price right now. Your bets go on."]);
+  assert.deepEqual(looks(), [false, true, ""]);
+  now += 2299;
+  assert.deepEqual(looks(), [false, false, "No live price right now. Your bets go on."]);
   take({ price: 48_002 });
-  bets();
-  assert.deepEqual([drawn.isOn, text("closed")], [true, ""]);
+  assert.deepEqual(looks(), [true, true, ""]);
 });
 
 test("with nothing to bet, a press brings test money once and bets nothing by itself", async () => {
@@ -310,7 +312,7 @@ test("logging out says what is in the balance and in bets", async () => {
 
 test("what old rounds owed is told once it has come", async () => {
   const { at, notice } = await visit();
-  at.came = { came: 13n * TOKEN, left: 0n };
+  at.came = { came: 13n * TOKEN, left: 0n, isWaiting: false };
   changed();
   await wait(20);
   assert.equal(notice(), "13 XLM came in from bets on earlier rounds.");

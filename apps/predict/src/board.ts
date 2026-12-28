@@ -22,6 +22,8 @@ export interface Scene {
   bets: readonly Bet[];
   /** Whether a press is taken now. */
   isOn: boolean;
+  /** Whether prices still come, so that a bet can be said to win or lose. */
+  isLive: boolean;
 }
 
 const within = (n: number) => Math.min(1, Math.max(0, n));
@@ -44,6 +46,8 @@ export class Board {
   /** Dollars that the board shows each way of its middle, and those from one line across to the next. */
   private reach = 0;
   private row = 1;
+  /** From 0 to 1 with whether a press is taken. */
+  private light = 0;
   private lit?: { up: boolean; at: number };
   private hover?: boolean;
   private down?: boolean;
@@ -120,9 +124,11 @@ export class Board {
     pen.rect(0, 0, width, height);
     pen.clip();
     this.grid(x, y, dot.x, height);
-    this.fields(scene.isOn, dot, width, height, small);
-    const price = scene.isOn ? last.price : undefined;
-    const seen = (bet: Bet) => (scene.isOn || scene.now >= bet.ends ? seenAt(bet, scene.prices, scene.now) : undefined);
+    // A gap of a few tenths of a second only dims them a little.
+    this.light += (Number(scene.isOn) - this.light) * (1 - Math.exp(-passed / 200));
+    this.fields(dot, width, height, small);
+    const price = scene.isLive ? last.price : undefined;
+    const seen = (bet: Bet) => (scene.isLive || scene.now >= bet.ends ? seenAt(bet, scene.prices, scene.now) : undefined);
     this.bands(scene.bets, x, y, price, at);
     for (const bet of scene.bets) this.level(bet, x, y, at);
     // The board runs out into the ground on its left.
@@ -192,10 +198,10 @@ export class Board {
   }
 
   /** One above the line's height and one below it, and they move with it. */
-  private fields(isOn: boolean, dot: { x: number; y: number }, width: number, height: number, small: boolean) {
+  private fields(dot: { x: number; y: number }, width: number, height: number, small: boolean) {
     const { pen, colours } = this, left = dot.x + (small ? 12 : 16), gap = 3;
     for (const up of [true, false]) {
-      const [top, bottom] = up ? [4, dot.y - gap] : [dot.y + gap, height - 4], isLit = this.lit?.up === up && performance.now() - this.lit.at < LIT_MS, isOver = isOn && (isLit || (this.aim ?? this.hover) === up);
+      const [top, bottom] = up ? [4, dot.y - gap] : [dot.y + gap, height - 4], isLit = this.lit?.up === up && performance.now() - this.lit.at < LIT_MS, isOver = this.light > 0.4 && (isLit || (this.aim ?? this.hover) === up);
       if (bottom - top < 8) continue;
       pen.fillStyle = colours[isOver ? "cell-high" : "cell"];
       pen.globalAlpha = isOver ? 0.55 : 1;
@@ -208,7 +214,7 @@ export class Board {
       if (bottom - top < 2.6 * size) continue;
       pen.textAlign = "center";
       pen.textBaseline = "middle";
-      pen.globalAlpha = isOn ? 1 : 0.35;
+      pen.globalAlpha = 0.35 + 0.65 * this.light;
       pen.fillStyle = isOver ? colours.ink : colours.text;
       pen.font = `500 ${size}px ${WORDS}`;
       pen.fillText(up ? "Up" : "Down", middle + size * 0.4, centre - size * 0.35);
