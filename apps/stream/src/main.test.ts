@@ -43,6 +43,10 @@ Object.assign(globalThis, {
   requestAnimationFrame: (draw: () => void) => void frames.push(draw), setInterval() {}, matchMedia: () => ({ matches: false }),
 });
 
+/** The clocks stand still, so a slow machine earns no more. */
+const [today, timer] = [Date.now(), performance.now()];
+Object.assign(Date, { now: () => today });
+performance.now = () => timer;
 const at = (seconds: number) => BigInt(Math.round((Date.now() / 1000 + seconds) * 1000)) * 1_000_000n;
 const [payer, worker] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 /** The key of the browser that put the money in, and that of this one. */

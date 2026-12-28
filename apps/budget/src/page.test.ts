@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { register } from "node:module";
-import { setTimeout as wait } from "node:timers/promises";
+import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
 import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -49,10 +49,11 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
   return url.startsWith(${JSON.stringify(main)}) ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
 }`)}`);
 
-/** What passed without waiting for it. */
+/** What passed since the start. The clocks stand still otherwise, so a slow machine is no later. */
 let passed = 0;
-const { now: timer } = performance;
-performance.now = () => timer.call(performance) + passed;
+const [today, timer] = [Date.now(), performance.now()];
+Object.assign(Date, { now: () => today });
+performance.now = () => timer + passed;
 /** How far the clock is ahead until a price tells the time. */
 let ahead = 0;
 /** Apart from the others, which end with each test. */
@@ -153,6 +154,8 @@ const GOES_ON = `budget-running-${app}`;
 const OPENING = `budget-opening-${app}`;
 /** Opens the page with this budget on the session, kept in this browser or not. In a new tab, or in the one that already spent this. */
 async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does> = {}, goesOn?: string | null) {
+  // The page before this one stops asking the shop, or the process never ends.
+  passed += 11_000;
   if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
   else sessionStorage.removeItem(GOES_ON);
   [now, place, refuses, elements, others, programs, ended, sold] = [budget, kept, "", new Map(), {}, [], [], {}];
@@ -248,7 +251,7 @@ test("one tab spends at a time, and one that was stopped can start again", async
   held.add(`budget-${app}-7`);
   // Before this tab has seen that.
   await part("run").click();
-  await wait(10);
+  await until(() => text("pace") !== "" && part("run").hidden);
   assert.equal(spending, 0);
   assert.deepEqual([text("pace"), part("run").hidden], ["The program runs in another tab of yours.", true]);
   held.clear();
@@ -257,6 +260,7 @@ test("one tab spends at a time, and one that was stopped can start again", async
   await part("run").click();
   await part("run").click();
   await part("run").click();
+  await until(() => spending > 0);
   await wait(10);
   assert.equal(spending, 1);
   assert.equal(text("run"), "Stop the program");
@@ -279,8 +283,7 @@ test("the program goes on until the owner has signed the end, and stops then", a
   assert.equal(spending, 1);
   does.end = async () => { now = over(); };
   await part("end").click();
-  await wait(10);
-  assert.equal(spending, 0);
+  await until(() => spending === 0);
   assert.match(text("state"), /^The last budget shown here is over\./);
 });
 
@@ -306,7 +309,7 @@ test("a budget takes no more than was signed, and what is missing of that can be
 test("a session that spent more than was signed is named, once Stellar says so", async () => {
   isBroken = true;
   await visit(over(), mine);
-  await wait(5);
+  await until(() => /noted/.test(text("state")));
   assert.match(text("state"), /It spent more than the limits you signed allow\. The session broke them, and Stellar has noted that\.$/);
   isBroken = false;
 });
@@ -315,8 +318,7 @@ test("money that is added takes away that the budget is spent", async () => {
   await visit({ ...running(), left: TOKEN }, mine);
   await part("run").click();
   refuses = "NotEnough";
-  await wait(20);
-  assert.match(text("pace"), /Less is left than a purchase costs/);
+  await until(() => /Less is left than a purchase costs/.test(text("pace")));
   await part("add").click();
   assert.deepEqual([text("pace"), text("notice")], ["", "The money is in. Start the program to go on."]);
 });
@@ -396,8 +398,7 @@ test("money that comes while Stellar is asked for budgets shows at once", async 
   has = 0n;
   let answer = () => {};
   await visit(undefined, undefined, { find: () => new Promise((done) => { answer = done; }) });
-  await wait(10);
-  assert.equal(text("has"), "0");
+  await until(() => text("has") === "0");
   has = 100n * TOKEN;
   changed();
   await until(() => text("has") === "100");
@@ -536,7 +537,7 @@ test("the page shows what the shop has answered, each purchase once, and asks un
   } });
   [now, place, asked] = [{ ...running(), spent: 2n * PRICE }, { ...mine, session: 70n }, []];
   await again();
-  await wait(10);
+  await until(() => asked.some((url) => url.endsWith("/70.json")));
   assert.deepEqual([asked.filter((url) => url.endsWith("/70.json")), rows, text("none"), part("none").hidden], [[`/shop/${app}/70.json`], [], "The shop's answers aren't here yet.", false]);
   sold[`/shop/${app}/70.json`] = got(1);
   await until(() => rows.length === 1);
@@ -609,9 +610,10 @@ test("answers that never come are given up a minute after the budget is over", a
     if (has) sold[`/shop/${app}/7.json`] = has;
     await until(() => text("none") === "The shop's answers aren't here yet." && (!has || text("got") !== ""));
     passed += 61_000;
+    for (; text("none") !== said; await wait(5)) await again();
+    assert.equal(part("none").hidden, false);
+    // Pages of the tests before ask a last time.
     await wait(600);
-    await again();
-    assert.deepEqual([text("none"), part("none").hidden], [said, false]);
     asked = [];
     await wait(600);
     await again();
@@ -643,9 +645,7 @@ test("if the page can't see the rest arrive, it says where to look", async () =>
   isSeen = false;
   await visit(running(), { id: 0n, session: 7n });
   now = over();
-  await again();
-  await wait(5);
-  await again();
+  for (await again(); !/can't see/.test(text("state")); await again()) await wait(5);
   assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. This page can't see if it's there yet, so look at your account\.$/);
   isSeen = true;
 });
@@ -661,7 +661,8 @@ test("on a slow link a passkey is asked for on the second press, also if a look 
     };
     does.find = async () => {
       if (asked++ === 0 && fails) throw new Error("Stellar is busy");
-      if (!fails) passed += 2100;
+      // The look itself, or the pause after the one that failed.
+      passed += 2100;
     };
     part("agent").value = toBase58(address(6));
     await part("open").click();
@@ -799,10 +800,11 @@ test("if a budget whose answer was lost never shows, no money is sent and it say
   does.open = async () => { throw new NoAnswer("Stellar may have taken the call"); };
   does.fund = async () => { funded++; };
   does.find = async () => { asked++; };
-  // Twenty seconds take a fifth of one.
-  const { setTimeout: later } = globalThis;
-  t.mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => later(done, ms / 100));
-  await part("open").click();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let isDone = false;
+  const pressed = part("open").click().then(() => { isDone = true; });
+  for (; !isDone; await turn()) t.mock.timers.tick(100);
+  await pressed;
   assert.ok(asked > 2, String(asked));
   assert.deepEqual([funded, spending, text("notice")], [0, 0, "No answer yet. It may still have gone through, so wait a few seconds and look before you try again."]);
   assert.ok(works("open"));
