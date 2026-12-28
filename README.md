@@ -20,8 +20,8 @@ back when it's released.
 A session runs the engine of [Project Thruput](https://www.thruput.network/). The Stellar Development Foundation, which supports Stellar,
 [introduced it](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026. Transactions
 in one block can run side by side, even when they change the same data, and have no fee. The foundation asks developers to "show us what you'd
-build if compute stopped being a limit". Flyby is our answer. How Thruput will relate to Stellar's network
-[isn't decided](https://www.thruput.network/docs/architecture/).
+build if compute stopped being a limit". Flyby is our answer. Thruput has only a development network so far, and how it will relate to
+Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
 - **Thruput's:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](fast-engine) to the engine. The public session runs with
@@ -137,7 +137,7 @@ exchanges, checked against two other sources. These are stand-ins:
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
-  those of Reflector, RedStone and Chainlink that agree within 2%. A price of the last two can be up to 25 hours old, as they write
+  those of Reflector, RedStone and Chainlink that agree within 2%. It needs three that agree, and ours may be the third. A price of the last two can be up to 25 hours old, as they write
   when it has moved 0.5% or once a day. None of our apps settles by the guard yet, only [an example](stellar/worth/src/lib.rs#L61) asks it.
 - **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 
@@ -255,5 +255,3 @@ For a bug, open an issue with your commit and what the gateway printed. A hole t
 ## Licence
 
 Apache 2.0, like Thruput, which is installed separately. The patches in `fast-engine` are to its code.
-Holdfast's surface shaders and the builder of its containers come from Saltline, a shooter in one HTML file that names no author. It was
-shared as a public learning resource, free to reuse and adapt. The game's credits say so too.
