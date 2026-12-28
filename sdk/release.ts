@@ -1,11 +1,17 @@
-// Makes the SDK's file for the site, once the commit it needs is public: node sdk/release.ts <folder>
-// It belongs beside the site's index.html. A later build of the site keeps it.
+// Makes the SDK's files for the site, once the commit they need is public: node sdk/release.ts <folder>
+// Both belong beside the site's index.html: the newest, and the same under its commit's name. That one has to stay there for good,
+// as projects and their lock files name it. A later build of the site keeps them all.
 
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FILE, pack, publicCommit } from "./pack.ts";
+import { pack, publicCommit } from "./pack.ts";
+import { FILE, fileOf } from "./src/project.ts";
 
+const folder = process.argv[2] ?? ".";
 const commit = publicCommit();
-const path = join(process.argv[2] ?? ".", FILE);
-writeFileSync(path, pack(commit));
-console.log(`${path} takes the crates from ${commit}`);
+const file = pack(commit);
+const stays = join(folder, fileOf(commit));
+if (existsSync(stays) && !readFileSync(stays).equals(file)) throw new Error(`${stays} is there with other contents, and projects may use it`);
+writeFileSync(stays, file);
+writeFileSync(join(folder, FILE), file);
+console.log(`${stays} and ${FILE} take the crates from ${commit}`);

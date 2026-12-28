@@ -38,3 +38,9 @@ jobs:
         run: npm run check:templates
       - if: ${{ !cancelled() }}
         run: npm run check:create
+      # The early versions of 24 differ in how they treat links.
+      - if: ${{ !cancelled() }}
+        run: npx --yes -p node@24.6.0 npm run check:create
+      # And 12 of npm refuses what the others install.
+      - if: ${{ !cancelled() }}
+        run: npx --yes -p npm@12 npm run check:create

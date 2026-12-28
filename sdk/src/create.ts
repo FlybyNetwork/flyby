@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Makes a project with a working counter in a new folder: npx https://flyby.network/flyby-sdk.tgz <name>
+// Makes a project with a working counter in a new folder: npx --allow-remote=root https://flyby.network/flyby-sdk.tgz <name>
+// With `add` for the name, it installs the SDK in the project that is there.
 // In a project, `npm run update` installs the newest SDK, whose `flyby update` then sets the crates and the engine to its own.
 // The project is in the packed SDK, where sdk/pack.ts puts it.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { NAME, SDK, whyNotCalled } from "./project.ts";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, join, relative, resolve } from "node:path";
+import { FILE, NAME, SDK, whyNotCalled } from "./project.ts";
 
 const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json"];
 /** The parts of a project that go with the engine and that nobody has to change. */
@@ -18,19 +19,27 @@ const template = join(import.meta.dirname, "../template");
 const [what = "", ...rest] = process.argv.slice(2);
 if (what === "update") update();
 else if (what === "link") link();
+else if (what === "add") add(rest[0]);
 else if (what === "--fill") fill(rest[0]!, rest[1]!);
 else create(what, rest[0]);
 
-/** `sdk` is where to install the SDK from. */
+/** `sdk` is where to install the SDK from. The files that stay are beside it. */
 function create(name: string, sdk = SDK) {
   const why = whyNotCalled(name, template) ?? (existsSync(name) && `There is a ${name} here already`);
   if (why) fail(why);
+  mkdirSync(name);
+  writeFileSync(join(name, "package.json"), "{}");
+  // In a folder that belongs to a workspace, npm installs everything for that one.
+  const root = execFileSync("npm", ["prefix"], { cwd: name, encoding: "utf8" }).trim();
+  if (realpathSync(root) !== realpathSync(name)) {
+    rmSync(name, { recursive: true });
+    fail(`This folder is part of another npm project, ${root}, and a project can't be made inside one. Go to a folder outside it`);
+  }
   // Stays to tidy up when somebody stops it: npm gets the signal too.
   process.on("SIGINT", () => {});
   console.log("Getting its packages, which takes a minute");
-  mkdirSync(name);
   try {
-    writeFileSync(join(name, "package.json"), "{}");
+    allow(name);
     install(name, sdk);
     // npx keeps the SDK it got the first time, so the one that was just installed does the rest.
     execFileSync(process.execPath, [join(name, "node_modules/@flyby/sdk/dist/create.js"), "--fill", name, sdk], { stdio: "inherit" });
@@ -50,7 +59,8 @@ function fill(name: string, sdk: string) {
     const path = join(name, file);
     if (file.startsWith("node_modules") || !statSync(path).isFile()) continue;
     const text = readFileSync(path, "utf8");
-    if (text.includes(NAME) || text.includes(SDK)) writeFileSync(path, text.replaceAll(NAME, name).replaceAll(SDK, sdk));
+    const own = text.replaceAll(NAME, name).replaceAll(SDK.slice(0, -4), sdk.slice(0, -4));
+    if (own !== text) writeFileSync(path, own);
   }
   // npm leaves links and .gitignore out of what it packs.
   for (const side of ["engine", "stellar"]) symlinkSync("../apps", join(name, side, "apps"));
@@ -92,6 +102,9 @@ function update() {
       const has = new RegExp(`^${crate} = .+$`, "m");
       text = has.test(text) ? text.replace(has, line) : text.replace("[workspace.dependencies]\n", (head) => `${head}${line}\n`);
     }
+    if (text === readFileSync(file, "utf8")) continue;
+    // So that `npm run dev` asks for a build first.
+    writeFileSync("contracts/sources.txt", "");
     writeFileSync(file, text);
   }
   const apps = readdirSync("apps").filter((name) => existsSync(join("apps", name, "package.json")));
@@ -102,9 +115,10 @@ function update() {
     if (its.scripts?.setup) its.scripts.setup = now.scripts.setup;
     if (its.overrides) Object.assign(its.overrides, now.overrides);
     for (const list of ["dependencies", "devDependencies"]) {
-      // Its own SDK stays, wherever it is from.
       for (const name of Object.keys(its[list] ?? {})) if (name !== "@flyby/sdk") its[list][name] = now[list]?.[name] ?? its[list][name];
     }
+    const from: string = its.dependencies["@flyby/sdk"];
+    if (from.endsWith(`/${FILE}`)) its.dependencies["@flyby/sdk"] = from.replace(FILE, basename(now.dependencies["@flyby/sdk"]));
     if (JSON.stringify(its) !== before) writeFileSync(theirs!, `${JSON.stringify(its, null, 2)}\n`);
   }
   try {
@@ -122,6 +136,26 @@ Now it has the engine and the crates of the SDK that is installed. \`git diff\` 
 The files right in apps/ are yours and weren't touched. Today's are in node_modules/@flyby/sdk/template/apps.`);
 }
 
+/** Installs this SDK in a project of any kind, from the address where it stays. */
+function add(sdk = SDK) {
+  if (!existsSync("package.json")) fail("There is no package.json in this folder. Make one with npm init -y");
+  const { dependencies, overrides } = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
+  execFileSync("npm", ["pkg", "set", ...Object.entries(overrides).map(([name, version]) => `overrides.${name}=${version}`)]);
+  allow(".");
+  try {
+    install(".", sdk.replace(FILE, basename(dependencies["@flyby/sdk"])));
+  } catch {
+    process.exit(1);
+  }
+  console.log("Installed @flyby/sdk. To get a newer one, run the same command again.");
+}
+
+/** npm 12 installs nothing from an address unless the project says so. */
+function allow(folder: string) {
+  const file = join(folder, ".npmrc");
+  if (!existsSync(file) || !/^allow-remote/m.test(readFileSync(file, "utf8"))) appendFileSync(file, "allow-remote=root\n");
+}
+
 /** Puts each app's own client on Stellar beside the SDK's, where the same import finds it as in our repository. A new SDK comes without. */
 function link() {
   const at = "node_modules/@flyby/sdk/dist/bindings/stellar";
@@ -129,7 +163,8 @@ function link() {
     const path = join(at, name);
     const there = lstatSync(path, { throwIfNoEntry: false });
     if (!existsSync(join("apps", name, "stellar")) || (there && !there.isSymbolicLink())) continue;
-    rmSync(path, { force: true });
+    // rmSync fails on a link to a folder in some versions of Node 24 and 25.
+    if (there) unlinkSync(path);
     symlinkSync(relative(at, join("apps", name, "src/bindings")), path);
   }
 }

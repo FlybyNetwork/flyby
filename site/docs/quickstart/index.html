@@ -22,15 +22,15 @@
 <section id="your-own-project">
 <h2>In your own project</h2>
 <p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet.</p>
-<pre data-name="An empty folder"><code>npx https://flyby.network/flyby-sdk.tgz garden
+<pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
 npm run setup        # once: the session's compiler, which takes some minutes
 npm run contracts    # again after you change a contract
 npm run dev</code></pre>
-<p>To add only the TypeScript SDK to a project you have:</p>
-<pre data-name="Your project"><code>npm pkg set type=module overrides.axios=1.23.0
-npm install https://flyby.network/flyby-sdk.tgz</code></pre>
-<p>The override replaces the older <code>axios</code> that Stellar's SDK asks for, which <code>npm audit</code> warns about.</p>
+<p>To add only the TypeScript SDK to a project you have, or to get its newest version later:</p>
+<pre data-name="Your project"><code>npm pkg set type=module
+npx --allow-remote=root https://flyby.network/flyby-sdk.tgz add</code></pre>
+<p>It also replaces the older <code>axios</code> that Stellar's SDK asks for, which <code>npm audit</code> warns about, and lets npm 12 install from an address.</p>
 <p>This reads our public session. Run it with <code>node first.ts</code>.</p>
 <pre data-name="first.ts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -58,7 +58,7 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <li>Then run <code>npm run setup</code> and <code>npm run contracts</code>. <code>npm run dev</code> deploys the contracts anew, and what users left in the old ones stays there.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and your app doesn't work there until you've done this. A change in Thruput's or Stellar's own SDK can also mean changes in your code. The <a href="/docs/changelog/">changelog</a> says so.</li>
 <li>The files right in <code>apps</code> are yours, and an update leaves them alone. The new ones are in <code>node_modules/@flyby/sdk/template/apps</code>.</li>
-<li>The address always has the newest file, so <code>npm ci</code> on another computer fails once it has changed. To stay on one, save the file in your project and run <code>npm install ./flyby-sdk.tgz &amp;&amp; npx flyby update</code>.</li>
+<li>Until then <code>npm ci</code> gives every computer the same: your project names the SDK by its commit, and we keep each of those files.</li>
 </ul>
 <p>The rest of this page is for a copy of the repository.</p>
 </section>

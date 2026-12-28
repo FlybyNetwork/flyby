@@ -6,19 +6,25 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { followTutorial } from "../copy.ts";
-import { FILE, pack } from "./pack.ts";
+import { pack, revOf } from "./pack.ts";
+import { FILE, fileOf } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
 const at = mkdtempSync(join(tmpdir(), "flyby-create-"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-let sdk = pack(git(root, "rev-parse", "HEAD"));
-const server = createServer((_, res) => res.end(sdk)).listen(0, "127.0.0.1");
+const files = new Map<string, Buffer>();
+const release = (file: Buffer) => files.set(FILE, file).set(fileOf(revOf(file)), file);
+release(pack(git(root, "rev-parse", "HEAD")));
+const server = createServer(({ url }, res) => {
+  const file = files.get(basename(url!));
+  res.writeHead(file ? 200 : 404).end(file);
+}).listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${FILE}`;
 git(root, "clone", "-q", "--bare", root, join(at, "flyby"));
@@ -47,7 +53,7 @@ async function newer(): Promise<Buffer<ArrayBuffer>> {
   return (await import(join(next, "sdk/pack.ts"))).pack(git(next, "rev-parse", "HEAD"));
 }
 try {
-  await run(".", "npx", "--yes", url, "garden", url);
+  await run(".", "npx", "--allow-remote=root", "--yes", url, "garden", url);
   followTutorial(join(at, "garden"));
   await run("garden", "npm", "run", "contracts", "--", "garden");
   await run("garden", "npm", "run", "check");
@@ -55,8 +61,20 @@ try {
   await run("garden/stellar", "cargo", "test", "-q");
   await run("garden", "npm", "run", "build", "-w", "@flyby/garden");
 
-  sdk = await newer();
+  // On another computer, once the newest is another one.
+  release(await newer());
+  for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file), { recursive: true });
+  await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
+
+  // In a project of another kind.
+  mkdirSync(join(at, "other"));
+  writeFileSync(join(at, "other/package.json"), '{ "type": "module" }');
+  await run("other", "npx", "--allow-remote=root", "--yes", url, "add", url);
+  await run("other", "npm", "ci");
+  await run("other", "node", "--input-type=module", "--eval", 'await import("@flyby/sdk")');
+
   await run("garden", "npm", "run", "update");
+  if (readFileSync(join(at, "garden/contracts/sources.txt"), "utf8")) throw new Error("After an update the contracts still pass for built");
   appendFileSync(join(at, "garden/apps/garden/contract/src/lib.rs"), "\nconst _: u32 = flyby_engine::NEWER;\n");
   appendFileSync(join(at, "garden/apps/garden/stellar/src/lib.rs"), "\nconst _: u32 = flyby_stellar::NEWER;\n");
   writeFileSync(join(at, "garden/apps/garden/src/newer.ts"), 'import { NEWER } from "@flyby/sdk";\nconsole.log(NEWER);\n');

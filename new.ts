@@ -10,7 +10,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { renamed } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
-import { REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
+import { FILE, fileOf, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
 const root = import.meta.dirname;
 const SESSION = "https://session.flyby.network";
@@ -127,7 +127,7 @@ function own(out: string) {
     update: `npm install ${SDK} && flyby update`,
     postinstall: "flyby link",
   };
-  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK }, overrides, devDependencies }, null, 2)}\n`);
+  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);
 }
 
 function template(from: string) {

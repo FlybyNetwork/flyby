@@ -6,7 +6,7 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,7 +14,6 @@ import { parseArgs } from "node:util";
 import { bringFirst, bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
-import { FILE } from "./sdk/pack.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
@@ -197,8 +196,8 @@ async function build(name: string, cwd: string) {
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
   // A page opened before still asks for the old parts it loads later.
   if (existsSync(served)) cpSync(join(served, "assets"), join(made, "assets"), { recursive: true, force: false });
-  // The SDK's file, which sdk/release.ts makes and not this build.
-  if (existsSync(join(served, FILE))) cpSync(join(served, FILE), join(made, FILE));
+  // The SDK's files, which sdk/release.ts makes and not this build.
+  if (existsSync(served)) for (const file of readdirSync(served)) if (/^flyby-sdk.*\.tgz$/.test(file)) cpSync(join(served, file), join(made, file));
   const old = `${served}.old`;
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);

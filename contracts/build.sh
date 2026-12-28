@@ -5,9 +5,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
-command -v thruput >/dev/null || {
-  version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
-  echo "Install the session engine first: cargo install thruput --version $version --locked --root .tools" >&2
+version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
+thruput --version 2>/dev/null | grep -qF " $version " || {
+  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1
 }
 
