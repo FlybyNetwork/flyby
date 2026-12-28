@@ -14,6 +14,7 @@ import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { REFLECTOR } from "../../gateway/src/reflector.ts";
+import { reasonOf } from "../reason.ts";
 import { load, save, topUp } from "../saved.ts";
 
 const built = (path: string) => readFileSync(new URL(`../../contracts/${path}`, import.meta.url));
@@ -187,7 +188,7 @@ async function wakeUp(app: ReturnType<typeof engineAddress>, delegation: bigint)
   await topUp(flyby, app);
   const { wake } = Oracle.v0_1;
   // Not here yet is fine too.
-  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch(console.warn);
+  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch((e) => console.warn(`Oracle: it could not be woken. The next run tries again. The reason: ${reasonOf(e)}`));
 }
 
 /** Whether the prices are on this session in the end. */
@@ -272,7 +273,7 @@ async function readOnce() {
 }
 
 const isOn = await takeOver();
-if (isOn) await readOnce().catch((e) => console.warn(`Oracle: its example could not read a price. The next run tries again. The reason: ${String(e?.message || e).split("\n")[0]}`));
+if (isOn) await readOnce().catch((e) => console.warn(`Oracle: its example could not read a price. The next run tries again. The reason: ${reasonOf(e)}`));
 mkdirSync(dirname(values.out), { recursive: true });
 const said = JSON.stringify({ home, worth: saved.worth?.tx });
 writeFileSync(values.out, said);

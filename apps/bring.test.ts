@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, ended, few, holder, ranBy, reasonOf, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -152,7 +152,7 @@ test("an oracle or an app that fails three times is left out, with its reason in
     const errors = `throw new TypeError("fetch failed", { cause: new Error("no such host") })`;
     let runs = 0;
     return { ...part, spawn: () => {
-      const child = spawn(process.execPath, ["-e", ++runs > times ? line : errors], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, ["--import", new URL("failed.ts", import.meta.url).href, "-e", ++runs > times ? line : errors], { stdio: ["ignore", "pipe", "pipe"] });
       children.push(child);
       return child;
     } };
@@ -175,10 +175,21 @@ test("an oracle or an app that fails three times is left out, with its reason in
   assert.deepEqual(later.said(), ["auction stopped (1). Everything else goes on. Start again to have it back"]);
 });
 
-test("the reason is the message of an error, or else the first line that is no warning of Node", () => {
-  assert.equal(reasonOf('file:///a.ts:1\n  throw new Error("x: y");\n\nError [ERR_A]: no: 503\n    at a\n'), "no: 503");
-  assert.equal(reasonOf("(node:1) ExperimentalWarning: SQLite\n\nThe hub does not know it\nmore"), "The hub does not know it");
-  assert.equal(reasonOf(""), undefined);
+test("one that takes too long is ended and left out, with what it said last", { timeout: 40_000 }, async (t) => {
+  const quiet = (line: string) => ({ ...failing(t, 0), limit: 3000, spawn: () => {
+    const child = spawn(process.execPath, ["-e", `${line} setTimeout(() => {}, 60_000)`], { stdio: ["ignore", "pipe", "pipe"] });
+    children.push(child);
+    return child;
+  } });
+  const waits = quiet('console.error("Stellar does not answer");');
+  await assert.rejects(untilReady("auction", { ...waits, ready: '"kind":"ready"', again: false }), { message: "auction was not ready after 0.05 minutes: Stellar does not answer" });
+  await assert.rejects(untilDone("dice setup", { ...quiet(""), again: () => false }), { message: "dice setup was not ready after 0.05 minutes" });
+  assert.deepEqual(waits.said(), [], "it was tried again");
+  assert.ok(children.slice(-2).every((child) => child.signalCode === "SIGKILL"));
+  // One that was ready in time stays.
+  await untilReady("auction", { ...quiet(READY), ready: '"kind":"ready"', again: false });
+  await new Promise((done) => setTimeout(done, 3300));
+  assert.equal(children.at(-1)!.signalCode, null);
 });
 
 test("a stop knows the engines that it ran, waits for them, and names one that does not end", { timeout: 20_000 }, async () => {
@@ -198,6 +209,10 @@ test("a stop knows the engines that it ran, waits for them, and names one that d
     setTimeout(() => its.forEach((pid) => process.kill(pid)), 300);
     assert.deepEqual(await ended(its, 10_000), []);
     assert.deepEqual(ranBy(gateway.pid!), []);
+    // One whose runner is gone too is known by its folder, and no other is.
+    const alone = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", "--data-dir", "/tmp/a b/chain"], { stdio: "ignore" });
+    children.push(alone);
+    assert.deepEqual([ranBy(gateway.pid!, "/tmp/a b/chain"), ranBy(gateway.pid!, "/tmp/a b/ch"), ranBy(gateway.pid!)], [[alone.pid], [], []]);
   } finally {
     for (const pid of ranBy(gateway.pid!)) process.kill(pid, "SIGKILL");
   }

@@ -1,12 +1,13 @@
 // Runs start.ts itself, with small programs in place of the engine, the contracts and the pages.
 
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { THRUPUT } from "../gateway/src/version.ts";
@@ -25,7 +26,7 @@ const FAILS = 'throw new Error("no friendbot");';
 const READY = 'console.log(\'{"kind":"ready"}\'); setTimeout(() => {}, 60_000);';
 const ENGINE = `process.on("SIGINT", () => setTimeout(() => process.exit(), 300)); setTimeout(() => {}, 60_000);`;
 /** Runs the engine in a group of its own, and passes a stop on to it, as `thruput` does. */
-const RUNS_ENGINE = `const engine = require("child_process").spawn(process.execPath, ["engine.cjs"], { detached: true, stdio: "ignore" });
+const RUNS_ENGINE = `const engine = require("child_process").spawn(process.execPath, ["engine.cjs", "--data-dir", process.cwd() + "/data/testnet/chain"], { detached: true, stdio: "ignore" });
 require("fs").writeFileSync("engine.pid", String(engine.pid));
 process.on("SIGINT", () => { engine.kill("SIGINT"); process.exit(); });
 setTimeout(() => {}, 60_000);`;
@@ -53,13 +54,13 @@ async function folder(files: Record<string, string> = {}, port?: number) {
   const own = new Map([["8787", port ?? await freePort()]]);
   for (const [, one] of text("start.ts").matchAll(/: "(51\d\d)"/g)) own.set(one!, await freePort());
   // All at once, as one of the new numbers can have an old one in it.
-  const start = text("start.ts").replace(new RegExp([...own.keys()].join("|"), "g"), (one) => String(own.get(one)));
+  const start = text("start.ts").replace(new RegExp([...own.keys()].join("|"), "g"), (one) => String(own.get(one))).replace("LIMIT_MS = 600_000", "LIMIT_MS = 15_000");
   const setUp = (out: string) => `import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("${out}", "{}");`;
   const all: Record<string, string> = {
     "package.json": '{"type":"module"}',
     "start.ts": start,
     "apps/bring.ts": text("apps/bring.ts").replace("PAUSE_MS = 5000", "PAUSE_MS = 50"),
-    "apps/preview.ts": 'export const APPS = [["dice", "Dice", "1"], ["auction", "Auction", "2"], ["budget", "Budget", "3"]];',
+    "apps/preview.ts": 'export const APPS = [["dice", "Dice", "1"], ["auction", "Auction", "2"], ["budget", "Budget", "3"], ["predict", "Predict", "4"]];',
     ".tools/bin/thruput": `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`,
     "node_modules/vite/bin/vite.js": 'console.log("ready in 1 ms"); setTimeout(() => {}, 60_000);',
     "gateway/src/main.ts": GATEWAY,
@@ -80,7 +81,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "gateway/src/version.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/version.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 
@@ -109,7 +110,7 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
   for (const [title, what, where] of [["The oracle", "oracle setup failed", "cd site"], ["Dice", "dice setup failed", "cd apps/dice"], ["Auction", "auction stopped", "cd apps/auction"]]) {
     const lines = said().split("\n").filter((line) => line.startsWith(`${title} is left out`));
     assert.equal(lines.length, 1, title);
-    assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!), lines[0]);
+    assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!) === (title !== "The oracle"), lines[0]);
   }
   assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: .*(The oracle|Dice|Auction), .*, .*\nCtrl-C/);
   assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
@@ -131,6 +132,30 @@ test("without the site's own setup everything stops", { timeout: 60_000 }, async
   assert.ok(!isThere(pidIn(dir, "engine.pid")));
 });
 
+test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/auction/house/main.ts": 'console.error("Stellar does not answer"); setTimeout(() => {}, 60_000);',
+    "apps/predict/deploy.ts": 'import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public"); writeFileSync("public/app.json", "{}");',
+    "apps/predict/house/main.ts": `import { writeFileSync } from "node:fs"; writeFileSync("house.pid", String(process.pid)); ${READY}`,
+    "node_modules/vite/bin/vite.js": 'if (process.cwd().endsWith("predict")) { console.error("Error: No room\\n    at a"); process.exit(1); } console.log("ready in 1 ms"); setTimeout(() => {}, 60_000);',
+  });
+  const [, taken] = /dice: "(\d+)"/.exec(readFileSync(join(dir, "start.ts"), "utf8"))!;
+  // As Vite serves another project, at the address that a browser may ask first for localhost.
+  const other = createServer().listen(Number(taken), "::1");
+  undo.push(() => other.close());
+  await new Promise((done) => other.once("listening", done));
+  const { child, over, until, said } = run(dir, "--apps", "site,dice,auction,predict,budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), new RegExp(`Dice is left out, and everything else goes on: port ${taken} is in use\\. Stop what uses it`));
+  assert.match(said(), /Auction is left out.*: auction was not ready after 0\.25 minutes: Stellar does not answer\. To see/);
+  assert.match(said(), /Predict is left out.*: predict page stopped \(1\): No room\. To see/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: Dice, /);
+  // It is told to end as the page fails, and nobody waits for it. If it does not, the test runs out of time.
+  while (isThere(Number(readFileSync(join(dir, "apps/predict/house.pid"), "utf8")))) await sleep(20);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
 test("a gateway that was killed has its engine ended by the stop", { timeout: 60_000 }, async () => {
   const dir = await folder();
   const { over, until, said } = run(dir, "--apps", "budget");
@@ -139,6 +164,29 @@ test("a gateway that was killed has its engine ended by the stop", { timeout: 60
   assert.equal(await over, 1);
   assert.match(said(), /Stopped/);
   assert.ok(!isThere(pidIn(dir, "engine.pid")));
+});
+
+test("an engine whose runner was killed is ended by the stop too", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "gateway/src/main.ts": GATEWAY.replace("process.on(", 'runner.on("exit", () => process.exit(1));\nprocess.on(') });
+  const { over, until, said } = run(dir, "--apps", "budget");
+  await until("Ctrl-C stops everything");
+  const engine = pidIn(dir, "engine.pid");
+  const runner = Number(execFileSync("ps", ["-o", "ppid=", "-p", String(engine)], { encoding: "utf8" }));
+  process.kill(runner, "SIGKILL");
+  assert.equal(await over, 1);
+  assert.match(said(), /Stopped/);
+  assert.ok(!isThere(engine));
+});
+
+test("a start beside a session that is still opening says so, and starts nothing", { timeout: 60_000 }, async () => {
+  const dir = await folder();
+  const lock = new DatabaseSync(join(dir, "gateway/data/testnet/lock.db"));
+  undo.push(() => lock.close());
+  lock.exec("BEGIN EXCLUSIVE");
+  const { over, said } = run(dir, "--apps", "budget");
+  assert.equal(await over, 1);
+  assert.match(said(), /^A session on testnet is opening or ending in this folder already\./);
+  assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 
 test("a start that is turned away says nothing about the engine of the session that runs", { timeout: 60_000 }, async () => {
