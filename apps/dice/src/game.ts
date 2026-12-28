@@ -7,8 +7,9 @@ import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
-import { Ahead, checkDraw, NO_SEED } from "../../draws.ts";
+import { Ahead, checkDraw, NO_SEED, type Slot } from "../../draws.ts";
 import { Told } from "../../money.ts";
+import { past } from "../../past.ts";
 import { send } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund, STORAGE } from "../../storage.ts";
@@ -27,11 +28,19 @@ const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+/** A roll of this page: its game and seed, and as they were before it, the operator's key and which request it would be, unless
+ * they got no answer by then. */
+export interface Rolled {
+  delegation: bigint;
+  seed: string;
+  key?: Uint8Array;
+  slot?: Slot;
+  /** The newest block that the page knew of before it, so it is in a later one. */
+  since: bigint;
+}
+
 export class Game {
   #delegation?: bigint;
-  /** The seed of the last roll in this game, and as they were before it, the operator's key and which request it would be,
-   * unless they got no answer by then. */
-  asked?: { seed: string; key?: Uint8Array; count?: bigint };
   #next = new Ahead((signal) => {
     void this.#readKey();
     const { delegation } = this.#which;
@@ -44,6 +53,11 @@ export class Game {
   #player;
   #app;
   #home;
+  /** The block of the newest read of a game. */
+  #seen = 0n;
+  /** How many rolls this page has sent, and whether one still has no answer. */
+  #rolls = 0;
+  #isSending = false;
   /** Whether this player can pay for calls. */
   isFunded = false;
   #key?: Uint8Array;
@@ -69,10 +83,7 @@ export class Game {
   /** The game that is open. A roll goes with the game it was in. */
   get delegation() { return this.#delegation; }
   set delegation(id) {
-    if (id !== this.#delegation) {
-      this.asked = undefined;
-      this.#next.know(undefined);
-    }
+    if (id !== this.#delegation) this.#next.know(undefined);
     this.#delegation = id;
   }
 
@@ -83,11 +94,13 @@ export class Game {
     return done;
   }
 
-  /** Lends the score to the session. */
-  async start() {
+  /** Lends the score to the session, and tells which `step` it is at. */
+  async start(step: (what: string) => void) {
     // An earlier try may have worked without an answer.
     if (await this.resume()) return;
+    step("Locking your record on Stellar");
     const id = await this.#delegate();
+    step("Your record is locked. Waiting for the session");
     await this.#flyby.arrived(id);
     this.delegation = id;
     // The first of its tag, as nobody has rolled in it yet.
@@ -127,7 +140,9 @@ export class Game {
   /** The game as it stands on the session, or nothing once it is on its way home. */
   async now() {
     if (this.delegation === undefined) return;
-    return (await play.view({ client: this.#flyby.client, address: this.#app, args: this.#which })).value ?? undefined;
+    const { value, stateBlockHeight } = await play.view({ client: this.#flyby.client, address: this.#app, args: this.#which });
+    if (stateBlockHeight > this.#seen) this.#seen = stateBlockHeight;
+    return value ?? undefined;
   }
 
   async #readKey() {
@@ -139,32 +154,30 @@ export class Game {
     }
   }
 
-  /** Rolls. `asking` is told once `asked` is known, before anything is sent: with what is read by now, as a press waits for nothing. */
-  async roll(asking: () => void) {
+  /** Rolls. `asking` is told of the roll before anything is sent: with what is read by now, as a press waits for nothing. */
+  async roll(asking: (roll: Rolled) => void) {
     const { delegation } = this.#which;
     const seed = randomSeed();
-    const slot = this.#next.take();
-    this.asked = { seed: hex(seed), key: this.#key, count: slot?.tag === delegation ? slot.count : undefined };
-    asking();
-    await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
-      this.asked = undefined;
-      throw e;
-    });
+    asking({ delegation, seed: hex(seed), key: this.#key, slot: this.#next.take(), since: this.#seen });
+    this.#rolls++;
+    this.#isSending = true;
+    await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).finally(() => { this.#isSending = false; });
   }
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
-  /** Calls back with each side this player's die lands on. */
-  watch(guess: Guesses, landed: (face: number, pot: number, lost: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
+  /** Calls back with each side this player's die lands on, and the block. */
+  watch(guess: Guesses, landed: (face: number, pot: number, lost: number, block: bigint) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
     let lay = false;
     return this.#flyby.watch({
       contracts: [this.#app],
       read: async () => {
-        const { mark } = guess;
-        return { mark, now: await this.now() };
+        const { mark } = guess, before = this.#isSending ? undefined : this.#rolls;
+        return { mark, before, now: await this.now() };
       },
-      show: ({ mark, now }) => {
+      show: ({ mark, before, now }) => {
         if (guess.isOld(mark)) return;
-        const lies = !!now && !now.rolling;
+        // What was read before the roll that is on its way, or beside it, knows nothing of it.
+        const lies = !!now && !now.rolling && before === this.#rolls;
         if (lies) this.#next.refresh(!lay);
         lay = lies;
         show(now);
@@ -176,43 +189,48 @@ export class Game {
           if (!roll || roll.topics.delegation !== this.delegation) continue;
           mine = true;
           void this.#next.read();
-          landed(Number(roll.fields.face), Number(roll.fields.pot), Number(roll.fields.lost));
+          landed(Number(roll.fields.face), Number(roll.fields.pot), Number(roll.fields.lost), BigInt(e.block));
         }
         return mine;
       },
     });
   }
 
-  /** The face that this page's last roll had on the session, the number behind it, what that `is`, wrong also if it says another
-   * face and nothing if the page had no key before the roll, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
-  async proof() {
-    if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
-    // Another roll can begin during the wait.
-    const { seed, key, count } = this.asked;
-    const { delegation } = this.#which;
+  /** The face that a roll of this page had on the session, what it took, the number behind it, what that `is`, wrong also if it says
+   * another face and nothing if the page had no key before the roll, and whether nobody rolled in its game since. Nothing if it
+   * hasn't landed. */
+  async proof({ delegation, seed, key, slot, since }: Rolled) {
     const { client, status } = this.#flyby;
-    const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
-    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...last };
-    const [asks, answers, rolls] = await Promise.all([
-      client.getContractEvents({ event: RandomRequestEvent, ...about }),
-      client.getContractEvents({ event: RandomEvent, ...about }),
-      client.getContractEvents({ event: RollEvent, addresses: [this.#app], topics: { delegation }, ...last }),
-    ]);
-    // Anybody can send the same seed in a game of theirs.
-    const asked = asks.events.find(({ fields }) => fields.tag === delegation && hex(fields.seed) === seed);
-    const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
-    // It lands in the transaction that answers it.
-    const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
-    if (asked && !landed) return;
-    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, or it never reached the session, so it can't be checked.");
+    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app } };
+    const landings = RollEvent.filter({ addresses: [this.#app], topics: { delegation } });
+    const tell = (event: Parameters<typeof RollEvent.decode>[0], block: bigint) => ({
+      block, asked: RandomRequestEvent.decode(event), answered: RandomEvent.decode(event), landed: RollEvent.decode(event),
+    });
+    const find = (seen: ReturnType<typeof tell>[]) => {
+      // Anybody can send the same seed in a game of theirs.
+      const ask = seen.find(({ asked }) => asked?.fields.tag === delegation && hex(asked.fields.seed) === seed);
+      const answer = ask && seen.find(({ answered }) => answered?.fields.tag === delegation && answered.fields.count === ask.asked!.fields.count);
+      // It lands in the transaction that answers it.
+      return { ask, answer, landing: answer && seen.find(({ block, landed }) => landed && block === answer.block) };
+    };
+    let isCut = false;
+    const seen = await past(client, [RandomRequestEvent.filter(about), RandomEvent.filter(about), landings], tell, (seen) => !!find(seen).landing, undefined, () => { isCut = true; }, since + 1n);
+    const { ask, answer, landing } = find(seen);
+    if (!landing) {
+      if (isCut) throw new Told("The page couldn't find this roll among so many others, so it can't check it.");
+      if (ask) return;
+      throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
+    }
+    const [asked, answered, { face: side, lost }] = [ask!.asked!, answer!.answered!, landing.landed!.fields];
+    const [last] = await past(client, [landings], (_, block) => ({ block }), () => true);
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
-    const face = Number(landed.fields.face);
-    const slot = count === undefined ? undefined : { tag: delegation, count };
+    const face = Number(side);
     const is = !key ? undefined : 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
     return {
-      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: key && hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
+      face, lost: Number(lost), isLast: last?.block === landing.block, value: hex(value), first, seed, key: key && hex(key),
+      asked: ask!.block, answered: answer!.block, is,
     };
   }
 

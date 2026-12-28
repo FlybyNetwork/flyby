@@ -252,5 +252,3 @@ For a bug, open an issue with your commit and what the gateway printed. A hole t
 ## Licence
 
 Apache 2.0, like Thruput, which is installed separately. The patches in `fast-engine` are to its code.
-Holdfast's surface shaders and the builder of its containers come from Saltline, a shooter in one HTML file that names no author. It was
-shared as a public learning resource, free to reuse and adapt. The game's credits say so too.

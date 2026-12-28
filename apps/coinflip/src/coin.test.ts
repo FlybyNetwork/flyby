@@ -12,10 +12,11 @@ const c = new Proxy({} as Record<string, unknown>, {
 });
 let draw: (() => void) | undefined;
 let at = 0;
+const page = Object.assign(new EventTarget(), { hidden: false, fonts: { load: async () => {} } });
 Object.assign(globalThis, {
   matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => "" }), devicePixelRatio: 1,
   requestAnimationFrame: (next: () => void) => ((draw = next), 1), ResizeObserver: class { observe() {} },
-  document: { fonts: { load: async () => {} } }, performance: { now: () => at },
+  document: page, performance: { now: () => at },
 });
 const { startCoin } = await import("./coin.ts");
 
@@ -44,4 +45,35 @@ test("the coin ends on the side that was picked last, however fast the sides are
       assert.equal(side, heads ? "HEADS" : "TAILS", `${times} times, every ${between} ms`);
     }
   }
+});
+
+test("a coin is down at once if the page is left while it falls", async () => {
+  const coin = startCoin({ getContext: () => c, clientWidth: 400, clientHeight: 400 } as never);
+  let isDown = false;
+  coin.toss();
+  pass(300);
+  void coin.land(false, "won").then(() => { isDown = true; });
+  pass(20);
+  await null;
+  assert.equal(isDown, false);
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await null;
+  assert.equal(isDown, true);
+  page.hidden = false;
+  pass(1000);
+  assert.equal(side, "TAILS");
+  // The next one falls instead.
+  coin.toss();
+  pass(300);
+  let isFirst = false;
+  void coin.land(false, "lost").then(() => { isFirst = true; });
+  void coin.land(true, "won");
+  pass(2000);
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  page.hidden = false;
+  pass(1000);
+  await null;
+  assert.deepEqual([side, isFirst], ["HEADS", false]);
 });
