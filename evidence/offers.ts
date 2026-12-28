@@ -28,8 +28,10 @@ const LIMIT = 60;
 /** How far this computer's clock is behind, in seconds. */
 const late = await lateBy(server);
 
-/** Signs and sends it, and waits until it is in a ledger. */
+/** Signs and sends it, and waits until it is in a ledger. They close every five seconds, and it's sent at any moment between two: right
+ * after one it would always have the longest wait. */
 async function onStellar(operation: xdr.Operation) {
+  await sleep(Math.random() * 5000);
   const from = performance.now();
   const tx = new TransactionBuilder(account, { fee: String(100 * Number(BASE_FEE)), networkPassphrase: net.passphrase })
     .addOperation(operation).setTimeout(LIMIT + late).build();

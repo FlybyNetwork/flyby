@@ -122,8 +122,10 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   Object.assign(made.flyby, { paidOut: async () => {}, record: async () => {} });
 
   const orders: NewOrder[] = [];
+  let answersIn = 0;
   t.mock.method(Trader.prototype, "place", async (order: NewOrder) => {
     orders.push(order);
+    await wait(answersIn);
     return { order: 1n, traded: 0n, quote: 0n, open: BigInt(order.lots), block: 1n };
   });
   const { deposit, withdraw } = made.flyby;
@@ -228,7 +230,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   assert.deepEqual(orders.map(({ buy, lots }) => [buy, lots]), [[false, 1250]]);
   // The page says so when a press comes while an order has no answer, or too soon after it, and only under that order.
   await wait(400);
-  const EARLY = "Next press not sent: wait for the answer and 0.4 s";
+  const EARLY = "Next press not sent: wait 0.4 s and for the answer";
   const detail = () => element("detail").textContent as string;
   submit();
   submit();
@@ -254,15 +256,25 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   t.mock.method(Trader.prototype, "cancel", async (id: bigint) => void cancelled.push(id));
   for (const tick of ticks) tick();
   await wait(100);
-  const [first, second] = buttons.filter((one) => /^Cancel selling/.test(one.ariaLabel));
-  first!.onclick();
-  second!.onclick();
+  /** Of the two on the page, which makes new ones as offers change. */
+  const cancel = (at: 0 | 1) => buttons.filter((one) => /^Cancel selling/.test(one.ariaLabel)).slice(-2)[at]!.onclick();
+  cancel(0);
+  cancel(1);
   await wait(100);
-  assert.deepEqual([cancelled.length, detail()], [1, EARLY]);
+  assert.deepEqual([cancelled.length, detail()], [1, "Next press not sent: wait 0.4 s"]);
   await wait(400);
-  second!.onclick();
+  cancel(1);
   await wait(100);
   assert.deepEqual([cancelled.length, detail()], [2, ""]);
+  // A cancel that is answered before an order takes nothing from what is said of that.
+  await wait(400);
+  answersIn = 100;
+  submit();
+  submit();
+  cancel(0);
+  await wait(200);
+  assert.deepEqual([orders.length, cancelled.length, detail()], [2, 3, EARLY]);
+  [orders.length, answersIn] = [1, 0];
   offers.mock.restore();
   document.createElement = createElement;
   for (const tick of ticks) tick();

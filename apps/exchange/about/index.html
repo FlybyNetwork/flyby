@@ -30,7 +30,7 @@
         <div>
           <h1>How Exchange works</h1>
           <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
-          <p>From a home we placed an offer here in 69 ms and cancelled it in 65. In Stellar's own order book that took 4.5 and 4.9 seconds. <a href="#stellar">How we measured</a></p>
+          <p>From a home we placed an offer here in 66 ms and cancelled it in 65. In Stellar's own order book that took 4.1 and 3.5 seconds. <a href="#stellar">How we measured</a></p>
           <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
@@ -60,7 +60,7 @@
         <div>
           <p>Stellar has one built in. This one is on a session because of three things:</p>
           <ul class="facts">
-            <li>An offer is in the book sooner, as one on Stellar waits for the next ledger. We placed and cancelled the same offer in both, 20 times in turn, from a home on 28 December, and timed each from before it was signed until its result was known. The medians were 69 and 65 ms here, 4.5 and 4.9 seconds there. Every transaction is in <code>evidence/offers.txt</code> in Flyby's repository.</li>
+            <li>An offer is in the book sooner, as one on Stellar waits for the next ledger. We placed and cancelled the same offer in both, 20 times in turn, from a home on 28 December, and timed each from before it was signed until its result was known. The medians were 66 and 65 ms here, 4.1 and 3.5 seconds there. A ledger closes every five seconds, and we sent at random moments between two, so there it took from 0.9 to 5.9 seconds. Every transaction is in <code>evidence/offers.txt</code> in Flyby's repository.</li>
             <li>You pay no fee to place or cancel an offer, and no wallet asks you each time. On Stellar each of these is a transaction that you sign and pay for.</li>
             <li>A cancelled offer is gone as soon as the session has your call. On Stellar it can still be taken until the ledger closes.</li>
           </ul>
