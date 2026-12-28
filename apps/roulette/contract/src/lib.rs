@@ -112,6 +112,17 @@ pub struct Bet {
     pub amount: i128,
 }
 
+/// What lies on the table in a round.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Laid {
+    pub round: u64,
+    /// What everyone has on each spot.
+    pub pots: Vec<i128>,
+    /// How many accounts have a bet there.
+    pub players: u32,
+}
+
 #[derive(Event, Clone, Debug)]
 pub struct BetEvent {
     #[topic]
@@ -158,6 +169,12 @@ pub struct Roulette {
     balls: Map<u64, Value<Ball>>,
     /// By round and spot.
     bets: Map<(u64, u32), Map<ContractAddress, Balance>>,
+    /// On how many spots each account has a bet, by round.
+    spots: Map<u64, Map<ContractAddress, Balance>>,
+    /// How many accounts have one, by round until its ball lands.
+    players: Map<u64, Balance>,
+    /// What lay there on the newest round that ended, as the ball still runs on every page then.
+    laid: Value<Laid>,
     /// The table as Stellar keeps it.
     last: Value<State>,
     /// The operator's, which the random contract keeps for good. It can't be asked while it lands a ball.
@@ -299,17 +316,33 @@ impl Roulette {
 
     /// Forgets a round if all bets on it were taken back: what the bank set aside is free again, and no ball is thrown.
     fn forget(&mut self, round: u64) -> bool {
-        let seats = self.seats.at(&round).get();
-        if (0..SPOTS).any(|spot| self.rooms.at(&(round, spot)).get() < seats * most(spot)) {
+        if self.players.at(&round).get() > 0 {
             return false;
         }
+        let seats = self.seats.at(&round).get();
         for spot in 0..SPOTS {
             self.rooms.at_mut(&(round, spot)).delete_exclusive();
         }
         self.seats.at_mut(&round).delete_exclusive();
+        self.players.at_mut(&round).delete_exclusive();
         self.balls.at_mut(&round).delete_exclusive();
         self.bank.increase(seats * SEAT);
         true
+    }
+
+    /// Notes that a player's bets on so many spots are gone, and tells whether those were the last.
+    fn leave(&mut self, round: u64, player: &ContractAddress, gone: i128) -> bool {
+        let mut all = self.spots.at_mut(&round);
+        let mut spots = all.at_mut_exclusive(player);
+        let is_last = spots.get() == gone;
+        if is_last {
+            spots.delete_exclusive();
+        } else {
+            spots
+                .try_decrease(gone)
+                .or_throw(RouletteError::NothingToCollect);
+        }
+        is_last
     }
 
     /// Asks for the value that lands the ball, once.
@@ -360,11 +393,10 @@ impl Roulette {
             None => (Stage::Void, 0),
         };
         let seats = self.seats.at(&round).get();
+        let laid = self.laid(round);
         let (mut staked, mut paid) = (0, 0);
-        for spot in 0..SPOTS {
-            let mut room = self.rooms.at_mut(&(round, spot));
-            let pot = seats * most(spot) - room.get();
-            room.delete_exclusive();
+        for (spot, pot) in (0..SPOTS).zip(laid.pots.iter().copied()) {
+            self.rooms.at_mut(&(round, spot)).delete_exclusive();
             staked += pot;
             paid += match landed {
                 Some(number) if wins(spot, number) => pot * pays(spot),
@@ -374,6 +406,11 @@ impl Roulette {
         }
         self.balls.at_mut(&round).set_exclusive(&ball);
         self.seats.at_mut(&round).delete_exclusive();
+        self.players.at_mut(&round).delete_exclusive();
+        let newest = self.laid.try_get().none_if_missing();
+        if newest.is_none_or(|newest| newest.round < round) {
+            self.laid.set_exclusive(&laid);
+        }
         self.bank.increase(seats * SEAT + staked - paid);
         log_event(&BallEvent {
             round,
@@ -423,12 +460,22 @@ impl Roulette {
         self.balls.at(&round).try_get().none_if_missing()
     }
 
-    /// What everyone has on each spot of a round, until its ball lands.
-    pub fn pots(&self, round: u64) -> Vec<i128> {
+    /// What lies on the table in a round, or did when its ball landed, until a newer one lands.
+    pub fn laid(&self, round: u64) -> Laid {
         let seats = self.seats.at(&round).get();
-        (0..SPOTS)
+        let ended = self.laid.try_get().none_if_missing();
+        if let Some(ended) = ended.filter(|ended| seats == 0 && ended.round == round) {
+            return ended;
+        }
+        let pots = (0..SPOTS)
             .map(|spot| seats * most(spot) - self.rooms.at(&(round, spot)).get())
-            .collect()
+            .collect();
+        let players = self.players.at(&round).get() as u32;
+        Laid {
+            round,
+            pots,
+            players,
+        }
     }
 
     /// What a player has on each spot of a round, and has not collected.
@@ -462,7 +509,7 @@ impl Roulette {
             None => self.open(round),
         }
         let player = get_caller();
-        let mut staked = 0;
+        let (mut staked, mut more) = (0, 0);
         for Bet { spot, amount } in bets.iter().copied() {
             ensure(spot < SPOTS, RouletteError::NoSuchSpot);
             ensure(amount >= LEAST, RouletteError::BadAmount);
@@ -470,6 +517,7 @@ impl Roulette {
             // Exclusive, as two bets in one block would not see each other and could pass the limit.
             let mut mine = all.at_mut_exclusive(&player);
             ensure(amount <= most(spot) - mine.get(), RouletteError::TooMuch);
+            more += (mine.get() == 0) as i128;
             mine.increase(amount);
             // Bets in one block all see the same room. The engine checks their sum when the block
             // commits, and drops any that do not fit.
@@ -485,6 +533,13 @@ impl Roulette {
                 amount,
             });
         }
+        let mut all = self.spots.at_mut(&round);
+        // Exclusive, or two first bets in one block would count as two players.
+        let mut spots = all.at_mut_exclusive(&player);
+        if spots.get() == 0 {
+            self.players.at_mut(&round).increase(1);
+        }
+        spots.increase(more);
         let token = self.config.get().token;
         token
             .client()
@@ -508,6 +563,12 @@ impl Roulette {
         );
         if left == 0 {
             mine.delete_exclusive();
+            if self.leave(round, &player, 1) {
+                self.players
+                    .at_mut(&round)
+                    .try_decrease(1)
+                    .or_throw(RouletteError::BadAmount);
+            }
         } else {
             mine.try_decrease(amount).or_throw(RouletteError::BadAmount);
         }
@@ -549,7 +610,7 @@ impl Roulette {
     pub fn collect(&mut self, round: u64, spots: &Vec<u32>) {
         let ball = self.ball(round).or_throw(RouletteError::NothingToCollect);
         let player = get_caller();
-        let (mut found, mut due) = (false, 0);
+        let (mut found, mut due) = (0, 0);
         for spot in spots {
             ensure(*spot < SPOTS, RouletteError::NoSuchSpot);
             let mut bets = self.bets.at_mut(&(round, *spot));
@@ -558,7 +619,7 @@ impl Roulette {
             if amount == 0 {
                 continue;
             }
-            found = true;
+            found += 1;
             bet.delete_exclusive();
             due += match ball.stage {
                 Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
@@ -567,7 +628,8 @@ impl Roulette {
                 _ => throw(RouletteError::NotNow),
             };
         }
-        ensure(found, RouletteError::NothingToCollect);
+        ensure(found > 0, RouletteError::NothingToCollect);
+        self.leave(round, &player, found);
         if due > 0 {
             let token = self.config.get().token;
             token.client().transfer(&player, due);

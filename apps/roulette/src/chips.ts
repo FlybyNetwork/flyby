@@ -12,6 +12,8 @@ export class Chips {
   private round = -1;
   private chips: Chip[] = [];
   private place: string;
+  /** Whether this page has read the round, so that what it finds now is new. */
+  private isKnown = false;
 
   constructor(place: string) {
     this.place = place;
@@ -27,7 +29,7 @@ export class Chips {
   }
 
   private turnTo(round: number) {
-    if (round > this.round) [this.round, this.chips] = [round, []];
+    if (round > this.round) [this.round, this.chips, this.isKnown] = [round, [], false];
   }
 
   /** A chip on its way to the table. */
@@ -59,9 +61,11 @@ export class Chips {
     const lies = ({ spot, amount }: Chip) => left[spot]! >= amount && ((left[spot]! -= amount), true);
     const [sure, unsure] = [this.chips.filter((chip) => !chip.isUnsure), this.chips.filter((chip) => chip.isUnsure)];
     const known = new Set([...sure.filter(lies), ...unsure.filter(lies)]);
-    // What is there beyond that came from elsewhere, and is the last to be taken back.
+    const kept = this.chips.filter((chip) => known.has(chip));
+    // What is there beyond that came from another page, or from this one before it was loaded again.
     const others = left.flatMap((amount, spot) => (amount ? [{ spot, amount, isUnsure: false }] : []));
-    this.chips = [...others, ...this.chips.filter((chip) => known.has(chip))];
+    this.chips = this.isKnown ? [...kept, ...others] : [...others, ...kept];
+    this.isKnown = true;
     for (const chip of this.chips) chip.isUnsure = false;
     this.keep();
   }

@@ -50,7 +50,7 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_roulette") });
   const home = (await made.signAndSend()).result;
-  const { initialize, table, bank, ball, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
+  const { initialize, table, bank, ball, laid, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
   const app = await deploy(session.wallet, engineCode("roulette"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: dollar } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
@@ -74,6 +74,9 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   // One more chip, which comes back.
   await run(players[1]!, bet.invocation(app, gas(), { round: BigInt(round), bets: [{ spot: 17n, amount: 2n * DOLLAR }] }), bet);
   await run(players[1]!, takeBack.invocation(app, gas(), { round: BigInt(round), spot: 17n, amount: 2n * DOLLAR }), takeBack);
+  const lies = async () => (await laid.view({ ...at, args: { round: BigInt(round) } })).value;
+  const before = await lies();
+  assert.deepEqual([before.players, total(before.pots), before.pots[17]], [2n, 6n * DOLLAR, DOLLAR]);
   const landed = await until("the ball", async () => { const { value } = await ball.view({ ...at, args: { round: BigInt(round) } }); return value?.stage === 2n && value; }, 40);
   assert.ok(Date.now() >= closes(round));
   const number = Number(landed.number);
@@ -85,6 +88,7 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
     assert.equal(await held(i), had[i]! - total(bets) + due(bets, number));
     [won, staked] = [won + due(bets, number), staked + total(bets)];
   }
+  assert.deepEqual(await lies(), before, "the page still shows it while the ball runs");
   assert.equal((await bank.view({ ...at, args: undefined })).value, BANK + staked - won);
   assert.equal(staked, 6n * DOLLAR);
 

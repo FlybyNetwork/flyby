@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { broughtBy, called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
+import { broughtBy, called, dollars, due, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -13,15 +13,6 @@ test("every spot keeps the bank one part in 37", () => {
   for (let spot = 0; spot < SPOTS; spot++) {
     assert.equal(NUMBERS.filter((number) => wins(spot, number)).length * pays(spot), 36, `spot ${spot}`);
   }
-});
-
-test("the last read is right also about less, and one that could not tell leaves what lay there", () => {
-  const seen = { all: bets([3, 5n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]), people: 2 };
-  // Somebody took four back just before the close, and is gone.
-  const less = { all: bets([3, 1n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]), people: undefined };
-  assert.deepEqual(lying(seen, less), less);
-  // The player's own go once they are collected.
-  assert.deepEqual(lying(seen, { mine: bets() }), { ...seen, mine: bets() });
 });
 
 test("a number wins its own spot, its colour, its half, its dozen and its column", () => {

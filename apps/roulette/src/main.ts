@@ -17,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { seated, tappedBefore } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -170,7 +170,7 @@ function draw() {
   const net = me?.last?.net;
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
-  put($("people"), seen.people ? `${seen.people} ${seen.people === 1 ? "person" : "people"} at the table` : "");
+  put($("people"), seen.people ? `${seen.people} ${computers.length ? (seen.people === 1 ? "person" : "people") : seen.people === 1 ? "player" : "players"} at the table` : "");
   drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
@@ -354,24 +354,22 @@ const joined = join().then(({ flyby, contracts }) => {
     if (house.app === contracts.app) computers = house.bots.map(engineAddress);
   };
   let looked = -1;
-  /** The newest block that the table told this page of. */
-  let block = BigInt(flyby.status.block);
   const watched = flyby.watch({
     contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
     read: async () => {
       const { mark } = guess;
-      const { round, isOpen } = roundAt(clock.now());
+      const { round } = roundAt(clock.now());
       // The computers may sit down later than this page opens.
       if (!computers.length && round !== looked) {
         looked = round;
         await findComputers().catch(() => {});
       }
       const [now, funds, bets, ball, before] = await Promise.all([
-        player.table(), player.funds(), player.bets(round, computers, isOpen, block), player.ball(round), player.ball(round - 1),
+        player.table(), player.funds(), player.bets(round, computers), player.ball(round), player.ball(round - 1),
       ]);
-      return { mark, round, wasOpen: isOpen, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
+      return { mark, round, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
     },
-    show: ({ mark, round, wasOpen, now, funds, bets, balls }) => {
+    show: ({ mark, round, now, funds, bets, balls }) => {
       table = now;
       for (const [of, ball] of balls) {
         const known = rounds.get(of);
@@ -384,17 +382,11 @@ const joined = join().then(({ flyby, contracts }) => {
       if (!guess.isOld(mark)) {
         money = funds.held;
         const seen = rounds.get(round)!;
-        const isOpen = clock.now() < closes(round);
-        // The ball may have landed during a read that began before the close, and that clears the table.
-        const isCut = wasOpen && !isOpen;
-        if (!seen.isTold) {
-          Object.assign(seen, lying(seen, isCut ? { mine: bets.mine } : bets));
-          // Of a round whose bets were all taken back there is no ball.
-          seen.isThrown = !!seen.run || (!!balls[0][1] && total(seen.all) > 0n);
-          if (isCut) setTimeout(() => void watched.again());
-          else if (!bets.all) setTimeout(() => void watched.again(), 500);
-        }
-        if (isOpen) player.chips.read(round, bets.mine);
+        // Once it is told, this player collects.
+        if (!seen.isTold) Object.assign(seen, bets);
+        // Of a round whose bets were all taken back there is no ball.
+        seen.isThrown = !!seen.run || (!!balls[0][1] && total(seen.all) > 0n);
+        if (clock.now() < closes(round)) player.chips.read(round, bets.mine);
         showCash(money);
       }
       draw();
@@ -404,10 +396,7 @@ const joined = join().then(({ flyby, contracts }) => {
       for (const e of events) {
         const quote = PriceEvent.decode(e);
         if (quote) clock.heard(quote.fields.at);
-        else {
-          ours = true;
-          if (e.block > block) block = BigInt(e.block);
-        }
+        else ours = true;
       }
       return ours;
     },

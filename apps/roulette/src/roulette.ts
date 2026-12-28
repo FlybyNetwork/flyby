@@ -37,7 +37,7 @@ const __gh_entrypoints = {
       collect: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e8da8389f52d333d")),
       fund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("37f2261b29a34600")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("63ebb194da9fba7e")),
-      pots: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ce40c934d97b856d")),
+      laid: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2063d6b355533b69")),
       spin: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4095427194528483")),
       table: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("de1833d0c9b85bb3")),
       takeBack: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("476755a7a8418ad2")),
@@ -65,6 +65,8 @@ export namespace roulette {
     export interface Bet { "spot": bigint; "amount": bigint; }
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
+
+    export interface Laid { "round": bigint; "pots": bigint[]; "players": bigint; }
 
     export type RouletteError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
@@ -194,10 +196,10 @@ export namespace Roulette {
     }
     export type InitializeResult = void;
 
-    export interface PotsArgs {
+    export interface LaidArgs {
       round: bigint;
     }
-    export type PotsResult = bigint[];
+    export type LaidResult = __gh_codegen.roulette$v0_1$Laid;
 
     export interface SpinArgs {
       round: bigint;
@@ -359,11 +361,11 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
-          name: __gh_s("pots"),
+          name: __gh_s("laid"),
           args: [
             { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.I128 }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Laid") }, args: [] } },
           effect: null,
         },
         {
@@ -455,6 +457,18 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("random"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Laid") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("pots"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.I128 }, max_len: 4294967295n } } },
+          { name: __gh_s("players"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         ],
       },
     },
@@ -877,16 +891,16 @@ export const Roulette = {
       ],
       codecs: __gh_codecs,
     }),
-    pots: __gh_client_contract.defineContractMethod<
-      Roulette.v0_1.PotsArgs,
-      Roulette.v0_1.PotsResult,
+    laid: __gh_client_contract.defineContractMethod<
+      Roulette.v0_1.LaidArgs,
+      Roulette.v0_1.LaidResult,
       Roulette.v0_1.DeclaredException
     >({
       interfaceName: "Roulette",
       interfaceVersion: "0.1.0",
-      abiName: "pots",
-      publicName: "pots",
-      entrypoint: __gh_entrypoints.Roulette.v0_1.pots,
+      abiName: "laid",
+      publicName: "laid",
+      entrypoint: __gh_entrypoints.Roulette.v0_1.laid,
       effect: spec.interfaces[3]!.methods[7]!.effect,
       args: [
         {
@@ -1128,6 +1142,7 @@ export namespace __gh_codegen {
   export type roulette$v0_1$Ball = roulette.v0_1.Ball;
   export type roulette$v0_1$Bet = roulette.v0_1.Bet;
   export type roulette$v0_1$Config = roulette.v0_1.Config;
+  export type roulette$v0_1$Laid = roulette.v0_1.Laid;
   export type roulette$v0_1$RouletteError = roulette.v0_1.RouletteError;
   export type roulette$v0_1$Stage = roulette.v0_1.Stage;
 }

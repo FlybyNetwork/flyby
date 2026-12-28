@@ -10,12 +10,10 @@ import { isDry, isShort, NoGift } from "./gift.ts";
 import { Roulette, roulette } from "./roulette.ts";
 import { broughtBy, closes, DOLLAR, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
-const { table, ball, pots, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
+const { table, ball, laid, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
 const { BetEvent, BackEvent } = roulette.v0_1;
 /** The most events that the session gives in one answer. */
 const PAGE = 200;
-/** It lists events a moment after their block. After this long without them, something is wrong. */
-const LISTED_MS = 1000;
 /** What the table may take before it has to be allowed again, and when that is. */
 const LEAVE = 100_000n * DOLLAR;
 /** All that one player can bet in a round. */
@@ -66,8 +64,6 @@ export class Player extends Account {
   /** The dollar's contract on Stellar. */
   readonly token: string;
   readonly chips: Chips;
-  /** What the table told of a round so far: of whom, and up to which block of the bets and of those taken back. */
-  private heard = { round: -1, has: new Map<string, bigint[]>(), blocks: [-1n, -1n] };
 
   constructor(flyby: Flyby, contracts: { app: string }) {
     super(flyby, engineAddress(contracts.app), { name: "roulette", start: 0n, spends: [] });
@@ -107,62 +103,16 @@ export class Player extends Account {
     return value ? { stage: value.stage, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
   }
 
-  /** What is on each spot of a round: from everyone, from this player, and from the computers among the others. And how
-   * many people that is, if someone else is there and the computers are known. It is as of block `since` or later. */
-  async bets(round: number, computers: ContractAddress[], isOpen: boolean, since: bigint): Promise<Pick<Laid, "mine"> & Partial<Laid>> {
-    const told = () => this.told(round, computers, since).catch((e) => void console.warn("Could not read the table's events:", e));
-    if (!isOpen) {
-      // The contract clears the table when the ball lands, before it rests, so only its events say what lay there.
-      const [mine, lay] = await Promise.all([this.betsOf(round), told()]);
-      return { ...lay, mine };
-    }
-    const [all, mine, ...theirs] = await Promise.all([
-      pots.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
+  /** What is on each spot of a round, also once its ball has landed: from everyone, from this player, and from the computers
+   * among the others. While nobody knows who those are, they count as people. */
+  async bets(round: number, computers: ContractAddress[]): Promise<Laid> {
+    const [{ pots, players }, mine, ...theirs] = await Promise.all([
+      laid.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
       this.betsOf(round), ...computers.map((one) => this.betsOf(round, one)),
     ]);
-    const isAlone = total(all) <= total([...mine, ...theirs.flat()]);
-    const people = isAlone || !computers.length ? undefined : (await told())?.people;
-    return { all, mine, computers: all.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people };
-  }
-
-  /** The same by what the table told of each bet, and of what was taken back. */
-  private async told(round: number, computers: ContractAddress[], since: bigint): Promise<Omit<Laid, "mine">> {
-    const from = since > this.since ? since : this.since;
-    if (this.heard.round !== round) this.heard = { round, has: new Map(), blocks: [-1n, -1n] };
-    const { blocks, has: known } = this.heard;
-    const add = async (event: typeof BetEvent | typeof BackEvent, kind: 0 | 1) => {
-      const about = { event: event as typeof BetEvent, addresses: [this.app], topics: { round: BigInt(round) }, limit: PAGE };
-      for (const end = Date.now() + LISTED_MS; ; await new Promise((done) => setTimeout(done, 20))) {
-        const last = blocks[kind]!;
-        const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: last < 0n ? 0n : last } } as const;
-        let page = await this.flyby.client.getContractEvents({ ...about, start });
-        const news = [...page.events];
-        while (page.events.length && page.nextCursor) {
-          page = await this.flyby.client.getContractEvents({ ...about, cursor: page.nextCursor });
-          news.push(...page.events);
-        }
-        for (const { blockHeight, fields: { player, spot, amount } } of news) {
-          // The last block is read twice.
-          if (blockHeight <= last) continue;
-          const who = toBase58(player);
-          const bets = known.get(who) ?? Array<bigint>(SPOTS).fill(0n);
-          known.set(who, bets);
-          bets[Number(spot)]! += kind ? -amount : amount;
-        }
-        blocks[kind] = page.latestIndexedBlockHeight;
-        if (blocks[kind]! >= from) return;
-        if (Date.now() > end) throw new Error(`No events of block ${from} yet`);
-      }
-    };
-    await Promise.all([add(BetEvent, 0), add(BackEvent, 1)]);
-    const has = new Map(known);
-    const sums = (of: bigint[][]) => Array.from({ length: SPOTS }, (_, spot) => total(of.map((bets) => bets[spot]!)));
-    const all = sums([...has.values()]);
-    const theirs = computers.map((one) => has.get(toBase58(one))).filter((bets) => !!bets);
-    for (const one of computers) has.delete(toBase58(one));
-    const people = [...has].filter(([, bets]) => total(bets) > 0n).map(([who]) => who);
-    const isAlone = people.every((who) => who === toBase58(this.address));
-    return { all, computers: sums(theirs), people: isAlone || !computers.length ? undefined : people.length };
+    const people = Number(players) - theirs.filter(total).length;
+    const isAlone = people <= (total(mine) ? 1 : 0);
+    return { all: pots, mine, computers: pots.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people: isAlone ? undefined : people };
   }
 
   private async betsOf(round: number, player = this.address, address = this.app) {

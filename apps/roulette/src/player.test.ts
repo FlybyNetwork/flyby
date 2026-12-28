@@ -305,89 +305,40 @@ test("Undo goes on after a reload, also for a chip that this browser did not see
   assert.equal(chips(again, 3), undefined);
 });
 
-type Told = [ContractAddress, number, bigint, block?: bigint];
-/** What the table told of round 5, two events a page, and up to which block it is listed. */
-function telling(player: Player) {
-  const world = { bets: [] as Told[], back: [] as Told[], listed: 9n, asked: 0, given: 0 };
-  const { BetEvent, BackEvent } = roulette.v0_1;
-  Object.assign(player["flyby"].client, {
-    getContractEvents: async ({ event, cursor, start, topics }: { event: unknown; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } }; topics: { round: bigint } }) => {
-      world.asked++;
-      assert.equal(topics.round, 5n);
-      assert.ok(event === BetEvent || event === BackEvent);
-      if (start) assert.equal(start.order, "ascending");
-      const [from, at] = cursor ? cursor.split(" ").map(Number) as [number, number] : [Number(start!.anchor.blockHeight ?? 0n), 0];
-      const all = (event === BetEvent ? world.bets : world.back).filter(([, , , block = 1n]) => block >= from && block <= world.listed);
-      const events = all.slice(at, at + 2).map(([player, spot, amount, blockHeight = 1n]) => ({ blockHeight, fields: { player, spot: BigInt(spot), amount } }));
-      world.given += events.length;
-      return { latestIndexedBlockHeight: world.listed, events, nextCursor: events.length ? `${from} ${at + 2}` : null };
-    },
-  });
-  return world;
+const [house, ann] = [address(3), address(4)];
+/** A table with these pots and so many players, where this player and the house have these bets. */
+function table(pots: bigint[], players: bigint, mine: bigint[], theirs: bigint[]) {
+  const { player } = playing([], {});
+  mock.method(Roulette.v0_1.laid, "view", async ({ args }: { args: { round: bigint } }) => ({ value: { round: args.round, pots, players } }));
+  mock.method(Roulette.v0_1.betsOf, "view", async ({ args }: { args: { player: ContractAddress } }) => ({
+    value: toBase58(args.player) === toBase58(house) ? theirs : toBase58(args.player) === toBase58(player.address) ? mine : lie(),
+  }));
+  return player;
 }
-const [me, house, ann, bob] = [address(2), address(3), address(4), address(5)];
 
-test("people are counted by the bets that still lie, without the computers, and only if someone else is there", async () => {
-  const { player } = playing([5], { 5: { stage: 0n, number: 0n } });
-  const world = telling(player);
-  world.bets = [[me, 1, 1n], [house, 1, 9n], [ann, 1, 5n], [bob, 2, 4n], [ann, 3, 1n], [me, 1, 1n]];
-  world.back = [[bob, 2, 3n], [bob, 2, 1n]];
-  let all = 100n * DOLLAR;
-  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: Array.from({ length: SPOTS }, (_, spot) => (spot === 1 ? all : 0n)) }));
-  // Bob took all of his back.
-  assert.equal((await player.bets(5, [house], true, 9n)).people, 2);
-  // Then he bet again.
-  world.bets.push([bob, 2, 1n, 10n]);
-  world.listed = 10n;
-  assert.equal((await player.bets(5, [house], true, 10n)).people, 3);
-  // Who the computers are is not known, or all that lies there is this player's and theirs.
-  assert.equal((await player.bets(5, [], true, 10n)).people, undefined);
-  world.asked = 0;
-  all = 6n * DOLLAR;
-  assert.equal((await player.bets(5, [house], true, 9n)).people, undefined);
-  assert.equal(world.asked, 0);
+test("the contract says what lies there and how many players have a bet, and the computers are not counted", async () => {
+  const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n], [4, 2n]), lie([17, 1n]), lie([RED, 5n])];
+  // One computer has no bet in this round.
+  assert.deepEqual(await table(pots, 4n, mine, theirs).bets(5, [house, ann]), { all: pots, mine, computers: theirs, people: 3 });
+  // Somebody else took all of theirs back, up to the last moment.
+  const less = lie([17, 1n], [RED, 5n]);
+  assert.deepEqual(await table(less, 2n, mine, theirs).bets(5, [house, ann]), { all: less, mine, computers: theirs, people: undefined });
+  // One who only watches sees the others.
+  assert.equal((await table(lie([4, 2n]), 1n, lie(), lie()).bets(5, [house])).people, 1);
+  assert.equal((await table(theirs, 1n, lie(), theirs).bets(5, [house])).people, undefined);
 });
 
-test("events that are listed late are waited for, up to the block that the page was told of", async () => {
-  const { player } = playing([5], { 5: { stage: 0n, number: 0n } });
-  const world = telling(player);
-  world.bets = [[ann, 1, 5n]];
-  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: lie([1, 100n]) }));
-  setTimeout(() => {
-    world.bets.push([bob, 1, 5n, 12n]);
-    world.listed = 12n;
-  }, 60);
-  assert.equal((await player.bets(5, [house], true, 12n)).people, 2);
+test("while nobody knows who the computers are, all players are counted", async () => {
+  const [pots, mine, theirs] = [lie([17, 1n], [RED, 5n]), lie([17, 1n]), lie([RED, 5n])];
+  assert.deepEqual(await table(pots, 2n, mine, theirs).bets(5, []), { all: pots, mine, computers: lie(), people: 2 });
+  assert.equal((await table(mine, 1n, mine, lie()).bets(5, [])).people, undefined);
 });
 
-test("each refresh reads only the bets that came since the one before, and counts none twice", async () => {
-  const { player } = playing([5], { 5: { stage: 0n, number: 0n } });
-  const world = telling(player);
-  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: lie([1, 100n]) }));
-  world.bets = Array.from({ length: 50 }, (_, i): Told => [address(10 + i), 1, DOLLAR, 3n]);
-  assert.equal((await player.bets(5, [house], true, 9n)).people, 50);
-  world.given = 0;
-  world.bets.push([bob, 1, DOLLAR, 10n]);
-  world.listed = 10n;
-  assert.equal((await player.bets(5, [house], true, 10n)).people, 51);
-  assert.equal(world.given, 1);
-  // The last block is read again, as more of it may be listed.
-  assert.deepEqual((await player.bets(5, [house], false, 10n)).all, lie([1, 51n]));
-  assert.equal(world.given, 2);
-});
-
-test("once bets are closed the table's events tell what lay there, though the contract has cleared it", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  const { player } = playing([5], { 5: { stage: 2n, number: 1n } });
-  const world = telling(player);
-  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: lie() }));
-  world.bets = [[me, 17, DOLLAR], [house, RED, 5n * DOLLAR], [ann, 4, 7n * DOLLAR], [bob, 4, 2n * DOLLAR]];
-  // Ann changed her mind in the last moment.
-  world.back = [[ann, 4, 7n * DOLLAR]];
-  const read = await player.bets(5, [house], false, 9n);
-  assert.deepEqual(read, { all: lie([17, 1n], [RED, 5n], [4, 2n]), mine: lie([17, 1n], [RED, 2n]), computers: lie([RED, 5n]), people: 2 });
-  // Without the events it says nothing of the others.
-  assert.deepEqual(await player.bets(5, [house], false, 99n), { mine: read.mine });
+test("a chip that came down while the page was loaded again is the newest one", () => {
+  const { player } = playing([], {});
+  player.chips.read(3, lie([17, 1n]));
+  player.chips.read(3, lie([17, 1n], [5, 2n]));
+  assert.deepEqual(chips(player, 3), [5, 2n]);
 });
 
 test("what the contract says of a round replaces what the page made of it, and never the other way round", () => {

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { test, type TestContext } from "node:test";
+import { type ChildProcess, spawn } from "node:child_process";
+import { after, test, type TestContext } from "node:test";
 import { bringUp, untilReady } from "./bring.ts";
 
+const children: ChildProcess[] = [];
+after(() => children.forEach((child) => child.kill()));
 /** Runs a program of one line, waiting for one with old contracts half a second. */
 const program = (line: string, stop: () => void, again = false, isStopping = () => false) => (old = false) => untilReady("part", {
-  spawn: () => spawn(process.execPath, ["-e", line], { stdio: ["ignore", "pipe", "ignore"] }),
+  spawn: () => {
+    const child = spawn(process.execPath, ["-e", line], { stdio: ["ignore", "pipe", "ignore"] });
+    children.push(child);
+    return child;
+  },
   ready: '"kind":"ready"', again, old, patience: 500, isStopping, stop,
 });
 const READY = `console.log('{"kind":"ready"}');`;
@@ -26,7 +32,7 @@ test("the programs of two apps with old contracts run, and neither one's end nor
     say: (text) => said.push(text),
     network: "testnet",
   });
-  await Promise.all([app("auction", true, "process.exitCode = 1"), app("roulette", true, "setTimeout(() => {}, 3000)"), app("predict", false, `${READY} setTimeout(() => {}, 3000)`)]);
+  await Promise.all([app("auction", true, "process.exitCode = 1"), app("roulette", true, "setTimeout(() => {}, 60_000)"), app("predict", false, `${READY} setTimeout(() => {}, 60_000)`)]);
   assert.deepEqual(did.sort(), ["auction page as it is", "auction program", "auction setup", "predict page", "predict program", "predict setup", "roulette page as it is", "roulette program", "roulette setup"]);
   assert.equal(said.length, 2);
   for (const [i, name] of ["auction", "roulette"].entries()) assert.match(said[i]!, new RegExp(`^${name}: .*apps/${name} && node deploy.ts --dir data/testnet --replace`));
@@ -51,5 +57,5 @@ test("a program that stops ends everything, unless it said that its contracts ar
   assert.equal(await ran("process.exitCode = 1"), "all stopped");
   assert.equal(await ran(`${old} process.exitCode = 1`), "goes on, old");
   assert.equal(await ran(`${old} process.exitCode = 1`, true), "goes on, old");
-  assert.equal(await ran(`${old} setTimeout(() => {}, 3000)`), "goes on, old");
+  assert.equal(await ran(`${old} setTimeout(() => {}, 60_000)`), "goes on, old");
 });
