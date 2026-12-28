@@ -1,4 +1,4 @@
-28 December 2026, 11:44 to 12:34 UTC, commit 66f7d856. Our engine, built by its Dockerfile from an empty cache on a PC:
+28 December 2026, 11:44 to 12:34 UTC, commit 0738c349. Our engine, built by its Dockerfile from an empty cache on a PC:
 4 threads of an AMD Ryzen 7 9850X3D, with other jobs running, Ubuntu under WSL2, Docker with a limit of 8 GB of memory for the build.
 
 $ docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine

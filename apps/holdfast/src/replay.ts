@@ -22,15 +22,37 @@ const DEGREES = 180 / Math.PI;
 /** The least of two ways round from `a` to `b`, in degrees. */
 const turn = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
 
-/** Everyone's place between two scenes. Whoever came back meanwhile is where they came back, and does not glide there. */
-export function between(a: Scene, b: Scene, time: number): (Place | null)[] {
-  const part = Math.max(0, Math.min(1, (time - a.time) / Math.max(1, b.time - a.time)));
+type Way = [x: number, y: number, z: number, look: number];
+/** How somebody went from one scene to the next, a millisecond. None if they were out, or came back elsewhere. */
+function way(a: Scene | undefined, b: Scene | undefined, seat: number): Way | undefined {
+  const from = a?.places[seat], to = b?.places[seat];
+  if (!from || !to || a === b || Math.hypot(to[0] - from[0], to[1] - from[1]) > 400) return undefined;
+  const time = Math.max(1, b!.time - a!.time);
+  return [(to[0] - from[0]) / time, (to[1] - from[1]) / time, (to[2] - from[2]) / time, turn(from[3], to[3]) / time];
+}
+
+/** The speed in a place, of the ways to it and from it: between both, and none where they turn back or stand. It is at most
+ * three times the slower one, as a curve with more goes past the place and comes back. */
+function speed(before: number[], after: number[]) {
+  if (before.reduce((sum, one, i) => sum + one * after[i]!, 0) <= 0) return before.map(() => 0);
+  const mean = before.map((one, i) => (one + after[i]!) / 2);
+  const most = 3 * Math.min(Math.hypot(...before), Math.hypot(...after));
+  return mean.map((one) => one * Math.min(1, most / Math.hypot(...mean)));
+}
+/** On the ground, up, and in the turn each for itself. */
+const speeds = (before: Way, after: Way) => [...speed(before.slice(0, 2), after.slice(0, 2)), ...speed([before[2]], [after[2]]), ...speed([before[3]], [after[3]])];
+
+/** Everyone's place between the middle two of four scenes, on a curve through all of them. Whoever came back meanwhile is
+ * where they came back, and does not glide there. */
+export function between([before, a, b, after]: Around, time: number): (Place | null)[] {
+  const long = Math.max(1, b.time - a.time), part = Math.max(0, Math.min(1, (time - a.time) / long));
   return b.places.map((to, seat) => {
-    const from = a.places[seat];
-    if (!from || !to) return part < 1 ? (from ?? null) : to;
-    if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 400) return part < 1 ? from : to;
-    const mix = (i: 0 | 1 | 2) => from[i] + (to[i] - from[i]) * part;
-    return [mix(0), mix(1), mix(2), from[3] + turn(from[3], to[3]) * part];
+    const from = a.places[seat], on = way(a, b, seat);
+    if (!from || !to || !on) return part < 1 ? (from ?? null) : to;
+    const start = speeds(way(before, a, seat) ?? on, on), end = speeds(on, way(b, after, seat) ?? on);
+    // A cubic curve by its ends and the speeds there: https://en.wikipedia.org/wiki/Cubic_Hermite_spline
+    const [p2, p3] = [part ** 2, part ** 3];
+    return on.map((one, i) => from[i]! + long * (one * (3 * p2 - 2 * p3) + start[i]! * (p3 - 2 * p2 + part) + end[i]! * (p3 - p2))) as Place;
   });
 }
 
@@ -68,10 +90,23 @@ export class Recorder {
   }
 }
 
-/** The scenes on both sides of a time. */
-export function around(scenes: readonly Scene[], time: number): [Scene, Scene] | undefined {
+export type Around = [before: Scene | undefined, a: Scene, b: Scene, after: Scene | undefined];
+/** The scenes on both sides of a time, and one more each way if there is one. */
+export function around(scenes: readonly Scene[], time: number): Around | undefined {
   if (!scenes.length) return undefined;
   let i = scenes.length - 1;
   while (i > 0 && scenes[i]!.time > time) i--;
-  return [scenes[i]!, scenes[i + 1] ?? scenes[i]!];
+  return [scenes[i - 1], scenes[i]!, scenes[i + 1] ?? scenes[i]!, scenes[i + 2]];
+}
+
+/** Keeps to `time`, which goes ahead and falls back by some milliseconds with the news it is told by, but passes as evenly
+ * as the pictures do. `t` is the picture's own time. */
+export function evenly() {
+  let at = Number.NaN, last = 0;
+  return (time: number, t: number) => {
+    const passed = t - last;
+    last = t;
+    at += passed;
+    return (at = Math.abs(time - at) < 1000 ? at + (time - at) * Math.min(1, passed / 2000) : time);
+  };
 }

@@ -3,15 +3,14 @@
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import type { Arena } from "../../../src/arenas.ts";
 import { Match } from "../../../src/game.ts";
-import { around, between, EVERY_MS, type Recorded, Recorder, type Scene, type Trace } from "../../../src/replay.ts";
+import { around, between, evenly, EVERY_MS, type Recorded, Recorder, type Scene, type Trace } from "../../../src/replay.ts";
 import type { Game } from "../../../src/session.ts";
 import { called, machines } from "../link/names.ts";
 import { clock } from "../net/scoreboard.ts";
 import { drawDock, type Frame, framed, onFrame, type Spot } from "./dockDrawing.ts";
 
 const BEHIND_MS = 10_000;
-const FRAME_MS = 33,
-  SHOT_MS = 450,
+const SHOT_MS = 450,
   FALL_MS = 1800,
   /** Before the recording starts over. */
   PAUSE_MS = 1500;
@@ -42,6 +41,7 @@ function live(arena: Arena) {
     unfollow = () => {},
     timer: ReturnType<typeof setInterval> | undefined,
     stopped = false;
+  const clocked = evenly();
   void (async () => {
     const game: Game = await fetch(`${arena.site}/game.json`, { cache: "no-store" }).then((r) => r.json());
     game.bots.forEach((name) => machines.add(name));
@@ -56,10 +56,10 @@ function live(arena: Arena) {
   })().catch((e: unknown) => console.warn("The match cannot be shown:", e));
   return {
     /** Once there is as much of it as it is shown late, and somebody moved in that time. */
-    showing(): Showing | undefined {
+    showing(t: number): Showing | undefined {
       const first = recorder?.scenes[0];
       if (!first || !match) return undefined;
-      const at = match.now() - BEHIND_MS;
+      const at = clocked(match.now() - BEHIND_MS, t);
       if (first.time > at) return undefined;
       const here = new Set(match.here().map((f) => f.seat));
       const names = Array.from({ length: 8 }, (_, seat) => (here.has(seat) ? match!.fighters.get(seat)!.name : null));
@@ -95,21 +95,27 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
 
   let frame: Frame = { k: 1, x: 0, y: 0 },
     wide = 0,
-    high = 0;
+    high = 0,
+    scale = 0,
+    isResized = false;
   const fit = () => {
-    const { clientWidth: w, clientHeight: h } = stage,
-      scale = Math.min(2, devicePixelRatio);
-    if (!w || !h || (w === wide && h === high)) return;
+    const { clientWidth: w, clientHeight: h } = stage;
+    isResized = false;
+    scale = devicePixelRatio;
+    if (!w || !h) return;
     [wide, high] = [w, h];
     for (const c of [canvas, dock]) {
       c.width = Math.round(w * scale);
       c.height = Math.round(h * scale);
+      // As wide as its own pixels: one that is stretched by half a pixel is blurred.
+      c.style.width = `${c.width / scale}px`;
+      c.style.height = `${c.height / scale}px`;
       c.getContext("2d")!.scale(scale, scale);
     }
     frame = framed(w, h);
     drawDock(dock.getContext("2d")!, frame);
   };
-  const sized = new ResizeObserver(fit);
+  const sized = new ResizeObserver(() => void (isResized = stage.clientWidth !== wide || stage.clientHeight !== high));
   sized.observe(stage);
 
   let recorded: Recorded | undefined,
@@ -118,7 +124,10 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     raf = 0,
     last = 0,
     stopped = false,
-    said = "";
+    said = "",
+    told: { scene: Scene; board: ReturnType<typeof ranked>; most: number } | undefined;
+  /** Those whose number would lie on a better one's. */
+  const covered = new Set<number>();
   void fetch("/match.json")
     .then((r) => r.json())
     .then(
@@ -130,20 +139,22 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
       },
       () => {},
     );
-  const again = (): Showing | undefined => {
+  const again = (t: number): Showing | undefined => {
     if (!recorded) return undefined;
     const { scenes, shots, names, ends, on: date } = recorded,
       long = scenes.at(-1)!.time,
-      at = (performance.now() - began) % (long + PAUSE_MS);
+      at = Math.max(0, t - began) % (long + PAUSE_MS);
     return { isLive: false, title: `Recorded ${day(date)}`, at: Math.min(at, long), ends, scenes, shots, names };
   };
 
   const tell = (now: Showing, scene: Scene) => {
+    const left = clock(Math.max(0, Math.ceil((now.ends - now.at) / 1000)));
+    if (time.textContent !== left) time.textContent = left;
+    if (told?.scene === scene) return told;
     const board = ranked(now.names, scene.kills),
       most = board[0]?.kills || Number.POSITIVE_INFINITY;
     title.textContent = now.title;
     list.classList.toggle("on", now.isLive);
-    time.textContent = clock(Math.max(0, Math.ceil((now.ends - now.at) / 1000)));
     const text = JSON.stringify(board);
     if (text !== said) {
       said = text;
@@ -162,13 +173,13 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
         }),
       );
     }
-    return { board, most };
+    return (told = { scene, board, most });
   };
 
   const paint = (now: Showing) => {
-    const pair = around(now.scenes, now.at);
-    if (!pair) return;
-    const { board, most } = tell(now, pair[0]);
+    const scenes = around(now.scenes, now.at);
+    if (!scenes) return;
+    const { board, most } = tell(now, scenes[1]);
     g.clearRect(0, 0, wide, high);
     g.lineWidth = 1;
     for (const s of now.shots) {
@@ -190,10 +201,12 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
         g.stroke();
       }
     }
-    const places = between(...pair, now.at),
+    const places = between(scenes, now.at),
       tall = Math.max(12, Math.min(20, frame.k * 3));
     g.font = '500 12px "Geist Mono Variable", ui-monospace, monospace';
     g.textAlign = "center";
+    // Or the numbers go from one whole pixel to the next.
+    g.textRendering = "geometricPrecision";
     const numbered: [number, number][] = [];
     board.forEach(({ seat, kills }, i) => {
       const p = places[seat];
@@ -210,8 +223,10 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
       g.beginPath();
       g.arc(x, y, 2, 0, 2 * Math.PI);
       g.fill();
-      // Of two side by side, the better one has the number.
-      if (numbered.some(([a, b]) => Math.abs(a - x) < 12 && Math.abs(b - y) < 14)) return;
+      // Of two side by side, the better one has the number. The other one gets it back only when they are well apart.
+      const room = covered.has(seat) ? 8 : 0;
+      if (numbered.some(([a, b]) => Math.abs(a - x) < 12 + room && Math.abs(b - y) < 14 + room)) return void covered.add(seat);
+      covered.delete(seat);
       numbered.push([x, y]);
       g.fillText(String(i + 1), x, y - tall - 4);
     });
@@ -220,9 +235,11 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const turn = (t: number) => {
     raf = requestAnimationFrame(turn);
-    if (t - last < (calm.matches ? 1000 : FRAME_MS - 4) || !wide) return;
+    if (isResized || scale !== devicePixelRatio) fit();
+    else if (calm.matches && t - last < 1000) return;
+    if (!wide) return;
     last = t;
-    const now = on?.feed.showing() ?? again();
+    const now = on?.feed.showing(t) ?? again(t);
     if (now) paint(now);
   };
   fit();
