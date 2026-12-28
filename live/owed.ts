@@ -11,7 +11,7 @@ import { coinflip, Coinflip } from "../apps/coinflip/src/coinflip.ts";
 import { Engulf } from "../apps/engulf/src/engulf.ts";
 import { exchange, Exchange } from "../apps/exchange/src/exchange.ts";
 import { past } from "../apps/past.ts";
-import { due as wonOf } from "../apps/predict/src/player.ts";
+import { due as wonOf } from "../apps/predict/src/bet.ts";
 import { predict, Predict } from "../apps/predict/src/predict.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
 import { due as paidOf, most, pays } from "../apps/roulette/src/table.ts";

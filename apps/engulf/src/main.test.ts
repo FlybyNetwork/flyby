@@ -55,10 +55,10 @@ const [ME, BOB] = ["me", "bob"];
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
 let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
-let quiet = 0, haveCome = async () => true;
+let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
-mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, botsCame: () => haveCome(), Game: class extends real.Game {
+mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
     on = watcher;
@@ -400,15 +400,46 @@ test("while nobody is in, the page says that what it shows is an example", async
   await reconnect([]);
 });
 
-test("that bots join is said only if they lately did", async () => {
-  await reconnect([]);
-  for (const [came, says] of [[true, "Nobody is in right now. This is an example; bots join when you do."], [false, "Nobody is in right now. This is an example."]] as const) {
-    haveCome = async () => came;
-    on.round!({ ...game.round, isOver: true });
-    await settled();
+test("once a round is over its result stays for ten seconds, and only then comes the example", async (t) => {
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  // In the past, so that the page's clock does not go back for the tests after this one.
+  const before = game.round, end = performance.now() - 12_000;
+  let now = end;
+  t.mock.method(performance, "now", () => now);
+  game.round = { ...before, isOver: true };
+  game.sitters = [];
+  on.round!(game.round);
+  const says = (ms: number) => {
+    now = end + ms;
     draw();
-    assert.equal(part("nobody").textContent, says);
-  }
+    return [part("nobody").hidden, part("phase").textContent];
+  };
+  assert.deepEqual(says(9000), [true, "Next round"]);
+  // A session at rest is heard less often.
+  quiet = 2900;
+  assert.deepEqual(says(9500), [true, "Next round"]);
+  quiet = 0;
+  assert.deepEqual(says(11_000), [false, "Example"]);
+  // Whoever comes to an arena that is empty for another reason sees the example at once.
+  on.round!(game.round);
+  game.round = { ...game.round, isOver: false };
+  assert.deepEqual(says(11_100), [false, "Example"]);
+  game.round = before;
+});
+
+test("whoever comes to an empty arena is not told to wait for the next round", async () => {
+  await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
+  const before = game.round;
+  game.round = { ...before, ends: game.now() + 10_000, isOver: false };
+  game.frames.push({ time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
+  part("why").textContent = "";
+  draw();
+  assert.match(part("why").textContent!, /You start in the next one/);
+  await reconnect([]);
+  draw();
+  assert.equal(part("why").textContent, "");
+  game.frames.pop();
+  game.round = before;
 });
 
 test("a name card that is open does not stay on the arena, but the account's menu does", async (t) => {
@@ -422,6 +453,15 @@ test("a name card that is open does not stay on the arena, but the account's men
   await settled();
   assert.ok(part("panel").hidden);
   assert.equal(hidden, 1);
+  out("left");
+  await settled();
+  // A browser that has no popovers.
+  t.mock.method(page, "querySelector", () => ({}));
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.ok(part("panel").hidden);
   out("left");
   await settled();
 });

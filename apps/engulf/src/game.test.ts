@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { engulf } from "./engulf.ts";
 import { frameOf } from "./example.ts";
-import { botsCame, type Frame, gain, Game, money } from "./game.ts";
+import { type Frame, gain, Game, money } from "./game.ts";
 import { ARENA, Arena, SEATS, STAKE } from "./rules.ts";
 
 test("nobody is shown more than they get", () => {
@@ -72,14 +70,4 @@ test("an arena has stopped once somebody is there and no step has come for ten s
   assert.ok(!game.isStopped());
   now += 1000;
   assert.ok(game.isStopped());
-});
-
-test("bots are said to come only if one is among the last eight who sat down", async (t) => {
-  const who = (n: number) => new Uint8Array(32).fill(n) as ContractAddress, { SeatEvent } = engulf.v0_1;
-  t.mock.method(SeatEvent, "filter", () => ({}) as never);
-  t.mock.method(SeatEvent, "decode", ((player: object) => ({ fields: { player } })) as never);
-  const came = (...last: number[]) => botsCame({ client: { getEvents: async () => ({ events: last.map((n) => ({ event: who(n), blockHeight: 1n })), nextCursor: null }) } } as never, who(9), [toBase58(who(7))]);
-  assert.equal(await came(1, 7, 1), true);
-  assert.equal(await came(1, 2, 3, 4, 5, 6, 1, 2, 7), false);
-  assert.equal(await came(), false);
 });

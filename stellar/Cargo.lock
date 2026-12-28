@@ -809,6 +809,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-exchange"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-hub"
 version = "0.1.0"
 dependencies = [

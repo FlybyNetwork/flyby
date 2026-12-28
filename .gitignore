@@ -17,8 +17,7 @@ apps/holdfast/public/game.json
 # Bought models, moves and sounds, which may not be passed on as files.
 apps/holdfast/game/
 apps/*/public/app.json
-apps/auction/public/house.json
-apps/roulette/public/house.json
+apps/*/public/house.json
 site/public/counter.json
 site/public/oracle.json
 __pycache__/

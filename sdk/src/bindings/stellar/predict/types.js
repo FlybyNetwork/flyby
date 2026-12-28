@@ -18,7 +18,7 @@ export var Outcome;
      */
     Outcome[Outcome["Down"] = 1] = "Down";
     /**
-     * Everyone got their stake back.
+     * Every stake can be claimed back.
      */
     Outcome[Outcome["Void"] = 2] = "Void";
 })(Outcome || (Outcome = {}));
