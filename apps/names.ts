@@ -254,7 +254,7 @@ function nameForm(done: () => void) {
   return { form, save, fill };
 }
 
-/** For the menu of whoever is signed in. `show` is for each time that it opens, and `draw` for when `isAsked` may say otherwise. */
+/** For the menu of whoever is signed in. `show` is for each time that it opens, and `draw` for when `isUnnamed` may say otherwise. */
 export function nameField(draw = () => {}) {
   changed = draw;
   const { form, save, fill } = nameForm(() => {
@@ -270,13 +270,10 @@ export function nameField(draw = () => {}) {
   } };
 }
 
-/** Whether the gateway has a name for the key that plays here, be it the usual one. */
-export const hasName = () => !!mine && known.has(mine.account);
-
-/** Whether whoever is signed in is still to be asked for a name. False while the gateway tells no names. */
-export function isAsked() {
+/** Whether whoever is signed in goes by the usual name and has chosen none. False while the gateway tells no names. */
+export function isUnnamed() {
   const who = whoPlays();
-  if (!isOn || !who?.asks || who.name !== undefined) return false;
+  if (!isOn || !who || who.name !== undefined) return false;
   const here = known.get(mine!.account);
   return !here || here === defaultName(who.address);
 }
