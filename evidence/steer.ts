@@ -15,8 +15,9 @@ const cell = new Cell(flyby, app, randomBytes(32)), at = engineAddress(app), coi
 
 const sent: { call: number; at: number; ms?: number }[] = [];
 const steps: number[] = [];
-let isIn = false, company = 0;
+let isIn = false, company = 0, end = "";
 const game = new Game({
+  out: ({ name, why }) => void (name === cell.name && (end = why)),
   step: (frame) => {
     const now = performance.now(), seat = game.seatOf(cell.name), mine = frame.players.get(seat);
     isIn = !!mine;
@@ -35,12 +36,15 @@ await until(50, async () => game.isRead);
 await cell.enter(game.sitters.findIndex((one) => !one));
 await until(20, async () => isIn);
 const seat = game.seatOf(cell.name), held = { seat, life: game.sitters[seat]!.life };
-// Until the bots are in, or none come.
-await Promise.race([until(200, async () => company > bots.length), sleep(20_000)]);
+let call = 0;
+// Until the bots are in, or none come. Who says nothing for so long is taken to want out.
+for (let i = 0; i < 20 && isIn && company <= bots.length; i++) {
+  await cell.steer(held, ++call, STILL).catch((e) => console.log(`Waiting: ${e}`));
+  await sleep(1000);
+}
 
 steps.length = 0;
-let call = 0;
-for (; call < Number(turns) && isIn; ) {
+for (let n = 0; n < Number(turns) && isIn; n++) {
   // Round and round where it is, so that it meets as few as it can.
   const way = (++call * 2 * Math.PI) / 5, aim = { x: Math.round(3000 * Math.cos(way)), y: Math.round(3000 * Math.sin(way)) };
   sent.push({ call, at: performance.now() });
@@ -52,8 +56,12 @@ const gaps = steps.slice(1).map((step, i) => step - steps[i]!).sort((a, b) => a 
 if (isIn) {
   await cell.steer(held, ++call, { ...STILL, leaves: true });
   await until(100, async () => !isIn);
-} else console.log("It was eaten before the last turn");
+} else console.log(`It was out before the last turn: ${{ eaten: "eaten", over: "the round is over" }[end] ?? end}`);
 unfollow();
+if (!sent.some(({ ms }) => ms !== undefined)) {
+  console.log(`${sent.length} turns, none seen in a step, so there is nothing to measure. Try again when a round has just begun`);
+  process.exit(1);
+}
 
 const all = sent.flatMap(({ ms }) => ms ?? []).map(Math.round), sorted = all.toSorted((a, b) => a - b);
 const of = (list: number[], part: number) => Math.round(list[Math.min(list.length - 1, Math.floor(list.length * part))]!);
