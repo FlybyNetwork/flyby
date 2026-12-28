@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { ago, ledgerSeconds, readKept, rowsOf } from "./kept.ts";
+import { ago, ledgerSeconds, readKept, roundsOf, rowsOf } from "./kept.ts";
 
 const contract = (n: number) => StrKey.encodeContract(new Uint8Array(32).fill(n) as never);
 const flyby = { status: { hub: contract(3), operator: 7, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } } } as never;
@@ -20,10 +20,10 @@ test("the page tells the market as Stellar has it, also without word of the comm
   assert.deepEqual(await readKept(flyby, contract(4), home(undefined), silent), { market: undefined, commit: undefined });
 });
 
-test("its rows are the counts, the money, and the last round with both prices", () => {
-  const rows = (now: object) => rowsOf({ ...market, ...now } as never, (n) => `round ${n}`);
-  assert.deepEqual(rows({}), ["1,029, 512 up and 510 down", "40 / 40 XLM", "round 9: Up, $48,572.78 to $48,573.95"]);
-  assert.equal(rows({ rounds: [{ ...round, start: 0n, outcome: 2 }] })[2], "round 9: Given back");
+test("it shows the counts, the money, and every round that is kept with both prices", () => {
+  assert.deepEqual(rowsOf(market as never), ["1,029, 512 up and 510 down", "40 / 40 XLM"]);
+  const rounds = [round, { ...round, number: 8n, start: 0n, outcome: 2 }];
+  assert.deepEqual(roundsOf({ ...market, rounds } as never, (n) => `round ${n}`), ["round 9: up, $48,572.78 to $48,573.95", "round 8: given back"]);
 });
 
 test("a ledger's time is measured, and not told if it cannot be", async () => {

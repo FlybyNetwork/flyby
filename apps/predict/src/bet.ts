@@ -59,15 +59,15 @@ export const standing = (isUp: boolean, bet: bigint, pots: Pair) =>
 export const ours = (pot: bigint, its: bigint) => (its <= 0n ? "" : its >= pot ? ", all our computer's" : `, ${xlm(its)} our computer's`);
 
 /** A bet on a round that is over: what was staked and what that paid. */
-export interface Ended { round: bigint; staked: bigint; amount: bigint }
+export interface Ended { app: string; round: bigint; staked: bigint; amount: bigint }
 
-/** How bets ended while nobody looked. `named` gives a round's time. */
-export function missed(bets: Ended[], named: (round: bigint) => string) {
+/** How all these bets ended, in one sentence. `named` gives a round's time, and `isAway` says that nobody looked. */
+export function outcome(bets: Ended[], named: (round: bigint) => string, isAway: boolean) {
   const gained = bets.reduce((sum, { staked, amount }) => sum + amount - staked, 0n);
   const how = gained > 0n ? "won" : gained < 0n ? "lost" : "";
   const sum = how && `you ${how} ${xlm(gained > 0n ? gained : -gained)} XLM`;
-  const text = bets.length === 1
-    ? `While you were away, ${sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`}`
-    : `While you were away, ${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;
-  return { how, text };
+  const said = bets.length === 1
+    ? (sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`)
+    : `${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;
+  return { gained, how, text: isAway ? `While you were away, ${said}` : said[0]!.toUpperCase() + said.slice(1) };
 }

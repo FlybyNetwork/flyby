@@ -57,10 +57,10 @@ async function house(t: TestContext, left: object, balance: bigint, other: objec
     follow: () => () => {},
     ...other,
   } as unknown as Flyby;
-  const said: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]));
+  const said: { kind: string; job?: string; why?: string }[] = [], signs: number[] = [];
+  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]), () => signs.push(calls.length));
   t.after(stop);
-  return { calls, said, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { calls, said, signs, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("a deposit that arrived while it was away is not waited for again", async (t) => {
@@ -90,4 +90,19 @@ test("it plays while its deposit takes long, and one that cannot be made is not 
   const refused = await house(t, { app: toBase58(address(6)) }, 20n * TOKEN, { approve: async () => { throw new Error("no"); } });
   for (let i = 0; i < 5; i++) await refused.act();
   assert.deepEqual(refused.calls, ["faucet"], "nor does it stake in a market that may not take its tokens");
+});
+
+test("it gives a sign of life only while it can cover bets", async (t) => {
+  const executeAndWait = async () => ({ receipt: { outcome: {} } });
+  const refused = await house(t, { app: toBase58(address(6)) }, COVER, { approve: async () => { throw new Error("no"); } });
+  await refused.act();
+  assert.deepEqual(refused.signs, [], "the market may not take its tokens");
+  const failing = await house(t, {}, COVER);
+  await failing.act();
+  assert.deepEqual(failing.signs, [], "its stake did not go through");
+  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
+  const idle = await house(t, {}, COVER, { wallet: () => ({ account: { address: address(9) }, executeAndWait }) });
+  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
+  await idle.act();
+  assert.ok(idle.signs.length > 0, "nobody bet");
 });

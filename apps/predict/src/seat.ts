@@ -12,6 +12,11 @@ export interface Pressed {
 /** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
 export const ROUND_MS = 30_000;
 export const CLOSED_MS = 4_000;
+/** Our computer covers a bet about 350 ms after the press, as measured on the public session. One that comes later than this before
+ * the round closes may stay uncovered. */
+export const ANSWER_MS = 1_000;
+/** Our computer gives a sign of life at least every 15 seconds, and the page asks for it as often. */
+export const HOUSE_MS = 45_000;
 /** Whether this is the round to bet on, and still takes stakes. */
 export const stands = (round: bigint, now: number) => round === BigInt(Math.floor(now / ROUND_MS)) && ROUND_MS - (now % ROUND_MS) > CLOSED_MS;
 /** Leaves a bet on a round that closed meanwhile to one more press. */

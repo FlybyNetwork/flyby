@@ -26,7 +26,8 @@ interface Saved {
   stakes: { app: string; round: string }[];
 }
 
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+/** `alive` is told whenever it has looked at the open round, and covers what it can. */
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, alive = () => {}) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), stakes: [] }));
   const store = () => save(file, saved);
@@ -118,11 +119,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       flyby.balance(coin, me),
     ]);
     const mark = reply(all.value as Pair, mine.value as Pair, balance);
-    if (!mark) return;
+    if (!mark) return alive();
     // Kept before it is sent, as a stake nobody remembers is never claimed.
     if (!saved.stakes.some((one) => one.app === app && one.round === String(round))) saved.stakes.push({ app, round: String(round) });
     store();
     await inTurn(() => run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake));
+    alive();
   }
 
   /** One thing after another, each by itself, so that one that fails keeps no other waiting. */

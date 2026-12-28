@@ -65,11 +65,12 @@
         <h2>On Stellar</h2>
         <dl id="kept" hidden>
           <div><dt>Rounds with bets</dt><dd></dd></div>
-          <div><dt>Held / owed for bets</dt><dd></dd></div>
-          <div><dt>Latest one</dt><dd></dd></div>
+          <div><dt>Held / owed when the latest ended</dt><dd></dd></div>
         </dl>
+        <ol id="rounds" reversed aria-label="The last rounds with bets"></ol>
         <p id="saved">Reading from Stellar</p>
-        <p>The market saves its last ten rounds with bets there, each with its two prices, so anyone can check how one ended. The operator signs that, and Stellar doesn't check it.</p>
+        <p>Stellar keeps the market's last ten rounds with bets. The operator signs them, and Stellar doesn't check them. To read them yourself:</p>
+        <pre tabindex="0"><code id="ask">stellar contract invoke</code></pre>
         <p id="pace"></p>
       </section>
       <section>

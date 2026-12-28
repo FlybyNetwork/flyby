@@ -32,7 +32,8 @@ export interface Round {
 export interface Market {
     downs: bigint;
     /**
-     * What the market holds, and what the stakes that nobody claimed yet can take out, in the token's smallest units.
+     * What the market held as the latest round ended, and what the stakes that nobody had claimed by then can take out, in
+     * the token's smallest units. It holds more if somebody sent it some, and what rounding leaves stays in both.
      */
     held: bigint;
     owed: bigint;

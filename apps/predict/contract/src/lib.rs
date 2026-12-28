@@ -8,6 +8,9 @@
 //! The tokens held always cover every stake that is not claimed yet.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
@@ -143,6 +146,9 @@ pub struct Predict {
     stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
     /// From a round's first stake on. Empty until the round has ended.
     closed: Map<u64, Value<Closed>>,
+    /// The rounds with stakes that had not ended when the last of them got its first: three at most, unless the
+    /// session stood still. Only first stakes write it, so that one and the end of a round fit in one block.
+    begun: Value<Vec<u64>>,
     /// What all stakes that are not claimed yet can still take out.
     owed: Balance,
     /// What Stellar has or soon will, always at its full length, so that no round's end needs new storage.
@@ -339,6 +345,10 @@ impl Predict {
                     up: 0,
                     down: 0,
                 });
+                let mut begun = self.begun.get();
+                begun.retain(|one| self.pots(*one) != (0, 0));
+                begun.push(round);
+                self.begun.set_exclusive(&begun);
                 let ends = (round + 2) * ROUND_MS + SECOND_MS;
                 let tasks = self.config.get().tasks;
                 tasks.client().schedule(round, (ends - now) as u32, 1);
@@ -406,6 +416,7 @@ impl FlybyApp for Predict {
         self.market.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
         self.last.set_exclusive(&lent);
+        self.begun.set_exclusive(&Vec::new());
     }
 
     /// The market goes home when its owner asks for it on Stellar. Rounds that are not over
@@ -418,19 +429,19 @@ impl FlybyApp for Predict {
         );
         ensure(self.here() == Some(delegation), PredictError::WrongMarket);
         self.here.set_exclusive(&false);
-        let open = now_ms() / ROUND_MS;
-        for round in open - 2..=open {
+        for round in self.begun.get() {
             let (up, down) = self.pots(round);
-            if up + down > 0 {
-                let closed = self.result(round).unwrap_or(Closed {
-                    outcome: Outcome::Void,
-                    start: 0,
-                    end: 0,
-                    up,
-                    down,
-                });
-                self.end(round, closed);
+            if up + down == 0 {
+                continue;
             }
+            let closed = self.result(round).unwrap_or(Closed {
+                outcome: Outcome::Void,
+                start: 0,
+                end: 0,
+                up,
+                down,
+            });
+            self.end(round, closed);
         }
         port.client().release(delegation, self.last.get());
     }

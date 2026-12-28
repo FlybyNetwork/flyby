@@ -575,7 +575,8 @@ fn a_round_ends_in_a_block_with_bets_and_claims() {
     g.at(3 * ROUND + 1000);
     let [first, second, open] = [1, 2, 4].map(|n| g.number(n));
     g.run("alice", move || game().claim(first)).assert_success();
-    g.run("carol", move || game().stake(open, true, ONE)).assert_success();
+    g.run("carol", move || game().stake(open, true, ONE))
+        .assert_success();
     let ended = g.run("operator", move || {
         FlybyTasksClient::new(&who("tasks")).run(&who("predict"), second)
     });
@@ -613,6 +614,47 @@ fn a_market_that_comes_back_counts_on() {
     assert_eq!(told.counts, [3, 1, 1]);
     let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
     assert_eq!(kept, [7, 4, 1].map(|n| g.number(n)));
+}
+
+/// The session stood still while they ran, so no timer came.
+#[test]
+fn a_market_that_goes_home_takes_older_rounds_along() {
+    let g = Game::new();
+    for (round, end) in [(1, 500), (2, 501)] {
+        g.at((round - 1) * ROUND + 1000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        g.price(round * ROUND + 10, end);
+    }
+    g.price(3 * ROUND + 10, 400);
+    g.at(8 * ROUND + 1000);
+    g.stake("carol", 9, true, 5).assert_success();
+    g.env.advance_block();
+    let released = g.run("operator", || {
+        FlybyAppClient::new(&who("predict")).flyby_release(ID)
+    });
+    released.assert_success();
+    let home = released.filter_events::<CommitEvent>(&who("port"));
+    let home = home[0].payload().state.as_slice().to_vec();
+    let last = told(&released).remove(0);
+    assert_eq!(last.counts, [3, 1, 1]);
+    let kept: Vec<_> = last.rounds.iter().map(|r| (r.0, r.2)).collect();
+    assert_eq!(kept, [(g.number(9), 2), (g.number(2), 1), (g.number(1), 0)]);
+    g.env.advance_block();
+    // A late claim changes nothing that Stellar has.
+    g.lend(ID + 1, HOME, home).assert_success();
+    g.env.advance_block();
+    for (name, round) in [("alice", 1), ("alice", 2), ("bob", 2), ("carol", 9)] {
+        let claimed = g.claim(name, round);
+        claimed.assert_success();
+        assert!(told(&claimed).is_empty());
+    }
+    assert_eq!(g.balances(), [1000, 1000, 1000]);
+    g.at(10 * ROUND + 1000);
+    g.stake("alice", 11, true, 10).assert_success();
+    let next = told(&g.play(11, 500, 500)).remove(0);
+    assert_eq!(next.counts, [4, 1, 1]);
 }
 
 #[test]

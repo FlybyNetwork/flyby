@@ -4,13 +4,15 @@ import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
-import { due, type House, LEAST, type Pair } from "./bet.ts";
+import { due, type Ended, type House, LEAST, type Pair } from "./bet.ts";
 import { Predict } from "./predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
 export const START = 100;
 /** Where the rounds that a player has stakes on are kept, by contract and player. */
 const ROUNDS = "predict-rounds-";
+/** Where a player's bets that ended are kept until a page has told of them, and then until their round is forgotten. */
+const ENDED = "predict-ended-";
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
@@ -61,7 +63,7 @@ export class Player extends Account {
     return (await this.ended()).filter(({ amount }) => amount > 0n);
   }
 
-  /** This player's bets on rounds that are over, also on contracts that this one replaced. One that is owed nothing is told once. */
+  /** This player's bets on rounds that are over, also on contracts that this one replaced. Each stays in `news` until it was told. */
   async ended() {
     const mine = `-${toBase58(this.address)}`;
     const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
@@ -93,6 +95,7 @@ export class Player extends Account {
         return { app, round, over, staked, amount: closed ? due(closed, mine) : 0n };
       }),
     );
+    this.#note(seen.filter((s) => s.over && s.staked));
     const settled = seen.filter((s) => s.over && s.amount === 0n);
     this.#forget(app, settled.map((s) => s.round));
     for (const lost of settled) {
@@ -100,6 +103,36 @@ export class Player extends Account {
       if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
     }
     return seen.filter((s) => s.over && s.staked);
+  }
+
+  /** Bets that ended and that no page has told of yet, whichever tab found them. */
+  get news(): Ended[] {
+    return this.#noted.filter(({ isTold }) => !isTold);
+  }
+
+  /** They were told, in this tab, so no other tells of them again. */
+  told(bets: Ended[]) {
+    this.#noted = this.#noted.map((one) => (bets.some(({ app, round }) => app === one.app && round === one.round) ? { ...one, isTold: true } : one));
+  }
+
+  #note(bets: { app: ContractAddress; round: bigint; staked: bigint; amount: bigint }[]) {
+    const known = this.#noted;
+    // Another tab may have told of one and forgotten its round since this one read it.
+    const more = bets.map((one) => ({ ...one, app: toBase58(one.app), isTold: false }))
+      .filter(({ app, round }) => this.#rounds(engineAddress(app)).includes(round) && !known.some((one) => one.app === app && one.round === round));
+    if (more.length) this.#noted = [...known, ...more];
+  }
+
+  get #noted(): (Ended & { isTold: boolean })[] {
+    const saved: Record<"app" | "round" | "staked" | "amount", string>[] = JSON.parse(localStorage.getItem(ENDED + toBase58(this.address)) ?? "[]");
+    return (saved as (typeof saved[number] & { isTold: boolean })[])
+      .map(({ app, round, staked, amount, isTold }) => ({ app, round: BigInt(round), staked: BigInt(staked), amount: BigInt(amount), isTold }));
+  }
+
+  set #noted(bets) {
+    const stays = bets.filter(({ app, round, isTold }) => !isTold || this.#rounds(engineAddress(app)).includes(round));
+    localStorage.setItem(ENDED + toBase58(this.address), JSON.stringify(stays.map(({ app, round, staked, amount, isTold }) => (
+      { app, round: String(round), staked: String(staked), amount: String(amount), isTold }))));
   }
 
   async claim({ app, round }: { app: ContractAddress; round: bigint }) {
@@ -136,5 +169,6 @@ export class Player extends Account {
   /** From the list as it is now: a stake may have joined it meanwhile. */
   #forget(app: ContractAddress, rounds: bigint[]) {
     if (rounds.length) this.#keep(app, this.#rounds(app).filter((round) => !rounds.includes(round)));
+    this.#noted = this.#noted;
   }
 }

@@ -30,15 +30,15 @@ export async function ledgerSeconds(network: Flyby["status"]["network"], server:
 }
 
 /** The rows on the page, from top to bottom. */
-export function rowsOf({ played, ups, downs, held, owed, rounds }: Market, named: (round: bigint) => string) {
-  const [last] = rounds;
+export const rowsOf = ({ played, ups, downs, held, owed }: Market) => [
+  `${played.toLocaleString("en")}, ${ups.toLocaleString("en")} up and ${downs.toLocaleString("en")} down`,
+  `${xlm(held)} / ${xlm(owed)} XLM`,
+];
+
+/** The rounds that Stellar keeps, newest first, with both prices of each. */
+export function roundsOf({ rounds }: Market, named: (round: bigint) => string) {
   const dollars = (price: bigint) => (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  const how = ["Up", "Down", "Given back"][last?.outcome ?? 2];
-  return [
-    `${played.toLocaleString("en")}, ${ups.toLocaleString("en")} up and ${downs.toLocaleString("en")} down`,
-    `${xlm(held)} / ${xlm(owed)} XLM`,
-    last ? `${named(last.number)}: ${how}${last.start && last.end ? `, ${dollars(last.start)} to ${dollars(last.end)}` : ""}` : "None yet",
-  ];
+  return rounds.map(({ number, start, end, outcome }) => `${named(number)}: ${["up", "down", "given back"][outcome]}${start && end ? `, ${dollars(start)} to ${dollars(end)}` : ""}`);
 }
 
 export function ago(ms: number) {

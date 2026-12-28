@@ -71,6 +71,29 @@ test("a bet that ended is told with what was on it, a lost one once, and one tha
   assert.deepEqual(await told(), [[1n, 10n, 13n]]);
 });
 
+test("how a bet ended is kept until some tab has told of it, whoever found it and collected it", async () => {
+  const { player } = playing(app, ["1", "2", "3", "5"]);
+  const news = (of = player) => of.news.map(({ round, staked, amount }) => [round, staked, amount]);
+  // Cashing out is the first to look.
+  await player.collect();
+  const both = [[1n, 10n, 13n], [2n, 10n, 0n]];
+  assert.deepEqual(news(), both);
+  const tab = new Player(session().flyby, { app });
+  assert.deepEqual(news(tab), both);
+  tab.told(tab.news);
+  assert.deepEqual([news(), news(tab)], [[], []]);
+  await player.ended();
+  assert.deepEqual(news(), []);
+});
+
+test("one that was told and could not be collected is not told again", async () => {
+  const { player } = playing(app, ["1"]);
+  await player.ended();
+  player.told(player.news);
+  await player.ended();
+  assert.deepEqual(player.news, []);
+});
+
 test("what a replaced contract owes is found and can be collected", async () => {
   const { player, claimed } = playing(before, ["1"]);
   const [owed] = await player.owed();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
-import { add, COVER, cover, due, type House, missed, NONE, ours, type Pair, promise, reply, standing, worth } from "./bet.ts";
+import { add, COVER, cover, due, type House, NONE, ours, outcome, type Pair, promise, reply, standing, worth } from "./bet.ts";
 
 const xlm = (amount: number) => BigInt(amount) * TOKEN;
 const pots = (up: number, down: number): Pair => [xlm(up), xlm(down)];
@@ -46,12 +46,12 @@ test("the page tells how much of a side is our computer's, and how much it can s
   assert.deepEqual([house, { stake: pots(50, 30), has: xlm(1000) }, { stake: NONE, has: xlm(3) }, { stake: pots(0, 200), has: xlm(1000) }].map(cover), [COVER, xlm(120), xlm(3), 0n]);
 });
 
-test("whoever was away is told how their bets ended", () => {
-  const ended = (round: number, staked: number, amount: number) => ({ round: BigInt(round), staked: xlm(staked), amount: xlm(amount) });
-  const said = (...bets: ReturnType<typeof ended>[]) => missed(bets, (round) => `round ${round}`);
-  assert.deepEqual(said(ended(1, 20, 0)), { how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
-  assert.deepEqual(said(ended(1, 20, 40)), { how: "won", text: "While you were away, you won 20 XLM on round 1" });
-  assert.deepEqual(said(ended(1, 20, 20)), { how: "", text: "While you were away, your bet on round 1 came back" });
-  assert.deepEqual(said(ended(1, 20, 40), ended(2, 5, 0)), { how: "won", text: "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM" });
-  assert.equal(said(ended(1, 5, 10), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
+test("bets that ended are told in one sum, whether somebody watched or not", () => {
+  const ended = (round: number, staked: number, amount: number) => ({ app: "", round: BigInt(round), staked: xlm(staked), amount: xlm(amount) });
+  const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, (round) => `round ${round}`, isAway);
+  assert.deepEqual(said(true, ended(1, 20, 0)), { gained: -xlm(20), how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
+  assert.deepEqual(said(false, ended(1, 20, 40)), { gained: xlm(20), how: "won", text: "You won 20 XLM on round 1" });
+  assert.deepEqual(said(false, ended(1, 20, 20)), { gained: 0n, how: "", text: "Your bet on round 1 came back" });
+  assert.equal(said(true, ended(1, 20, 40), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM");
+  assert.equal(said(false, ended(1, 5, 10), ended(2, 5, 0)).text, "2 rounds with your bets ended. In all, you got back what you bet");
 });
