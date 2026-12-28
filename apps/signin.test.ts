@@ -48,7 +48,7 @@ async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET
   const button = new Element();
   const signIn = startSignIn(Object.defineProperties({ app: "app", name: "App", line: "", network, button: button as never }, Object.getOwnPropertyDescriptors(more)));
   const keys = account.playerKeys("app-test-keys", () => fresh);
-  return { signIn, button, NotSignedIn, keys };
+  return { signIn, button, NotSignedIn, keys, again: () => account.playerKeys("app-test-keys", () => "keys of nobody") };
 }
 /** Another tab wrote something. */
 const look = async (event = "storage") => {
@@ -358,10 +358,12 @@ test("signing out, or in as someone else, in another tab starts this one over", 
 
 test("nothing that another tab does changes a page that is busy, until it loads again", async () => {
   localStorage.setItem(`app-keys-${address}`, "theirs");
-  const { signIn, keys } = await open(undefined, undefined, { isBusy: () => true });
+  const { signIn, keys, again } = await open(undefined, undefined, { isBusy: () => true });
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   for (const event of ["storage", "focus", "pageshow"]) await look(event);
   assert.deepEqual([page.reloads, signIn.who, localStorage.getItem("app-test-keys")], [0, undefined, keys]);
+  localStorage.removeItem("app-test-keys");
+  assert.deepEqual([again(), localStorage.getItem("app-test-keys")], [keys, null]);
   const next = await open();
   assert.deepEqual([next.signIn.who?.address, next.keys], [address, "theirs"]);
 });

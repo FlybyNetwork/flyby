@@ -108,6 +108,31 @@ beforeEach(() => {
   isRead = true;
 });
 
+// First, as a page reads its key once.
+test("whoever played before they could sign in keeps their player, and nobody else gets it", async () => {
+  const old = Array.from({ length: 32 }, (_, n) => n), account = "GOLD";
+  localStorage.setItem("holdfast-test-key", JSON.stringify(old));
+  await play();
+  assert.equal(plays, old.join());
+  // They sign in, in another tab. This one's line drops, and it comes back.
+  const other = (await import(`${"../../account.ts"}?tab=2`)) as typeof import("../../account.ts");
+  assert.equal(other.claim("holdfast", account), true);
+  stop!();
+  await play();
+  assert.equal(plays, old.join());
+  assert.equal(localStorage.getItem("holdfast-test-key"), null);
+  // Signs in here while the page has it in use: it may go on.
+  assert.equal(claim("holdfast", account), true);
+  stop!();
+  await play();
+  assert.equal(plays, old.join());
+  assert.equal(localStorage.getItem(`holdfast-keys-${account}`), JSON.stringify(old));
+  // Somebody else on this computer: the page has to start over, with a key that is not the first one's.
+  assert.equal(claim("holdfast", "GNEW"), false);
+  assert.equal(localStorage.getItem("holdfast-test-key"), null);
+  assert.equal(localStorage.getItem("holdfast-keys-GNEW"), null);
+});
+
 test("a player hears which contract keeps the wins, where an explorer knows the network", async () => {
   const seated = await enter("gateway", {});
   assert.equal(seated.home, "winners");
@@ -612,21 +637,4 @@ test("a page with one address asks its own site, and leaves its address as it is
   globalThis.fetch = (async (url: string) => (asked.push(url), { json: async () => ({ app: "app", bots: [] }) })) as unknown as typeof fetch;
   await play();
   assert.deepEqual([asked, kept.size, location.search], [["/game.json"], 0, "?region=us"]);
-});
-
-test("whoever played before they could sign in keeps their player, and nobody else gets it", async () => {
-  const old = Array.from({ length: 32 }, (_, n) => n), account = "GOLD";
-  localStorage.setItem("holdfast-test-key", JSON.stringify(old));
-  await play();
-  assert.equal(plays, old.join());
-  // Signs in while the page has it in use: it may go on.
-  assert.equal(claim("holdfast", account), true);
-  stop!();
-  await play();
-  assert.equal(plays, old.join());
-  assert.equal(localStorage.getItem(`holdfast-keys-${account}`), JSON.stringify(old));
-  // Somebody else on this computer: the page has to start over, with a key that is not the first one's.
-  assert.equal(claim("holdfast", "GNEW"), false);
-  assert.equal(localStorage.getItem("holdfast-test-key"), null);
-  assert.equal(localStorage.getItem("holdfast-keys-GNEW"), null);
 });

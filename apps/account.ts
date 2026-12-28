@@ -6,7 +6,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
-import { brief } from "./who.ts";
+import { brief, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -412,6 +412,9 @@ const owner = () => claimed?.account;
 /** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
  * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
 export function playerKeys(free: string, fresh: () => string) {
+  // Another tab may have moved them since, and this page goes on with those it began with.
+  const played = inUse.get(free);
+  if (played !== undefined) return played;
   const isOurs = claimed && FREE.some((end) => free === claimed!.app + end);
   const place = isOurs ? placeOf(claimed!.app, claimed!.account) : free;
   let text = localStorage.getItem(place);
@@ -449,5 +452,6 @@ export function claim(app: string, account: string, goesAlong = false) {
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;
   claimed = { app, account };
+  playsFor(account);
   return true;
 }

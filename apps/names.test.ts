@@ -11,7 +11,7 @@ import { type NotNamed, startNames } from "../gateway/src/names.ts";
 import { defaultName } from "./default-name.ts";
 import { localStorage } from "./pretend.ts";
 import { body, document, type Element, leave } from "./pretend.page.ts";
-import { signedIn, whoIs } from "./who.ts";
+import { playsFor, signedIn, whoIs } from "./who.ts";
 
 const address = Keypair.random().publicKey();
 const who = { address, how: "wallet", id: "xbull" } as const;
@@ -62,6 +62,8 @@ globalThis.fetch = (async (url: string, { body }: RequestInit = {}) => {
 }) as typeof fetch;
 beforeEach(() => {
   localStorage.removeItem("flyby-signed-in");
+  // As the page's sign-in tells once it has given it the account's keys.
+  playsFor(address);
   sent = [];
   const errors: unknown[] = [];
   gateway = startNames(join(mkdtempSync(join(tmpdir(), "names-")), "names.json"), (e) => errors.push(e));
@@ -162,6 +164,23 @@ test("a name that is taken away does not come back by itself", async () => {
   assert.equal(whoIs()!.name, "");
   assert.equal(gateway.of([account])[account], usual);
   assert.deepEqual(sent.filter((name) => name === "Ash").length, 2);
+});
+
+test("a page that plays for a guest, or for another account, takes no name from whoever signed in elsewhere", async () => {
+  const other = Keypair.random().publicKey();
+  for (const played of [undefined, other]) {
+    playsFor(played);
+    localStorage.removeItem("flyby-signed-in");
+    const { nameOf, account, nameField } = await open();
+    await pass();
+    signedIn({ ...who, name: "Ash" });
+    for (let i = 0; i < 3; i++) await pass(10_000);
+    assert.deepEqual([sent, nameOf(account)], [[], defaultName(account)]);
+    // Nor does what is typed here become the name of the other one.
+    await submit(nameField().form as unknown as Element, "Bell");
+    assert.deepEqual([sent, whoIs()!.name, nameOf(account)], [["Bell"], "Ash", "Bell"]);
+    sent = [];
+  }
 });
 
 test("a name is offered once, and not to whoever has one", async () => {
