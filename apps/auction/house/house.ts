@@ -3,6 +3,7 @@
 // buys under an address of its own, so that such a sale can be told from one to a visitor.
 
 import { createHmac, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -46,7 +47,7 @@ interface Saved {
   /** The auctions that may take their tokens. */
   app?: string;
   /** What it put up that is not over. */
-  lots: { app: string; auction: string; at: number }[];
+  lots: { app: string; auction: string; at: number; isRead?: boolean }[];
 }
 
 /** What a bot does about a lot. It follows from its key, so after a restart it knows whether it bid. */
@@ -58,6 +59,12 @@ export function plan(key: string, app: string, auction: string) {
     amount: BigInt(pick(32, 10, Number(MOST / tenth))) * tenth, salt: new Uint8Array(random.subarray(0, 32)),
     bidMs: pick(40, 3000, 40_000),
   };
+}
+
+/** Takes back what a page that stays up says of this program: that it opens the bids on `app`. Without the file the page asks
+ * bidders to keep it open. */
+export function leave(app: string, files: URL[]) {
+  for (const file of files) if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).app === app) rmSync(file);
 }
 
 export async function startHouse(flyby: Flyby, { app, home }: { app: string; home: string }, file: string, report: (event: object) => void, isAlone = () => false) {
@@ -133,7 +140,8 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   }
 
   /** Does what is due for a bot on a lot, and gives when to look again, or nothing once all is done. The opener does the rest. */
-  async function step({ app: of, auction: number, at }: Saved["lots"][number], i: number) {
+  async function step(lot: Saved["lots"][number], i: number) {
+    const { app: of, auction: number, at } = lot;
     const [wallet, address, auction] = [wallets[i]!, engineAddress(of), BigInt(number)];
     const me = wallet.account.address;
     const [{ value: sale }, { value: mine }] = await Promise.all([
@@ -142,6 +150,10 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     ]);
     const now = Date.now();
     if (!sale) return now - at > LOST_MS ? undefined : now + 1000;
+    if (!lot.isRead) {
+      lot.isRead = true;
+      store();
+    }
     if (sale.over) return;
     // It has to end also without a bid, for which the opener would look.
     if (i === 0 && now > ms(sale.closes) + LATE_MS) {
@@ -171,7 +183,8 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
         if (Date.now() < (due.get(name) ?? 0)) continue;
         due.set(name, await step(lot, i).then((next) => next ?? Infinity, (e) => {
           failed(`lot ${name}`, e);
-          return Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + LOOK_MS;
+          // One that could be read once is there, however long the session is away.
+          return !lot.isRead && Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + LOOK_MS;
         }));
       }
       if (names.some((name) => due.get(name) !== Infinity)) continue;

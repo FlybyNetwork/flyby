@@ -225,7 +225,8 @@ test("the bids of a finished lot are read once, and again only while what became
 test("a lot with several pages of bidders has them all, and those who came later", async (t) => {
   const { flyby } = session();
   Object.assign(flyby.client, { getEvents: async () => ({ events: [], nextCursor: "more" }) });
-  const who = (i: number) => new Uint8Array(32).fill(1, 0, 1 + (i % 32)).fill(i, 31) as ReturnType<typeof address>;
+  const one = (i: number) => new Uint8Array(32).fill(1, 0, 1 + (i % 32)).fill(i, 31) as ReturnType<typeof address>;
+  let who = one;
   let count = 0;
   const pages: number[] = [];
   t.mock.method(Auction.v0_1.bidders, "view", (async ({ args: { page } }: { args: { page: bigint } }) => {
@@ -233,12 +234,15 @@ test("a lot with several pages of bidders has them all, and those who came later
     return { value: Array.from({ length: count }, (_, i) => who(i)).slice(Number(page) * 30, Number(page) * 30 + 30) };
   }) as never);
   const bidder = new Bidder(flyby, { home, app });
-  for (const [bids, asked] of [[29, [0]], [30, [0, 1]], [31, [1]], [64, [1, 2]], [90, [2, 3]], [150, [3, 4, 5]]] as const) {
+  for (const [bids, asked] of [[29, [0]], [30, [0, 1]], [31, [0, 1]], [64, [0, 1, 2]], [90, [1, 2, 3]], [150, [2, 3, 4, 5]]] as const) {
     count = bids;
     // Their amounts are too far back to look up, but that they bid is known.
     assert.deepEqual((await bidder.bids(4n)).map(({ address }) => address), Array.from({ length: bids }, (_, i) => toBase58(who(i))));
     assert.deepEqual(pages.splice(0), asked);
   }
+  // The engine crashed, and the last bid that it had is now somebody else's.
+  who = (i) => i === 149 ? address(99) : one(i);
+  assert.equal((await bidder.bids(4n)).at(-1)!.address, toBase58(address(99)));
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {

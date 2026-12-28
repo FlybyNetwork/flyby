@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { type Flyby, fromEngine, NotTaken, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -24,7 +25,7 @@ mock.module("@flyby/sdk/bindings/stellar/auction/index.js", {
     },
   },
 });
-const { LENGTH_MS, MOST, NAMES, plan, startHouse } = await import("./house.ts");
+const { leave, LENGTH_MS, MOST, NAMES, plan, startHouse } = await import("./house.ts");
 const { readCopy, sealOf } = await import("../src/seal.ts");
 const reads = nacl.box.keyPair();
 
@@ -162,6 +163,30 @@ test("a lot of its own contract that cannot be read is left in the end too", asy
   assert.equal(saved().lots.length, 1);
   await to(620_000);
   assert.deepEqual(saved().lots, []);
+});
+
+test("a lot that was there is not forgotten while the session is away", async (t) => {
+  shop = [];
+  let isAway = false;
+  const lot = sale(START + 5_000);
+  const sales = { get 9() { if (isAway) throw new Error("fetch failed"); return lot; } };
+  const { to, calls, saved } = await house(t, { left: { lots: [{ app: APP, auction: "9", at: START }] }, sales, isAlone: true });
+  await to(2_000);
+  isAway = true;
+  await to(700_000);
+  assert.equal(saved().lots.length, 1);
+  isAway = false;
+  await to(730_000);
+  assert.deepEqual([calls.filter((call) => call.startsWith("settle")), saved().lots], [["settle 9 34"], []]);
+});
+
+test("a page that stays up beside a contract that was left does not say any more that bids open by themselves", () => {
+  const dir = mkdtempSync(join(tmpdir(), "page-"));
+  const [old, other, none] = ["old", "other", "none"].map((name) => pathToFileURL(join(dir, `${name}.json`))) as [URL, URL, URL];
+  writeFileSync(old, JSON.stringify({ app: APP, bots: [] }));
+  writeFileSync(other, JSON.stringify({ app: "another", bots: [] }));
+  leave(APP, [old, other, none]);
+  assert.deepEqual([existsSync(old), existsSync(other)], [false, true]);
 });
 
 test("a lot that nobody bid on ends also without its timer", async (t) => {

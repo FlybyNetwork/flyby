@@ -6,7 +6,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
-import { BIDDERS, everyone } from "../src/bidder.ts";
+import { BIDDERS } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
 const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
@@ -18,7 +18,8 @@ const OPEN_MS = 60_000;
 const RETRY_MS = 500;
 /** The session is kept awake from this long before bidding ends. */
 const SOON_MS = 5000;
-/** A page has this long to open a bid that cannot be read here, as when the key was lost. Until then all others stay sealed. */
+/** A page has this long to open a bid that cannot be read here, as when the key was lost. Until then all others stay sealed. It
+ * counts from when the session is there, as it can be away at the end. */
 const PAGES_MS = 1500;
 /** A sale this long past its end has lost its timer. */
 const LATE_MS = 5000;
@@ -34,6 +35,8 @@ const SIGN_MS = 10_000;
 const HEAR_MS = 3000;
 /** It says that it is there only if it could ask in this time. */
 const FRESH_MS = 10_000;
+/** So many full pages of bidders a lot can have, as in contract/src/lib.rs. */
+const PAGES = 5;
 /** So many lots are looked at together. */
 const LOTS = 15;
 /** The last sign, that it stops, must not hold up the stop. */
@@ -65,28 +68,38 @@ interface Lot {
   /** By the session's clock, as all that has to do with a sale. */
   ends?: number;
   closes?: number;
+  /** When it was first seen that bidding is over. */
+  ended?: bigint;
   /** What the time was, once it was seen to be over. */
   over?: bigint;
   isBusy?: boolean;
 }
 
-/** Does the work for all, but asks no more than this at once: the gateway has a limit for each place, which all our programs share. */
-async function inTurns<T, R>(all: T[], work: (one: T) => Promise<R>) {
-  const done: R[] = [];
-  for (let i = 0; i < all.length; i += BIDDERS) done.push(...(await Promise.all(all.slice(i, i + BIDDERS).map(work))));
-  return done;
+/** Asks no more than this at once, of all lots together: the gateway has a limit for each place, which all our programs share. */
+const ASKED = 30;
+/** Asks once it is its turn, and gives the answer, or an error if that takes too long. */
+function turns() {
+  let asked = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(ask: () => Promise<T>) => {
+    if (asked >= ASKED) await new Promise<void>((go) => waiting.push(go));
+    else asked++;
+    let late: ReturnType<typeof setTimeout>;
+    const tooLate = new Promise<never>((_, failed) => { late = setTimeout(() => failed(new Error("No answer in time")), READ_MS); });
+    return Promise.race([ask(), tooLate]).finally(() => {
+      clearTimeout(late);
+      const next = waiting.shift();
+      if (next) next();
+      else asked--;
+    });
+  };
 }
-
-/** The answer, or an error if it takes too long. */
-const soon = <T>(answer: Promise<T>) => new Promise<T>((done, failed) => {
-  const late = setTimeout(() => failed(new Error("No answer in time")), READ_MS);
-  answer.then(done, failed).finally(() => clearTimeout(late));
-});
 
 /** `wallet` is who deployed the contract, which lets nobody else open all at once. While `isAlone` nobody has to be
  * told that it is there. */
 export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false) {
   const { client } = flyby;
+  const soon = turns();
   const at = { client, address: engineAddress(app) };
   const saved = load<Saved>(file, () => ({ key: Buffer.from(nacl.randomBytes(32)).toString("hex"), since: "0" }));
   if (saved.app !== app) save(file, Object.assign(saved, { app, since: "0" }));
@@ -98,8 +111,8 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   let ahead = 0;
   /** When the session made its newest block but one, which every read has seen. */
   async function time() {
-    const { blockHeight } = await soon(client.getChainTip());
-    const now = BigInt((await soon(client.getBlockByHeight({ blockHeight: blockHeight - 1n })))!.blockTimepoint);
+    const { blockHeight } = await soon(() => client.getChainTip());
+    const now = BigInt((await soon(() => client.getBlockByHeight({ blockHeight: blockHeight - 1n })))!.blockTimepoint);
     ahead = Number(now / 1_000_000n) - performance.now();
     return now;
   }
@@ -110,7 +123,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     let cursor: string | null = null;
     let last: bigint | undefined;
     do {
-      const page: Awaited<ReturnType<typeof client.getEvents>> = await soon(client.getEvents(
+      const page: Awaited<ReturnType<typeof client.getEvents>> = await soon(() => client.getEvents(
         cursor ? { filters, limit: 200, cursor } : { filters, limit: 200, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: heard } } },
       ));
       for (const { event, blockHeight: block } of page.events) {
@@ -136,21 +149,29 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   /** Reads the bids that are still sealed, but none twice, and gives how many are missing. An engine that crashed can have undone
    * its last block, so an open one is asked for again. */
   async function read(auction: bigint, top: bigint, { pages, bids }: Lot) {
-    const all = await everyone(async (page) => {
-      const value = pages[Number(page)] ?? (await soon(bidders.view({ ...at, args: { auction, page } }))).value;
-      if (value.length === BIDDERS) pages[Number(page)] = value;
-      return { value };
-    });
     let missing = 0;
-    await inTurns(all.filter((bidder) => !bids.has(String(bidder))), async (bidder) => {
+    const all: ContractAddress[] = [];
+    for (let i = 0; i < PAGES; i++) {
       try {
-        const { value: bid } = await soon(bidOf.view({ ...at, args: { auction, bidder } }));
+        const page = pages[i] ?? (await soon(() => bidders.view({ ...at, args: { auction, page: BigInt(i) } }))).value;
+        all.push(...page);
+        if (page.length < BIDDERS) break;
+        pages[i] = page;
+      } catch (e) {
+        // Those on the next pages can be opened without it.
+        missing++;
+        failed(`bidders of ${auction}`, e);
+      }
+    }
+    await Promise.all(all.filter((bidder) => !bids.has(String(bidder))).map(async (bidder) => {
+      try {
+        const { value: bid } = await soon(() => bidOf.view({ ...at, args: { auction, bidder } }));
         if (bid) bids.set(String(bidder), await readBid(auction, top, { bidder, ...bid }));
       } catch (e) {
         missing++;
         failed(`bid on ${auction}`, e);
       }
-    });
+    }));
     return missing;
   }
 
@@ -158,7 +179,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   async function tend(auction: bigint, lot: Lot) {
     // First, as the end can move on until the sale is read, but never back.
     const now = await time();
-    const { value: sale } = await soon(saleOf.view({ ...at, args: { auction } }));
+    const { value: sale } = await soon(() => saleOf.view({ ...at, args: { auction } }));
     if (!sale) return LOOK_MS;
     if (sale.over) {
       // An engine that crashes can lose its last block, and with it the end, so it looks once more after that.
@@ -172,7 +193,11 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     [lot.ends, lot.closes] = [sale.ends, sale.closes].map((then) => Number(then / 1_000_000n));
     // Anyone can read a call that is refused, so none goes out before the session's own clock says that bidding is over. That is
     // later if the session is away.
-    if (now < sale.ends) return Math.min(until(sale.ends), OPEN_MS);
+    if (now < sale.ends) {
+      lot.ended = undefined;
+      return Math.min(until(sale.ends), OPEN_MS);
+    }
+    lot.ended ??= now;
     if (until(sale.closes) < -LATE_MS) {
       await run(wallet, settle.invocation(at.address, gas(), { auction }), settle, CALL_MS);
       return LOOK_MS;
@@ -185,7 +210,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     if (missing && Number(sale.closes - then) / 1e6 > HURRY_MS) return TICK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
     const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
-    const early = Number(sale.ends - then) / 1e6 + PAGES_MS;
+    const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS, Number(sale.closes - then) / 1e6 - HURRY_MS);
     if (bids.length && !bids[0]!.amount && early > 0) return early;
     for (let i = 0; i < bids.length; i += AT_ONCE) {
       if ((await time()) >= sale.closes) return TICK_MS;

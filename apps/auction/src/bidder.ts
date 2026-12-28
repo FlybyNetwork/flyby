@@ -45,9 +45,10 @@ type Reader = { key: Uint8Array; at: bigint } | undefined;
 export const opensAlone = (reader: Reader, kept: Kept | undefined, now: bigint) =>
   !!reader && now < reader.at + BigInt(AWAY_MS) * 1_000_000n && (!kept?.key || String(kept.key) === String(reader.key));
 
-/** Everyone who bid on a lot, in the order they came. Nobody ever leaves, so it goes on from who is `known`. */
+/** Everyone who bid on a lot, in the order they came. Nobody ever leaves, so it goes on from who is `known`, but reads the last
+ * full page again: an engine that crashed can have undone its last block, and with it the last bid there. */
 export async function everyone(read: (page: bigint) => Promise<{ value: ContractAddress[] }>, known: ContractAddress[] = []) {
-  const all = known.slice(0, known.length - (known.length % BIDDERS));
+  const all = known.slice(0, Math.max(0, Math.floor(known.length / BIDDERS) - 1) * BIDDERS);
   for (let page; !page || page.length === BIDDERS; all.push(...page)) page = (await read(BigInt(all.length / BIDDERS))).value;
   return all;
 }

@@ -34,7 +34,7 @@ function session(t: TestContext) {
   const calls: string[] = [];
   /** When it said that it is there, or that it stops. */
   const signs: [here: boolean, ms: number][] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
@@ -58,6 +58,7 @@ function session(t: TestContext) {
     return { ...sales.get(auction) };
   });
   view(bidders, ({ auction, page }) => {
+    if (Number(page) === now.noPage) throw new Error("No answer");
     return sales.get(auction)?.bidders.slice(Number(page) * 30, Number(page) * 30 + 30) ?? [];
   });
   view(bidOf, ({ auction, bidder }) => {
@@ -155,6 +156,8 @@ test("a full lot is opened in two calls, what goes back first, and the gateway i
   const { act } = await start();
   for (let i = 0; i < 150; i++) await bid(21 + i, 1 + (i % 10), i === 140 ? new Uint8Array(96) : undefined);
   await twice(act);
+  to(10_050);
+  await act();
   to(11_600);
   now.isBroken = true;
   await act();
@@ -167,6 +170,66 @@ test("a full lot is opened in two calls, what goes back first, and the gateway i
   assert.equal(new Set([...first!, ...second!]).size, 150);
   assert.ok(now.most <= 50, `${now.most} questions at once`);
   assert.ok(said.every(({ job }) => job === "lot 4" || job === undefined));
+});
+
+test("four full lots that end together ask the gateway no more at once than one does", async (t) => {
+  const { start, bid, calls, to, now, sales } = session(t);
+  const { act } = await start();
+  for (const id of [6n, 7n]) sales.set(id, { ...sales.get(4n)!, bidders: [], sealed: new Map() });
+  for (let i = 0; i < 150; i++) for (const id of [4n, 5n, 6n, 7n]) await bid(21 + i, 1 + (i % 10), undefined, id);
+  await twice(act);
+  now.most = 0;
+  to(10_050);
+  await act();
+  assert.equal(calls.length, 8);
+  assert.ok([...sales.values()].every(({ over }) => over));
+  assert.ok(now.most > 10 && now.most <= 30, `${now.most} questions at once`);
+});
+
+test("a page of bidders that cannot be read holds up the others only until time is short", async (t) => {
+  const { start, bid, calls, to, now, sale } = session(t);
+  const { act } = await start();
+  for (let i = 0; i < 70; i++) await bid(21 + i, 1 + (i % 10));
+  await twice(act);
+  now.noPage = 1;
+  to(10_050);
+  await act();
+  to(17_000);
+  await act();
+  assert.equal(calls.length, 0);
+  to(17_600);
+  await act();
+  assert.deepEqual(calls.map((call) => call.split(" ").length), [2 + 40]);
+  assert.equal(sale.over, false);
+  now.noPage = undefined;
+  to(18_200);
+  await act();
+  assert.deepEqual([calls.map((call) => call.split(" ").length), sale.over], [[2 + 40, 2 + 30], true]);
+});
+
+test("a page has its moment to open a bid also if the session was away at the end", async (t) => {
+  const { start, bid, calls, to } = session(t);
+  const { act } = await start();
+  await bid(22, 9, new Uint8Array(96));
+  await twice(act);
+  to(14_000);
+  await act();
+  to(15_400);
+  await act();
+  assert.deepEqual(calls, []);
+  to(15_600);
+  await act();
+  assert.deepEqual(calls, ["openAll 4 22:0"]);
+});
+
+test("a bid that goes back does not wait for its page once time is short", async (t) => {
+  const { start, bid, calls, to } = session(t);
+  const { act } = await start();
+  await bid(22, 9, new Uint8Array(96));
+  await twice(act);
+  to(18_000);
+  await act();
+  assert.deepEqual(calls, ["openAll 4 22:0"]);
 });
 
 test("a call of so many bids is one that the gateway and the SDK send again at once", () => {
@@ -214,6 +277,8 @@ test("a bid that its copy does not open goes back in the same call, however ofte
   await bid(25, 1, new Uint8Array());
   await twice(act);
   // Its page may be the only one who can open it, so it has a moment before anyone sees the others.
+  to(10_050);
+  await act();
   to(11_400);
   await act();
   assert.deepEqual(calls, []);
