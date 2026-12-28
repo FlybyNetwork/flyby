@@ -205,7 +205,8 @@ export function summaryOrder() {
 const CSS = `
 /* one width for every part */
 .hf-ms{--w:min(96vw,calc(72 * var(--u)));z-index:28;pointer-events:none;justify-content:center;padding:max(calc(2 * var(--u)),5vh) 0;--t-label:max(12px,calc(.85 * var(--u)));--ink2:#bcc4cc}
-.hf-ms{border-top:0 solid transparent}
+/* dark enough that what stands on the screen in play does not mix with the table */
+.hf-ms.up{background:rgb(8 9 10/.95)}
 .hf-ms.up{display:flex}
 /* over the loading screen (index.html #boot, z 100), which a finished load fades out */
 .hf-ms.kept{z-index:101;background:#08090a padding-box}
@@ -223,7 +224,7 @@ const CSS = `
 .hf-ms .win{--c:${cssHue("win")}}.hf-ms .level{--c:#f7f8f8}
 .hf-ms .tn{--c:#b4b8c0}
 .hf-ms .cols{grid-template-columns:minmax(0,1fr)}
-.hf-ms section.scr-panel{border-top:calc(.22 * var(--u)) solid transparent;background-clip:padding-box}
+.hf-ms section.scr-panel{border-top:1px solid #212327}
 .hf-ms .mine{grid-column:1/-1;--c:var(--acc);display:grid;grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr));align-items:center;gap:var(--rgap)}
 .hf-ms .mine .who{display:flex;flex-direction:column;gap:calc(.45 * var(--u));padding-left:calc(.4 * var(--u))}
 .hf-ms .mine .who>b{font:600 var(--t-num)/1.1 var(--sans);color:var(--live)}

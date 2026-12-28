@@ -13,7 +13,6 @@
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "2.8.0",
     "@flyby/sdk": "*",
-    "@fontsource-variable/archivo": "^5.0.0",
     "@fontsource-variable/geist": "^6.0.0",
     "@fontsource-variable/geist-mono": "^6.0.0",
     "@noble/curves": "2.4.0",
