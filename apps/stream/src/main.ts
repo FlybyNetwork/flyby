@@ -1,4 +1,4 @@
-import { engineAddress, friendbot, fromEngine, needsMemo, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, friendbot, fromEngine, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -34,7 +34,9 @@ document.getElementById("flow")!.innerHTML = Array.from({ length: LINES }, (_, i
 }).join("");
 
 /** The stream that a link shows to whoever is paid: whose session it is on, its number there, and the contract. */
-const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(new URLSearchParams(location.search).get("stream") ?? "") ?? [];
+const link = new URLSearchParams(location.search).get("stream");
+// Whoever has a damaged one is paid as well, by a stream that nobody can tell.
+const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(link ?? "") ?? (link === null ? [] : ["", "", "0"]);
 const joined = join();
 /** Before the player's keys are read. */
 const signIn = startSignIn({
@@ -52,7 +54,7 @@ const app = engineAddress(contracts.app);
 const me = new Payer(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
-const { CollectEvent } = stream.v0_1;
+const { CollectEvent, FundEvent } = stream.v0_1;
 
 /** Sets apart the numbers of this contract's streams from those of one that it replaced. */
 const mark = contracts.home.slice(0, 8);
@@ -130,7 +132,7 @@ const { on, say, draw } = buttons(() => [
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n, isPaused = left() > 0 && !!now!.paused;
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
-  $("state").textContent = !now ? (isEarlier ? "This link is from an earlier session." : watched && isRead ? "There's no such stream on this session." : "")
+  $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
     : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() > 0 ? took : "";
@@ -336,7 +338,11 @@ async function start() {
     isAsking = false;
     return RUNS;
   }
-  if (isComing) return "You signed a stream that is still on its way to the session. It shows here when it arrives.";
+  if (isComing) {
+    isAsking = false;
+    seekSoon();
+    return "You signed a stream that is still on its way to the session. It shows here when it arrives.";
+  }
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
@@ -358,7 +364,11 @@ async function start() {
     return READY;
   }
   say(`Signing the terms on Stellar: ${confirm(who)}`);
-  const id = await me.open(who, named || who.address, rate, time);
+  const id = await me.open(who, named || who.address, rate, time).catch((e) => {
+    // It may be signed.
+    if (e instanceof NoAnswer) seekSoon();
+    throw e;
+  });
   reached(2);
   say("Signed. Putting the money in, then it pays");
   await again();
@@ -434,6 +444,8 @@ const { again } = flyby.watch({
       const quote = PriceEvent.decode(e);
       if (quote) clock.heard(quote.fields.at);
       else ours = true;
+      const funded = FundEvent.decode(e);
+      if (funded) void heard(funded.topics.stream);
     }
     return ours;
   },
@@ -449,8 +461,18 @@ async function found() {
 }
 /** The same, until Stellar answers and what is signed is on the session. */
 async function seek() {
-  const isComing = await found().catch((e) => (console.warn("Could not read Stellar:", e), true));
-  if (isComing) setTimeout(() => void seek(), 5000);
+  if (await found().catch((e) => (console.warn("Could not read Stellar:", e), true))) seekSoon();
+}
+let seeking: ReturnType<typeof setTimeout> | undefined;
+function seekSoon() {
+  clearTimeout(seeking);
+  seeking = setTimeout(() => void seek(), 5000);
+}
+/** Money went into a stream. If none runs here, it may be theirs, from another browser. */
+async function heard(id: bigint) {
+  if (watched || !signIn.who || (now && !now.over)) return;
+  const one = await me.look(id).catch((e) => console.warn("Could not see whose stream it is:", e));
+  if (one && fromEngine(one.payer) === signIn.who.address) await seek();
 }
 signIn.onChange(() => void seek());
 void seek();

@@ -70,6 +70,19 @@ export interface FollowOptions {
   heard?: () => void;
 }
 
+/** What a view gives as of a block or later: a busy engine confirms a block, and streams
+ * its events, some milliseconds before reads show it. */
+export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>) {
+  for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
+    const late = Date.now() > end;
+    const read = await view().catch((e) => {
+      if (late) throw e;
+    });
+    if (read && read.stateBlockHeight >= since) return read.value;
+    if (late) throw new Error(`The session does not show block ${since} yet`);
+  }
+}
+
 /** What to keep on the page, and what may change it. */
 export interface WatchOptions<T> {
   contracts: ContractAddress[];
@@ -179,19 +192,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   };
   const hub = openHub(status.network, status.hub);
 
-  /** A balance as of a block or later: a busy engine confirms a block, and streams
-   * its events, some milliseconds before reads show it. */
-  async function balance(token: ContractAddress, addr: ContractAddress, since = 0n) {
-    const call = { client, address: token, args: { addr } };
-    for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
-      const late = Date.now() > end;
-      const read = await ERC20.v0_1.getBalanceOf.view(call).catch((e) => {
-        if (late) throw e;
-      });
-      if (read && read.stateBlockHeight >= since) return read.value;
-      if (late) throw new Error(`The session does not show block ${since} yet`);
-    }
-  }
+  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
+    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }));
 
   function followed(options: FollowOptions) {
     const take = (events: StreamEvent[]) => {

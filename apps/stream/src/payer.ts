@@ -1,4 +1,4 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
@@ -72,9 +72,9 @@ export class Payer extends Account {
     await this.call(fund.invocation(this.app, gas(), { id, amount }), fund);
   }
 
-  /** As of the last call that changed it. */
+  /** As of the last call that changed it, or this player's own last call. */
   async look(id: bigint) {
-    return (await read.view({ client: this.flyby.client, address: this.app, args: { id } })).value ?? undefined;
+    return (await asOf(this.since, () => read.view({ client: this.flyby.client, address: this.app, args: { id } }))) ?? undefined;
   }
 
   /** Sends what was earned to the worker on Stellar. The contract lets anyone ask, as it can go nowhere else. */

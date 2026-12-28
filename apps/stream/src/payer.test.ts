@@ -124,6 +124,14 @@ test("a stream that another browser opened is found on Stellar, if it still runs
   assert.deepEqual([later.found?.id, later.seen.includes("stream 1")], [7n, false]);
 });
 
+test("a stream is read as of this player's last call, though the session shows it a moment later", async (t) => {
+  const { me } = payer();
+  let block = 6n;
+  t.mock.method(Streams.v0_1.stream, "view", async () => ({ value: { paused: block < 8n ? null : 1n }, stateBlockHeight: block++ }) as never);
+  me.changed(8n);
+  assert.equal((await me.look(1n))!.paused, 1n);
+});
+
 test("a pause waits for no other call of this player", async (t) => {
   const { me } = payer();
   const { wallet, inTurn } = me as unknown as { wallet: object; inTurn(send: () => Promise<void>): Promise<void> };

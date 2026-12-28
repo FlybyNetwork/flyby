@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { TOKEN, toEngine } from "@flyby/sdk";
+import { NoAnswer, TOKEN, toEngine } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import "../../errors.ts";
+import { stream as events } from "./stream.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -58,6 +60,7 @@ let there: typeof place;
 let isComing = false;
 /** Stellar does not answer. */
 let isSilent = false;
+let openFails = new Error("not signed");
 /** It ended just before the call. */
 let isOver = false;
 /** Holds up Stellar's payment. */
@@ -88,7 +91,7 @@ mock.module("./payer.ts", { namedExports: {
     };
     open = async (_who: object, to: string) => {
       did.push(`open for ${to}`);
-      throw new Error("not signed");
+      throw openFails;
     };
     prepare = async () => void did.push("prepare");
     end = async () => {};
@@ -108,15 +111,19 @@ mock.module("./payer.ts", { namedExports: {
   },
 } });
 let look = async () => {};
+let take = (_events: object[]) => {};
 /** How this account signs. */
 let how = "wallet";
+/** Its address. */
+let me = "ME";
 /** What the page asked of Stellar. */
 const stellarAsked: string[] = [];
 /** Told that somebody signed in. */
 const told: (() => void)[] = [];
 const flyby = {
   status: { operator: 1, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
-  watch: ({ read, show }: { read(): Promise<unknown>; show(now: unknown): void }) => {
+  watch: ({ read, show, take: takes }: { read(): Promise<unknown>; show(now: unknown): void; take: typeof take }) => {
+    take = takes;
     const again = async () => show(await read());
     void again();
     look = again;
@@ -128,7 +135,7 @@ mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`,
-  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { address: "ME", how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
+  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
 /** For each page whether it brings money to start with. */
 const brings: boolean[] = [];
@@ -379,13 +386,67 @@ test("while a signed stream is on its way to the session no second one is starte
   assert.match(part("notice").textContent, /still on its way to the session/);
   assert.deepEqual(did, []);
   // It shows by itself once it is there.
-  told.at(-1)!();
-  await settled();
   isComing = false;
   t.mock.timers.tick(5000);
   await settled();
   assert.deepEqual(place, there);
   [place, there] = [undefined, undefined];
+});
+
+test("a stream that may be signed is looked for after a press without an answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
+  t.mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({}));
+  await look();
+  openFails = new NoAnswer("Stellar may have taken the call");
+  await start(worker);
+  assert.equal(did.at(-1), `open for ${worker}`);
+  there = { id: 5n, session: 6n };
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(place, there);
+  [place, there, openFails] = [undefined, undefined, new Error("not signed")];
+});
+
+test("nothing waits for the passkey any more once another browser signed a stream", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
+  t.mock.method(rpc.Server.prototype, "getAccountEntry", async () => { now += 3000; });
+  how = "passkey";
+  await look();
+  await start(worker);
+  assert.match(part("open").textContent, /^Approve/);
+  isComing = true;
+  await start(worker);
+  assert.match(part("notice").textContent, /still on its way to the session/);
+  await look();
+  assert.match(part("open").textContent, /^Start paying/);
+  assert.equal(part("steps").hidden, true);
+  [how, isComing] = ["wallet", false];
+});
+
+test("a stream that this account starts in another browser shows once its money is in, and nobody else's does", async (t) => {
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", () => undefined);
+  t.mock.method(events.v0_1.FundEvent, "decode", ({ stream }: { stream: bigint }) => ({ topics: { stream } }));
+  await look();
+  there = { id: 5n, session: 6n };
+  streams.set(6n, { ...stream, ends: at(100), left: 100n * TOKEN, over: false });
+  stellarAsked.length = 0;
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual([place, stellarAsked], [undefined, []]);
+  me = payer;
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual(place, there);
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual(stellarAsked, ["find"], "one runs here by now");
+  streams.clear();
+  [place, there, me] = [undefined, undefined, "ME"];
 });
 
 test("a press that comes too late for the passkey spares the next one what Stellar said", async (t) => {
@@ -462,10 +523,10 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
   isOver = false;
 });
 
-test("a link to a stream of an earlier session, or to none, says so", async () => {
-  const earlier = "This link is from an earlier session.";
+test("a link to a stream of an earlier session, or to none, or a damaged one says so", async () => {
+  const earlier = "This link is from an earlier session.", damaged = "This link is damaged. Ask for it again.";
   // Its contract was replaced, and another one counts from one again.
-  for (const [search, says] of [["?stream=2-7-CHOMEOFS", earlier], ["?stream=1-7-CBEFORE1", earlier], ["?stream=1-7", earlier], ["?stream=1-99-CHOMEOFS", "There's no such stream on this session."]] as const) {
+  for (const [search, says] of [["?stream=2-7-CHOMEOFS", earlier], ["?stream=1-7-CBEFORE1", earlier], ["?stream=1-7", earlier], ["?stream=1-7-CHOMEOFS.", damaged], ["?stream=1-7-", damaged], ["?stream=", damaged], ["?stream=1-99-CHOMEOFS", "There's no such stream on this session."]] as const) {
     parts.clear();
     Object.assign(location, { search });
     await import(`./main.ts${search}` as string);
