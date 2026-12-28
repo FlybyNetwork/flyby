@@ -51,6 +51,9 @@ stream.paused = Some(now);</code></pre>
       <li>The payer can end it early on Stellar. The worker gets what was earned until the session acts on that, and the payer gets the rest.</li>
       <li>The record is released with the total.</li>
     </ul>
+    <p>The contract on Stellar then compares that total with the signed terms. If it's more than the rate times the time, the stream has <code>broke</code>, and the payer's page says so. It refuses nothing, as that would undo the whole commit, with other people's streams.</p>
+    <pre data-src="apps/stream/stellar/src/lib.rs"><code>stream.per_second * i128::from(stream.time.min(since + APART))</code></pre>
+    <p>Stellar gets only the total, signed by the operator. It can't check that it's true, or count the pauses. A stream that ends early is timed by Stellar's clock, with two minutes to spare.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>

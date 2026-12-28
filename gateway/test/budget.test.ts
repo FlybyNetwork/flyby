@@ -83,7 +83,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   })) as [SignedIn, SignedIn];
   await until("the shop", async () => existsSync(join(page, "shop.json")) && file("shop.json").at > 0);
   const shop = engineAddress(file("shop.json").address);
-  const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
+  const terms = { perMinute: LIMIT, time: TIME, total: AMOUNT, to: shop, agent: engineAddress(its!) };
   const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
   const home = new Home({ ...readOptions(net), contractId: contracts.home });
   for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
@@ -94,6 +94,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   assert.deepEqual([me.place?.id, me.place?.session, me.place?.key], [0n, id, undefined]);
 
   await me.fund(id, AMOUNT);
+  await assert.rejects(me.fund(id, 1n), /TooMuch/);
   const over = await until("the end", async () => {
     const now = await me.look(id);
     return now?.over && now;
@@ -115,6 +116,8 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
+  const { total, broke } = (await home.budget({ owner: owner.address, id: 0n })).result.unwrap();
+  assert.deepEqual([total, broke], [AMOUNT, false]);
 
   // The other owner ends theirs before its time.
   await me.end(another, other);

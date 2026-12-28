@@ -13,5 +13,6 @@ export const Error = {
     /**
      * The session's contract holds the money, so it cannot be paid with it.
      */
-    6: { message: "BadPayee" }
+    6: { message: "BadPayee" },
+    7: { message: "BadTotal" }
 };

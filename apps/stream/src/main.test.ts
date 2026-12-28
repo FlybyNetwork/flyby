@@ -76,6 +76,8 @@ let isOver = false;
 let stellar = Promise.resolve();
 /** How much of all that was sent Stellar has not paid when it is first asked. */
 let unpaid = 0n;
+/** Whether Stellar says that more was paid than was signed. */
+let isBroken = false;
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
 mock.module("./payer.ts", { namedExports: {
@@ -108,6 +110,7 @@ mock.module("./payer.ts", { namedExports: {
       if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
     };
     close = async () => {};
+    broke = async () => isBroken;
     end = async () => {
       did.push("end");
       if (endFails) throw endFails;
@@ -324,6 +327,20 @@ async function start(to = "") {
   part("open").press();
   await settled();
 }
+
+test("a session that paid more than was signed is named, once Stellar says so", async () => {
+  const before = [place, there, stream] as const;
+  for (const is of [false, true]) {
+    isBroken = is;
+    [place, there] = [{ id: 1n, session: is ? 902n : 901n }, undefined];
+    stream = { ...stream, over: true, left: 0n, owed: 0n, paid: 40n * TOKEN };
+    await look();
+    await settled();
+    assert.equal(part("state").textContent, is ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "");
+  }
+  isBroken = false;
+  [place, there, stream] = before;
+});
 
 test("a payout that is in the worker's account stays there when the next stream does not start", async (t) => {
   t.mock.method(console, "warn", () => {});

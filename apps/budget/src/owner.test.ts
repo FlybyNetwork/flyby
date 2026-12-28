@@ -12,7 +12,7 @@ const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrK
 const place = `budget-open-${home}-1`;
 const mine = `-${toBase58(address(2))}`;
 
-const limits = { perMinute: 5n, time: 40, to: address(6) };
+const limits = { perMinute: 5n, time: 40, total: 9n, to: address(6) };
 
 /** Budgets that are over on the session, by their number there. */
 let ended: bigint[] = [];
@@ -45,9 +45,9 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   const [{ source, args }] = asked as [(typeof asked)[0]];
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
-  assert.deepEqual(args.slice(3, 5), [5n, 40n]);
+  assert.deepEqual(args.slice(3, 6), [5n, 40n, 9n]);
   const bytes = (i: number) => Uint8Array.from(args[i] as Uint8Array);
-  assert.deepEqual([bytes(2), bytes(5)], [address(6), address(2)], "it pays only the shop, and only this player's money starts it");
+  assert.deepEqual([bytes(2), bytes(6)], [address(6), address(2)], "it pays only the shop, and only this player's money starts it");
   // Stellar was not asked to open that one, so the program that is ready stays.
   await assert.rejects(me.open(who, limits), /far enough/);
   assert.deepEqual(asked[1]!.args[1], args[1]);
@@ -181,12 +181,13 @@ function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uin
     let retval = number;
     if (args.length > 2) asked.push({ args: args.map((arg) => scValToNative(arg)) });
     else {
-      const [, agent, to, , , from] = asked.at(-1)!.args as Uint8Array[];
+      const [, agent, to, , , , from] = asked.at(-1)!.args as Uint8Array[];
       await meanwhile(agent!);
       const bytes = (it: Uint8Array) => nativeToScVal(Buffer.from(it), { type: "bytes" });
       retval = map({
         agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(1, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
         per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
+        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }), broke: nativeToScVal(false),
       });
     }
     return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder().setReadWrite([written]), result: { auth: [], retval } };

@@ -143,7 +143,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 | Prices | Bitcoin's from Binance, XLM's from five exchanges, checked against two other sources | |
 | Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
 | The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
-| Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop is a program of ours that sells free prices, and nothing makes it answer. The program runs in the page unless you run yours |
+| Budget | You sign the total and the limits on Stellar. The session's contract holds the program to them, and the one on Stellar compares the sum with them at the end. Your own program can spend one with `apps/budget/agent.ts` | Stellar has only the operator's word for the sum. The shop is a program of ours that sells free prices, and nothing makes it answer. The program runs in the page unless you run yours |
 | Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
 | Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns. We bought some models, moves and sounds, and may not pass them on |
 
@@ -311,7 +311,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine can't run a Soroban contract, as it
   [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/): [contracts on a session](contracts/engine) are RISC-V programs, and
   [those on Stellar](contracts/stellar) are Wasm. So an app has one of each, and [the hub](stellar/hub/src/lib.rs#L310) and
-  [the port](engine/port/src/lib.rs#L137) carry the record between them.
+  [the port](engine/port/src/lib.rs#L137) carry the record between them. Stellar can't run the session's rules again. Some contracts there
+  check the result: Budget's and Stream's note a sum that the signed terms don't allow, and Tapline's refuses totals that can't be right.
 - **The lock.** On Solana the account gets another owner for that time. A Soroban contract's storage
   [can't change owner](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub
   keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L406).

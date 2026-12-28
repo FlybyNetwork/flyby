@@ -147,7 +147,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() <= 0 ? "" : watched || isMine() || isDry ? took : "Only the browser that started it can pause it.";
   if (!watched) {
@@ -233,6 +233,7 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
     if (!watched) me.put = put;
   }
   if (now && !now.paid) arrived.set(now.id, 0n);
+  if (now?.over && !watched && !checked.has(now.id)) void compare(me.place!);
   if (isAsking && now && !now.over) {
     isAsking = false;
     $("steps").hidden = true;
@@ -293,6 +294,15 @@ async function follow() {
       void follow();
     }, 5000);
   }
+}
+
+/** Streams that paid more than was signed, as Stellar says, and those it was asked about. */
+const broken = new Set<bigint>(), checked = new Set<bigint>();
+async function compare(place: NonNullable<typeof me.place>) {
+  checked.add(place.session);
+  if (!(await me.broke(place))) return;
+  broken.add(place.session);
+  draw();
 }
 
 let listing = false;

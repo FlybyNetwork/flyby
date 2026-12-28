@@ -9,13 +9,14 @@
   <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. The amount isn't in the record: it's what you put in on the session.</p>
+    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. One of them is <code>total</code>, the most that can be put in. Above that the session refuses money with <code>TooMuch</code>, from anyone.</p>
     <p>Each owner's budgets count from 0, so <code>budgets(owner)</code> and <code>budget(owner, id)</code> find the last one from any browser.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(from.clone());
 data.append(&amp;Bytes::from(agent.clone()));
 data.append(&amp;Bytes::from(to.clone()));
 data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;time.to_be_bytes());
+data.extend_from_array(&amp;total.to_be_bytes());
 data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
   </section>
   <section id="pay">
@@ -52,6 +53,18 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>What the shop earns stays on the session, with the key in <code>apps/budget/data</code>.</li>
     </ul>
   </section>
+  <section id="stellar">
+    <h2>What Stellar checks</h2>
+    <p>As a budget comes home, the contract on Stellar compares <code>spent</code> with the signed terms. It can't be more than <code>total</code>, or than the limit at once and what came back since. If it is, the budget has <code>broke</code>, and the page says so.</p>
+    <pre data-src="apps/budget/stellar/src/lib.rs"><code>let rate = budget.per_minute * (60 + i128::from(time)) / 60;
+rate.min(budget.total)</code></pre>
+    <ul>
+      <li>It notes that and refuses nothing. A refusal would undo the whole commit, so other people's budgets in it couldn't come home either.</li>
+      <li>It gets only the sum, signed by the operator. It can't check the single payments, whom they went to, how fast they came, or that the sum is true.</li>
+      <li>It doesn't check that the rest was sent back.</li>
+      <li>A budget that ends early is timed by Stellar's clock, with two minutes to spare, as the session's is another one.</li>
+    </ul>
+  </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
@@ -64,7 +77,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
-      <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
+      <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add what is missing up to <code>total</code>.</li>
       <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
     </ul>
   </section>

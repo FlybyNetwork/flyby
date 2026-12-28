@@ -91,14 +91,14 @@ modules.method(globalThis, "fetch", async (url: string) => {
 });
 
 const at = (seconds: number) => BigInt(Date.now() + seconds * 1000) * 1_000_000n;
-const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, over: false, returned: 0n, over_in: 0n });
+const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, total: 5n * TOKEN, over: false, returned: 0n, over_in: 0n });
 const waiting = () => ({ ...running(), left: 0n, ends: at(599) });
 const over = () => ({ ...running(), over: true, returned: 4n * TOKEN, left: 0n, spent: TOKEN, over_in: 9n });
 type Place = { id: bigint; session: bigint; key?: Uint8Array };
 /** What the session has, and what this browser kept. */
 let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
-let does: Record<"open" | "fund" | "find" | "end", () => Promise<void>>;
+let does: Record<"open" | "find" | "end", () => Promise<void>> & { fund: (amount?: bigint) => Promise<void> };
 /** Budgets of other browsers and people, by their number, and what the page asked for. */
 let others: Record<string, typeof now> = {};
 let programs: bigint[] = [];
@@ -114,7 +114,7 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   prepare = async () => {};
   look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
   open = async () => (await does.open(), place ?? mine);
-  fund = () => does.fund();
+  fund = (_: bigint, amount: bigint) => does.fund(amount);
   find = async () => {
     await does.find();
     return !!place && !(await this.look(place.session))?.over;
@@ -124,9 +124,12 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
     await does.end();
   };
   returned = async () => isSeen;
+  broke = async () => isBroken;
 } } });
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
+/** Whether Stellar says that more was spent than was signed. */
+let isBroken = false;
 let spending = 0;
 /** What the contract says once the budget is done. */
 let refuses = "";
@@ -170,6 +173,7 @@ test("a budget that is signed but has no money yet is shown, with when it closes
   assert.equal(text("state"), "Signed. Its time starts once you add the money. If none comes, it closes.");
   assert.match(text("notice"), /nothing was sent/);
   assert.ok(works("add"));
+  assert.equal(text("add"), "Add the 5 XLM you signed for");
   assert.equal(text("none"), "Nothing bought yet.");
 });
 
@@ -217,7 +221,7 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   assert.equal(text("pace"), "Your program has spent the budget.");
   now = { ...running(), left: TOKEN / 200n };
   await again();
-  assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs. Add to the budget, or your program can't buy anything.");
+  assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs, so your program can't buy anything more.");
   // All of it can be spent now, and no less is shown than was signed.
   now = { ...running(), left: 150_000n, per_minute: 150_000n };
   await again();
@@ -272,8 +276,35 @@ test("the program goes on until the owner has signed the end, and stops then", a
   assert.match(text("state"), /^The last budget shown here is over\./);
 });
 
-test("money that is added takes away that the budget is spent", async () => {
+test("a budget takes no more than was signed, and what is missing of that can be added", async () => {
   await visit(running(), mine);
+  assert.deepEqual([part("add").hidden, works("add"), part(".plan").hidden], [true, false, true]);
+  // Also once some of it is spent.
+  now = { ...running(), left: 2n * TOKEN, spent: 3n * TOKEN };
+  await again();
+  assert.deepEqual([part("add").hidden, works("add")], [true, false]);
+  now = { ...running(), left: TOKEN, spent: 3n * TOKEN };
+  await again();
+  assert.deepEqual([text("add"), works("add")], ["Add the 1 XLM you signed for", true]);
+  // Whatever stands in the field.
+  part("amount").value = "3";
+  const added: bigint[] = [];
+  does.fund = async (amount?: bigint) => { added.push(amount!); };
+  await part("add").click();
+  assert.deepEqual(added, [TOKEN]);
+  part("amount").value = "5";
+});
+
+test("a session that spent more than was signed is named, once Stellar says so", async () => {
+  isBroken = true;
+  await visit(over(), mine);
+  await wait(5);
+  assert.match(text("state"), /It spent more than the limits you signed allow\. The session broke them, and Stellar has noted that\.$/);
+  isBroken = false;
+});
+
+test("money that is added takes away that the budget is spent", async () => {
+  await visit({ ...running(), left: TOKEN }, mine);
   await part("run").click();
   refuses = "NotEnough";
   await wait(20);
@@ -581,7 +612,7 @@ test("on a slow link a passkey is asked for on the second press, also if a look 
     Object.assign(part("limit"), { value: "0.0190001" });
     Object.assign(part("time"), { selectedOptions: [{ text: "5 minutes" }] });
     await again();
-    assert.equal(text("open"), "Approve 0.0190001 XLM at once for 5 minutes, and put in 5");
+    assert.equal(text("open"), "Approve 5 XLM in all, 0.0190001 at once, for 5 minutes");
     await part("open").click();
     assert.deepEqual([opened, asked, text("notice")], [1, before, ""]);
   }
