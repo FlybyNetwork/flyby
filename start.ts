@@ -226,7 +226,7 @@ const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: f
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
   if (process.env.FLYBY_ENGINE) {
-    console.error(`FLYBY_ENGINE names ${process.env.FLYBY_ENGINE}, which has no thruput ${THRUPUT}. Build it again from fast-engine, or start without it.`);
+    console.error(`FLYBY_ENGINE names ${process.env.FLYBY_ENGINE}, which has no thruput ${THRUPUT}. Build it again from engine-patches, or start without it.`);
     process.exit(1);
   }
   if (!works("cargo", "--version")) {

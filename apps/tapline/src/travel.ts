@@ -112,10 +112,8 @@ export function startTravel() {
     text("Stellar", left - 6, stellar - 26, ink, 500);
 
     const blocks = Math.round(span / BLOCK).toLocaleString("en-US");
-    const ledgers = Math.max(0, Math.floor((span - FIRST_LEDGER) / LEDGER) + 1);
     $("span").textContent = span < 1 ? `${Math.round(span * 1000)} ms` : `${span.toFixed(span < 10 ? 1 : 0)} s`;
     $("blocks").textContent = blocks;
-    $("ledgers").textContent = String(span < FIRST_LEDGER ? 0 : ledgers);
     const now = STEPS.reduce((best, at, i) => (Math.abs(at - zoom) < Math.abs(STEPS[best]! - zoom) ? i : best), 0);
     steps.forEach((step, i) => step.setAttribute("aria-current", i === now ? "step" : "false"));
   }

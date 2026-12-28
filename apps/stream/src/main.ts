@@ -491,7 +491,7 @@ on("pause", "", async () => {
   [held, own] = [undefined, own + 1];
   const isStopping = !now!.paused, from = performance.now();
   await me.pause(now!.id, isStopping);
-  took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press. On Stellar alone it would wait for the next ledger, about 5 s.`;
+  took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press.`;
   await again();
   return "";
   // Both can wait for Stellar for a while, and the worker goes on earning until then.

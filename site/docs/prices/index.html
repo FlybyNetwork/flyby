@@ -2,7 +2,7 @@
 <meta name="description" content="Live BTC/USD and XLM/USD on the session, and the same prices on Stellar through SEP-40." />
 <article>
 <h1>Prices</h1>
-<p class="lede">Your session contract can read BTC/USD and XLM/USD in the same call. Contracts on Stellar get a slower copy. <a href="/prices/">Live prices</a></p>
+<p class="lede">Your session contract can read BTC/USD and XLM/USD in the same call. Contracts on Stellar read a copy, written when the price has moved 0.1% or after 45 seconds. <a href="/prices/">Live prices</a></p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
 pub struct Quote {
     pub price: u64,

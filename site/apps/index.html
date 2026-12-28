@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eleven apps that run on Flyby: a shooter and other games, a budget for a program, pay by the second, an exchange, an auction, a prediction market, a roulette table and a coin flip. Play them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eleven apps that run on Flyby: a shooter and other games, a budget for a program, pay by the second, an exchange, an auction, a prediction market, a roulette table and a coin flip. Play them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -28,9 +28,84 @@
           <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
           <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
           <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see">On Stellar alone: a square covers five seconds and closes one second before they start. A tap would wait for a ledger, up to five seconds, so many would land too late.</p>
+          <p class="see">What the session adds: a tap lands in a fraction of a second, so a square stays open until one second before its time starts.</p>
           <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
           <p class="see">Source: <code>apps/tapline</code></p>
+        </div>
+      </section>
+
+      <section id="exchange" class="project">
+        <a class="app" data-app="exchange">
+          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
+        </a>
+        <div>
+          <h2><a data-app="exchange">Exchange</a></h2>
+          <p class="line">An order book where you tap a price to leave an offer.</p>
+          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
+          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
+          <p class="see">What the session adds: an offer took 66&nbsp;ms from a home, so you can follow a price that moves. For real assets, Stellar's own order book is better.</p>
+          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
+          <p class="see">Source: <code>apps/exchange</code></p>
+        </div>
+      </section>
+
+      <section id="stream" class="project">
+        <a class="app" data-app="stream">
+          <div class="clip"><img src="/src/clips/stream.jpg" width="960" height="540" loading="lazy" alt="Stream: what the payer still has, and what the other side has earned." /></div>
+        </a>
+        <div>
+          <h2><a data-app="stream">Stream</a></h2>
+          <p class="line">Pay someone by the second.</p>
+          <p>What they've earned can go to Stellar at any moment. If the payer stops early, it's still paid.</p>
+          <p class="see">On Stellar: the terms, every payout and the total.</p>
+          <p class="see">What the session adds: a pause stops the pay in the next block, without a wallet prompt. For steady pay, Stellar alone is enough.</p>
+          <p class="see"><a class="button" data-app="stream">Open Stream</a></p>
+          <p class="see"><a href="/docs/templates/stream/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
+      <section id="budget" class="project">
+        <a class="app" data-app="budget">
+          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
+        </a>
+        <div>
+          <h2><a data-app="budget">Budget</a></h2>
+          <p class="line">Give a program money to spend, with limits you sign.</p>
+          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
+          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
+          <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
+          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
+          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
+      <section id="auction" class="project">
+        <a class="app" data-app="auction">
+          <div class="clip"><img src="/src/clips/auction.jpg" width="960" height="540" loading="lazy" alt="Sealed bids: three bids are open, and the highest has won." /></div>
+        </a>
+        <div>
+          <h2><a data-app="auction">Sealed bids</a></h2>
+          <p class="line">No other bidder sees your bid until bidding is over.</p>
+          <p>You send a hash of your bid, and a copy that only our own program can read. When the clock runs out it opens all bids, and the highest buys. Everyone else has their money back at once.</p>
+          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there.</p>
+          <p class="see">What the session adds: bidders get no wallet prompt, neither for the bid nor to open it.</p>
+          <p class="see"><a class="button" data-app="auction">Open Sealed bids</a></p>
+          <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
+      <section id="predict" class="project">
+        <a class="app" data-app="predict">
+          <div class="clip"><img src="/src/clips/predict.jpg" width="960" height="540" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." /></div>
+        </a>
+        <div>
+          <h2><a data-app="predict">Up or down</a></h2>
+          <p class="line">Will bitcoin rise or fall over the next 12 seconds?</p>
+          <p>Winners share what the other side matched, and the rest goes back. A bot of ours evens out the sides, with up to 200 XLM a round.</p>
+          <p class="see">On Stellar: the last ten rounds with bets, and what the market holds and owes.</p>
+          <p class="see">What the session adds: rounds of 12 seconds. For rounds from about half a minute on, Stellar alone is enough, and the contract can hold the stakes itself.</p>
+          <p class="see"><a class="button" data-app="predict">Open Up or down</a></p>
+          <p class="see"><a href="/docs/templates/predict/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
@@ -44,69 +119,9 @@
           <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
           <p class="see">It runs in Europe and in the US, as two sessions. The page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.</p>
           <p class="see">On Stellar: the best twenty players, without our bots.</p>
-          <p class="see">On Stellar alone: it couldn't run. Each player sends up to forty calls a second.</p>
+          <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
           <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
           <p class="see">Source of the contract: <code>apps/holdfast</code></p>
-        </div>
-      </section>
-
-      <section id="budget" class="project">
-        <a class="app" data-app="budget">
-          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
-        </a>
-        <div>
-          <h2><a data-app="budget">Budget</a></h2>
-          <p class="line">Give a program money to spend, with limits you sign.</p>
-          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
-          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
-          <p class="see">On Stellar alone: for a few payments a minute that's better: a smart account can have a limit too, and the money stays yours. A program that pays many times a second needs a session.</p>
-          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
-          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
-
-      <section id="stream" class="project">
-        <a class="app" data-app="stream">
-          <div class="clip"><img src="/src/clips/stream.jpg" width="960" height="540" loading="lazy" alt="Stream: what the payer still has, and what the other side has earned." /></div>
-        </a>
-        <div>
-          <h2><a data-app="stream">Stream</a></h2>
-          <p class="line">Pay someone by the second.</p>
-          <p>What they've earned can go to Stellar at any moment. If the payer stops early, it's still paid.</p>
-          <p class="see">On Stellar: the terms, every payout and the total.</p>
-          <p class="see">On Stellar alone: steady pay would work. But each pause would be a signed transaction, and the pay would run on until the next ledger. Here it stops in the next block, without a signature.</p>
-          <p class="see"><a class="button" data-app="stream">Open Stream</a></p>
-          <p class="see"><a href="/docs/templates/stream/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
-
-      <section id="exchange" class="project">
-        <a class="app" data-app="exchange">
-          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
-        </a>
-        <div>
-          <h2><a data-app="exchange">Exchange</a></h2>
-          <p class="line">An order book where you tap a price to leave an offer.</p>
-          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
-          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see">On Stellar alone: Stellar has an order book of its own, and it's better for real assets. An offer took 4.1 seconds there and 66&nbsp;ms here, so here you can follow a price that moves.</p>
-          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
-          <p class="see">Source: <code>apps/exchange</code></p>
-        </div>
-      </section>
-
-      <section id="auction" class="project">
-        <a class="app" data-app="auction">
-          <div class="clip"><img src="/src/clips/auction.jpg" width="960" height="540" loading="lazy" alt="Sealed bids: three bids are open, and the highest has won." /></div>
-        </a>
-        <div>
-          <h2><a data-app="auction">Sealed bids</a></h2>
-          <p class="line">No other bidder sees your bid until bidding is over.</p>
-          <p>You send a hash of your bid, and a copy that only our own program can read. When the clock runs out it opens all bids, and the highest buys. Everyone else has their money back at once.</p>
-          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there.</p>
-          <p class="see">On Stellar alone: it nearly works. Bidders would sign a transaction for the bid, and come back to sign another that opens it. Here they sign neither.</p>
-          <p class="see"><a class="button" data-app="auction">Open Sealed bids</a></p>
-          <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
@@ -119,24 +134,9 @@
           <p class="line">Eat dots and smaller cells, and get out before a bigger one eats you.</p>
           <p>A cell is as big as the test XLM in it. A contract moves everyone twenty times a second, decides who is eaten, and pays whoever gets out.</p>
           <p class="see">On Stellar: the twenty who got out with the most in one life, without our bots, and what came in and went out in each of the last ten rounds. Cash-outs leave the session only with the operator's signature.</p>
-          <p class="see">On Stellar alone: it couldn't run. The contract moves everyone twenty times a second.</p>
+          <p class="see">What the session adds: the contract moves everyone twenty times a second.</p>
           <p class="see"><a class="button" data-app="outgrow">Open %CELL%</a></p>
           <p class="see">Source: <code>apps/outgrow</code></p>
-        </div>
-      </section>
-
-      <section id="predict" class="project">
-        <a class="app" data-app="predict">
-          <div class="clip"><img src="/src/clips/predict.jpg" width="960" height="540" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." /></div>
-        </a>
-        <div>
-          <h2><a data-app="predict">Up or down</a></h2>
-          <p class="line">Will bitcoin rise or fall over the next 12 seconds?</p>
-          <p>Winners share what the other side matched, and the rest goes back. A bot of ours evens out the sides, with up to 200 XLM a round.</p>
-          <p class="see">On Stellar: the last ten rounds with bets, and what the market holds and owes.</p>
-          <p class="see">On Stellar alone: it works for rounds from about half a minute on, and the contract can hold the stakes itself. The session makes rounds of 12 seconds possible.</p>
-          <p class="see"><a class="button" data-app="predict">Open Up or down</a></p>
-          <p class="see"><a href="/docs/templates/predict/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
@@ -154,7 +154,7 @@
           </ul>
           <p>Before a round's first bet the contract sets aside the most the bank could lose. Three of our bots play too, and they're labelled.</p>
           <p class="see">On Stellar: the last twenty numbers, the last spin's stakes and payouts, a hash of its request and random value, the bank, and what players are owed.</p>
-          <p class="see">On Stellar alone: a chip or an Undo would wait about five seconds, in a round that takes bets for 11.</p>
+          <p class="see">What the session adds: a chip or an Undo counts at once, in a round that takes bets for 11 seconds.</p>
           <p class="see"><a class="button" data-app="roulette">Open Roulette</a></p>
           <p class="see">Source: <code>apps/roulette</code></p>
         </div>
@@ -174,7 +174,7 @@
             <li>Against a person, it could be the other player and pick a seed that wins, or tell whoever joins how the coin will land.</li>
           </ul>
           <p class="see">On Stellar: how many coins landed, how many were heads, and one hash of those flips, about once a minute. The proof of a flip compares it with that hash. Coins that land after the game went back to Stellar aren't counted.</p>
-          <p class="see">On Stellar alone: a flip would take two ledgers, about ten seconds, as the random value may only come after the stake.</p>
+          <p class="see">What the session adds: the random value comes a few blocks after the stake, so you can flip several times in a few seconds.</p>
           <p class="see"><a class="button" data-app="coinflip">Open Coin flip</a></p>
           <p class="see">Source and how it works: <code>apps/coinflip</code></p>
         </div>
@@ -189,7 +189,7 @@
           <p class="line">Every roll adds to your pot, and a one loses it. Bank it first.</p>
           <p>The operator's key, a seed from your browser and your count of rolls fix the number of each roll. Your browser can check the proof.</p>
           <p class="see">On Stellar: your score, and the ten best rounds.</p>
-          <p class="see">On Stellar alone: it nearly works, for a slower game. Each roll would need a signature and one or two ledgers, five to ten seconds. Here it takes a few blocks.</p>
+          <p class="see">What the session adds: a roll takes a few blocks and no wallet prompt.</p>
           <p class="see"><a class="button" data-app="dice">Open Dice</a></p>
           <p class="see"><a href="/docs/templates/dice/">How it works, and how to copy it</a></p>
         </div>

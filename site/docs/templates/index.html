@@ -1,5 +1,5 @@
 <title>Start from a template</title>
-<meta name="description" content="Six small Flyby apps to copy: a counter, a dice game, a sealed-bid auction, an up-or-down market, a budget for a program and pay by the second." />
+<meta name="description" content="Six small Flyby apps to copy: a counter, an up-or-down market, pay by the second, a budget for a program, a sealed-bid auction and a dice game." />
 <article>
   <h1>Start from a template</h1>
   <p class="lede">Each is a whole app: two contracts, their tests and a page.</p>
@@ -8,11 +8,11 @@
     <thead><tr><th>Template</th><th>What it does</th><th>What it shows</th></tr></thead>
     <tbody>
       <tr><td>counter</td><td>A number counts up on the session</td><td>Lock, commit and release. <a href="/docs/first-app/">Your first app</a> starts from it</td></tr>
-      <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and an action on Stellar</td></tr>
-      <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
       <tr><td><a href="/docs/templates/predict/">predict</a></td><td>Up or down in the next 12 seconds</td><td>Past prices, timers, many players in one block</td></tr>
-      <tr><td><a href="/docs/templates/budget/">budget</a></td><td>A program spends within limits its owner signed</td><td>A key with a limit and an end time</td></tr>
       <tr><td><a href="/docs/templates/stream/">stream</a></td><td>Pay that builds up by the second, and can be paused</td><td>A sum over time without a call a second</td></tr>
+      <tr><td><a href="/docs/templates/budget/">budget</a></td><td>A program spends within limits its owner signed</td><td>A key with a limit and an end time</td></tr>
+      <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
+      <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and an action on Stellar</td></tr>
     </tbody>
   </table>
   </div>
@@ -22,11 +22,11 @@
     <table>
       <thead><tr><th>You make</th><th>Start from</th><th>What it gives you</th><th>Don't use it if</th></tr></thead>
       <tbody>
-        <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns and can wait five seconds</td></tr>
         <tr><td>A market on short price moves</td><td>predict</td><td>Bets that land while the price still holds, settled by a contract that reads the price itself</td><td>You trade real assets, or need Stellar's pools in the same call</td></tr>
-        <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
-        <tr><td>A program that buys data or services</td><td>budget</td><td>One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td>It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
         <tr><td>Paid work or a service by the minute</td><td>stream</td><td>Pay by the second that can be paused, paid out to a Stellar account</td><td>You pay once a month. A normal payment is cheaper and trusts nobody</td></tr>
+        <tr><td>A program that buys data or services</td><td>budget</td><td>One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td>It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
+        <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
+        <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns. Stellar alone is enough, with nobody extra to trust</td></tr>
       </tbody>
     </table>
     </div>
@@ -34,13 +34,13 @@
   <section id="copy">
     <h2>Setup</h2>
     <p>With <code>npm start</code> running, pick a name and a template in a second terminal:</p>
-    <pre data-name="In the repository"><code>npm run new -- garden --from dice
+    <pre data-name="In the repository"><code>npm run new -- garden --from stream
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
     <ul>
       <li>Your copy is in <code>apps/garden</code>. Its page is at <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>.</li>
       <li>Without <code>--from</code> you get the counter.</li>
-      <li>To try a template as it is, run <code>npm start -- --apps dice</code>.</li>
+      <li>To try a template as it is, run <code>npm start -- --apps stream</code>.</li>
     </ul>
   </section>
   <section id="change">

@@ -7,10 +7,9 @@ It runs at [roulette.flyby.network](https://roulette.flyby.network). The address
 [app.json](https://roulette.flyby.network/app.json): `app` is its contract on the session, `home` the one on Stellar, and `hub`
 the hub it was lent through.
 
-## Why it needs a session
+## What the session adds
 
-A chip or an Undo would wait about 5 seconds for a ledger on Stellar, in a round that takes bets for 11. On the session each is
-confirmed at once, and everyone sees the others' chips as they land.
+A round takes bets for 11 seconds. Each chip and each Undo is confirmed at once, and everyone sees the others' chips as they land.
 
 ## The two contracts
 

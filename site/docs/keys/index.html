@@ -1,8 +1,8 @@
 <title>Session keys</title>
-<meta name="description" content="Let a player act on a session without a wallet pop-up for each move." />
+<meta name="description" content="Let somebody act on a session without a wallet pop-up for each call." />
 <article>
 <h1>Session keys</h1>
-<p class="lede">The player approves once, on Stellar, with <a href="/docs/client/#sign-in">a wallet or a passkey</a>. Then a key in the page signs every move. It can't sign anything on Stellar.</p>
+<p class="lede">The user approves once, on Stellar, with <a href="/docs/client/#sign-in">a wallet or a passkey</a>. Then a key in the page signs every call. It can't sign anything on Stellar.</p>
 <section id="make-one">
 <h2>Create a key</h2>
 <pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
@@ -14,7 +14,7 @@ await flyby.faucet(player.account.address);</code></pre>
 </section>
 <section id="name-it">
 <h2>Name the key</h2>
-<p>The player signs the call that locks the record, so nobody else can choose the key. Your contract passes it along as <code>data</code>.</p>
+<p>The user signs the call that locks the record, so nobody else can choose the key. Your contract passes it along as <code>data</code>.</p>
 <pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
 pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&lt;u64, Error&gt; {
     user.require_auth();
@@ -56,7 +56,7 @@ pub fn increment(&amp;mut self, delegation: u64) {
 <p>On the session the key is a full account. A thief can call any contract with it, and spend or cash out all it holds.</p>
 <ul>
 <li>Deposit what one sitting needs, and cash out after it.</li>
-<li>Have your contract take only what the player allowed with <code>flyby.approve</code>.</li>
+<li>Have your contract take only what the user allowed with <code>flyby.approve</code>.</li>
 <li>To replace a key, release the record. The next lock names a new one.</li>
 <li>For a time limit, send an end time in <code>data</code> and refuse later moves. The <a href="/docs/templates/budget/">budget template</a> does this, and limits how fast the key spends.</li>
 <li>In the counter and the dice game, the key can release the record, so a thief can end a game early. To prevent that, let only the operator call <code>flyby_release</code>.</li>
@@ -64,12 +64,12 @@ pub fn increment(&amp;mut self, delegation: u64) {
 </section>
 <section id="own-account">
 <h2>Account keys</h2>
-<p>Use this if your app has no record for each player, such as a chat. The player's Stellar account signs a text, at no cost, that lets the key act in its name.</p>
+<p>Use this if your app has no record for each user, such as a chat. The user's Stellar account signs a text, at no cost, that lets the key act in its name.</p>
 <pre data-name="Your page"><code>const { address } = await connect({});  // apps/wallet.ts, which also sets up the kit
 const { StellarWalletsKit } = await import("@creit.tech/stellar-wallets-kit");
 const owner = { address, signMessage: (text: string) =&gt; StellarWalletsKit.signMessage(text, { address }) };
 await flyby.allowKey(player, app, owner, 7 * 86_400);</code></pre>
-<pre data-name="What the player reads"><code>Let a key in this page act for me.
+<pre data-name="What the user reads"><code>Let a key in this page act for me.
 
 App: 4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi
 Key: 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
@@ -80,7 +80,7 @@ Until: 2026-12-31 09:05:00 UTC</code></pre>
 <pre data-name="Your session contract"><code>let account = config.keys.client().account(&amp;get_current_address(), &amp;get_caller());
 let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <ul>
-<li>Only the key itself can hand in the signature, so nobody can make your player's key act for them.</li>
+<li>Only the key itself can hand in the signature, so nobody can make your user's key act for them.</li>
 <li>An account has one key at a time in each app. If a device is lost, sign in on another to end the old key.</li>
 <li><code>flyby.dropKey</code> signs out. An older signature never works again.</li>
 <li>A key lasts 30 days at most, and its signature has to arrive within 10 minutes.</li>

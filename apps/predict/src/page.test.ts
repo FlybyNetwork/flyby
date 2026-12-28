@@ -59,7 +59,7 @@ modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, co
 
 /** What Stellar has of the market. */
 let onStellar: { market?: object; commit?: object } = {};
-modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => onStellar, ledgerSeconds: async () => undefined } });
+modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => onStellar } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 /** What was pressed before the page started over. */
