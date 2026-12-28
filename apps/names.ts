@@ -131,7 +131,7 @@ async function ask() {
     for (const one of some) asked.add(one);
     const before = signedAt;
     const answer = await fetch(`${url}/names?of=${some}`, { signal: AbortSignal.timeout(ANSWER_MS) });
-    if (answer.status === 404) return void (isOff = true);
+    if (answer.status === 404) return void ([isOn, isOff] = [false, true]);
     if (!answer.ok) throw new Error(`${answer.status}`);
     const { names, at } = await answer.json() as { names: Record<string, string>; at: number };
     isOn = true;

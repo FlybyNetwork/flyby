@@ -30,6 +30,7 @@ let answers: (url: URL, body?: string) => Promise<Response> | Response;
 let sent: string[];
 /** Questions without an answer yet. */
 let asking = 0;
+let questions = 0;
 let pages = 0;
 /** Another app: its own page, and its own key. */
 async function open() {
@@ -48,6 +49,17 @@ const submit = async (form: Element, text: string) => {
   await (form.onsubmit as (e: object) => Promise<void>)({ preventDefault() {} });
 };
 
+// To the end, as a page looks again for as long as it is open.
+mock.timers.enable({ apis: ["setTimeout"] });
+globalThis.fetch = (async (url: string, { body }: RequestInit = {}) => {
+  asking++;
+  questions++;
+  try {
+    return await answers(new URL(url), body as string);
+  } finally {
+    asking--;
+  }
+}) as typeof fetch;
 beforeEach(() => {
   localStorage.removeItem("flyby-signed-in");
   sent = [];
@@ -58,22 +70,11 @@ beforeEach(() => {
     sent.push(JSON.parse(body).name);
     return gateway.set(JSON.parse(body), () => undefined).then((name) => Response.json({ name }), (e: NotNamed) => new Response(e.message, { status: e.code }));
   };
-  mock.method(globalThis, "fetch", async (url: string, { body }: RequestInit = {}) => {
-    asking++;
-    try {
-      return await answers(new URL(url), body as string);
-    } finally {
-      asking--;
-    }
-  });
-  mock.timers.enable({ apis: ["setTimeout"] });
 });
 afterEach(async () => {
   // Which ends the looking of every page.
   answers = nothing;
   await pass(10_000);
-  mock.timers.reset();
-  mock.restoreAll();
   leave();
 });
 
@@ -141,10 +142,9 @@ test("with a gateway from before there were names, all are called the usual, and
   assert.equal(form.hidden, true);
   assert.equal(offerName(() => {}), undefined);
   assert.equal(nameOf(account), usual);
-  const asked = (fetch as unknown as { mock: { callCount(): number } }).mock;
-  const before = asked.callCount();
+  const before = questions;
   await pass(60_000);
-  assert.equal(asked.callCount(), before);
+  assert.equal(questions, before);
 });
 
 test("a name that is taken away does not come back by itself", async () => {
