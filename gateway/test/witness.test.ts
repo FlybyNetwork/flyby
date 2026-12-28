@@ -105,6 +105,18 @@ test("a witness doesn't call it different when it can't tell", async (t) => {
   await assert.rejects(on.compare(supports, end), isTrouble(/does not show transaction a/));
   lost.getTransaction = getTransaction;
   await assert.rejects(on.compare(supports, end), Differs);
+  // A busy server refuses some of a page. What it gave isn't asked for again.
+  const busy = shows([1n, 2n].map((n) => ({ hash: `${n}`, at: FROM + Number(n), tx: sent([commit(n, 5)]) })));
+  const asked: string[] = [];
+  const { getTransaction: give } = busy;
+  busy.getTransaction = async (hash) => {
+    if (asked.push(hash) === 2) throw new Error("429");
+    return give(hash);
+  };
+  const again = reader(busy);
+  await assert.rejects(again.compare(supports, FROM + MINUTE), isTrouble(/429/));
+  await again.compare(supports, FROM + MINUTE);
+  assert.deepEqual(asked, ["1", "2", "2"]);
   assert.throws(() => commitIn(sent([], 2), HUB, 1), isTrouble(/another contract/));
   assert.throws(() => commitIn(sent([], 1, contract(5)), HUB, 1), isTrouble(/another contract/));
 });
