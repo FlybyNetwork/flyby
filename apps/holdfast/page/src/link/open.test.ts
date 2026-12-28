@@ -14,7 +14,7 @@ vi.mock("../../../src/session.ts", () => ({
   },
 }));
 const connects = vi.hoisted(() => ({ now: () => {} }));
-const player = vi.hoisted(() => ({ name: "me", isKept: async () => false }));
+const player = vi.hoisted(() => ({ name: "me", winsOf: async () => 0 }));
 const won = vi.hoisted(() => [] as string[]);
 vi.mock("./firstWin.ts", () => ({ wonRound: (who: string) => won.push(who) }));
 vi.mock("./link.ts", () => ({ ContractLink: class {} }));
@@ -72,14 +72,14 @@ it("notes a win of a round that ended while the line was down, on getting in aga
   await contractLink({} as never);
   await settle();
   expect(won).toEqual([]);
-  player.isKept = async () => true;
+  player.winsOf = async () => 1;
   connects.now();
   await settle();
   expect(won).toEqual(["me"]);
   await contractLink({} as never);
   await settle();
   expect(won).toEqual(["me", "me"]);
-  player.isKept = async () => Promise.reject(new Error("Failed to fetch"));
+  player.winsOf = async () => Promise.reject(new Error("Failed to fetch"));
   connects.now();
   await settle();
   expect(won.length).toBe(2);

@@ -6,6 +6,7 @@ import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
 import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
+import { gameFilm } from "./film.ts";
 import type { Winners } from "./winners.ts";
 
 const CSS = `
@@ -81,6 +82,9 @@ const CSS = `
 .hf-door header,.hf-door footer{padding-inline:16px}
 .hf-door .hf-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:auto;padding:0 16px 24px}
 .hf-door .hf-stage{position:relative;inset:auto;height:min(62vw,46vh);margin-inline:-8px}
+.hf-door .hf-film{margin-inline:-16px}
+.hf-door .hf-film video{display:block;width:100%;aspect-ratio:16/9}
+.hf-door .hf-film+.hf-stage{order:2}
 .hf-door .hf-list li:nth-child(n){display:flex}
 .hf-door .hf-side li{height:32px}
 .hf-door .hf-list{display:block}
@@ -93,7 +97,10 @@ const CSS = `
 }
 @media (orientation:landscape) and (max-height:560px){
 .hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
-.hf-door .hf-stage{height:calc(100dvh - 80px);grid-row:1/3}
+.hf-door :is(.hf-film,.hf-stage){grid-row:1/3}
+.hf-door .hf-stage{height:calc(100dvh - 80px)}
+.hf-door .hf-film{margin-inline:0}
+.hf-door .hf-film+.hf-stage{grid-row:3}
 .hf-door .hf-side{margin-top:20px}
 .hf-door h1{font-size:clamp(24px,3.6vw,30px)}
 .hf-door .hf-where{margin-top:4px}
@@ -431,7 +438,7 @@ export function frontDoor(
     "div",
     { class: "hf-door" },
     el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
-    el("main", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
+    el("main", { class: "hf-cols" }, ...(handheld ? [el("div", { class: "hf-film" }, gameFilm())] : []), stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",
       {},

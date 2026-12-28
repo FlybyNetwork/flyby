@@ -52,6 +52,7 @@ const best = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped:
 vi.mock("./winners.ts", () => ({
   winnersOf: () => ({ watch: (arena?: { name: string }) => best.watched.push(arena?.name), stop: () => best.stopped++ }),
 }));
+vi.mock("./film.ts", () => ({ gameFilm: () => document.createElement("video") }));
 const looped = vi.hoisted(() => ({ started: 0, stopped: 0 }));
 vi.mock("../audio/music.ts", () => ({
   menuLoop: () => {
@@ -704,6 +705,19 @@ describe("the winners", () => {
     best.watched = [];
     drawn("", up);
     await vi.waitFor(() => expect(best.watched).toEqual([""]));
+  });
+});
+
+describe("the film of the game", () => {
+  const films = async () => {
+    drawn("", up);
+    await settle();
+    return (document.body as unknown as Node_).all("video").length;
+  };
+  it("is there on a phone, and not where the game itself can be played", async () => {
+    expect(await films()).toBe(0);
+    pointer.fine = false;
+    expect(await films()).toBe(1);
   });
 });
 

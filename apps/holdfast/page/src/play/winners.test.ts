@@ -3,25 +3,24 @@ import { toBase58 } from "@thruputchain/client";
 import { EVERY_MS, LATE_MS, winnersOf } from "./winners.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
-const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
+const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], tx: undefined as string | undefined, read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
 vi.mock("@flyby/sdk", () => ({
   openFlyby: async () => ({ status: { network: { passphrase: stellar.passphrase, rpcUrl: "https://rpc.example" } } }),
-  readOptions: () => ({}),
 }));
-vi.mock("@flyby/sdk/bindings/stellar/standings/index.js", () => ({
-  Client: class {
-    constructor(private readonly of: { contractId: string }) {}
-    async standings() {
-      stellar.asked.push(this.of.contractId);
-      const rows = await stellar.read(this.of.contractId);
-      return { result: { unwrap: () => rows } };
-    }
+vi.mock("../link/kept.ts", () => ({
+  readKept: async (_: unknown, home: string) => {
+    stellar.asked.push(home);
+    const best = (await stellar.read(home)).map(({ player, score }) => ({ name: toBase58(player), wins: score }));
+    return { best, commit: stellar.tx && { tx: stellar.tx } };
   },
 }));
 vi.mock("../../../../names.ts", () => ({ nameTag: (name: string) => name }));
 const named = vi.hoisted(() => ({ in: [] as string[] }));
 vi.mock("../link/signIn.ts", () => ({ namedIn: (url: string) => named.in.push(url) }));
-vi.mock("../../../../signin.ts", () => ({ pageOf: (address: string) => `https://explorer.example/${address}` }));
+vi.mock("../../../../signin.ts", () => ({
+  pageOf: (address: string) => `https://explorer.example/${address}`,
+  txPage: (tx: string) => `https://explorer.example/tx/${tx}`,
+}));
 
 class El {
   kids: (El | string)[] = [];
@@ -40,8 +39,8 @@ const shown = () => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("document", page);
-  vi.stubGlobal("fetch", async (url: string) => Response.json({ home: url.includes("us") ? "C-US" : "C-EU", bots: [toBase58(key(2))] }));
-  Object.assign(stellar, { passphrase: "Test", asked: [], read: async () => [] });
+  vi.stubGlobal("fetch", async (url: string) => Response.json({ home: url.includes("us") ? "C-US" : "C-EU", bots: [], ...(url.includes("us") ? {} : { since: "2026-12-28T12:00:00Z" }) }));
+  Object.assign(stellar, { passphrase: "Test", asked: [], tx: undefined, read: async () => [] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -50,14 +49,14 @@ afterEach(() => {
 });
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
-it("shows the first five of the region's contract on Stellar, computer players marked", async () => {
+it("shows the first five of the region's contract on Stellar, and since when", async () => {
   stellar.read = async () => [1, 2, 3, 4, 5, 6].map((n) => ({ player: key(n), score: 10 - n }));
   const { box, winners } = shown();
   winners.watch(EU);
   await settle();
-  expect(box.text).toContain("Rounds won in Europe See it on Stellar");
+  expect(box.text).toMatch(/^Rounds won in Europe since 28 December 1 /);
   expect(box.links).toEqual(["https://explorer.example/C-EU"]);
-  expect(box.text).toContain(`1 ${toBase58(key(1))} 9 2 ${toBase58(key(2))} (bot) 8 3`);
+  expect(box.text).toContain(`1 ${toBase58(key(1))} 9 2 ${toBase58(key(2))} 8 3`);
   expect(box.text).toContain(`5 ${toBase58(key(5))} 5`);
   expect(box.text).not.toContain(toBase58(key(6)));
   winners.stop();
@@ -75,8 +74,8 @@ it("shows only the region chosen last, however late another answers", async () =
   await settle();
   late();
   await settle();
-  expect(box.text).toContain("Rounds won in US West");
-  expect(box.text).toContain("Nobody has won a round yet.");
+  expect(box.text).toMatch(/^Rounds won in US West No player/);
+  expect(box.text).toContain("No player has won a round yet.");
   winners.stop();
   const { length } = stellar.asked;
   await vi.advanceTimersByTimeAsync(3 * EVERY_MS);
@@ -130,6 +129,24 @@ it("reads the contract of a new session, and leaves what is the same alone", asy
   home = "C-NEW";
   await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(stellar.asked).toEqual(["C-OLD", "C-OLD", "C-NEW"]);
+  expect(box.links).toEqual(["https://explorer.example/C-NEW"]);
+  winners.stop();
+});
+
+it("links the newest transaction, and keeps it once Stellar tells of it no more, but not for another contract", async () => {
+  let home = "C-OLD";
+  vi.stubGlobal("fetch", async () => Response.json({ home, bots: [] }));
+  const { box, winners } = shown();
+  stellar.tx = "aa";
+  winners.watch(EU);
+  await settle();
+  const links = ["https://explorer.example/C-OLD", "https://explorer.example/tx/aa"];
+  expect(box.links).toEqual(links);
+  stellar.tx = undefined;
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
+  expect(box.links).toEqual(links);
+  home = "C-NEW";
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(box.links).toEqual(["https://explorer.example/C-NEW"]);
   winners.stop();
 });

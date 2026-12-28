@@ -7,7 +7,8 @@ contract locks a record for a *session*, a fast chain with a block about every 1
 it back when it's released.
 
 - Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app:
-  [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped.
+  [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped, and
+  [Holdfast](https://holdfast.flyby.network) is a shooter where a contract decides every step and every shot.
 - If the operator goes silent, your contract can take its record back about an hour after asking. We
   [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
 - It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust). You can
@@ -331,6 +332,8 @@ What each folder has:
 
 Some of Holdfast's models, moves and sounds are bought and may not be passed on, so they aren't here. Plain shapes stand in
 for its soldiers and guns.
+
+![Holdfast as it is played: a shot over a rifle hits an opponent in the gate of a hall](site/src/clips/holdfast.jpg)
 
 ### Tests
 

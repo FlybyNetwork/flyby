@@ -437,6 +437,7 @@ export async function playMode(
             s.message() !== null
               ? null
               : (net.ping ?? (s.client.clock.samples > 0 ? Math.round(s.client.clock.rtt) : null)),
+          block: net.block,
         }
       );
     },

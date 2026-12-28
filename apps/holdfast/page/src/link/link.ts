@@ -4,7 +4,7 @@
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
 import { WINNERS } from "../../../src/game.ts";
 import { wonRound } from "./firstWin.ts";
-import { called } from "./names.ts";
+import { called, machines } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
 import { PORT_KEYS } from "../core/loadouts.ts";
@@ -66,6 +66,7 @@ export interface Fighter {
 interface ShotSeen {
   seat: number;
   time: number;
+  block: number;
   from: Point;
   to: Point;
   hit?: { seat: number; zone: number; damage: number; health: number; armor: number };
@@ -78,14 +79,23 @@ export interface Told {
   /** All of it was read afresh: what happened since the last news is told by nothing else. */
   connected(): void;
 }
+export interface Win {
+  name: string;
+  /** How many they have with it. */
+  wins: number;
+  /** The session's time of the end of its round. */
+  ended: number;
+}
 /** The contract, as the page's own client of it has it. */
 export interface Field {
   /** The arena's, if the page knows more than one. */
   readonly region?: string;
   /** The page at an explorer of the contract on Stellar that keeps the wins. */
   readonly winners?: string;
-  /** Whether that contract keeps the wins of this player. */
-  isKept(name: string): Promise<boolean>;
+  /** How many wins of this player that contract keeps. */
+  winsOf(name: string): Promise<number>;
+  /** The page of the transaction that brought a win there, once it did. */
+  landed?(win: Win, isOver: () => boolean): Promise<string | undefined>;
   now(): number;
   /** For how long the session has not shown that it goes on, in milliseconds. It does so twice a second or more. */
   quiet?(): number;
@@ -507,12 +517,20 @@ export class ContractLink implements Link {
   }
 
   async #sayWon(winner: string) {
-    const { winners } = this.field;
+    const who = `${called(winner)} wins the round.`;
+    if (machines.has(winner)) return say(`${who} The table on Stellar is for players only.`);
+    const { winners } = this.field,
+      { number } = this.field.round,
+      ended = this.field.now();
     // Without an answer nothing is said of Stellar.
-    const isKept = await Promise.race([this.field.isKept(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
+    const wins = await Promise.race([this.field.winsOf(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
     if (this.#closed) return;
-    const text = isKept ? " The win goes to Stellar." : isKept === false ? ` Stellar keeps the ${WINNERS} players with the most wins.` : "";
-    say(`${called(winner)} wins the round.${text}`, isKept && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    const text = `${who}${wins ? " The win goes to Stellar." : wins === 0 ? ` Stellar keeps the ${WINNERS} players with the most wins.` : ""}`;
+    say(text, wins && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    if (!wins) return;
+    const isOver = () => this.#closed || this.field.round.number !== number;
+    const href = await this.field.landed?.({ name: winner, wins, ended }, isOver).catch((e) => void console.warn("Could not find the win's transaction:", e));
+    if (href && !isOver()) say(text, { href, text: "See the transaction" });
   }
 
   /** Where the player is and looks, for the camera. */
@@ -1101,7 +1119,8 @@ export class ContractLink implements Link {
       this.#say({ kind: "shield", until: this.#tick + Math.round((left * TICK_RATE) / 1000) });
   }
 
-  #shot({ seat, time, from, to, hit }: ShotSeen) {
+  #shot({ seat, time, block, from, to, hit }: ShotSeen) {
+    if (seat === this.seat) net.block = block;
     const way = [to.x - from.x, to.z - from.z, to.y - from.y] as const,
       long = Math.hypot(...way) || 1;
     const yaw = Math.atan2(-way[0], -way[2]),

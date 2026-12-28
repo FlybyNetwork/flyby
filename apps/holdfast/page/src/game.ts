@@ -672,6 +672,8 @@ function noWebGPU(door: Door | null, no: NoGpu): void {
   link.style.color = "#f4c95d";
   about.append(link, " meanwhile.");
   box.append(title, step, ...(again ? [again] : []), code, about);
+  // Whatever keeps the game away, they see what it is.
+  void import("./play/film.ts").then(({ gameFilm }) => box.append(gameFilm()), (e: unknown) => console.warn(e));
   el.replaceChildren(box);
   console.error(noGpuLine(no));
   loadBar?.stop();

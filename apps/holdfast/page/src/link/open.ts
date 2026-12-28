@@ -1,11 +1,11 @@
-import { pageOf } from "../../../../signin.ts";
+import { pageOf, txPage } from "../../../../signin.ts";
 import { ARENAS, titleOf, willed } from "../../../src/arenas.ts";
 import { enter, ready } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
 import { wonRound } from "./firstWin.ts";
-import { ContractLink, type Told } from "./link.ts";
+import { ContractLink, type Told, type Win } from "./link.ts";
 import { machines } from "./names.ts";
 import { playing, signing } from "./signIn.ts";
 import { dock } from "./solid.ts";
@@ -34,10 +34,10 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
   /** For a win in a round that ended while the line was down, of which no news comes. One that a full table leaves out stays unknown,
    *  as the contract tells of no others. */
-  const look = () => void player.isKept().then((has) => has && wonRound(player.name), () => {});
+  const look = () => void player.winsOf().then((wins) => wins && wonRound(player.name), () => {});
   signing();
   playing();
-  const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
+  const { flyby, match, player, seat, bots, home, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),
     round: (winner) => told?.round(winner),
@@ -62,7 +62,13 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   const field = {
     region,
     winners: home && pageOf(home),
-    isKept: (name: string) => player.isKept(name),
+    winsOf: (name: string) => player.winsOf(name),
+    landed: home
+      ? async (win: Win, isOver: () => boolean) => {
+          const tx = await (await import("./kept.ts")).landed(flyby, home, win, isOver);
+          return tx && txPage(tx);
+        }
+      : undefined,
     now: () => match.now(),
     quiet: () => match.quiet(),
     get round() {

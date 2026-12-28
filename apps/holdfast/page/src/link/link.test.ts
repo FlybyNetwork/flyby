@@ -20,6 +20,8 @@ import {
   type Told,
   toWorld,
 } from "./link.ts";
+import { net } from "./chip.ts";
+import { machines } from "./names.ts";
 import { type Block, dock, passes, type Point, struck } from "./solid.ts";
 
 const START = [-61, -41, -120] as const;
@@ -185,7 +187,7 @@ async function rig() {
     round: { number: 1, starts: 0, ends: 1e9 },
     fighters,
     here: () => [...fighters.values()],
-    isKept: async () => true,
+    winsOf: async () => 1,
     placed: (f, then) => (f.trail.filter((m) => m.time <= then).at(-1) ?? f.trail[0]!).at,
     tell: (t) => {
       told = t;
@@ -253,6 +255,7 @@ async function rig() {
       told.shot({
         seat: 1,
         time: performance.now(),
+        block: 1,
         from: { ...stood, z: 162 },
         to: stood,
         hit: { seat: 0, zone: 1, damage: 200, health: 0, armor: 0 },
@@ -463,6 +466,7 @@ describe("a hit is shown before it is ruled on", () => {
     told.shot({
       seat: 0,
       time: sent + way,
+      block: 1,
       from,
       to: { x: from.x + ray.x / 10, y: from.y + ray.y / 10, z: from.z + ray.z / 10 },
     });
@@ -879,15 +883,67 @@ it("a win is told with the way to the winners on Stellar, and one's own is noted
   await vi.waitFor(() => expect(said).toHaveLength(2));
   told().round(undefined);
   // The table is full, and the winner has no more wins than its last.
-  field.isKept = async () => false;
+  field.winsOf = async () => 0;
   told().round(fighters.get(1)!.name);
   await vi.waitFor(() => expect(said).toHaveLength(3));
   expect(said[2]).toEqual([expect.stringContaining("wins the round. Stellar keeps the 20 players with the most wins."), undefined]);
-  field.isKept = () => Promise.reject(new Error("Failed to fetch"));
+  field.winsOf = () => Promise.reject(new Error("Failed to fetch"));
   told().round(fighters.get(1)!.name);
   await vi.waitFor(() => expect(said).toHaveLength(4));
   expect(said[3]).toEqual([expect.stringMatching(/wins the round\.$/), undefined]);
   expect(wins.own).toHaveLength(1);
+  link.close();
+});
+
+it("a win's own transaction is linked once it is on Stellar, unless a round has ended since", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  let found!: (href?: string) => void;
+  const asked: unknown[] = [];
+  Object.assign(field, { winners: "https://explorer.example/C", round: { number: 5, starts: 0, ends: 1e9 } });
+  field.winsOf = async () => 3;
+  field.landed = (win) => (asked.push([win.name, win.wins]), new Promise((done) => (found = done)));
+  const text = expect.stringContaining("The win goes to Stellar.");
+  said.length = 0;
+  told().round(name);
+  await vi.waitFor(() => expect(asked).toEqual([[name, 3]]));
+  found("https://explorer.example/tx");
+  await vi.waitFor(() => expect(said).toHaveLength(2));
+  expect(said).toEqual([
+    [text, { href: "https://explorer.example/C", text: "See it on Stellar" }],
+    [text, { href: "https://explorer.example/tx", text: "See the transaction" }],
+  ]);
+  told().round(name);
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  Object.assign(field, { round: { number: 6, starts: 0, ends: 1e9 } });
+  found("https://explorer.example/late");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(said).toHaveLength(3);
+  link.close();
+});
+
+it("nothing says that a bot's win goes to Stellar, or that the table was full", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  field.winsOf = async () => 0;
+  machines.add(name);
+  said.length = 0;
+  told().round(name);
+  await vi.advanceTimersByTimeAsync(100);
+  machines.delete(name);
+  expect(said).toEqual([[`${name} (bot) wins the round. The table on Stellar is for players only.`]]);
+  link.close();
+});
+
+it("the block of the player's last shot is kept for the menu, and of nobody else's", async () => {
+  const { open, told } = await rig();
+  const { link } = await open();
+  const shot = { time: performance.now(), from: at(0, 0, 162), to: at(0, 500, 162) };
+  told().shot({ ...shot, seat: 0, block: 41 });
+  told().shot({ ...shot, seat: 1, block: 42 });
+  expect(net.block).toBe(41);
   link.close();
 });
 

@@ -47,13 +47,13 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
     const file = join(dir, `${name}.json`);
     const once = async () => {
       const told: unknown[] = [];
-      const { app, home, bots, stop } = await start(flyby, file, ({ kind }) => told.push(kind));
+      const { stop, ...game } = await start(flyby, file, ({ kind }) => told.push(kind));
       await stop();
-      return { app, home, bots, told };
+      return { ...game, told };
     };
     const first = await once();
     // Engulf's computers have money of their own, and its rounds a contract on Stellar.
-    const [own, more, kept] = name === "Engulf" ? [["deployed"], ["stocked"], ["pocketed", "rounds"]] : [[], [], []];
+    const [own, more, kept] = name === "Engulf" ? [["deployed"], ["stocked"], ["pocketed", "rounds"]] : [[], [], ["since"]];
     assert.deepEqual(first.told, ["deployed", ...own, "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));

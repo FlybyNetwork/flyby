@@ -1,11 +1,10 @@
 // The best players of a region on the front door, as its contract on Stellar has them.
-import { openFlyby, readOptions } from "@flyby/sdk";
-import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
-import { toBase58 } from "@thruputchain/client";
+import { openFlyby } from "@flyby/sdk";
 import { nameTag } from "../../../../names.ts";
-import { pageOf } from "../../../../signin.ts";
+import { pageOf, txPage } from "../../../../signin.ts";
 import { type Arena, titleOf } from "../../../src/arenas.ts";
 import type { Game } from "../../../src/session.ts";
+import { readKept } from "../link/kept.ts";
 import { namedIn } from "../link/signIn.ts";
 
 const MOST = 5;
@@ -27,42 +26,42 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, more: object = {}, ..
 
 async function read(arena: Arena) {
   const game: Game = await fetch(`${arena.site}/game.json`, { cache: "no-store" }).then((r) => r.json());
-  const { network } = (await openFlyby(arena.gateway, { background: true, expect: game })).status;
-  const table = new Standings({
-    contractId: game.home,
-    ...readOptions(network),
-  });
-  const link = network.passphrase.startsWith("Test") ? pageOf(game.home) : undefined;
-  const best = (await table.standings()).result.unwrap().slice(0, MOST);
-  return { best, link, bots: new Set(game.bots) };
+  const flyby = await openFlyby(arena.gateway, { background: true, expect: game });
+  const { best, commit } = await readKept(flyby, game.home);
+  const onTest = flyby.status.network.passphrase.startsWith("Test");
+  return { best: best.slice(0, MOST), since: game.since, page: onTest ? pageOf(game.home) : undefined, tx: onTest && commit ? txPage(commit.tx) : undefined };
 }
 
 const late = () => new Promise<never>((_, fail) => setTimeout(() => fail(new Error("No answer in time")), LATE_MS));
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
-  let at: Arena | undefined, turn = 0, shown = "", timer: ReturnType<typeof setTimeout> | undefined;
-  function draw(arena: Arena, best: { name: string; wins: string; isBot: boolean }[], link?: string) {
-    const now = JSON.stringify([best, link]);
+  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; tx?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
+  function draw(arena: Arena, { best, since, page, tx }: Awaited<ReturnType<typeof read>>) {
+    // Stellar tells of commits for a quarter of an hour only.
+    last = { page, tx: tx ?? (page === last.page ? last.tx : undefined) };
+    const now = JSON.stringify([best, since, last]);
     // What somebody reads or has under the pointer stays while it is the same.
     if (now === shown) return;
     shown = now;
-    const rows = best.map(({ name, wins, isBot }, i) =>
-      el("li", {}, el("i", {}, `${i + 1}`), el("span", {}, nameTag(name), isBot ? " (bot)" : ""), el("b", {}, wins)));
-    const see = link ? [el("a", { href: link, target: "_blank", rel: "noopener" }, "See it on Stellar")] : [];
+    const rows = best.map(({ name, wins }, i) => el("li", {}, el("i", {}, `${i + 1}`), el("span", {}, nameTag(name)), el("b", {}, `${wins}`)));
+    const day = since && ` since ${new Date(since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+    const to = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+    const see = page ? [el("small", {}, "On Stellar: ", to(page, "the table"), ...(last.tx ? [" and ", to(last.tx, "its newest transaction")] : []))] : [];
     box.replaceChildren(
-      el("p", {}, el("span", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}`), ...see),
-      rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody has won a round yet."),
-      el("small", {}, "A row is a key in a browser, not a Stellar account. Play for fun, not for stakes."),
+      el("p", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}${day ?? ""}`),
+      rows.length ? el("ol", {}, ...rows) : el("small", {}, "No player has won a round yet."),
+      ...see,
+      el("small", {}, "A row is a key in a browser, not a Stellar account. Bots are left out. Play for fun, not for stakes."),
     );
   }
   async function look(arena: Arena, mine: number) {
     if (!document.hidden || !shown) {
       try {
         // All of it each time, as a new session has another contract, and the old one still answers.
-        const { best, link, bots } = await Promise.race([read(arena), late()]);
+        const kept = await Promise.race([read(arena), late()]);
         if (mine !== turn) return;
-        draw(arena, best.map(({ player, score }) => ({ name: toBase58(player), wins: `${score}`, isBot: bots.has(toBase58(player)) })), link);
+        draw(arena, kept);
       } catch (e) {
         console.warn("Could not read the winners:", e);
       }
@@ -75,6 +74,7 @@ export function winnersOf(box: HTMLElement): Winners {
     turn++;
     clearTimeout(timer);
     shown = "";
+    last = {};
     box.replaceChildren();
     if (!arena) return;
     namedIn(arena.gateway);

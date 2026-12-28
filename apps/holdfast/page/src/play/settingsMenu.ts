@@ -238,7 +238,7 @@ export function settingsMenu(
     canvas?: HTMLCanvasElement;
     onOpen?: () => void;
     onClose?: () => void;
-    status?: () => { ping: number | null } | null;
+    status?: () => { ping: number | null; block?: number } | null;
     leave?: () => void;
     region?: { arenas: Arena[]; at(): string | undefined; me(): string | undefined; move(to: string): void };
     /** Play under a canvas pushes into full screen (fullScreenPush.ts). */ fullPush?: boolean;
@@ -1364,7 +1364,9 @@ export function settingsMenu(
     } catch {
       /* no session to ask yet */
     }
-    meta.textContent = s ? `Ping ${s.ping === null ? "–" : `${s.ping} ms`}` : "";
+    meta.textContent = s
+      ? `Ping ${s.ping === null ? "–" : `${s.ping} ms`}${s.block ? ` · Your last shot is in block ${s.block.toLocaleString("en")}` : ""}`
+      : "";
   };
   setInterval(() => {
     if (page === "pause" && !leaving && !credits && !moving) paintMeta();

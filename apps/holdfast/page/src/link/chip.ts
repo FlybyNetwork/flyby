@@ -29,9 +29,9 @@ export function say(text: string, link?: { href: string; text: string }) {
   gone = setTimeout(hide, READ_MS);
 }
 
-/** What the way to the session takes: a question and its answer, and a shot until the contract's word on it is here; and who
- *  plays where. */
-export const net: { ping: number | null; shot: number | null; region?: string; me?: string } = {
+/** What the way to the session takes: a question and its answer, and a shot until the contract's word on it is here; the
+ *  block of the player's last shot; and who plays where. */
+export const net: { ping: number | null; shot: number | null; block?: number; region?: string; me?: string } = {
   ping: null,
   shot: null,
 };
