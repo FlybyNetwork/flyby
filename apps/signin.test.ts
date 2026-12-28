@@ -46,7 +46,7 @@ async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET
   const { startSignIn, NotSignedIn } = (await import(`./signin.ts${at}`)) as typeof import("./signin.ts");
   module.restore();
   const button = new Element();
-  const signIn = startSignIn({ app: "app", name: "App", line: "", network, button: button as never, ...more });
+  const signIn = startSignIn(Object.defineProperties({ app: "app", name: "App", line: "", network, button: button as never }, Object.getOwnPropertyDescriptors(more)));
   const keys = account.playerKeys("app-test-keys", () => fresh);
   return { signIn, button, NotSignedIn, keys };
 }
@@ -354,6 +354,27 @@ test("signing out, or in as someone else, in another tab starts this one over", 
   localStorage.removeItem("flyby-signed-in");
   await look("pageshow");
   assert.equal(page.reloads, 2);
+});
+
+test("an app that cannot answer yet keeps nobody from signing in or out", async () => {
+  const no = () => { throw new ReferenceError("Cannot access 'balance' before initialization"); };
+  makes = async () => wallet(address);
+  const { signIn } = await open(undefined, undefined, { get line() { return no(); }, arrival: no, stays: no, goesAlong: no });
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  assert.equal((await need).address, address);
+  assert.equal(dialog(), undefined);
+  body.all.find(({ tag, textContent }) => tag === "button" && textContent === "Log out")!.press();
+  assert.deepEqual([page.reloads, stored()["flyby-signed-in"]], [1, undefined]);
+  leave();
+  // Nor does a session that is not there keep the dialog from opening, also a second time.
+  const { signIn: other, NotSignedIn } = await open(no);
+  for (let i = 0; i < 2; i++) {
+    const asks = other.need();
+    await turns();
+    await press("Close");
+    await assert.rejects(asks, NotSignedIn);
+  }
 });
 
 test("signing out leaves the keys with the account, and the next page has new ones", async () => {
