@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { type Flyby, NoAnswer, NotTaken, randomProver, TOKEN } from "@flyby/sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { landing } from "./coin.ts";
 import { Coinflip } from "./coinflip.ts";
@@ -151,13 +151,23 @@ test("a stake at a coin that was replaced is found there, and forgotten once it 
   const text = JSON.stringify({ ...sentAt(1), stake: String(5n * TOKEN) });
   // This coin's own, somebody else's, one of a session that is gone, and the older one's.
   for (const one of [place(7), place(20, 10), place(21), place(22)]) localStorage.setItem(one, text);
-  let seats = [{ player: bytes(9), heads: false, stake: 5n * TOKEN }];
+  let seats = [{ player: bytes(9), heads: false, stake: 5n * TOKEN }], isLost = false;
+  const looks: number[] = [];
+  const gone = new ThruputError("contractViewFailed", "no such contract", {} as never);
   t.mock.method(Coinflip.v0_1.look, "view", (async ({ address }: { address: Uint8Array }) => {
-    if (address[0] !== 22) throw new Error("no such contract");
+    looks.push(address[0]!);
+    if (address[0] !== 22) throw gone;
+    if (isLost) throw new Error("no answer");
     return { value: { seats }, stateBlockHeight: 1n };
   }) as never);
-  const found = await me.older();
+  // One read without an answer hides nothing for good.
+  isLost = true;
+  assert.equal(await me.older(), undefined);
+  isLost = false;
+  const found = (await me.older())?.seat;
   assert.deepEqual(found, { heads: false, stake: 5n * TOKEN, app: bytes(22) });
+  // What is gone for sure is asked for once.
+  assert.deepEqual(looks, [21, 22, 22]);
   const left: unknown[] = [];
   t.mock.method(Coinflip.v0_1.leave, "invocation", ((app: Uint8Array) => left.push(app[0])) as never);
   Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });
@@ -165,6 +175,42 @@ test("a stake at a coin that was replaced is found there, and forgotten once it 
   seats = [];
   assert.deepEqual([await me.older(), left], [undefined, [22]]);
   assert.deepEqual([place(7), place(20, 10), place(21), place(22)].map((one) => !!localStorage.getItem(one)), [true, true, true, false]);
+});
+
+test("a coin in the air at one that was replaced is kept until it lands there, and its end is told once", async (t) => {
+  const { me } = await flipped(t);
+  const log: Told[] = [];
+  const asked: unknown[] = [];
+  Object.assign((me as unknown as { flyby: Flyby }).flyby.client, engine(log));
+  t.mock.method(LandEvent, "filter", ((of: { addresses: Uint8Array[] }) => (asked.push(of.addresses[0]![0]), { kind: "land" })) as never);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const place = `coinflip-sent-${toBase58(bytes(23))}-${toBase58(bytes(9))}`;
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
+  const { event } = landingOf(1, 1000, 9) as { event: { fields: { flip: Flip } } };
+  let { flip }: { flip?: Flip } = event.fields;
+  t.mock.method(Coinflip.v0_1.look, "view", (async ({ address }: { address: Uint8Array }) => {
+    if (address[0] !== 23) throw new Error("no answer");
+    return { value: { seats: [], flip }, stateBlockHeight: 1n };
+  }) as never);
+  assert.equal((await me.older())?.flip, flip);
+  // It is down, and the past events do not tell of it yet.
+  flip = undefined;
+  assert.ok((await me.older())?.flip);
+  assert.ok(localStorage.getItem(place));
+  log.push({ kind: "land", event });
+  assert.equal((await me.older())?.landed?.heads, true);
+  assert.deepEqual([asked, localStorage.getItem(place), await me.older()], [[23, 23], null, undefined]);
+  // One whose end is not found holds nothing up for long.
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
+  log.length = 0;
+  now += 5000;
+  assert.deepEqual([await me.older(), localStorage.getItem(place)], [undefined, null]);
+  const back: unknown[] = [];
+  t.mock.method(Coinflip.v0_1.giveBack, "invocation", ((app: Uint8Array) => back.push(app[0])) as never);
+  Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });
+  await me.giveBack(event.fields.flip, bytes(23));
+  assert.deepEqual(back, [23]);
 });
 
 test("the first digit says the side", () => {

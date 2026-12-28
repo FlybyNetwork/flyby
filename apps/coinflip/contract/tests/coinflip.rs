@@ -555,6 +555,60 @@ fn only_the_port_brings_the_coin() {
 }
 
 #[test]
+fn a_coin_that_lands_as_the_count_goes_home_is_not_left_out() {
+    let w = World::new();
+    // The first one's count goes to Stellar at once, and the next one's a minute later.
+    w.flip("alice", true, 10, false).assert_success();
+    w.land("alice");
+    w.flip("alice", true, 10, false).assert_success();
+    let proof = w
+        .run("operator", || proof("alice", None, tag(&who("alice")), 2))
+        .assert_return_as::<Proof>();
+    // In one block, so only one of the two can count.
+    let landed = w.run("operator", move || {
+        FlybyRandomClient::new(&who("random")).fulfil(&who("coinflip"), tag(&who("alice")), &proof)
+    });
+    landed.assert_success();
+    let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);
+    assert!(!w.run("operator", release).is_success());
+    w.wait(1);
+    assert_eq!(w.count().flips, 2);
+    w.run("operator", release).assert_success();
+}
+
+#[test]
+fn the_bank_takes_no_more_in_one_block_than_it_has() {
+    const STAKE: i128 = BANK / 10;
+    let w = World::new();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    for (n, name) in names.into_iter().enumerate() {
+        w.run("operator", move || {
+            port().credit(ID + 1 + n as u64, &XLM, &who(name), STAKE * ONE)
+        })
+        .assert_success();
+        w.wait(1);
+        w.run(name, || {
+            token().adjust_allowance(&who("coinflip"), STAKE * ONE)
+        })
+        .assert_success();
+    }
+    w.wait(1);
+    // Each of them sees the whole bank.
+    let flip = |name| {
+        w.run(name, move || {
+            game().flip(true, STAKE * ONE, seed(name), false)
+        })
+    };
+    let taken = names
+        .map(flip)
+        .iter()
+        .filter(|flip| flip.is_success())
+        .count();
+    w.wait(1);
+    assert_eq!((taken, w.bank(), w.balance("coinflip")), (10, 0, 2 * BANK));
+}
+
+#[test]
 fn a_coin_goes_on_from_the_count_that_stellar_has() {
     let w = World::new();
     fails(w.receive(ID + 1, HOME, vec![]), CoinflipError::NotHere);

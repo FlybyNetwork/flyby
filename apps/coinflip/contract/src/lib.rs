@@ -514,7 +514,10 @@ impl FlybyApp for Coinflip {
         );
         ensure(self.here() == Some(delegation), CoinflipError::NotHere);
         self.here.set_exclusive(&false);
-        port.client().release(delegation, self.count.get().encode());
+        let count = self.count.get();
+        // Exclusive, so a coin that lands in the same block is not missing on Stellar.
+        self.count.set_exclusive(&count);
+        port.client().release(delegation, count.encode());
     }
 }
 

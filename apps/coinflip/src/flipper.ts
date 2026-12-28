@@ -2,7 +2,7 @@
 
 import { checkRandom, engineAddress, type Flyby, gas, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
@@ -38,6 +38,14 @@ export interface Sent {
   left?: boolean;
 }
 
+/** What is left of a stake at a coin that another has replaced: it waits, or its coin is in the air, or has landed. */
+export interface Older {
+  app: ContractAddress;
+  seat?: Waiting;
+  flip?: Flip;
+  landed?: Landed;
+}
+
 /** A stake that waits for a person. */
 export interface Waiting {
   heads: boolean;
@@ -45,6 +53,9 @@ export interface Waiting {
   /** The coin it waits at, if another has replaced that one. */
   app?: ContractAddress;
 }
+
+/** A coin that has just landed may not be among the past events yet. */
+export const GONE_MS = 4000;
 
 /** Whether a call that failed changed nothing for sure. */
 export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
@@ -73,7 +84,10 @@ export class Flipper extends Account {
   #key?: Uint8Array;
   /** The newest block that `look` has seen. */
   #block = 0;
-  #older?: Promise<Waiting | undefined>;
+  /** Where stakes were kept for coins that are gone with their session. */
+  #over = new Set<string>();
+  /** The last coin that was in the air at an older one. */
+  #flew?: { place: string; flip: Flip; at: number };
 
   constructor(flyby: Flyby, contracts: { app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -103,23 +117,28 @@ export class Flipper extends Account {
     return value;
   }
 
-  /** A stake of this player that still waits at a coin which this one replaced. */
-  older() {
-    return (this.#older ??= this.#findOlder());
-  }
-
-  async #findOlder(): Promise<Waiting | undefined> {
+  /** What this player still has at a coin which this one replaced. How one landed is told once. */
+  async older(): Promise<Older | undefined> {
     const mine = `-${toBase58(this.address)}`;
     for (const place of Object.keys(localStorage)) {
-      if (!place.startsWith(SENT) || !place.endsWith(mine) || place === this.#place()) continue;
+      if (!place.startsWith(SENT) || !place.endsWith(mine) || place === this.#place() || this.#over.has(place)) continue;
       const app = engineAddress(place.slice(SENT.length, -mine.length));
-      const { stake } = read(localStorage.getItem(place)!);
-      // One of an earlier session is gone with it.
-      const there = await look.view({ client: this.flyby.client, address: app, args: { player: this.address, stakes: [stake] } }).catch(() => undefined);
-      if (!there) continue;
-      const seat = there.value.seats.find(({ player }) => same(player, this.address));
-      if (seat) return { heads: seat.heads, stake, app };
+      const sent = read(localStorage.getItem(place)!), { stake } = sent;
+      let there;
+      try {
+        there = (await look.view({ client: this.flyby.client, address: app, args: { player: this.address, stakes: [stake] } })).value;
+      } catch (e) {
+        // Without an answer the next read asks again.
+        if (isThruputError(e, "contractViewFailed")) this.#over.add(place);
+        continue;
+      }
+      const seat = there.seats.find(({ player }) => same(player, this.address));
+      if (seat) return { app, seat: { heads: seat.heads, stake, app } };
+      if (there.flip) this.#flew = { place, flip: there.flip, at: Date.now() };
+      const landed = there.flip || sent.left ? undefined : await this.landed(sent, app);
+      if (!landed && this.#flew?.place === place && Date.now() - this.#flew.at < GONE_MS) return { app, flip: this.#flew.flip };
       localStorage.removeItem(place);
+      if (landed) return { app, landed };
     }
   }
 
@@ -139,11 +158,11 @@ export class Flipper extends Account {
   }
 
   async leave({ heads, stake, app = this.app }: Waiting) {
-    await this.#paid(leave.invocation(app, gas(), { heads, stake }), leave).finally(() => { this.#older = undefined; });
+    await this.#paid(leave.invocation(app, gas(), { heads, stake }), leave);
   }
 
-  async giveBack({ player }: Flip) {
-    await this.#paid(giveBack.invocation(this.app, gas(), { player: player.address }), giveBack);
+  async giveBack({ player }: Flip, app = this.app) {
+    await this.#paid(giveBack.invocation(app, gas(), { player: player.address }), giveBack);
   }
 
   /** Calls are paid for with free session tokens. Once they have run out the faucet gives more. */
@@ -177,10 +196,10 @@ export class Flipper extends Account {
   #readKey = async () => (await FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined })).value;
 
   /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. */
-  async landed(one: Sent | Flip): Promise<Landed | undefined> {
+  async landed(one: Sent | Flip, app = this.app): Promise<Landed | undefined> {
     const isKnown = "player" in one;
     const is = ({ flip }: Landed) => (isKnown ? idOf(flip) === idOf(one) : this.isMine(flip) && this.seedIn(flip) === one.seed);
-    const all = await past(this.flyby.client, [LandEvent.filter({ addresses: [this.app] })], (e, block) => {
+    const all = await past(this.flyby.client, [LandEvent.filter({ addresses: [app] })], (e, block) => {
       const landed = LandEvent.decode(e)?.fields;
       return landed && { ...landed, block };
     }, (seen) => {
