@@ -1,6 +1,6 @@
 //! Budget: lets a program spend, within limits its owner signed on Stellar. It
-//! has a key of its own, a limit that refills over a minute, and must stop at a set
-//! time. What it did not spend then goes to the owner on Stellar. Its Stellar
+//! has a key of its own, one address it can pay, a limit that refills over a minute,
+//! and must stop at a set time. What it did not spend then goes to the owner on Stellar. Its Stellar
 //! half is `apps/budget/stellar`.
 //!
 //! The tokens held are always exactly what is left in the budgets not yet over.
@@ -62,6 +62,8 @@ pub struct Budget {
     pub owner: StellarAddress,
     /// The program's key, the only one that can spend.
     pub agent: ContractAddress,
+    /// The only one it can pay.
+    pub to: ContractAddress,
     /// The most it can spend at once. That much comes back over a minute.
     pub per_minute: i128,
     /// Before the first money, until when it waits for that.
@@ -75,12 +77,18 @@ pub struct Budget {
     /// When it can spend `per_minute` at once again.
     pub full_at: TimePoint,
     pub over: bool,
+    /// Once it is over: what went back to the owner, and in which block.
+    pub returned: i128,
+    pub over_in: i64,
 }
 
 #[derive(Event, Clone, Debug)]
 pub struct FundEvent {
     #[topic]
     pub budget: u64,
+    /// So that a program can wait for its budget wherever it runs.
+    #[topic]
+    pub agent: ContractAddress,
     pub amount: i128,
 }
 
@@ -132,7 +140,8 @@ impl Budgets {
     fn finish(&mut self, id: u64, mut budget: Budget) {
         let Budget { owner, spent, .. } = budget;
         let returned = core::mem::take(&mut budget.left);
-        budget.over = true;
+        (budget.over, budget.returned) = (true, returned);
+        budget.over_in = *get_block_height();
         self.budgets.at_mut(&id).set_exclusive(&budget);
         let Config { port, token, .. } = self.config.get();
         if returned > 0 {
@@ -181,17 +190,19 @@ impl Budgets {
         token
             .client()
             .transfer_from(&get_caller(), &get_current_address(), amount);
-        log_event(&FundEvent { budget: id, amount });
+        log_event(&FundEvent {
+            budget: id,
+            agent: budget.agent,
+            amount,
+        });
     }
 
-    /// Pays `to` out of the budget, if its limits allow.
-    pub fn pay(&mut self, id: u64, to: &ContractAddress, amount: i128, order: u64) {
+    /// Pays the one it is for out of the budget, if its limits allow.
+    pub fn pay(&mut self, id: u64, amount: i128, order: u64) {
         let mut budget = self.running(id);
         ensure(get_caller() == budget.agent, BudgetError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
-        // A payment to this contract would belong to no budget.
-        ensure(*to != get_current_address(), BudgetError::NotAllowed);
         ensure(amount > 0, BudgetError::BadAmount);
         ensure(amount <= budget.per_minute, BudgetError::TooFast);
         // How long this much takes to come back, rounded up in the owner's favour.
@@ -204,10 +215,14 @@ impl Budgets {
         budget.spent += amount;
         // Exclusive, so two payments in one block cannot both spend the same money.
         self.budgets.at_mut(&id).set_exclusive(&budget);
-        self.config.get().token.client().transfer(to, amount);
+        self.config
+            .get()
+            .token
+            .client()
+            .transfer(&budget.to, amount);
         log_event(&PayEvent {
             budget: id,
-            to: *to,
+            to: budget.to,
             amount,
             order,
         });
@@ -236,13 +251,19 @@ impl FlybyApp for Budgets {
         let config = self.config.get();
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
-        // Who puts the first money in, the program's key, its limit, the seconds it runs, and the
-        // owner.
+        // Who puts the first money in, the program's key, whom it can pay, its limit, the seconds it
+        // runs, and the owner.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(BudgetError::BadTerms);
         let (agent, rest) = rest
             .split_first_chunk::<32>()
             .or_throw(BudgetError::BadTerms);
+        let (to, rest) = rest
+            .split_first_chunk::<32>()
+            .or_throw(BudgetError::BadTerms);
+        let to = ContractAddress::from(*to);
+        // A payment to this contract would belong to no budget.
+        ensure(to != get_current_address(), BudgetError::BadTerms);
         let (per_minute, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let (time, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let per_minute = i128::from_be_bytes(*per_minute);
@@ -254,6 +275,7 @@ impl FlybyApp for Budgets {
         self.budgets.at_mut(&delegation).set_exclusive(&Budget {
             owner: StellarAddress::from_stellar(owner).or_throw(BudgetError::BadTerms),
             agent: ContractAddress::from(*agent),
+            to,
             per_minute,
             ends,
             time,
@@ -262,6 +284,8 @@ impl FlybyApp for Budgets {
             spent: 0,
             full_at: get_block_timepoint(),
             over: false,
+            returned: 0,
+            over_in: 0,
         });
     }
 
