@@ -26,7 +26,19 @@ export const PAGES_MS = 1500;
 /** Pages open what our program can read only so long after it stopped waiting. Earlier, somebody could still choose which of their
  * own to open once they know what others bid. */
 const AFTER_MS = 1500;
-/** Until then our program waits, and every page goes by the same. `seen` is when either first saw that bidding is over. If the
+/** After so long without an answer the session may have been away, as in contract/src/lib.rs. */
+const GONE_MS = 3000;
+/** For our program and for a page: gives when either saw that bidding is over, or first read the session again after it may have been
+ * away. Each has to read it more often than every `GONE_MS` while that counts. */
+export function sinceBack() {
+  let [heard, back] = [-Infinity, 0n];
+  return (now: bigint, seen = now) => {
+    if (performance.now() - heard > GONE_MS) back = now;
+    heard = performance.now();
+    return seen > back ? seen : back;
+  };
+}
+/** Until then our program waits, and every page goes by the same. `seen` is what `sinceBack` gives. If the
  * session was away at the end, `closes` moves on only some blocks after it is back, so it counts from there too, but leaves time to
  * open bids in any case. */
 export function heldUntil({ closes }: { closes: bigint }, seen: bigint) {
@@ -37,6 +49,8 @@ export function heldUntil({ closes }: { closes: bigint }, seen: bigint) {
 }
 /** A page looks at its lots again this often. */
 const LOOK_MS = 3000;
+/** And this often while its bid waits to be opened. */
+const WAIT_MS = 1000;
 /** Our program says every 10 seconds that it is there, and also when it stops. */
 const AWAY_MS = 25_000;
 /** One call without an answer must not use up the time that there is for the others. */
@@ -103,8 +117,9 @@ export class Bidder extends Account {
   #over = new Map<bigint, Bids | undefined>();
   /** What the time was on the session, once a sale was seen to be over. */
   #ended = new Map<bigint, bigint>();
-  /** When this page first saw that bidding on a lot is over. */
+  /** When this page first saw that bidding on a lot is over, or read the session again after it was away since. */
   #closed = new Map<bigint, bigint>();
+  #since = sinceBack();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -222,7 +237,8 @@ export class Bidder extends Account {
 
   /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
   async tend(auction: bigint) {
-    const now = await inTime(this.#time());
+    const now = await this.#time();
+    this.#since(now);
     const { sale, bid, reader } = await inTime(this.look(auction));
     const after = (ms: number) => BigInt(ms) * 1_000_000n;
     if (!sale) return now + after(LATE_MS);
@@ -230,7 +246,7 @@ export class Bidder extends Account {
       // A session that crashes can lose its last block, and with it the end, so it looks once more after that.
       const seen = this.#ended.get(auction);
       if (seen !== undefined && now > seen) return;
-      if (seen === undefined) this.#ended.set(auction, await inTime(this.#time()));
+      if (seen === undefined) this.#ended.set(auction, await this.#time());
       return now + after(LOOK_MS);
     }
     this.#ended.delete(auction);
@@ -242,9 +258,10 @@ export class Bidder extends Account {
     }
     // What our program cannot read has to be open before it gives that back. Whether it still runs nobody can tell for sure: its last
     // sign is old as well if the session was away.
-    if (!this.#closed.has(auction)) this.#closed.set(auction, now);
-    const due = isRead(reader, kept) ? heldUntil(sale, this.#closed.get(auction)!) + after(AFTER_MS) : now;
-    if (now < due) return due;
+    const seen = this.#since(now, this.#closed.get(auction));
+    this.#closed.set(auction, seen);
+    const due = isRead(reader, kept) ? heldUntil(sale, seen) + after(AFTER_MS) : now;
+    if (now < due) return due < now + after(WAIT_MS) ? due : now + after(WAIT_MS);
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {
       const secret = { amount: kept.amount, salt: bytes32(kept.salt) };
@@ -263,8 +280,8 @@ export class Bidder extends Account {
   /** When the session made its newest block but one, which every read has seen. */
   async #time() {
     const { client } = this.flyby;
-    const { blockHeight } = await client.getChainTip();
-    return BigInt((await client.getBlockByHeight({ blockHeight: blockHeight - 1n }))!.blockTimepoint);
+    const { blockHeight } = await inTime(client.getChainTip());
+    return BigInt((await inTime(client.getBlockByHeight({ blockHeight: blockHeight - 1n })))!.blockTimepoint);
   }
 
   get #lots() {

@@ -110,6 +110,8 @@ test("a page opens its own bid once the session says that bidding is over, at on
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   now = 10_000n * ms;
+  assert.equal(await bidder.tend(4n), 11_000n * ms, "it looks again meanwhile, to know if the session was away");
+  now = 15_000n * ms;
   assert.equal(await bidder.tend(4n), 15_500n * ms);
   now = 15_499n * ms;
   await bidder.tend(4n);
@@ -130,7 +132,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
     now = 9_999n * ms;
     await bidder.tend(4n);
     [now, sale.closes] = [seen * ms, closes * ms];
-    if (due > seen) assert.equal(await bidder.tend(4n), due * ms);
+    if (due > seen) assert.equal(await bidder.tend(4n), (due < seen + 1000n ? due : seen + 1000n) * ms);
     assert.equal(sent.length, 0);
     now = due * ms;
     await bidder.tend(4n);
@@ -169,6 +171,15 @@ test("a page opens its own bid once the session says that bidding is over, at on
   now += ms;
   assert.equal(await bidder.tend(4n), undefined);
   assert.equal(sent.length, 0);
+});
+
+test("on a slow line a page still opens its bid, as each question has its own time for an answer", async (t) => {
+  const { flyby } = session();
+  const slow = <T>(value: T) => new Promise<T>((done) => setTimeout(done, 900, value));
+  Object.assign(flyby.client, { getChainTip: () => slow({ blockHeight: 5n }), getBlockByHeight: () => slow({ blockTimepoint: 1n }) });
+  const bidder = new Bidder(flyby, { home, app });
+  t.mock.method(bidder, "look", () => slow({ sale: { ends: 9n, closes: 20n, over: false } }));
+  assert.equal(await bidder.tend(4n), 9n);
 });
 
 test("a copy is for its reader alone, and nothing in it can be changed", () => {

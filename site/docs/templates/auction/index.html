@@ -62,7 +62,7 @@
 } else {
     self.give_back(auction, bidder, &amp;sale);
 }</code></pre>
-    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away at the end, the contract moves that to 15 seconds after it's back. Until its timer has done so, the program waits a second and a half, and the pages three.</p>
+    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away for more than three seconds, at the end or later, the contract moves that to 15 seconds after it's back. Until its timer has done so, the program waits a second and a half from its first answer on, and the pages three.</p>
   </section>
   <section id="best">
     <h2>The highest bid</h2>
@@ -87,7 +87,7 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>While the program is down, or doesn't get through to the session in the four seconds after the end, someone can still seal many bids and choose. It costs them nothing.</li>
       <li>If the program's key is replaced while a lot runs, the open pages have four seconds to open their own bids. With more than about 63 bids that can be too short for some, and those go back.</li>
       <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
-      <li>A lot takes one bid a block. When 150 people bid at once in our tests, 14 to 58 were in after a second and 32 to 119 after two, depending on how busy the computer was. All got in, the last after 2.5 to 9 seconds. In a rush like that a bid in the last seconds can come too late.</li>
+      <li>A lot takes one bid a block. When 150 people bid at once in our tests, 10 to 60 were in after a second and 30 to 120 after two, depending on how busy the computer was. All got in, the last after 2.5 to 9 seconds. In a rush like that a bid in the last seconds can come too late.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
       <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first.</li>
       <li>A lot is only a name. The contract doesn't hold or deliver what's sold, it records the buyer's address on Stellar. You deliver it.</li>

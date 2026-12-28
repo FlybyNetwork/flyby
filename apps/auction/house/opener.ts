@@ -7,7 +7,7 @@ import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
-import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS } from "../src/bidder.ts";
+import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS, sinceBack } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
 const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
@@ -64,11 +64,12 @@ interface Lot {
   /** By the session's clock, as all that has to do with a sale. */
   ends?: number;
   closes?: number;
-  /** When it was first seen that bidding is over. */
+  /** When it was first seen that bidding is over, or read again after the session was away since. */
   ended?: bigint;
   /** What the time was, once it was seen to be over. */
   over?: bigint;
-  isBusy?: boolean;
+  /** What it does for it now. */
+  job?: Promise<void>;
 }
 
 /** Asks no more than this at once, of all lots together: the gateway has a limit for each place, which all our programs share. */
@@ -89,11 +90,13 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   const lots = new Map<bigint, Lot>();
   /** How far the session's clock is ahead of the one here. */
   let ahead = 0;
+  const since = sinceBack();
   /** When the session made its newest block but one, which every read has seen. */
   async function time() {
     const { blockHeight } = await soon(() => client.getChainTip());
     const now = BigInt((await soon(() => client.getBlockByHeight({ blockHeight: blockHeight - 1n })))!.blockTimepoint);
     ahead = Number(now / 1_000_000n) - performance.now();
+    since(now);
     return now;
   }
   let heard = BigInt(saved.since);
@@ -184,7 +187,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
       lot.ended = undefined;
       return Math.min(until(sale.ends), OPEN_MS);
     }
-    lot.ended ??= now;
+    lot.ended = since(now, lot.ended);
     if (until(sale.closes) < -LATE_MS) {
       await run(wallet, settle.invocation(at.address, gas(), { auction }), settle, CALL_MS);
       return LOOK_MS;
@@ -201,7 +204,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
     const unread = bids.filter(({ amount }) => !amount).length;
     const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), left);
-    if (bids.length && !bids[0]!.amount && early > 0) return early;
+    if (bids.length && !bids[0]!.amount && early > 0) return Math.min(early, LOOK_MS);
     for (let i = 0; i < bids.length; i += AT_ONCE) {
       if ((await time()) >= sale.closes) return TICK_MS;
       const turn = bids.slice(i, i + AT_ONCE);
@@ -214,10 +217,9 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   }
 
   async function look(auction: bigint, lot: Lot) {
-    lot.isBusy = true;
     const wait = await tend(auction, lot).catch((e) => (failed(`lot ${auction}`, e), RETRY_MS));
     if (wait === undefined) lots.delete(auction);
-    else Object.assign(lot, { isBusy: false, at: performance.now() + wait });
+    else Object.assign(lot, { job: undefined, at: performance.now() + wait });
   }
   /** Bidders seal for its key, and are told whether it is there. */
   const sign = (here: boolean) => run(wallet, readWith.invocation(at.address, gas(), { key: bytes32(key.publicKey), here }), readWith, CALL_MS);
@@ -227,13 +229,13 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   /** None of its jobs waits for another, as each can take seconds without an answer. */
   async function act() {
     const now = performance.now();
-    const busy = [...lots.values()].filter(({ isBusy }) => isBusy).length;
+    const busy = [...lots.values()].filter(({ job }) => job).length;
     // Those first whose bids can be opened now, by their end. Then those that it knows nothing of yet, the newest first: after a
     // start from the first block there can be hundreds, most of them over.
     const rank = ({ ends, closes, over }: Lot) => over !== undefined ? 2 : ends === undefined ? 1 : now + ahead > ends - SOON_MS && now + ahead < closes! ? 0 : 2;
-    const due = [...lots].filter(([, lot]) => !lot.isBusy && now >= lot.at).reverse()
+    const due = [...lots].filter(([, lot]) => !lot.job && now >= lot.at).reverse()
       .sort(([, a], [, b]) => rank(a) - rank(b) || (a.ends ?? 0) - (b.ends ?? 0));
-    const jobs = due.slice(0, Math.max(0, LOTS - busy)).map((lot) => look(...lot));
+    const jobs = due.slice(0, Math.max(0, LOTS - busy)).map(([auction, lot]) => (lot.job = look(auction, lot)));
     // Of a lot with bids somebody may still watch the page, however long nobody touched it.
     const isNeeded = !hasSigned || !isAlone() || lots.size > 0;
     if (isNeeded && now >= signAt && now - heardAt < FRESH_MS) {
@@ -263,11 +265,11 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     unfollow();
     clearInterval(tick);
   };
-  /** Stops, and says so first, so that pages tell their bidders to stay. */
+  /** Stops, and says so first, so that pages tell their bidders to stay. A lot that it opens in two calls gets the second one too. */
   const leave = async () => {
     stop();
     const said = Promise.resolve(signing).then(() => sign(false)).catch((e) => failed("sign", e));
-    await Promise.race([said, new Promise((done) => setTimeout(done, LEAVE_MS))]);
+    await Promise.race([Promise.all([said, ...[...lots.values()].map(({ job }) => job)]), new Promise((done) => setTimeout(done, LEAVE_MS))]);
   };
   return Object.assign(stop, { act, isDue, leave });
 }
