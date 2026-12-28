@@ -331,6 +331,48 @@ test("an account whose money came another way gets none unasked either, once tha
   assert.deepEqual(gave, []);
 });
 
+const goes = (onLine: boolean) => Object.defineProperty(navigator, "onLine", { value: onLine, writable: true, configurable: true });
+
+test("a gift that was asked for offline is asked for again", async () => {
+  const { flyby, gave, open } = await newcomer();
+  const { faucet } = flyby;
+  mock.method(console, "warn", () => {});
+  let tries = 0;
+  flyby.faucet = async () => { tries++; throw new TypeError("Failed to fetch"); };
+  const isMarked = () => Object.keys(localStorage).some((key) => key.startsWith("app-xlm-coming-"));
+  try {
+    goes(false);
+    await assert.rejects(open().start(none, none), /Failed to fetch/);
+    assert.deepEqual([tries, isMarked()], [1, false]);
+    goes(true);
+    flyby.faucet = faucet;
+    await open().start(none, none);
+    assert.equal(gave.length, 1);
+  } finally {
+    goes(true);
+  }
+});
+
+test("a gift whose answer got lost as the network went is looked for, and not asked for again", async () => {
+  for (const [before, after] of [[true, false], [false, true], [true, true]]) {
+    const { flyby, balances, open } = await newcomer();
+      mock.method(console, "warn", () => {});
+    let tries = 0;
+    goes(before!);
+    flyby.faucet = async (_, __, ___, amount) => {
+      if (!amount) return false;
+      tries++;
+      goes(after!);
+      setTimeout(() => { balances[toBase58(address(8))]! += 100n * TOKEN; }, 60);
+      throw new TypeError("Failed to fetch");
+    };
+    await open().start(none, none);
+    goes(true);
+    assert.equal(tries, 1);
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  }
+});
+
 test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {
   const { asked, gave, open } = await newcomer();
   const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks")!;

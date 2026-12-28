@@ -44,7 +44,7 @@ const bytes = (n: number) => new Uint8Array(32).fill(n);
 const [ME, RIVAL] = [bytes(7), bytes(9)];
 type Flip = { player: { address: Uint8Array; seed: Uint8Array }; rival: { address: Uint8Array; seed: Uint8Array } | null; heads: boolean; stake: bigint; at: bigint };
 /** The session. */
-let held = 100n * X, most = 200n * X;
+let held = 0n, most = 200n * X;
 let seats: { player: Uint8Array; heads: boolean; stake: bigint }[] = [];
 let flying: Flip | undefined;
 let refuse: string | undefined;
@@ -66,7 +66,7 @@ let kept: object | undefined;
 /** A stake that waits at a coin that this one replaced. */
 let left: { app: string; seat?: { heads: boolean; stake: bigint; app: string }; flip?: Flip; landed?: object } | undefined;
 /** The first test money is there. */
-let isReady = true;
+let isReady = false;
 /** What the proof of a flip comes to. */
 let proven: object | undefined;
 let tosses = 0n;
@@ -124,8 +124,9 @@ mock.module("./flipper.ts", { namedExports: {
 } });
 let changed = () => {};
 /** How the money was asked for, and by what. */
+let hadFirst = false;
 const asked: string[] = [];
-const signIn = { who: undefined as object | undefined, wanted: (): string | undefined => undefined, need: async () => {}, onChange: (then: () => void) => { changed = then; }, money: async () => void asked.push("by itself"), moneyAgain: async () => { asked.push("pressed"); isReady = true; } };
+const signIn = { who: undefined as object | undefined, wanted: (): string | undefined => undefined, need: async () => {}, onChange: (then: () => void) => { changed = then; }, money: async () => { if (!hadFirst) [hadFirst, held, isReady] = [!!asked.push("by itself"), 100n * X, true]; }, moneyAgain: async () => { asked.push("pressed"); isReady = true; } };
 let first: (id: string) => void, off: (id: string) => void;
 const coin: string[] = [];
 mock.module("../../first.ts", { namedExports: { pressAgain: (button: Part, off: (id: string) => void) => (button.ariaDisabled === "true" ? off(button.id) : button.click()),
@@ -172,14 +173,14 @@ test("what was pressed before the sign-in is kept, with its side and stake", asy
   signIn.who = {};
   changed();
   await settled();
-  assert.equal(text("balance"), "100");
+  assert.deepEqual([asked.splice(0), text("balance")], [["by itself"], "100"], "the first money comes without a press");
 });
 
-test("the page brings the first money by itself, and only a press asks for more", async () => {
+test("one who has lost all their money is told that the next flip gets them more, and only that press asks", async () => {
   [held, isReady] = [0n, false];
   changed();
   await settled();
-  assert.deepEqual(asked.splice(0), ["by itself"]);
+  assert.deepEqual([asked, text("against span")], [[], "You have no test XLM. Your next flip gets you 100."]);
   await press("flip");
   assert.deepEqual([asked, calls], [["pressed"], []]);
   [held, isReady] = [100n * X, true];
