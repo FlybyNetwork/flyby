@@ -122,7 +122,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
           text.replaceChildren(...compare(proven, found), "It is in commit ", tx, ` of ledger ${count(found.commit.ledger)}.`);
         } else {
           text.textContent = found === "none" ? "A newer round got there with the same commit, so Stellar has no hash of this one."
-            : found === "old" ? "Too long ago. This page finds what got to Stellar in the last 10 to 15 minutes." : "Not there yet. Open it again in a moment.";
+            : found === "old" ? "Too long ago to look up here." : "Not there yet. Open it again in a moment.";
         }
         if (isHeld) {
           text.tabIndex = -1;
@@ -196,7 +196,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       fact("Balls so far", count(spins));
       fact("The last one", `${dollars(staked)} was bet on it, and it paid ${dollars(paid)}`);
       if (bank !== undefined) fact("The bank", `${dollars(bank)} when the session last wrote here`);
-      if (owed !== undefined) fact("Owed to players", `${dollars(owed)} that they had won and not collected by then. Bets on other balls aren't in it.`);
+      if (owed !== undefined) fact("Owed to players", `${dollars(owed)} that they had won or got back and not collected by then.`);
       fact("Who says so", "The operator. Stellar keeps these amounts and checks only its signature.");
       const text = fact(`Round ${count(round)}`, "Checking");
       const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));
