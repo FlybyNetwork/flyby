@@ -4,7 +4,6 @@ import { standIns } from "virtual:packs";
 import { type Arena, ARENAS, choose, keep, titleOf, willed } from "../../../src/arenas.ts";
 import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
-import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 import { gameFilm } from "./film.ts";
 import { goIn, loadAs, wasIdle } from "./visit.ts";
@@ -58,7 +57,6 @@ const CSS = `
 .hf-door .hf-side{position:absolute;top:20px;right:24px;width:248px}
 .hf-door .hf-winners:not(:empty){margin:12px -8px 0;padding:8px;background:rgb(8 9 10/.84)}
 .hf-door .hf-side p{display:flex;justify-content:space-between;margin:0 0 8px;font-size:13px;color:var(--soft)}
-.hf-door .hf-list.on p span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--live)}
 .hf-door .hf-side b{font:400 13px/1.45 var(--mono);color:var(--text)}
 .hf-door .hf-side ol{margin:0;padding:0;list-style:none}
 .hf-door .hf-side li{display:flex;align-items:center;gap:10px;height:25px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
@@ -260,14 +258,13 @@ export function frontDoor(
   const stage = el("div", { class: "hf-stage" }),
     list = el("div", { class: "hf-list" }),
     best = el("div", { class: "hf-winners" });
-  let view: ArenaView | undefined,
+  let view: { stop(): void } | undefined,
     winners: Winners | undefined;
   // One region is watched by nobody else.
   const one: Arena | undefined =
     arenas.length > 1 ? undefined : (arenas[0] ?? { name: "", site: "", gateway: import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787" });
   const show = () => {
     if (left) return;
-    view?.watch(regions ? (regions.people() ? regions.region() : undefined) : one);
     winners?.watch(regions ? regions.region() : one);
   };
   let isTold = false;
@@ -286,9 +283,7 @@ export function frontDoor(
   };
   void import("./arenaView.ts").then(
     ({ arenaView }) => {
-      if (left) return;
-      view = arenaView(stage, list);
-      show();
+      if (!left) view = arenaView(stage, list);
     },
     (e: unknown) => console.warn(e),
   );

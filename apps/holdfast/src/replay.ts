@@ -1,4 +1,4 @@
-// A match as seen from above: who stood where, and each shot, kept for some seconds so that it can be shown late.
+// A match as seen from above: who stood where, and each shot, to be played again.
 
 import { looked, type Match, placed, REST_MS, SEATS, type Shot } from "./game.ts";
 
@@ -12,17 +12,13 @@ export interface Scene {
   /** Kills this round, by seat. */
   kills: number[];
 }
-/** With who was there and when the round ends, as both can change before it is shown. */
-export interface Seen extends Scene { names: (string | null)[]; ends: number }
 export interface Trace { time: number; seat: number; from: [number, number, number]; to: [number, number, number]; hit?: number; isKill?: true }
 /** What a page carries of a match that is over. */
-export interface Recorded { on: string; names: (string | null)[]; ends: number; scenes: Scene[]; shots: Trace[] }
+export interface Recorded { names: (string | null)[]; ends: number; scenes: Scene[]; shots: Trace[] }
 
 export const EVERY_MS = 200;
 /** A scene is of a moment that long ago: what is between two steps is only known with the second one. */
 export const LATE_MS = 300;
-/** After a longer gap, as in a tab that nobody saw, what came before is no use. */
-const GAP_MS = 2000;
 const DEGREES = 180 / Math.PI;
 
 /** The least of two ways round from `a` to `b`, in degrees. */
@@ -65,25 +61,22 @@ export function between([before, a, b, after]: Around, time: number): (Place | n
   });
 }
 
-/** Keeps what `match` says for `keep` milliseconds. */
+/** Keeps what `match` says. */
 export class Recorder {
-  readonly scenes: Seen[] = [];
+  readonly scenes: Scene[] = [];
   readonly shots: Trace[] = [];
   readonly #match: Match;
-  readonly #keep: number;
 
-  constructor(match: Match, keep: number) {
+  constructor(match: Match) {
     this.#match = match;
-    this.#keep = keep;
   }
 
   /** To be called every `EVERY_MS`. */
   look() {
-    const time = this.#match.now() - LATE_MS, { round } = this.#match, last = this.scenes.at(-1);
-    const places: Scene["places"] = Array(SEATS).fill(null), kills: number[] = Array(SEATS).fill(0), names: Seen["names"] = Array(SEATS).fill(null);
+    const time = this.#match.now() - LATE_MS, { round } = this.#match;
+    const places: Scene["places"] = Array(SEATS).fill(null), kills: number[] = Array(SEATS).fill(0);
     // This round's news came then: all of what was before it is still of the last one.
     const began = round.starts - REST_MS;
-    for (const f of this.#match.here()) names[f.seat] = f.name;
     for (const f of this.#match.fighters.values()) {
       kills[f.seat] = Math.max(0, f.kills - this.shots.filter((s) => s.isKill && s.seat === f.seat && s.time > time).length);
       const isOut = f.trail[0]!.time > time || (!f.alive && time >= (f.left ? began : f.hurt));
@@ -91,10 +84,7 @@ export class Recorder {
       const { x, y, z } = placed(f, time);
       places[f.seat] = [Math.round(x), Math.round(y), Math.round(z), Math.round(looked(f, time).yaw * DEGREES)];
     }
-    if (last && time - last.time > GAP_MS) this.scenes.length = 0;
-    this.scenes.push({ time, places, kills, names, ends: last && time < began ? last.ends : round.ends });
-    while (this.scenes.length > 2 && this.scenes[1]!.time < time - this.#keep) this.scenes.shift();
-    while (this.shots[0] && this.shots[0].time < time - this.#keep) this.shots.shift();
+    this.scenes.push({ time, places, kills });
   }
 
   shot({ seat, time, from, to, hit }: Shot) {
@@ -112,16 +102,4 @@ export function around<S extends Scene>(scenes: readonly S[], time: number): Aro
   let i = scenes.length - 1;
   while (i > 0 && scenes[i]!.time > time) i--;
   return [scenes[i - 1], scenes[i]!, scenes[i + 1] ?? scenes[i]!, scenes[i + 2]];
-}
-
-/** Keeps to `time`, which goes ahead and falls back by some milliseconds with the news it is told by, but passes as evenly
- * as the pictures do. `t` is the picture's own time. */
-export function evenly() {
-  let at = Number.NaN, last = 0;
-  return (time: number, t: number) => {
-    const passed = t - last;
-    last = t;
-    at += passed;
-    return (at = Math.abs(time - at) < 1000 ? at + (time - at) * Math.min(1, passed / 2000) : time);
-  };
 }

@@ -67,8 +67,6 @@ export interface RegionList {
   region(): Arena | undefined;
   /** Whether the region chosen answers: null until that is known. */
   answers(): boolean | null;
-  /** How many people play in the region chosen. */
-  people(): number;
   stop(): void;
 }
 
@@ -174,7 +172,6 @@ export function regionList(
       const look = looks.get(held);
       return look === undefined ? null : look !== null;
     },
-    people: () => (held && looks.get(held)?.people.length) || 0,
     stop: () => {
       stopped = true;
       clearTimeout(timer);

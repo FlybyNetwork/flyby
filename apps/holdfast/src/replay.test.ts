@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Fighter, type Match, REST_MS, type Shot } from "./game.ts";
-import { around, between, evenly, EVERY_MS, LATE_MS, type Place, Recorder, type Scene } from "./replay.ts";
+import { around, between, EVERY_MS, type Place, Recorder, type Scene } from "./replay.ts";
 
 const scene = (time: number, ...places: (Place | null)[]): Scene => ({ time, places, kills: [] });
 
@@ -79,21 +79,12 @@ test("somebody's way before a respawn or a fall is no part of the curve after it
   }
 });
 
-test("a clock that is set a little on and back with each piece of news passes evenly, and one far off is set at once", () => {
-  const clocked = evenly(), shown: number[] = [];
-  for (let i = 0; i < 600; i++) shown.push(clocked(5000 + i * 16 + [0, 6, -4, 9][i % 4]!, 100 + i * 16));
-  const passed = shown.slice(1).map((at, i) => at - shown[i]!);
-  assert.ok(passed.every((ms) => Math.abs(ms - 16) < 0.2), `${Math.min(...passed)} to ${Math.max(...passed)}`);
-  assert.ok(Math.abs(shown.at(-1)! - (5000 + 599 * 16)) < 10);
-  assert.equal(clocked(90_000, 100 + 600 * 16), 90_000);
-});
-
 /** A match with one in it who runs east at 4 metres a second, a step every so often, which is heard 20 ms late. */
 function run(every: number) {
   let now = 0;
   const runner = { seat: 3, name: "a", alive: true, left: 100, hurt: 0, kills: 0, yaw: 0, pitch: 0, stance: 0, trail: [{ time: 0, at: { x: 0, y: 0, z: 0 } }] as Fighter["trail"] };
-  const match = { now: () => now, fighters: new Map([[3, runner]]), here: () => [...match.fighters.values()], round: { number: 1, starts: 0, ends: 60_000 } };
-  const recorder = new Recorder(match as unknown as Match, 10_000);
+  const match = { now: () => now, fighters: new Map([[3, runner]]), round: { number: 1, starts: 0, ends: 60_000 } };
+  const recorder = new Recorder(match as unknown as Match);
   const until = (time: number) => {
     for (; now < time; now += 5) {
       const step = now - 20;
@@ -141,29 +132,16 @@ test("a scene has everything as it was at its own moment, also what was heard of
   match.round = { number: 2, starts: 5000 + REST_MS, ends: 5000 + REST_MS + 60_000 };
   runner.alive = false;
   until(6000);
-  assert.deepEqual([of(4900).ends, of(5100).ends], [60_000, 73_000]);
-  assert.deepEqual([!!of(4900).places[3], !!of(5100).places[3], of(5100).names[3]], [true, false, "a"]);
+  assert.deepEqual([!!of(4900).places[3], !!of(5100).places[3]], [true, false]);
   match.fighters.clear();
   until(7000);
-  assert.deepEqual([recorder.scenes.at(-1)!.names[3], recorder.scenes.at(-1)!.places[3]], [null, null]);
+  assert.equal(recorder.scenes.at(-1)!.places[3], null);
 });
 
-test("a recorder keeps only as much as it was asked to, and who was hit", () => {
-  let now = 0;
-  const match = { now: () => now, fighters: new Map(), here: () => [], round: { starts: 0, ends: 9000 } } as unknown as Match;
-  const recorder = new Recorder(match, 1000), at = { x: 0, y: 0, z: 0 };
+test("a shot is kept with who was hit, and whether it was a kill", () => {
+  const recorder = new Recorder({} as Match), at = { x: 0, y: 0, z: 0 };
   recorder.shot({ seat: 3, time: 0, from: at, to: at, hit: { seat: 1, health: 0 } } as unknown as Shot);
   assert.deepEqual(recorder.shots, [{ seat: 3, time: 0, from: [0, 0, 0], to: [0, 0, 0], hit: 1, isKill: true }]);
-  for (; now <= 3000; now += 200) recorder.look();
-  const times = () => recorder.scenes.map(({ time }) => time + LATE_MS);
-  assert.deepEqual([times()[0], times().at(-1), recorder.shots.length], [1800, 3000, 0]);
-  // A page that nobody saw looks once a second, or not for a while.
-  now += 900;
-  recorder.look();
-  assert.deepEqual(times().slice(-2), [3000, 4100]);
-  now += 2001;
-  recorder.look();
-  assert.deepEqual(times(), [now]);
 });
 
 test("whoever sprints is seen to between two scenes a second apart, too", () => {

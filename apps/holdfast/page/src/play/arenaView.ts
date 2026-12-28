@@ -1,87 +1,24 @@
-// The dock behind the front door, with whoever plays there: a match that is on, some seconds late so that nobody aims by
-// it, or one recorded earlier while nobody plays.
-import { engineAddress, openFlyby } from "@flyby/sdk";
-import type { Arena } from "../../../src/arenas.ts";
-import { Match } from "../../../src/game.ts";
-import { around, between, evenly, EVERY_MS, type Recorded, Recorder, type Scene, type Trace } from "../../../src/replay.ts";
-import type { Game } from "../../../src/session.ts";
+// The dock behind the front door, with a match on it that was recorded earlier and plays over and over.
+import { around, between, type Recorded, type Scene } from "../../../src/replay.ts";
 import { called, machines } from "../link/names.ts";
 import { clock } from "../net/scoreboard.ts";
 import { drawDock, type Frame, framed, onFrame, type Spot } from "./dockDrawing.ts";
 
-const BEHIND_MS = 10_000;
 const SHOT_MS = 450,
   FALL_MS = 1800,
-  /** Before the recording starts over. */
-  PAUSE_MS = 1500;
-
-/** What is on: the scenes and shots around `at`, by one clock. */
-interface Showing {
-  isLive: boolean;
-  title: string;
-  at: number;
-  ends: number;
-  scenes: readonly Scene[];
-  shots: readonly Trace[];
-  names: (string | null)[];
-}
+  /** Everyone fades out before the start and in after it, or they would hop there. */
+  FADE_MS = 600;
 
 const metres = (p: readonly number[]): Spot => [p[0] / 100, p[1] / 100, p[2] / 100];
-const day = (on: string) =>
-  new Date(`${on}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-
 /** Those on the score list, best first, by seat. */
 const ranked = (names: (string | null)[], kills: readonly number[]) =>
   names.flatMap((name, seat) => (name ? [{ name, seat, kills: kills[seat] ?? 0 }] : [])).sort((a, b) => b.kills - a.kills || a.seat - b.seat);
 
-/** One region's match, as it comes in. */
-function live(arena: Arena) {
-  let recorder: Recorder | undefined,
-    match: Match | undefined,
-    unfollow = () => {},
-    timer: ReturnType<typeof setInterval> | undefined,
-    stopped = false;
-  const clocked = evenly();
-  void (async () => {
-    const game: Game = await fetch(`${arena.site}/game.json`, { cache: "no-store" }).then((r) => r.json());
-    game.bots.forEach((name) => machines.add(name));
-    const flyby = await openFlyby(arena.gateway, { background: true, expect: game });
-    if (stopped) return;
-    match = new Match({ shot: (s) => recorder?.shot(s) });
-    recorder = new Recorder(match, BEHIND_MS + 5000);
-    unfollow = match.follow(flyby, engineAddress(game.app));
-    timer = setInterval(() => {
-      if (match!.isRead) recorder!.look();
-    }, EVERY_MS);
-  })().catch((e: unknown) => console.warn("The match cannot be shown:", e));
-  return {
-    /** Once there is as much of it as it is shown late, and while somebody is there. */
-    showing(t: number): Showing | undefined {
-      const first = recorder?.scenes[0];
-      if (!first || !match) return undefined;
-      const at = clocked(match.now() - BEHIND_MS, t);
-      if (first.time > at) return undefined;
-      const { scenes, shots } = recorder!,
-        { names, ends } = around(scenes, at)![1];
-      if (!names.some(Boolean)) return undefined;
-      return { isLive: true, title: `Live, ${BEHIND_MS / 1000} s behind`, at, ends, scenes, shots, names };
-    },
-    stop() {
-      stopped = true;
-      clearInterval(timer);
-      unfollow();
-    },
-  };
-}
-
-export interface ArenaView {
-  /** Shows the match of this region, or the recorded one if there is none to show. */
-  watch(arena: Arena | undefined): void;
-  stop(): void;
-}
+/** More pixels than that cost power and are not seen. */
+const sharp = () => Math.min(2, devicePixelRatio);
 
 /** Draws into `stage`, and writes who is there into `list`. */
-export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
+export function arenaView(stage: HTMLElement, list: HTMLElement) {
   const canvas = document.createElement("canvas"),
     dock = document.createElement("canvas"),
     g = canvas.getContext("2d")!;
@@ -92,7 +29,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     time = document.createElement("b"),
     rows = document.createElement("ol");
   head.append(title, time);
-  list.append(head, rows);
+  title.textContent = "A recorded match";
 
   let frame: Frame = { k: 1, x: 0, y: 0 },
     wide = 0,
@@ -102,8 +39,8 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const fit = () => {
     const { width: w, height: h } = stage.getBoundingClientRect();
     isResized = false;
-    if (!w || !h || (w === wide && h === high && scale === devicePixelRatio)) return false;
-    [wide, high, scale] = [w, h, devicePixelRatio];
+    if (!w || !h || (w === wide && h === high && scale === sharp())) return false;
+    [wide, high, scale] = [w, h, sharp()];
     for (const c of [canvas, dock]) {
       c.width = Math.floor(w * scale);
       c.height = Math.floor(h * scale);
@@ -121,15 +58,12 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
 
   let recorded: Recorded | undefined,
     began = 0,
-    on: { arena: Arena; feed: ReturnType<typeof live> } | undefined,
+    at = 0,
     raf = 0,
     last = 0,
-    stopped = false,
-    said = "",
     told: { scene: Scene; board: ReturnType<typeof ranked>; most: number } | undefined;
   /** Those whose number would lie on a better one's. */
   const covered = new Set<number>();
-  let shown: Showing | undefined;
   void fetch("/match.json")
     .then((r) => r.json())
     .then(
@@ -138,28 +72,17 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
         match.names.forEach((name) => name && machines.add(name));
         recorded = match;
         began = performance.now();
+        list.append(head, rows);
       },
       () => {},
     );
-  const again = (t: number): Showing | undefined => {
-    if (!recorded) return undefined;
-    const { scenes, shots, names, ends, on: date } = recorded,
-      long = scenes.at(-1)!.time,
-      at = Math.max(0, t - began) % (long + PAUSE_MS);
-    return { isLive: false, title: `Recorded ${day(date)}`, at: Math.min(at, long), ends, scenes, shots, names };
-  };
-
-  const tell = (now: Showing, scene: Scene) => {
-    const left = clock(Math.max(0, Math.ceil((now.ends - now.at) / 1000)));
+  const tell = ({ names, ends }: Recorded, scene: Scene, at: number) => {
+    const left = clock(Math.max(0, Math.ceil((ends - at) / 1000)));
     if (time.textContent !== left) time.textContent = left;
     if (told?.scene === scene) return told;
-    const board = ranked(now.names, scene.kills),
+    const board = ranked(names, scene.kills),
       most = board[0]?.kills || Number.POSITIVE_INFINITY;
-    title.textContent = now.title;
-    list.classList.toggle("on", now.isLive);
-    const text = JSON.stringify(board);
-    if (text !== said) {
-      said = text;
+    if (told?.scene.kills.join() !== scene.kills.join())
       rows.replaceChildren(
         ...board.map(({ name, kills }, i) => {
           const row = document.createElement("li"),
@@ -174,18 +97,16 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
           return row;
         }),
       );
-    }
     return (told = { scene, board, most });
   };
 
-  const paint = (now: Showing) => {
-    const scenes = around(now.scenes, now.at);
-    if (!scenes) return;
-    const { board, most } = tell(now, scenes[1]);
+  const paint = (match: Recorded) => {
+    const scenes = around(match.scenes, at)!,
+      { board, most } = tell(match, scenes[1], at);
     g.clearRect(0, 0, wide, high);
     g.lineWidth = 1;
-    for (const s of now.shots) {
-      const age = now.at - s.time;
+    for (const s of match.shots) {
+      const age = at - s.time;
       if (age < 0) continue;
       if (age < SHOT_MS) {
         g.strokeStyle = `rgb(253 218 36 / ${0.9 * (1 - age / SHOT_MS)})`;
@@ -203,7 +124,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
         g.stroke();
       }
     }
-    const places = between(scenes, now.at),
+    const places = between(scenes, at),
       tall = Math.max(12, Math.min(20, frame.k * 3));
     g.font = '500 12px "Geist Mono Variable", ui-monospace, monospace';
     g.textAlign = "center";
@@ -239,32 +160,32 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const turn = (t: number) => {
     raf = requestAnimationFrame(turn);
     const isDue = !calm.matches || t - last >= 1000,
-      isCleared = (isResized || scale !== devicePixelRatio) && fit();
-    if (!wide || (!isDue && !isCleared)) return;
+      isCleared = (isResized || scale !== sharp()) && fit();
+    if (!recorded || !wide || (!isDue && !isCleared)) return;
     if (isDue) {
       last = t;
-      const now = on?.feed.showing(t) ?? again(t);
-      // Another match, or the same one from its start.
-      if (!now || !shown || now.scenes !== shown.scenes || now.at < shown.at) covered.clear();
-      shown = now;
+      const long = recorded.scenes.at(-1)!.time,
+        next = Math.max(0, t - began) % long;
+      if (next < at) covered.clear();
+      at = next;
+      const seen = calm.matches ? 1 : Math.min(1, at / FADE_MS, (long - at) / FADE_MS);
+      canvas.style.opacity = time.style.opacity = rows.style.opacity = String(seen);
     }
-    if (shown) paint(shown);
+    paint(recorded);
   };
+  // Nothing is drawn while the stage is scrolled away.
+  const inView = new IntersectionObserver((all) => {
+    cancelAnimationFrame(raf);
+    if (all.at(-1)!.isIntersecting) raf = requestAnimationFrame(turn);
+  });
   fit();
   stage.classList.add("on");
-  raf = requestAnimationFrame(turn);
+  inView.observe(stage);
   return {
-    watch(arena) {
-      if (stopped || on?.arena === arena) return;
-      on?.feed.stop();
-      on = arena && { arena, feed: live(arena) };
-    },
     stop() {
-      stopped = true;
       cancelAnimationFrame(raf);
       sized.disconnect();
-      on?.feed.stop();
-      on = undefined;
+      inView.disconnect();
     },
   };
 }
