@@ -34,7 +34,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
-import { type Council, isCouncil, meetCouncil } from "./council.ts";
+import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
@@ -165,6 +165,8 @@ export async function startSession(options: SessionOptions) {
       save(file, await setUp(options, keys, wallet, numbersFile));
     }
     const saved: Saved = load(file);
+    // Operators write them by hand too.
+    for (const member of saved.council?.members ?? []) member.url = place(member.url);
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }

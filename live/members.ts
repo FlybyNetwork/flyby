@@ -5,7 +5,9 @@ export const SLOTS = [0, 1, 2, 3, 4];
 
 /** A member is known by its address: its place in the list changes when the operator drops one before it.
  * `running` are the slots of those that a session has here. `members` starts with them, up to as many as were `asked` for. */
-export function membersHere(saved: { url: string }[], asked: number | undefined, addressesOf: (slot: number) => string[]) {
+export function membersHere(kept: { url: string }[], asked: number | undefined, addressesOf: (slot: number) => string[]) {
+  // As the gateway reads them, since operators write them by hand too.
+  const saved = kept.map(({ url }) => ({ url: url.replace(/\/*$/, "/") }));
   const slotOf = ({ url }: { url: string }) => SLOTS.find((slot) => addressesOf(slot).includes(url));
   const elsewhere = saved.filter((member) => slotOf(member) === undefined);
   const running = saved.flatMap((member) => slotOf(member) ?? []);

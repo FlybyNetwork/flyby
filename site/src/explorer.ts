@@ -8,6 +8,7 @@ import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
+import { watchChange } from "./signers.ts";
 
 const BARS = 120;
 const PAGE = 25;
@@ -184,6 +185,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+void watchChange($("keys"), () => status);
 showDraws($("draws")).catch((e) => {
   console.error(e);
   $("draws").querySelector("td")!.textContent = e instanceof NotTaken || isCrowded(e)

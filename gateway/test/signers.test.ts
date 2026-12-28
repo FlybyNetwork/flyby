@@ -1,4 +1,4 @@
-// New signing keys, by the guide in site/docs/operator, for a session with a council of one.
+// New signing keys, by the guide in site/docs/operator, for a session with a council.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -23,7 +23,6 @@ import { signersMessage } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 
 const net = NETWORKS.local;
-const root = mkdtempSync(join(tmpdir(), "flyby-"));
 const log: any[] = [];
 
 /** Our built hub, except that new keys wait 5 ledgers and not 17,280, which would take a day. */
@@ -42,7 +41,12 @@ async function until(what: string, read: () => unknown, seconds = 240) {
   }
 }
 
-test("a session goes on with new keys, and pays what waited once", async (t) => {
+test("a session goes on with new keys, and pays what waited once", (t) => goesOn(t, false));
+test("a session goes on without a member that was dropped, and pays what waited once", (t) => goesOn(t, true));
+
+/** Either the operator and its one member take new keys, or the first of two members is dropped. */
+async function goesOn(t: TestContext, drops: boolean) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-"));
   const { real, quick } = quickHub();
   // A member joins only a hub that runs our code to the byte.
   mock.method(rpc.Server.prototype, "getContractWasmByContractId", async () => real);
@@ -59,13 +63,14 @@ test("a session goes on with new keys, and pays what waited once", async (t) => 
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
-  const watch = () => startMember({
-    session: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, dir: join(root, "member"), host: "127.0.0.1", port: 9670, stellar: net,
+  const watch = (name: string, port: number) => startMember({
+    session: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, dir: join(root, name), host: "127.0.0.1", port, stellar: net,
     report: (event) => log.push(event), onExit: (why) => log.push({ why }),
   });
-  let member = await watch();
+  const stays = () => watch("member", 9670);
+  let members = await Promise.all([...(drops ? [watch("dropped", 9672)] : []), stays()]);
   t.after(async () => {
-    await member.stop();
+    await Promise.all(members.map((m) => m.stop()));
     await session?.stop();
     server.close();
     mock.restoreAll();
@@ -76,11 +81,12 @@ test("a session goes on with new keys, and pays what waited once", async (t) => 
   await Promise.all([user, sender].map((key) => friendbot(net, key.publicKey())));
   const wasmHash = await uploadCode(net, sender, quick);
   const id = (await (await Hub.deploy({ ...clientOptions(net, sender), wasmHash })).signAndSend()).result.options.contractId;
-  const open = () => startSession({
-    dir: join(root, "session"), stellar: net, hub: id, port: 9674, blockMs: 100, council: { urls: [member.url], threshold: 2 },
+  const council = { urls: members.map((m) => m.url), threshold: members.length + 1 };
+  const open = (council?: { urls: string[]; threshold: number }) => startSession({
+    dir: join(root, "session"), stellar: net, hub: id, port: 9674, blockMs: 100, council,
     report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }),
   });
-  session = await open();
+  session = await open(council);
   const { operator, tokens: [xlm] } = session;
   const seed = randomBytes(32);
   const wallet = openWallet(session.client, Ed25519Signer.fromSeed(seed));
@@ -101,13 +107,14 @@ test("a session goes on with new keys, and pays what waited once", async (t) => 
   };
   const key = (hex: string) => Keypair.fromRawEd25519Seed(Buffer.from(hex, "hex"));
   const { owner, signer } = load("session", "keys.json");
-  const fresh = [1, 2].map(() => randomBytes(32).toString("hex")) as [string, string];
+  const kept = load("member", "key.json").signer;
+  const fresh = (drops ? [signer, kept] : [1, 2].map(() => randomBytes(32).toString("hex"))) as [string, string];
   const next = fresh.map(key);
   const hub = openHub(net, id, sender);
   const change = { number: 1n, signers: next.map((k) => k.rawPublicKey()), threshold: 2 };
-  const signed = (step: "change" | "accept", by: Keypair[]) =>
-    by.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, step, operator, change)) }));
-  const call = await hub.change_signers({ operator, ...change, signatures: signed("change", [key(signer), key(load("member", "key.json").signer)]) });
+  const present = [signer, ...(drops ? [load("dropped", "key.json").signer] : []), kept].map(key);
+  const signatures = present.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "change", operator, change)) }));
+  const call = await hub.change_signers({ operator, ...change, signatures });
   const { signAuthEntry } = contract.basicNodeSigner(key(owner), net.passphrase);
   await call.signAuthEntries({ address: key(owner).publicKey(), signAuthEntry });
   const from = (await call.signAndSend()).result.unwrap();
@@ -120,21 +127,26 @@ test("a session goes on with new keys, and pays what waited once", async (t) => 
   await until("the wait", () => session!.cashOuts().waiting === 1);
   await session.stop();
   session = undefined;
-  await member.stop();
+  await Promise.all(members.map((m) => m.stop()));
   await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > from);
-  (await (await hub.accept_signers({ operator, signatures: signed("accept", next) })).signAndSend()).result.unwrap();
+  const announced = (await hub.signer_change({ operator })).result!;
+  const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "accept", operator, announced)) }));
+  (await (await hub.accept_signers({ operator, signatures: accepted })).signAndSend()).result.unwrap();
 
-  await assert.rejects(open(), /The hub has other signing keys/);
+  await assert.rejects(open(council), /The hub has other signing keys/);
   edit(["session", "keys.json"], (keys) => (keys.signer = fresh[0]));
-  edit(["session", "session.json"], ({ council }) => (council.members[0].key = next[1]!.publicKey()));
+  // Without the last slash of its address, as a hand may leave it out.
+  edit(["session", "session.json"], (saved) => (saved.council = { threshold: 2, members: [{ url: "http://127.0.0.1:9670", key: next[1]!.publicKey() }] }));
   edit(["member", "key.json"], (keys) => (keys.signer = fresh[1]));
   edit(["member", "session.json"], (kept) => delete kept.signer);
   assert.equal((await hub.paid({ operator, token: xlm!.stellar, player, to: user.publicKey() })).result, 20n * TOKEN);
-  member = await watch();
-  session = await open();
+  members = [await stays()];
+  if (drops) await assert.rejects(open(council), /Start it without them/);
+  session = await open(drops ? undefined : council);
+  assert.equal(session.council!.members[0]!.url, "http://127.0.0.1:9670/");
   await until("what waited", async () => (await paid()) === 27n * TOKEN);
   const again = openWallet(session.client, Ed25519Signer.fromSeed(seed));
   await run(again, FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount: TOKEN }));
   await until("the next one", async () => (await paid()) === 28n * TOKEN);
   assert.equal((await session.hub.pool({ operator, token: xlm!.stellar })).result.paid, 28n * TOKEN);
-});
+}

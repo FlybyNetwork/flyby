@@ -20,6 +20,11 @@ test("the others run on where they were after one was dropped", () => {
   assert.equal(membersHere(left, 4, addressesOf).urls.length, 4);
 });
 
+test("a member is known without the last slash of its address too", () => {
+  const { members, urls } = membersHere([{ url: here(2).slice(0, -1) }], undefined, addressesOf);
+  assert.deepEqual([members, urls], [[2], [here(2)]]);
+});
+
 test("a member of someone else's is not started here", () => {
   const other = { url: "https://other.example/" };
   assert.deepEqual(membersHere([other, saved[2]!], undefined, addressesOf), { elsewhere: [other], members: [2], urls: [here(2)] });

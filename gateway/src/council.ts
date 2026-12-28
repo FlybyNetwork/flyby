@@ -101,7 +101,7 @@ export async function reachedBy({ threshold, members }: Council) {
   return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
 }
 
-const place = (url: string) => url.replace(/\/*$/, "/");
+export const place = (url: string) => url.replace(/\/*$/, "/");
 
 export function isCouncil({ threshold, members }: Council, asked: { urls: string[]; threshold: number }) {
   return threshold === asked.threshold && members.map((m) => m.url).join() === asked.urls.map(place).join();
