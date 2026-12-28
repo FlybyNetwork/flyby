@@ -52,10 +52,10 @@ async function showOracle() {
     ...readOptions(status.network),
     contractId: home,
   });
-  const { result } = await oracle.lastprice({ asset: { tag: "Other", values: ["BTC"] } });
+  const { result } = await oracle.last_save({ asset: { tag: "Other", values: ["BTC"] } });
   if (!result) return;
   const dollars = Math.round(Number(result.price) / 1e8).toLocaleString("en");
-  const age = Math.max(0, Math.round(Date.now() / 1000 - Number(result.timestamp)));
+  const age = Math.max(0, Math.round(Date.now() / 1000 - Number(result.second)));
   const name = document.createElement(isTestnet(status) ? "a" : "code");
   name.textContent = `${home.slice(0, 4)}…${home.slice(-4)}`;
   if (name instanceof HTMLAnchorElement) name.href = `https://testnet.steexp.com/contract/${home}`;

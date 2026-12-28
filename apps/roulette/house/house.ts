@@ -56,7 +56,8 @@ export function choose() {
   });
 }
 
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+/** While `isAlone` its computers place no new bets, but every round with a bet is still looked after. */
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, isAlone = () => false) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
@@ -157,7 +158,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   async function gather() {
     for (const one of [...saved.bets]) {
-      if (Date.now() - closes(one.round) < LATE_MS) continue;
+      // The page tells the computers' chips from other people's by their bets, for as long as it shows the round.
+      if (Date.now() < (one.round + 1) * ROUND_MS + LATE_MS) continue;
       try {
         if (!(await isOver(one.app, one.round))) continue;
         const address = engineAddress(one.app);
@@ -240,7 +242,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     void act();
     const { round, into } = roundAt(Date.now());
     // Of a round that is half over, it leaves the rest to others.
-    if (round === played || into > BETS_MS / 2) return;
+    if (round === played || into > BETS_MS / 2 || isAlone()) return;
     played = round;
     play(round).catch((e) => failed(`play ${round}`, e));
   }, 200);

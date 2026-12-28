@@ -2,6 +2,9 @@
 # docker compose -f live/compose.yaml up -d --build
 # and after a change to a Caddyfile: docker compose -f live/compose.yaml up -d --force-recreate web
 # With CLOSING=--closing in front, the session takes no more deposits, for good.
+# With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
+# tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
+# With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
 # With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
 name: flyby-live
@@ -27,7 +30,7 @@ services:
   flyby:
     build: ..
     # A list would pass an empty CLOSING on as an argument.
-    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-}
+    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
     init: true
     logging: { driver: local }
     restart: unless-stopped

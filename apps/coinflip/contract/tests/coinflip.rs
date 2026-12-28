@@ -37,8 +37,10 @@ struct World {
     env: TestEnvironmentHandle,
     start: u64,
     now: Cell<u64>,
-    /// How many values each player's coin was given.
-    asked: RefCell<BTreeMap<&'static str, u64>>,
+    /// The tag of each player's last coin.
+    tags: RefCell<BTreeMap<&'static str, u64>>,
+    /// How many values each tag was given.
+    asked: RefCell<BTreeMap<u64, u64>>,
 }
 
 impl World {
@@ -64,6 +66,7 @@ impl World {
             env,
             start: 0,
             now: Cell::new(0),
+            tags: RefCell::default(),
             asked: RefCell::default(),
         };
         w.run("operator", || {
@@ -166,11 +169,30 @@ impl World {
             game().flip(heads, stake * ONE, seed(name), waits)
         });
         self.wait(1);
+        let flip = self.look(name).flip;
+        if let Some(flip) = flip.filter(|flip| flip.player.address == who(name)) {
+            self.tags.borrow_mut().insert(name, flip.tag);
+        }
         result
     }
 
     fn leave(&self, name: &'static str, heads: bool, stake: i128) -> TransactResult {
         let result = self.run(name, move || game().leave(heads, stake * ONE));
+        self.wait(1);
+        result
+    }
+
+    /// Two flips in one block, neither of which sees the other.
+    fn both_wait(&self, stake: i128) {
+        for (name, heads) in [("alice", true), ("bob", false)] {
+            let wait = move || game().flip(heads, stake * ONE, seed(name), true);
+            self.run(name, wait).assert_success();
+        }
+        self.wait(1);
+    }
+
+    fn meet(&self, stake: i128) -> TransactResult {
+        let result = self.run("carol", move || game().meet(stake * ONE));
         self.wait(1);
         result
     }
@@ -183,18 +205,27 @@ impl World {
 
     /// The operator's answer to what was asked for this player's coin, and whether it shows heads.
     fn answer(&self, name: &'static str, rival: Option<&'static str>) -> (TransactResult, bool) {
+        let last = self.tags.borrow().get(name).copied();
+        self.answer_to(name, rival, last.unwrap_or_else(|| tag(&who(name))))
+    }
+
+    fn answer_to(
+        &self,
+        name: &'static str,
+        rival: Option<&'static str>,
+        tag: u64,
+    ) -> (TransactResult, bool) {
         let count = {
             let mut asked = self.asked.borrow_mut();
-            *asked.entry(name).and_modify(|n| *n += 1).or_insert(1)
+            *asked.entry(tag).and_modify(|n| *n += 1).or_insert(1)
         };
         let (proof, heads) = self
             .run("operator", move || {
-                let proof = proof(name, rival, count);
+                let proof = proof(name, rival, tag, count);
                 (proof, is_heads(&value(&proof)))
             })
             .assert_return_as::<(Proof, bool)>();
         let landed = self.run("operator", move || {
-            let tag = tag(&who(name));
             FlybyRandomClient::new(&who("random")).fulfil(&who("coinflip"), tag, &proof)
         });
         self.wait(1);
@@ -213,10 +244,10 @@ fn seed(name: &str) -> [u8; 32] {
 }
 
 /// What the operator with this key answers to the player's request, inside a transaction.
-fn proof(name: &str, rival: Option<&str>, count: u64) -> Proof {
+fn proof(name: &str, rival: Option<&str>, tag: u64, count: u64) -> Proof {
     let mine = seed(name);
     let seed = rival.map_or(mine, |rival| both(&seed(rival), &mine));
-    prove(SECRET, &who("coinflip"), tag(&who(name)), count, &seed)
+    prove(SECRET, &who("coinflip"), tag, count, &seed)
 }
 
 fn fails(result: TransactResult, with: CoinflipError) {
@@ -362,6 +393,94 @@ fn a_coin_that_never_lands_gives_everything_back() {
 }
 
 #[test]
+fn who_waited_sees_their_coin_until_it_is_over() {
+    let w = World::new();
+    w.flip("bob", false, 10, true).assert_success();
+    assert_eq!(w.look("bob").flip, None);
+    w.flip("alice", true, 10, false).assert_success();
+    let flip = w.look("alice").flip;
+    assert!(flip.is_some());
+    assert_eq!((w.look("bob").flip, w.look("carol").flip), (flip, None));
+    // Of two, the later one. That the earlier one lands does not hide it.
+    w.flip("bob", false, 5, true).assert_success();
+    w.flip("carol", true, 5, false).assert_success();
+    w.answer("alice", Some("bob")).0.assert_success();
+    assert_eq!(w.look("bob").flip, w.look("carol").flip);
+    assert!(w.look("bob").flip.is_some());
+    w.answer("carol", Some("bob")).0.assert_success();
+    assert_eq!(w.look("bob").flip, None);
+}
+
+#[test]
+fn two_who_came_in_one_block_are_matched_by_anyone() {
+    let w = World::new();
+    fails(w.meet(10), CoinflipError::NobodyWaits);
+    w.both_wait(10);
+    assert_eq!(w.look("carol").seats.len(), 2);
+    w.meet(10).assert_success();
+    assert!(w.look("carol").seats.is_empty());
+    let flip = w.look("alice").flip.unwrap();
+    assert_eq!((w.look("bob").flip, flip.heads), (Some(flip), true));
+    fails(w.meet(10), CoinflipError::NobodyWaits);
+    let (landed, heads) = w.answer("alice", Some("bob"));
+    landed.assert_success();
+    let won = if heads { 10 } else { -10 };
+    assert_eq!(w.balances(), [PURSE + won, PURSE - won, PURSE]);
+    assert_eq!(w.balance("coinflip"), BANK);
+}
+
+#[test]
+fn whoever_has_a_coin_in_the_air_does_not_toss_another() {
+    let w = World::new();
+    w.both_wait(10);
+    w.flip("alice", true, 5, false).assert_success();
+    w.meet(10).assert_success();
+    let flip = w.look("bob").flip.unwrap();
+    assert_eq!((flip.player.address, flip.heads), (who("bob"), false));
+    let (landed, heads) = w.answer("bob", Some("alice"));
+    landed.assert_success();
+    let won = if heads { 10 } else { -10 };
+    assert_eq!(w.balance("bob"), PURSE - won);
+    w.land("alice");
+    w.both_wait(10);
+    for name in ["alice", "bob"] {
+        w.flip(name, true, 5, false).assert_success();
+    }
+    fails(w.meet(10), CoinflipError::InTheAir);
+    // On both sides at once it is one person.
+    w.flip("carol", true, 1, true).assert_success();
+    w.flip("carol", false, 1, true).assert_success();
+    fails(w.meet(1), CoinflipError::NobodyWaits);
+}
+
+#[test]
+fn a_number_that_never_comes_keeps_nobody_from_the_next_coin() {
+    let w = World::new();
+    w.flip("alice", true, 10, false).assert_success();
+    let first = w.look("alice").flip.unwrap().tag;
+    w.wait(LOST_MS);
+    w.give_back("alice").assert_success();
+    w.flip("alice", true, 10, false).assert_success();
+    let second = w.look("alice").flip.unwrap();
+    assert_ne!(first, second.tag);
+    // The first number comes after all, and moves nothing.
+    w.answer_to("alice", None, first).0.assert_success();
+    assert_eq!(w.look("alice").flip, Some(second));
+    assert_eq!(w.balance("alice"), PURSE - 10);
+    let won = if w.land("alice") { 10 } else { -10 };
+    assert_eq!(w.balance("alice"), PURSE + won);
+    // One that lands keeps its tag for the next.
+    w.flip("alice", true, 10, false).assert_success();
+    assert_eq!(w.look("alice").flip.unwrap().tag, second.tag);
+    // Nor does it keep two who wait from being matched.
+    w.wait(LOST_MS);
+    w.give_back("alice").assert_success();
+    w.both_wait(5);
+    w.meet(5).assert_success();
+    assert_eq!(w.look("bob").flip.unwrap().player.address, who("alice"));
+}
+
+#[test]
 fn only_the_random_contract_lands_a_coin() {
     let w = World::new();
     w.flip("alice", true, 10, false).assert_success();
@@ -383,6 +502,18 @@ fn stellar_gets_the_count_once_a_minute_and_at_the_end() {
         let (landed, _) = w.answer("alice", None);
         assert_eq!(commits(&landed), sent, "{wait}");
     }
+    // What came after the last time goes when it is asked for, once.
+    let save = |sent: usize| {
+        let saved = w.run("carol", || game().save());
+        saved.assert_success();
+        assert_eq!(commits(&saved), sent);
+        w.wait(1);
+    };
+    save(0);
+    w.wait(SAVE_MS);
+    save(1);
+    w.wait(SAVE_MS);
+    save(0);
     w.flip("bob", false, 10, true).assert_success();
     w.flip("alice", true, 1, false).assert_success();
     let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);
@@ -421,6 +552,60 @@ fn only_the_port_brings_the_coin() {
         FlybyAppClient::new(&who("coinflip")).flyby_receive(ID + 1, &HOME, key, state, data)
     });
     fails(receive, CoinflipError::NotAllowed);
+}
+
+#[test]
+fn a_coin_that_lands_as_the_count_goes_home_is_not_left_out() {
+    let w = World::new();
+    // The first one's count goes to Stellar at once, and the next one's a minute later.
+    w.flip("alice", true, 10, false).assert_success();
+    w.land("alice");
+    w.flip("alice", true, 10, false).assert_success();
+    let proof = w
+        .run("operator", || proof("alice", None, tag(&who("alice")), 2))
+        .assert_return_as::<Proof>();
+    // In one block, so only one of the two can count.
+    let landed = w.run("operator", move || {
+        FlybyRandomClient::new(&who("random")).fulfil(&who("coinflip"), tag(&who("alice")), &proof)
+    });
+    landed.assert_success();
+    let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);
+    assert!(!w.run("operator", release).is_success());
+    w.wait(1);
+    assert_eq!(w.count().flips, 2);
+    w.run("operator", release).assert_success();
+}
+
+#[test]
+fn the_bank_takes_no_more_in_one_block_than_it_has() {
+    const STAKE: i128 = BANK / 10;
+    let w = World::new();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    for (n, name) in names.into_iter().enumerate() {
+        w.run("operator", move || {
+            port().credit(ID + 1 + n as u64, &XLM, &who(name), STAKE * ONE)
+        })
+        .assert_success();
+        w.wait(1);
+        w.run(name, || {
+            token().adjust_allowance(&who("coinflip"), STAKE * ONE)
+        })
+        .assert_success();
+    }
+    w.wait(1);
+    // Each of them sees the whole bank.
+    let flip = |name| {
+        w.run(name, move || {
+            game().flip(true, STAKE * ONE, seed(name), false)
+        })
+    };
+    let taken = names
+        .map(flip)
+        .iter()
+        .filter(|flip| flip.is_success())
+        .count();
+    w.wait(1);
+    assert_eq!((taken, w.bank(), w.balance("coinflip")), (10, 0, 2 * BANK));
 }
 
 #[test]
@@ -585,7 +770,9 @@ fn costs() {
     };
     let land = |count, rival| {
         let proof = w
-            .run("operator", move || proof("alice", rival, count))
+            .run("operator", move || {
+                proof("alice", rival, tag(&who("alice")), count)
+            })
             .assert_return_as::<Proof>();
         Box::new(move || {
             let alice = tag(&who("alice"));

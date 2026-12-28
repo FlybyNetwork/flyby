@@ -16,7 +16,7 @@
     <main id="main" class="projects">
       <div class="opening">
         <h1>Showcase</h1>
-        <p class="lede">Play them with test money. Nobody outside has audited them.</p>
+        <p class="lede">All of these are live. Open one and try it with test money.</p>
       </div>
 
       <section id="tapline" class="project">
@@ -27,7 +27,7 @@
           <h2><a data-app="tapline">Tapline</a></h2>
           <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
           <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
-          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature</p>
+          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
           <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
           <p class="see">Source: <code>apps/tapline</code></p>
         </div>
@@ -41,7 +41,7 @@
           <h2><a data-app="holdfast">Holdfast</a></h2>
           <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
           <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
-          <p class="see">On Stellar: the best twenty players, bots included</p>
+          <p class="see">On Stellar: the best twenty players, bots included.</p>
           <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
           <p class="see">Source of the contract: <code>apps/holdfast</code></p>
         </div>
@@ -55,7 +55,7 @@
           <h2><a data-app="exchange">Exchange</a></h2>
           <p class="line">An order book where you tap a price to leave an offer.</p>
           <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
-          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature</p>
+          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
           <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
           <p class="see">Source: <code>apps/exchange</code></p>
         </div>
@@ -74,7 +74,7 @@
             <li>It knows the number before bets close, and could refuse a bet that would win. No bet can change the number.</li>
           </ul>
           <p>Before a round's first bet the contract sets aside the most the bank could lose. Three computers of ours play too, and they're labelled.</p>
-          <p class="see">On Stellar: the last twenty numbers, and the last spin's stakes and payouts</p>
+          <p class="see">On Stellar: the last twenty numbers, the last spin's stakes and payouts, and a hash of its request and random value.</p>
           <p class="see"><a class="button" data-app="roulette">Open Roulette</a></p>
           <p class="see">Source: <code>apps/roulette</code></p>
         </div>
@@ -88,7 +88,7 @@
           <h2><a data-app="overgrow">Overgrow</a></h2>
           <p class="line">Eight players share one board. Whoever holds the most of it after a minute wins.</p>
           <p>A timer moves the board on four times a second. It's played without money.</p>
-          <p class="see">On Stellar: the best twenty players, bots included</p>
+          <p class="see">On Stellar: the best twenty players, bots included.</p>
           <p class="see"><a class="button" data-app="overgrow">Open Overgrow</a></p>
           <p class="see">Source: <code>apps/overgrow</code></p>
         </div>
@@ -96,13 +96,13 @@
 
       <section id="dice" class="project">
         <a class="app" data-app="dice">
-          <div class="clip"><img src="/src/clips/dice.jpg" width="960" height="540" loading="lazy" alt="Dice: a die turning, and a pot of 2." /></div>
+          <div class="clip"><img src="/src/clips/dice.jpg" width="960" height="540" loading="lazy" alt="Dice: a four has just gone into the pot, which stands at 43." /></div>
         </a>
         <div>
           <h2><a data-app="dice">Dice</a></h2>
           <p class="line">Every roll adds to your pot, and a one loses it. Bank it first.</p>
           <p>The operator's key and a seed from your browser fix the number of each roll. Your browser can check the proof.</p>
-          <p class="see">On Stellar: your score, and the ten best pots anyone banked</p>
+          <p class="see">On Stellar: your score, and the ten best pots anyone banked.</p>
           <p class="see"><a class="button" data-app="dice">Open Dice</a></p>
           <p class="see"><a href="/docs/templates/dice/">How it works, and how to copy it</a></p>
         </div>
@@ -121,7 +121,7 @@
             <li>It could refuse to flip. After a minute everyone has their stake back.</li>
             <li>It could tell whoever joins a waiting player how the coin will land, so that they always win.</li>
           </ul>
-          <p class="see">On Stellar: how many coins landed and how many were heads, about once a minute</p>
+          <p class="see">On Stellar: how many coins landed and how many were heads, about once a minute.</p>
           <p class="see"><a class="button" data-app="coinflip">Open Coin flip</a></p>
           <p class="see">Source: <code>apps/coinflip</code></p>
         </div>
@@ -135,7 +135,7 @@
           <h2><a data-app="predict">Up or down</a></h2>
           <p class="line">Will bitcoin rise or fall over the next 30 seconds?</p>
           <p>Winners share what the other side matched, and the rest goes back. A computer of ours evens out the sides, with up to 200 XLM a round.</p>
-          <p class="see">On Stellar: the last round's result and stakes</p>
+          <p class="see">On Stellar: the last round's result and stakes.</p>
           <p class="see"><a class="button" data-app="predict">Open Up or down</a></p>
           <p class="see"><a href="/docs/templates/predict/">How it works, and how to copy it</a></p>
         </div>
@@ -143,13 +143,13 @@
 
       <section id="auction" class="project">
         <a class="app" data-app="auction">
-          <div class="clip"><img src="/src/clips/auction.jpg" width="960" height="540" loading="lazy" alt="Sealed bids: bids opening from the lowest up, and yours still sealed." /></div>
+          <div class="clip"><img src="/src/clips/auction.jpg" width="960" height="540" loading="lazy" alt="Sealed bids: three bids are open, and the highest has won." /></div>
         </a>
         <div>
           <h2><a data-app="auction">Sealed bids</a></h2>
           <p class="line">No other bidder sees your bid until bidding is over.</p>
           <p>You send a hash of your bid, and a copy that only our own program can read. When the clock runs out it opens all bids, and the highest buys. Everyone else has their money back at once.</p>
-          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there</p>
+          <p class="see">On Stellar: the lot, who bought it and for how much. The seller is paid there.</p>
           <p class="see"><a class="button" data-app="auction">Open Sealed bids</a></p>
           <p class="see"><a href="/docs/templates/auction/">How it works, and how to copy it</a></p>
         </div>
@@ -163,7 +163,7 @@
           <h2><a data-app="stream">Stream</a></h2>
           <p class="line">Pay someone by the second.</p>
           <p>What they've earned can go to Stellar at any moment. If the payer stops early, it's still paid.</p>
-          <p class="see">On Stellar: the terms, every payout and the total</p>
+          <p class="see">On Stellar: the terms, every payout and the total.</p>
           <p class="see"><a class="button" data-app="stream">Open Stream</a></p>
           <p class="see"><a href="/docs/templates/stream/">How it works, and how to copy it</a></p>
         </div>
@@ -177,7 +177,7 @@
           <h2><a data-app="budget">Budget</a></h2>
           <p class="line">Give a program money to spend, with limits you sign.</p>
           <p>The program pays with its own key. The contract refuses anything over your limits.</p>
-          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account</p>
+          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
           <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
           <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
         </div>
@@ -185,13 +185,13 @@
 
       <section id="oracle" class="project">
         <a class="app" href="/prices/">
-          <div class="clip" data-film="oracle"><img src="/src/clips/oracle.jpg" width="960" height="540" loading="lazy" alt="Live prices: a line that moves with every block of the session, and the steps of its copy on Stellar." /></div>
+          <div class="clip" data-film="oracle"><img src="/src/clips/oracle.jpg" width="960" height="540" loading="lazy" alt="Live prices: a line that can change with every block of the session, and the steps of its copy on Stellar." /></div>
         </a>
         <div>
           <h2><a href="/prices/">Oracle</a></h2>
           <p class="line">Puts the session's prices on Stellar, where any contract can read them.</p>
           <p>It writes a price when it has moved 0.1%, or after 45 seconds.</p>
-          <p class="see">On Stellar: the last price of Bitcoin and XLM, with its time</p>
+          <p class="see">On Stellar: the last price of Bitcoin and XLM, with its time.</p>
           <p class="see"><a href="/docs/prices/#from-a-contract-on-stellar">How to read it</a>. Source: <code>apps/oracle</code></p>
         </div>
       </section>
@@ -200,6 +200,7 @@
         <div>
           <h2>Build your own</h2>
           <p><a href="/docs/first-app/">Build your first app</a> or see <a href="/use/">what Flyby suits</a>.</p>
+          <p class="see">Nobody outside has audited these apps. <a href="/security/">What could go wrong</a>.</p>
         </div>
       </section>
     </main>

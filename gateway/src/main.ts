@@ -1,6 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
+//   [--cap XLM=5000000] [--take-over <number>]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,11 +11,12 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
+import { startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
+import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -34,6 +36,8 @@ const { values } = parseArgs({
     threshold: { type: "string" },
     "behind-proxy": { type: "boolean", default: false },
     closing: { type: "boolean", default: false },
+    cap: { type: "string", multiple: true, default: [] },
+    "take-over": { type: "string" },
   },
 });
 const { network } = values;
@@ -77,6 +81,13 @@ const extra = values.feed.map((given) => {
   if (FEEDS.includes(name)) throw new Error(`Every session has ${name} already`);
   return { name, symbol };
 });
+const caps = new Map(values.cap.map((given) => {
+  const [, symbol, most] = /^([A-Z]+)=(\d{1,15})$/.exec(given) ?? [];
+  if (!symbol || !most) throw new Error(`Write a limit as XLM=5000000, not ${given}`);
+  return [symbol, BigInt(most) * TOKEN] as const;
+}));
+const takeOver = values["take-over"];
+if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
@@ -114,6 +125,8 @@ const session = await startSession({
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,
   closing: values.closing,
+  caps,
+  takeOver: takeOver ? BigInt(takeOver) : undefined,
   holdFirst: true,
   report: log,
   onError,
@@ -130,7 +143,7 @@ const behind = signers && signers.threshold > 1
       return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
     }
   : undefined;
-const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent);
+const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, session.owes);
 parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
@@ -147,40 +160,21 @@ const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_
 parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
+const { noticed, taken, stop: stopAlarm } = startAlarm(log, onError);
+parts.push(stopAlarm);
+const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
-  parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
-  // A price that the contract refuses is no error to who posts it.
-  let taken = true;
-  const read = async () => {
-    if (!source.latest()) return;
+  parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
+  taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    const now = !!value && Date.now() - Number(value.at / 1_000_000n) < CHECK_MS;
-    if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
-    taken = now;
-  };
-  const reading = setInterval(() => void read().catch(onError), CHECK_MS);
-  parts.push(() => clearInterval(reading));
+    return value ? Number(value.at / 1_000_000n) : undefined;
+  });
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
 const CHECK_MS = 60_000;
-/** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
-const AWAY_MS = 10_000;
-/** Says when what a price is compared with goes away, and when it is back. */
-const noticed = (name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") => {
-  let there = true;
-  let heard = Date.now();
-  const timer = setInterval(() => {
-    if (source.latest()) heard = Date.now();
-    const now = Date.now() - heard < AWAY_MS;
-    if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
-    there = now;
-  }, 1000);
-  parts.push(() => clearInterval(timer));
-  return source;
-};
 /** An exchange is quick, and Stellar Index, a slower average of many, has to agree. */
 const agreed = (name: string, quick: PriceSource, asset: string, code: string) => {
   const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];

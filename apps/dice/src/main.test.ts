@@ -47,19 +47,24 @@ let [opens, home] = [later(), later<boolean>()];
 let state: { score: bigint; best: bigint; pot: bigint; rolling: boolean } | undefined;
 let landed: (face: number, pot: number) => void;
 let next = 4;
+/** Stellar has lent the score to the session. */
+let isAway = false;
 const calls: string[] = [];
 const kept = { total: 100n, best: 10n };
 mock.module("./game.ts", { namedExports: {
   Game: class {
     user = "ME";
     isFunded = false;
-    fund = async () => { this.isFunded = true; };
+    fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
     start = async () => {
       calls.push("start");
       await opens.promise;
       state ??= { score: kept.total, best: kept.best, pot: 0n, rolling: false };
     };
-    resume = async () => false;
+    resume = async () => {
+      if (isAway) state = { score: 122n, best: 22n, pot: 14n, rolling: false };
+      return isAway;
+    };
     roll = async () => {
       calls.push("roll");
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
@@ -76,7 +81,7 @@ mock.module("./game.ts", { namedExports: {
       [kept.total, state] = [state!.score, undefined];
       return isHome;
     };
-    loan = async () => ({ away: false, asked: false, late: false });
+    loan = async () => ({ away: isAway, asked: false, late: false });
     onStellar = async () => ({ score: { ...kept }, table: [{ user: "A", best: 30 }, { user: "ME", best: 10 }, { user: "B", best: 7 }] });
     watch(guess: { mark: number; isOld(mark: number): boolean }, land: typeof landed, show: (now: typeof state) => void) {
       landed = land;
@@ -115,11 +120,11 @@ await settled();
 test("the first press signs in, opens a game and rolls", async () => {
   assert.deepEqual(calls, []);
   await press("roll");
-  assert.deepEqual(calls, ["start"]);
+  assert.deepEqual(calls, ["fund", "start"]);
   assert.match(text("notice"), /Starting a game/);
   opens.resolve();
   await settled();
-  assert.deepEqual(calls, ["start", "roll"]);
+  assert.deepEqual(calls, ["fund", "start", "roll"]);
   assert.equal(text("pot"), "4");
 });
 
@@ -150,10 +155,10 @@ test("a one takes nothing from an empty pot", async () => {
   assert.equal(sides[0]!.textContent, "−5");
 });
 
-test("a game is over at once, and the next one waits until the score is home", async () => {
+test("the score is on its way at once, and the next game waits until the score is home", async () => {
   calls.length = 0;
   await press("home");
-  assert.match(text("notice"), /Game over/);
+  assert.equal(text("notice"), "Your score is on its way to Stellar.");
   assert.equal(text("score"), "122");
   next = 3;
   await press("roll");
@@ -179,13 +184,38 @@ test("a press for a new game risks no pot that was left in an old one", async ()
   assert.deepEqual([text("pot"), text("notice")], ["14", "Your game is still open."]);
 });
 
-test("a game opens by itself for who is signed in already", async () => {
-  [home, state] = [later<boolean>(), undefined];
-  home.resolve(true);
-  state = { score: 122n, best: 22n, pot: 14n, rolling: false };
+test("a session that does not let go of the score says so, also to whoever waits for the next game", async () => {
+  [home, opens, next] = [later<boolean>(), later(), 3];
+  opens.resolve();
+  await press("roll");
   await press("home");
   calls.length = 0;
-  changed();
+  await press("roll");
+  home.resolve(false);
   await settled();
-  assert.deepEqual(calls, ["start"]);
+  assert.match(text("notice"), /Keep this page open: about an hour/);
+  assert.deepEqual(calls, []);
+});
+
+test("whoever only looks sends nothing, also when they are signed in and a game is open", async () => {
+  [home, opens] = [later<boolean>(), later()];
+  home.resolve(true);
+  opens.resolve();
+  await press("roll");
+  await press("home");
+  assert.equal(text("notice"), "Your score is home on Stellar.");
+  next = 3;
+  for (const id of ["roll", "bank"]) {
+    [calls.length, isAway] = [0, true];
+    const again = `./main.ts?${id}`;
+    await import(again);
+    changed();
+    await settled();
+    assert.deepEqual([calls, text("pot"), part("#roll").ariaDisabled], [[], "14", "false"]);
+    // The first press has the faucet asked, once.
+    isAway = false;
+    await press(id);
+    await press("roll");
+    assert.deepEqual(calls, ["fund", id, "roll"]);
+  }
 });

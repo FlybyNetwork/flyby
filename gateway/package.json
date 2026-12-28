@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "member": "node src/member-main.ts",
-    "test": "node --test --test-force-exit test/server.test.ts test/once.test.ts test/busy.test.ts test/saver.test.ts test/node.test.ts test/journal.test.ts test/index-price.test.ts test/prices.test.ts test/exchanges.test.ts test/space.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/news.test.ts test/names.test.ts test/pace.test.ts test/post.test.ts test/within.test.ts test/journal-writer.test.ts test/keys.test.ts test/client.test.ts test/regions.test.ts test/numbers.test.ts test/prover.test.ts test/signature.test.ts && node --test --test-force-exit test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/council.test.ts",
+    "test": "node --test --test-force-exit test/server.test.ts test/once.test.ts test/busy.test.ts test/saver.test.ts test/node.test.ts test/journal.test.ts test/index-price.test.ts test/prices.test.ts test/exchanges.test.ts test/space.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/news.test.ts test/names.test.ts test/pace.test.ts test/post.test.ts test/within.test.ts test/journal-writer.test.ts test/keys.test.ts test/client.test.ts test/regions.test.ts test/numbers.test.ts test/options.test.ts test/prover.test.ts test/signature.test.ts && node --test --test-force-exit test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/council.test.ts test/roulette.test.ts test/coinflip.test.ts test/alarm.test.ts test/rest.test.ts",
     "latency": "node scripts/latency.ts",
     "prices": "node scripts/prices.ts"
   },

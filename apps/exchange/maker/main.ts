@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Exchange } from "../src/exchange.ts";
+import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
@@ -34,6 +35,7 @@ const maker = await startMaker(flyby, {
   app: values.app,
   settings,
   stock: STOCK,
+  isAlone: watchRest(values.gateway).rests,
   report: log,
 });
 if (!values.app) {

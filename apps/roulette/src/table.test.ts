@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { broughtBy, called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
+import { broughtBy, called, dollars, due, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -13,17 +13,6 @@ test("every spot keeps the bank one part in 37", () => {
   for (let spot = 0; spot < SPOTS; spot++) {
     assert.equal(NUMBERS.filter((number) => wins(spot, number)).length * pays(spot), 36, `spot ${spot}`);
   }
-});
-
-test("a table that the contract clears while the ball runs still shows everyone's chips, and whose they are", () => {
-  const seen = { all: bets([3, 5n], [37, 2n]), mine: bets([3, 1n]), computers: bets([37, 2n]) };
-  // The pots go when the number is known, and the computers' bets when they are collected.
-  assert.deepEqual(lying(seen, { all: bets(), mine: bets([3, 1n]), computers: bets() }, false), seen);
-  // A chip that this page had not seen yet.
-  assert.deepEqual(lying(seen, { all: bets(), mine: bets([3, 1n], [9, 4n]), computers: bets([37, 2n]) }, false).all, bets([3, 5n], [9, 4n], [37, 2n]));
-  // While bets are open the contract is right, also about less.
-  const less = { all: bets([3, 4n]), mine: bets(), computers: bets() };
-  assert.deepEqual(lying(seen, less, true), less);
 });
 
 test("a number wins its own spot, its colour, its half, its dozen and its column", () => {

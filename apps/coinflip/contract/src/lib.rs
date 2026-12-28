@@ -84,6 +84,8 @@ pub struct Flip {
     /// The player's side.
     pub heads: bool,
     pub at: TimePoint,
+    /// What the random contract knows it by.
+    pub tag: u64,
 }
 
 /// Everything a page shows.
@@ -94,7 +96,7 @@ pub struct Look {
     /// The most that the bank puts on one flip.
     pub most: i128,
     pub seats: Vec<Seat>,
-    /// This player's coin in the air.
+    /// This player's coin in the air, whether they tossed it or waited for whoever did.
     pub flip: Option<Flip>,
 }
 
@@ -136,8 +138,12 @@ pub struct Coinflip {
     bank: Balance,
     /// By stake and side.
     seats: Map<(i128, bool), Value<Player>>,
-    /// By `tag` of the player who tossed it.
+    /// By `tag`.
     flips: Map<u64, Value<Flip>>,
+    /// How many of a player's coins were given back with their number still to come.
+    lost: Map<ContractAddress, Value<u64>>,
+    /// Who tossed the coin in the air that somebody who waited is on, by the one who waited.
+    met: Map<ContractAddress, Value<ContractAddress>>,
     count: Value<Count>,
 }
 
@@ -151,6 +157,8 @@ pub struct Count {
     pub staked: i128,
     /// When Stellar was last sent it, in milliseconds.
     pub saved: u64,
+    /// How many flips it had then.
+    pub sent: u64,
 }
 
 impl Count {
@@ -160,11 +168,13 @@ impl Count {
             return Some(Count::default());
         }
         let bytes = <&[u8; SIZE]>::try_from(state.as_slice()).ok()?;
+        let flips = u64::from_be_bytes(bytes[..8].try_into().ok()?);
         Some(Count {
-            flips: u64::from_be_bytes(bytes[..8].try_into().ok()?),
+            flips,
             heads: u64::from_be_bytes(bytes[8..16].try_into().ok()?),
             staked: i128::from_be_bytes(bytes[16..].try_into().ok()?),
             saved: 0,
+            sent: flips,
         })
     }
 
@@ -183,7 +193,7 @@ pub fn is_heads(value: &[u8; 32]) -> bool {
     value[0] < 128
 }
 
-/// What the random contract knows a player's coin by. Two whose addresses begin alike would wait for each other.
+/// What the random contract knows a player's first coin by. Two whose addresses begin alike would wait for each other.
 pub fn tag(player: &ContractAddress) -> u64 {
     u64::from_be_bytes(core::array::from_fn(|i| player.as_slice()[i]))
 }
@@ -206,8 +216,28 @@ impl Coinflip {
         self.seats.at(&(stake, heads)).try_get().none_if_missing()
     }
 
+    fn lost(&self, player: &ContractAddress) -> u64 {
+        self.lost
+            .at(player)
+            .try_get()
+            .none_if_missing()
+            .unwrap_or(0)
+    }
+
+    /// What this player's next coin is known by. One whose number never came leaves its tag for good. The operator can't
+    /// choose between two tags so: this changes only while the coin before is still in the air.
+    fn tag(&self, player: &ContractAddress) -> u64 {
+        tag(player).wrapping_add(self.lost(player))
+    }
+
     fn in_the_air(&self, player: &ContractAddress) -> Option<Flip> {
-        self.flips.at(&tag(player)).try_get().none_if_missing()
+        self.flips.at(&self.tag(player)).try_get().none_if_missing()
+    }
+
+    /// The coin that this player waited for, once somebody came.
+    fn met_by(&self, rival: &ContractAddress) -> Option<Flip> {
+        let player = self.met.at(rival).try_get().none_if_missing()?;
+        self.in_the_air(&player)
     }
 
     fn pay(&self, player: &ContractAddress, amount: i128) {
@@ -217,16 +247,15 @@ impl Coinflip {
     fn toss(&mut self, flip: Flip) {
         let Player { address, seed } = flip.player;
         let seed = flip.rival.map_or(seed, |rival| both(&rival.seed, &seed));
-        self.flips.at_mut(&tag(&address)).set_exclusive(&flip);
+        self.flips.at_mut(&flip.tag).set_exclusive(&flip);
+        if let Some(rival) = flip.rival {
+            self.met.at_mut(&rival.address).set_exclusive(&address);
+        }
         log_event(&TossEvent {
             player: address,
             flip,
         });
-        self.config
-            .get()
-            .random
-            .client()
-            .request(tag(&address), seed);
+        self.config.get().random.client().request(flip.tag, seed);
     }
 
     /// Ends a flip: whoever is right gets both stakes, and if it never landed each gets their own.
@@ -235,9 +264,17 @@ impl Coinflip {
             player,
             rival,
             stake,
+            tag,
             ..
         } = flip;
-        self.flips.at_mut(&tag(&player.address)).delete_exclusive();
+        self.flips.at_mut(&tag).delete_exclusive();
+        if let Some(Player { address, .. }) = rival {
+            // Somebody else may have come for another stake of theirs since.
+            let last = self.met.at(&address).try_get().none_if_missing();
+            if last == Some(player.address) {
+                self.met.at_mut(&address).delete_exclusive();
+            }
+        }
         let (to_player, to_rival) = match heads {
             Some(heads) if heads == flip.heads => (2 * stake, 0),
             Some(_) => (0, 2 * stake),
@@ -263,9 +300,14 @@ impl Coinflip {
         count.flips += 1;
         count.heads += u64::from(heads);
         count.staked = count.staked.saturating_add(2 * stake);
+        self.keep(delegation, count);
+    }
+
+    /// Keeps the count, and sends it to Stellar if that is not too soon after the last time.
+    fn keep(&mut self, delegation: u64, mut count: Count) {
         let now = *get_block_timepoint() / MS;
         if now >= count.saved + SAVE_MS {
-            count.saved = now;
+            (count.saved, count.sent) = (now, count.flips);
             let port = self.config.get().port;
             port.client().commit(delegation, count.encode());
         }
@@ -314,7 +356,7 @@ impl Coinflip {
                     })
                 })
                 .collect(),
-            flip: self.in_the_air(player),
+            flip: self.in_the_air(player).or_else(|| self.met_by(player)),
         }
     }
 
@@ -364,6 +406,7 @@ impl Coinflip {
                 stake,
                 heads,
                 at: get_block_timepoint(),
+                tag: self.tag(&address),
             });
         }
         let token = self.config.get().token;
@@ -390,10 +433,55 @@ impl Coinflip {
         self.pay(&player, stake);
     }
 
+    /// Tosses a coin for two who wait with this stake on opposite sides, as they do if both came in the same block.
+    /// Anyone may ask for it.
+    pub fn meet(&mut self, stake: i128) {
+        ensure(self.here().is_some(), CoinflipError::NotHere);
+        let [heads, tails] = [true, false].map(|heads| {
+            let seat = self.seat(stake, heads);
+            seat.or_throw(CoinflipError::NobodyWaits)
+        });
+        ensure(heads.address != tails.address, CoinflipError::NobodyWaits);
+        // Whoever tosses it can have no other coin in the air.
+        let is_free = self.in_the_air(&heads.address).is_none();
+        let (player, rival) = if is_free {
+            (heads, tails)
+        } else {
+            (tails, heads)
+        };
+        ensure(
+            self.in_the_air(&player.address).is_none(),
+            CoinflipError::InTheAir,
+        );
+        for heads in [true, false] {
+            self.seats.at_mut(&(stake, heads)).delete_exclusive();
+        }
+        self.toss(Flip {
+            player,
+            rival: Some(rival),
+            stake,
+            heads: is_free,
+            at: get_block_timepoint(),
+            tag: self.tag(&player.address),
+        });
+    }
+
+    /// Sends Stellar the flips it does not have yet, once play has stopped. Anyone may ask for it.
+    pub fn save(&mut self) {
+        let delegation = self.here().or_throw(CoinflipError::NotHere);
+        let count = self.count.get();
+        if count.flips > count.sent {
+            self.keep(delegation, count);
+        }
+    }
+
     /// Gives the stakes back of a coin that never landed. Anyone may ask for it.
     pub fn give_back(&mut self, player: &ContractAddress) {
         let flip = self.in_the_air(player).filter(Self::is_lost);
-        self.land(flip.or_throw(CoinflipError::NotLost), None);
+        let flip = flip.or_throw(CoinflipError::NotLost);
+        self.land(flip, None);
+        let lost = self.lost(player) + 1;
+        self.lost.at_mut(player).set_exclusive(&lost);
     }
 }
 
@@ -426,7 +514,10 @@ impl FlybyApp for Coinflip {
         );
         ensure(self.here() == Some(delegation), CoinflipError::NotHere);
         self.here.set_exclusive(&false);
-        port.client().release(delegation, self.count.get().encode());
+        let count = self.count.get();
+        // Exclusive, so a coin that lands in the same block is not missing on Stellar.
+        self.count.set_exclusive(&count);
+        port.client().release(delegation, count.encode());
     }
 }
 

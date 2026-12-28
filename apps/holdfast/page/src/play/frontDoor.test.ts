@@ -9,6 +9,7 @@ import {
   doorSearch,
   frontDoor,
   IDLE_REMOVED,
+  isHandheld,
   lobbySearch,
   NO_ANSWER,
   noAnswerFrom,
@@ -586,6 +587,15 @@ describe("Settings and the rest of the door", () => {
     d.form.all("button")[0].on.click({});
     d.press();
     expect([shared.length, d.went]).toEqual([1, []]);
+  });
+  it("takes a phone with a pen for a phone, and a tablet with a mouse for a computer", () => {
+    const seen = ["Linux; Android 15; SM-S938B) Chrome/143.0.0.0 Mobile Safari/537.36", "Linux; Android 15; SM-X910) Chrome/143.0.0.0 Safari/537.36"].map(
+      (userAgent) => {
+        vi.stubGlobal("navigator", { userAgent });
+        return isHandheld();
+      },
+    );
+    expect(seen).toEqual([true, false]);
   });
   it("draws no label under 12 px", () => {
     const sizes = [

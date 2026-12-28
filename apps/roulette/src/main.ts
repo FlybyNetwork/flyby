@@ -17,22 +17,20 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { type Bets, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** The ball is taken off the wheel so long after it was thrown: shortly before the next one. */
 const LIFTED_MS = 17_000;
 const { PriceEvent } = flyby_engine.v0_1;
 
-interface Round extends Bets {
+interface Round extends Laid {
   isThrown: boolean;
   /** Those of this player's bets that have no answer yet. */
   asked: readonly bigint[];
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
-  /** Who bet on it without being a computer, if anyone but this player did. */
-  people?: number;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
 const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, asked: nothing, isThrown: false, isTold: false });
@@ -83,8 +81,6 @@ const played = new Set<number>();
 /** The last ball that this player had chips on, to be told while the next bets are open. */
 let last: { round: number; number: number; brought: string; isWon: boolean } | undefined;
 let chip = 1;
-/** This page's chips that the table took and has not given back, the newest last. */
-let down: { round: number; spot: number; amount: bigint }[] = [];
 let isUndoing = false;
 /** What the row of numbers shows: a table, without its newest number while that ball runs. */
 let shown: Latest | undefined;
@@ -172,7 +168,7 @@ function draw() {
   const net = me?.last?.net;
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
-  put($("people"), seen.people ? `${seen.people} ${seen.people === 1 ? "person" : "people"} at the table` : "");
+  put($("people"), seen.people ? `${seen.people} ${computers.length ? (seen.people === 1 ? "person" : "people") : seen.people === 1 ? "player" : "players"} at the table` : "");
   drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
@@ -192,18 +188,15 @@ function draw() {
       li.append(button);
       return li;
     }));
-    // The keyboard stays on the number it was on, which moves by one when a ball rests.
-    if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0));
+    // The keyboard stays on the number it was on, which moves by one when a ball rests. The page stays where it is being read.
+    if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0), true);
   }
 }
 
-/** The last chip that can still come back. */
-const lastDown = (round: number) => down.findLast((one) => one.round === round);
-
 function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
   const button = $<HTMLButtonElement>("undo");
-  const one = isInTime ? lastDown(round) : undefined;
-  if (!one && document.activeElement === button) $("grid").querySelector<HTMLElement>("[tabindex='0']")?.focus();
+  const one = isInTime ? me?.chips.last(round) : undefined;
+  if (!one && document.activeElement === button) $("grid").querySelector<HTMLElement>("[tabindex='0']")?.focus({ preventScroll: true });
   button.hidden = !one;
   // Not `disabled`, which would take the keyboard's place away for the blink that a call takes.
   button.ariaDisabled = String(isUndoing || isAsked);
@@ -212,14 +205,13 @@ function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
 
 $("undo").onclick = async () => {
   const { round, isOpen } = roundAt(clock.now());
-  const one = lastDown(round);
+  const one = me?.chips.last(round);
   if (!me || !one || !isOpen || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
   isUndoing = true;
   say("");
   draw();
   try {
-    await guess.until(() => me!.takeBack(one.round, one.spot, one.amount), () => {}, again);
-    down = down.filter((other) => other !== one);
+    await guess.until(() => me!.undo(round), () => {}, again);
     play("chip");
   } catch (e) {
     console.warn(e);
@@ -227,10 +219,9 @@ $("undo").onclick = async () => {
     const sum = dollars(one.amount);
     say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
       : e instanceof Error && e.message.includes("Closed") ? `Bets closed first. Your ${sum} stays down.`
-      : refusal(e) || e instanceof NotTaken ? `The table did not give your ${sum} back.` : `No answer to that. What is down shows on the table.`);
-    // It may have come back without an answer, and must not be asked for twice.
-    if (!isShort(e)) down = down.filter((other) => other !== one);
-    else gift.ready().catch(console.warn);
+      : crowdedOut(e) ? `Too many calls from your network just now, so your ${sum} stays down. Wait a few seconds, then press Undo again.`
+      : refusal(e) || e instanceof NotTaken ? `The table did not give your ${sum} back.` : "No answer to that. What is down shows on the table.");
+    if (isShort(e)) gift.ready().catch(console.warn);
   } finally {
     isUndoing = false;
     draw();
@@ -250,12 +241,12 @@ function follow(isOpen: boolean, left: number) {
 }
 
 /** One stop for the keyboard, like the table. Only the first row of them is in sight. */
-function toNumber(to: number) {
+function toNumber(to: number, preventScroll = false) {
   const all = [...$("numbers").querySelectorAll("button")];
   const seen = all.filter((one) => one.getBoundingClientRect().top === all[0]!.getBoundingClientRect().top);
   const next = seen[Math.max(0, Math.min(to, seen.length - 1))];
   all.forEach((one) => (one.tabIndex = one === next ? 0 : -1));
-  next?.focus();
+  next?.focus({ preventScroll });
 }
 $("numbers").addEventListener("keydown", (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -321,7 +312,7 @@ async function settle() {
     let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
       const { amount, round, staked, net } = one;
-      me.ended(round, net);
+      me.ended(round, net, true);
       if (money !== undefined) money += amount;
       try {
         await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
@@ -365,6 +356,7 @@ const joined = join().then(({ flyby, contracts }) => {
     contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
     read: async () => {
       const { mark } = guess;
+      const { isTold } = clock;
       const { round } = roundAt(clock.now());
       // The computers may sit down later than this page opens.
       if (!computers.length && round !== looked) {
@@ -374,9 +366,9 @@ const joined = join().then(({ flyby, contracts }) => {
       const [now, funds, bets, ball, before] = await Promise.all([
         player.table(), player.funds(), player.bets(round, computers), player.ball(round), player.ball(round - 1),
       ]);
-      return { mark, round, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
+      return { mark, isTold, round, now, funds, bets, balls: [[round, ball], [round - 1, before]] as const };
     },
-    show: ({ mark, round, now, funds, bets, balls }) => {
+    show: ({ mark, isTold, round, now, funds, bets, balls }) => {
       table = now;
       for (const [of, ball] of balls) {
         const known = rounds.get(of);
@@ -388,10 +380,12 @@ const joined = join().then(({ flyby, contracts }) => {
       }
       if (!guess.isOld(mark)) {
         money = funds.held;
-        // What was collected is not among the bets any more.
         const seen = rounds.get(round)!;
-        const isOpen = clock.now() < closes(round);
-        if (!seen.isTold) Object.assign(seen, lying(seen, bets, isOpen), { people: bets.people ?? (isOpen ? undefined : seen.people) });
+        // Once it is told, this player collects.
+        if (!seen.isTold) Object.assign(seen, bets);
+        // Of a round whose bets were all taken back there is no ball.
+        seen.isThrown = !!seen.run || (!!balls[0][1] && total(seen.all) > 0n);
+        if (isTold && clock.now() < closes(round)) player.chips.read(round, bets.mine);
         showCash(money);
       }
       draw();
@@ -400,8 +394,9 @@ const joined = join().then(({ flyby, contracts }) => {
       let ours = false;
       for (const e of events) {
         const quote = PriceEvent.decode(e);
+        // What was read before the first price may be of a round that is not on.
+        if (!quote || !clock.isTold) ours = true;
         if (quote) clock.heard(quote.fields.at);
-        else ours = true;
       }
       return ours;
     },
@@ -458,7 +453,6 @@ async function bet(spot: number, of?: number) {
       isReady = true;
       played.add(round);
       await player.bet(round, spot, amount);
-      down.push({ round, spot, amount });
       const seen = rounds.get(round);
       if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
@@ -500,10 +494,7 @@ setInterval(() => {
   const isLate = !isOpen && !!seen?.isThrown && !seen.run && now - closes(round) > 1000 && performance.now() - asked > 1000;
   if (me && (round !== current || isLate)) {
     asked = performance.now();
-    if (round !== current) {
-      down = down.filter((one) => one.round === round);
-      void settle();
-    }
+    if (round !== current) void settle();
     current = round;
     again().catch(console.warn);
   }

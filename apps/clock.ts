@@ -21,6 +21,8 @@ export function sessionClock() {
       ahead = clockGap(ahead, Number(at / 1_000_000n) - Date.now());
       told();
     },
+    /** Whether a price came in yet. */
+    get isTold() { return Number.isFinite(ahead); },
     /** Until the first price our own clock has to do. */
     now: () => Date.now() + (Number.isFinite(ahead) ? ahead : 0),
   };
