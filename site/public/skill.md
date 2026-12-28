@@ -1,6 +1,6 @@
 ---
 name: flyby
-description: Build a Stellar contract whose state runs in a Flyby session, which aims for a block every 10 ms while in use, and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
+description: Build a Stellar contract whose state runs in a Flyby session, with a block about every 10 ms while in use, and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
 ---
 
 # Build on Flyby
@@ -76,7 +76,7 @@ The hub calls this at the release. Check the caller:
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ```
 
-- Refuse to change a locked record.
+- Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
   last committed state.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
@@ -117,7 +117,7 @@ state changes, and its name in `#[contract(emits(…))]`. The counter has none; 
 
 ### Shared records
 
-Nobody owns a board or a match. Give it a fixed key, such as `b"room"`, and let whoever deploys
+Nobody owns a board or a match. Give it a fixed key, such as `b"room"`, and have whoever deploys
 the app lock it, at first and after each release. `get_caller()` says who plays, by a key the page makes with
 `flyby.wallet`. Keys are free, so one person can be many players.
 

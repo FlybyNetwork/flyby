@@ -80,8 +80,8 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
     const why = e instanceof Error ? e.message : String(e);
     $("notice").textContent =
       e instanceof WalletError
-        ? "Your wallet did not sign, so nothing was sent. Try again."
-        : e instanceof NotTaken ? `${why}.` : `That did not work: ${why.slice(0, 160)}. Try again.`;
+        ? "Your wallet didn't sign, so nothing was sent. Try again."
+        : e instanceof NotTaken ? `${why}.` : `That didn't work: ${why.slice(0, 160)}. Try again.`;
   } finally {
     clearInterval(clock);
     $("waited").textContent = "";
@@ -114,7 +114,7 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
     done(performance.now() - start);
   } catch (e) {
     console.error(e);
-    $("notice").textContent = e instanceof NotTaken ? `${e.message}.` : refusal(e) ? "The session refused that. Try again." : "No answer. If it landed, it will show here.";
+    $("notice").textContent = e instanceof NotTaken ? `${e.message}.` : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
   }
 }
 
@@ -133,7 +133,7 @@ async function choose() {
   } catch (e) {
     console.warn(e);
     $("notice").textContent =
-      e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again.";
+      e instanceof WalletError ? "No wallet connected." : "The wallet list didn't load. Try again.";
   }
 }
 
@@ -145,7 +145,7 @@ let hadSpare = false;
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
   const start = performance.now();
   return step(
-    wallet ? "Getting your counter ready" : "Making you a test account on Stellar",
+    wallet ? "Preparing your counter" : "Making you a test account on Stellar",
     async () => {
       if (!trip) {
         $("log").replaceChildren();
@@ -156,7 +156,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       }
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
-      $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
+      $("notice").textContent = "Locking the counter on Stellar, which takes a ledger or two";
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       hero.leave(String(onStellar));
@@ -183,7 +183,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
 function commit(flying: Trip) {
   const start = performance.now();
   return step(
-    "Writing the count to Stellar. Keep adding, nothing waits",
+    "Writing the count to Stellar. You can keep adding",
     async () => {
       onStellar = await flying.commit();
       log(`Stellar now holds ${onStellar}`, spent(performance.now() - start));
@@ -195,7 +195,7 @@ function commit(flying: Trip) {
 function bringHome(flying: Trip) {
   const start = performance.now();
   return step(
-    "Releasing it. The session signs the last count, and Stellar takes it in one of its next ledgers",
+    "Releasing it. Stellar gets the last count in one of its next ledgers",
     async () => {
       $("aboard").inert = true;
       hero.settle();
@@ -213,7 +213,7 @@ function landed(count: bigint, start: number) {
   onStellar = count;
   hero.land(String(count));
   log(`Released with ${onStellar}`, spent(performance.now() - start));
-  if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
+  if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
   // Stellar closes a ledger about every five seconds. For a few changes the way there and back takes as long.
   if (changes >= 10) log(`On Stellar alone, sent one by one, these ${changes} changes take about`, spent(changes * 5000));
   trip = undefined;
@@ -261,7 +261,7 @@ function takeEntries(entries: Entry[], latest: number) {
   recent.splice(0, recent.length - SHOWN);
 }
 
-const NO_COUNTER = "The counter on this page is not set up. Trying again.";
+const NO_COUNTER = "The counter on this page isn't set up. Trying again.";
 
 async function start() {
   const expect = await ownContracts().catch(() => {
@@ -319,7 +319,7 @@ onSession((s, crowded) => {
 }, 1000);
 onLedger((l) => {
   closed = l;
-  if (!l) return ($("layer").textContent = "Stellar is not answering");
+  if (!l) return ($("layer").textContent = "Stellar isn't answering");
   $("ledger").textContent = l.sequence.toLocaleString("en");
   if (hero.paused) tellLedger();
 });

@@ -24,7 +24,7 @@ const flyby = await (async () => {
     try {
       return await openFlyby(GATEWAY, { background: true, expect: await ownContracts() });
     } catch (e) {
-      $("fast-note").textContent = `${e instanceof NotTaken ? "Too many calls from your network" : "The session does not answer"}. Trying again`;
+      $("fast-note").textContent = `${e instanceof NotTaken ? "Too many calls from your network" : "The session isn't answering"}. Trying again`;
       $("slow-note").textContent = "Its address comes from the session";
       await new Promise((done) => setTimeout(done, ASK_MS));
     }
@@ -93,9 +93,9 @@ function show(feed: (typeof feeds)[number]) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.timestamp) };
             const before = stair.at(-1);
             if (before?.price !== posted.price) stair.push({ at: performance.now(), price: posted.price });
-          } else $("slow-note").textContent = "The oracle does not carry this one";
+          } else $("slow-note").textContent = "The oracle doesn't have this one";
         } catch {
-          if (open && !posted) $("slow-note").textContent = "Stellar does not answer from here";
+          if (open && !posted) $("slow-note").textContent = "Stellar isn't answering";
         }
       }
       await new Promise((done) => setTimeout(done, ASK_MS));
@@ -122,7 +122,7 @@ function show(feed: (typeof feeds)[number]) {
     if (posted) {
       $("slow").textContent = dollars(posted.price);
       const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
-      $("slow-note").textContent = `Its time is ${age} ${age === 1 ? "second" : "seconds"} ago`;
+      $("slow-note").textContent = `From ${age} ${age === 1 ? "second" : "seconds"} ago`;
     }
     const all = [...run, ...stair].map((m) => m.price);
     if (!all.length) return;

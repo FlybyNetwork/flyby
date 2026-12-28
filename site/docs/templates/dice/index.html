@@ -7,7 +7,7 @@
   <p>Each player's score is its own record, so games never wait for each other.</p>
   <section id="roll">
     <h2>Rolls</h2>
-    <p>A roll takes two calls. The player's only asks for a <a href="/docs/random/">random value</a>. The die lands when it arrives, a few blocks later.</p>
+    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when it arrives, a few blocks later.</p>
     <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
     let mut game = self.mine(delegation);
     ensure(!game.rolling, DiceError::StillRolling);
@@ -16,13 +16,13 @@
     self.config.get().random.client().request(delegation, seed);
 }</code></pre>
     <ul>
-      <li>A new <code>seed</code> with each roll means not even the operator knows the face before the player asks.</li>
-      <li><code>rolling</code> stops someone who works the value out early from banking the pot before a one lands.</li>
+      <li>With a new <code>seed</code> for each roll, not even the operator knows the face before the player asks.</li>
+      <li>While <code>rolling</code>, nobody can bank the pot, even if they've read the value early.</li>
     </ul>
   </section>
   <section id="bank">
     <h2>Banking</h2>
-    <p>The score goes to Stellar as a <a href="/docs/commits/">commit</a>. A player's best pot also sets off an action, which puts it in a table there.</p>
+    <p>The score goes to Stellar with a <a href="/docs/commits/">commit</a>. When a player beats their best pot, an action also puts it in a table there.</p>
     <pre data-src="apps/dice/contract/src/lib.rs"><code>port.client().commit(delegation, encode(&amp;game));</code></pre>
     <pre data-src="apps/dice/stellar/src/lib.rs"><code>/// A player beat their own best pot: `data` is the pot, then their address.
 pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result&lt;(), Error&gt; {
@@ -30,7 +30,7 @@ pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result&lt;(), Error&
     if app != env.current_contract_address() {
         return Err(Error::NotAllowed);
     }</code></pre>
-    <p>Check both: the hub's authorization shows that a session made the call, and <code>app</code> that it held this contract's own record.</p>
+    <p>Check both. The hub's authorization shows that a session made the call, and <code>app</code> that it held this contract's own record.</p>
   </section>
   <section id="lost">
     <h2>Losses</h2>

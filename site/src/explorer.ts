@@ -54,7 +54,7 @@ function draw() {
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
     }));
   if (rows.length === 0) {
-    const none = row(["Nothing like this in the last hour. New events appear by themselves."]);
+    const none = row(["None in the last hour. New ones appear by themselves."]);
     none.firstElementChild!.setAttribute("colspan", "6");
     rows.push({ id: "none", make: () => none });
   }
@@ -76,7 +76,7 @@ function drawBars() {
   });
   const total = counts.reduce((sum, n) => sum + n, 0);
   $("ledgers-note").textContent =
-    `Each bar is a ledger. Its height is how many events this session had in it: ${total} so far, ${Math.max(...counts)} at most in one.`;
+    `Each bar is a ledger, as tall as its events from this session: ${total} so far, ${Math.max(...counts)} at most in one.`;
 }
 
 function facts(title: string, rows: [string, string][], note = "") {
@@ -99,7 +99,7 @@ async function lookUp() {
   const asked = contract;
   const title = known.get(asked) ?? asked;
   if (asked === status.hub) {
-    return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. The list below shows all its events.");
+    return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. All its events are below.");
   }
   if (status.tokens.some((t) => t.stellar === asked)) {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
@@ -142,7 +142,7 @@ function choose(address: string) {
   $("found").textContent = hub ? "Asking the hub" : "Waiting for the session.";
   lookUp().catch((e) => {
     console.error(e);
-    if (contract === address) $("found").textContent = "Stellar did not answer. Try again in a moment.";
+    if (contract === address) $("found").textContent = "Stellar didn't answer. Try again in a moment.";
   });
 }
 
@@ -150,7 +150,7 @@ $("search").onsubmit = (e) => {
   e.preventDefault();
   const address = $<HTMLInputElement>("address").value.trim();
   if (address && !StrKey.isValidContract(address)) {
-    $("found").textContent = "That is not a contract address. They start with C and have 56 characters.";
+    $("found").textContent = "That isn't a contract address. They start with C and have 56 characters.";
     return;
   }
   choose(address);
@@ -182,7 +182,7 @@ showDraws($("draws")).catch((e) => {
   console.error(e);
   $("draws").querySelector("td")!.textContent = e instanceof NotTaken || isCrowded(e)
     ? "Too many calls from your network. Wait a few seconds, then reload the page."
-    : "The session is not answering. Reload the page to try again.";
+    : "The session isn't answering. Reload the page to try again.";
 });
 whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {
@@ -205,7 +205,7 @@ onSession((s, crowded) => {
   if (status) return;
   const found = s?.status ?? remembered();
   if (!found) {
-    const none = row([`${crowded ? "Too many calls from your network just now" : "The session is not answering"}, and this browser has not seen it before, so this page cannot tell where to look on Stellar. It goes on once ${crowded ? "there is room" : "the session is back"}.`]);
+    const none = row([`${crowded ? "Too many calls from your network" : "The session isn't answering"}, so this page can't tell where to look on Stellar. It goes on once ${crowded ? "there's room" : "the session is back"}.`]);
     none.firstElementChild!.setAttribute("colspan", "6");
     $("entries").replaceChildren(none);
     return;

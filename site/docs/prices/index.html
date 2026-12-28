@@ -39,7 +39,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
 <li>One USDT counts as one dollar. If it loses its peg, prices are off until a check stops them.</li>
-<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. An exchange is left out if it's over 0.3% from the middle one (or either of the middle two), silent for a second or unchanged for a minute.</li>
+<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. One is left out if it's silent for a second, unchanged for a minute, or over 0.3% from the middle one (or either of the middle two).</li>
 </ul>
 </section>
 <section id="more">

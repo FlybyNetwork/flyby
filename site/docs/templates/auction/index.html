@@ -2,7 +2,7 @@
 <meta name="description" content="How the auction template works: sealed bids with a deposit, a timer that ends the auction, and a seller who is paid on Stellar." />
 <article>
   <h1>Sealed-bid auction</h1>
-  <p class="lede">Everyone bids without seeing the others. Then they show their bids, and the highest one buys.</p>
+  <p class="lede">Everyone bids without seeing the others. Then they show their bids, and the highest buys.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/auction</code></pre>
   <p>Open the page in two browsers to bid against yourself.</p>
   <section id="phases">
@@ -15,12 +15,12 @@
       <li>Bidders take back their deposits, the buyer's less the price. If something sold, a bidder who didn't show loses a tenth.</li>
     </ol>
     <h3>Session downtime</h3>
-    <p>The timer looks every second. If it couldn't for over 3 seconds, it moves the end by as long, so nobody misses the time to show a bid. The end of bidding moves too, unless it has passed. That happens three times at most, as an auction has to end even without its timer.</p>
-    <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, bidders can lose time to show their bids.</p>
+    <p>The timer looks every second. After a gap of over 3 seconds it moves the end by as long, so nobody misses the time to show a bid. The end of bidding moves too, unless it has passed. This happens three times at most, as an auction has to end even without its timer.</p>
+    <p>Bidders can still lose time if a session is so short of room that it runs no timers, and then goes away. Anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again.</p>
   </section>
   <section id="seal">
     <h2>Seals</h2>
-    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount in a hash with the auction, the bidder and a secret salt.</p>
+    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount, in a hash with the auction, the bidder and a secret salt.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn seal(auction: u64, bidder: &amp;ContractAddress, amount: i128, salt: &amp;[u8; 32]) -> [u8; 32] {
     let mut bid = [0; 88];
     bid[..8].copy_from_slice(&amp;auction.to_be_bytes());
@@ -31,12 +31,12 @@
 }</code></pre>
     <ul>
       <li>The bidder is part of the hash, so nobody else can use a copied seal.</li>
-      <li>The page keeps the salt in the browser. If you lose it, you can't show your bid, and you lose a tenth of the deposit if someone else buys.</li>
+      <li>The page keeps the salt in the browser. Without it you can't show your bid.</li>
     </ul>
   </section>
   <section id="show">
     <h2>Concurrent bids</h2>
-    <p>The leader is an exclusive write, so when two bidders show at once, the second call runs again and sees the first.</p>
+    <p>When two bidders show at once, the second call runs again and sees the first.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>if sale.best.is_none_or(|best| amount > best.amount) {
     sale.best = Some(Best {
         bidder,
@@ -49,7 +49,7 @@
   </section>
   <section id="refused">
     <h2>Refused calls</h2>
-    <p>Refused calls are public too. A refused <code>show</code> has the bid in it, and a rival could go just above it. So bidding never reopens once its time is up, even if the session was away. The page also goes by the session's clock before it sends a <code>show</code>, as a browser's can be wrong.</p>
+    <p>Refused calls are public too, and a refused <code>show</code> has the bid in it. So that no rival can go just above it, bidding never reopens once its time is up, even if the session was away. The page checks the session's clock before it sends a <code>show</code>, as a browser's can be wrong.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>if at &lt; sale.shows {
     sale.shows = TimePoint::new(*sale.shows + gap);
 }
@@ -57,7 +57,7 @@ sale.ends = TimePoint::new(*sale.ends + gap);</code></pre>
   </section>
   <section id="kept-back">
     <h2>Unrevealed bids</h2>
-    <p><code>refund</code> keeps a tenth of the deposit of a bid that wasn't shown. Otherwise one person could seal ten bids from ten keys, wait for the others, and show only the cheapest that wins.</p>
+    <p><code>refund</code> keeps a tenth of the deposit of a bid that wasn't shown. Otherwise one person could seal ten bids from ten keys and show only the cheapest that wins.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>let kept_back = !shown &amp;&amp; sale.best.is_some() &amp;&amp; sale.stalls == 0;
 let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <ul>
@@ -70,9 +70,9 @@ let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <h2>Limits</h2>
     <ul>
       <li>The deposit is public and has to cover the bid, so it shows the most you could bid. Deposit more.</li>
-      <li>Someone can still seal many bids, pay the tenths and choose. Keep more than a tenth if that matters.</li>
-      <li>Until it's settled, the seller can call the sale off, even after bids were shown. Deposits go back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
-      <li>Delivering what was sold is up to you. The contract records the buyer's address on Stellar.</li>
+      <li>Someone can still seal many bids and pay the tenths. Keep more than a tenth if that matters.</li>
+      <li>Until it's settled, the seller can call the sale off, even after bids were shown. Deposits go back. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
+      <li>You deliver what was sold. The contract records the buyer's address on Stellar.</li>
       <li>If the operator goes silent, the sale and the deposits wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
     </ul>
   </section>
