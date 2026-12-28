@@ -571,36 +571,71 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   assert.deepEqual(await trips(3400), ["sendTransaction"], "the clock was set back");
 });
 
-test("a page with a quiet stream takes no trip to ask for the newest block either", async (t) => {
+test("a page with a quiet stream takes no trip to ask for the newest block either, unless what it heard was held up", async (t) => {
+  let line!: ServerResponse;
   const { url } = await gateway(t, (response) => {
+    line = response;
     response.writeHead(200);
     response.write(": ready 1000\n\n");
-    setTimeout(() => response.write(": at 2000\n\n"), 100);
   });
   const real = globalThis.fetch;
-  const asked: string[] = [];
+  let [asked, tip, expiry, slow]: [string[], number, number, number] = [[], 0, 0, 0];
+  let rested = 0;
   t.mock.method(globalThis, "fetch", (at: string, request?: RequestInit) => {
     if (!String(at).includes("/rpc")) return real(at, request);
-    const { id, method } = JSON.parse(String(request!.body));
+    const { id, method, params } = JSON.parse(String(request!.body));
     asked.push(method);
-    const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
-      getNetworkInfo: { networkHash: "1".repeat(32) },
-      getChainTip: { blockHeight: "2000", blockHash: "1".repeat(32) },
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: String(tip), blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+        expiry = Number(tx.uniquifier.block_expiry_height);
+        const transactionHash = toBase58(hashTransaction(tx) as never);
+        const receipt = { transactionHash, blockHeight: String(tip), events: [], execution: { result: "return", returnData: "0x" }, gasUsed: "1" };
+        rested += slow;
+        return { transactionHash, admission: "accepted", receipt };
+      },
     };
-    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]!() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
   });
   const flyby = await openFlyby(url);
-  let rested = 0;
   const now = Date.now.bind(Date);
   t.mock.method(Date, "now", () => now() + rested);
-  const beaten = Promise.withResolvers<void>();
-  let told = 0;
-  const stop = flyby.follow({ contracts: [contract], take() {}, heard: () => void (++told === 1 ? queueMicrotask(() => (rested = 11_000)) : beaten.resolve()) });
-  await beaten.promise;
-  await run(flyby.wallet(new Uint8Array(32).fill(7)), push).catch(() => {});
-  stop();
-  assert(asked.includes("sendTransaction") && !asked.includes("getChainTip"), asked.join());
+  let hears = () => {};
+  const opened = Date.now();
+  const ready = new Promise<void>((done) => (hears = done));
+  t.after(flyby.follow({ contracts: [contract], take() {}, heard: () => hears() }));
+  await ready;
+  const wallet = flyby.wallet(new Uint8Array(32).fill(7));
+  /** Whether a call asks for the newest block, eleven seconds and 1100 blocks after the last one and right after the page heard `says`. */
+  const asks = async (says: (block: number, after: number) => string) => {
+    rested += 11_000;
+    tip += 1100;
+    const heard = new Promise<void>((done) => (hears = done));
+    line.write(`${says(tip, Date.now() - opened)}\n\n`);
+    await heard;
+    asked = [];
+    await run(wallet, push);
+    // An engine makes a block each 10 ms, and refuses a call whose last one is past.
+    assert(expiry >= tip + 250 && expiry < tip + 400, `${expiry} at block ${tip}`);
+    return asked.includes("getChainTip");
+  };
+  tip = 1000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false);
+  assert.equal(await asks((block, after) => `: at ${block - 100} ${after - 1000}`), false, "a second late");
+  assert.equal(await asks((block, after) => `: at ${block - 500} ${after - 5000}`), true, "five seconds late");
+  assert.equal(await asks((block) => `: at ${block - 500}`), true, "a gateway that doesn't say when");
+  assert.equal(await asks((block) => event.replace('"block":7', `"block":${block - 500}`).trim()), true, "an event doesn't say either");
+  slow = 5000;
+  assert.equal(await asks((block, after) => `: at ${block} ${after}`), false);
+  slow = 0;
+  tip += 500;
+  asked = [];
+  await run(wallet, push);
+  assert(asked.includes("getChainTip"), "the receipt was held up");
+  assert(expiry >= tip + 250, `${expiry} at block ${tip}`);
 });
 
 test("a session that took long to open has its newest block asked for before the first call", async (t) => {

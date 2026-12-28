@@ -740,12 +740,21 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
 });
 
 test("a stream tells twice a second that the session goes on, and no more once it makes no blocks", async (t) => {
-  let [height, stands] = [5n, false];
+  let [height, stands, hangs] = [5n, false, false];
+  const made = new Map<bigint, number>();
+  const makes = () => void made.set(++height, performance.now());
   const client = {
     getChainTip: async () => ({ blockHeight: height }),
     getEvents: async () => {
       await sleep(2);
-      return { latestIndexedBlockHeight: stands ? height : ++height, events: [], nextCursor: null };
+      if (hangs) {
+        hangs = false;
+        makes();
+        await sleep(2500);
+        throw new Error("It hung, and made blocks meanwhile");
+      }
+      if (!stands) makes();
+      return { latestIndexedBlockHeight: height, events: [], nextCursor: null };
     },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
@@ -756,7 +765,7 @@ test("a stream tells twice a second that the session goes on, and no more once i
   const near = await fetch(`http://127.0.0.1:9635/events?contract=${toBase58(randomBytes(32) as Uint8Array as ContractAddress)}`, { signal: stop.signal });
   let text = "";
   void near.body!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({ write: (part) => void (text += part) })).catch(() => {});
-  const beats = () => text.match(/^: at \d+$/gm)?.length ?? 0;
+  const beats = () => text.match(/^: at \d+ -?\d+$/gm)?.length ?? 0;
   // Counted in rounds, as a busy machine slows these down too.
   for (let round = 0; beats() < 5; round++) {
     assert(round < 70, `too seldom: ${text}`);
@@ -765,6 +774,14 @@ test("a stream tells twice a second that the session goes on, and no more once i
   assert.match(text, /^: ready \d+\n\n/);
   const most = Math.floor((performance.now() - opened) / 500) + 1;
   assert(beats() <= most, `more than ${most}: ${text}`);
+  hangs = true;
+  for (const [count, end] = [beats(), performance.now() + 10_000]; beats() < count + 3; await sleep(50)) assert(performance.now() < end, text);
+  for (const [beat, block, after] of text.matchAll(/^: at (\d+) (-?\d+)$/gm)) {
+    const next = made.get(BigInt(block!) + 1n);
+    if (next === undefined) continue;
+    assert(opened + Number(after) <= next, `${beat}: by then there was a newer one`);
+    assert(opened + Number(after) > next - 1000, `${beat}: that long ago is no help`);
+  }
   stands = true;
   // One may still come for the blocks before.
   const stood = performance.now();

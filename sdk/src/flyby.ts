@@ -187,13 +187,14 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
   });
   const showFrom = readFrom(client);
-  /** The newest block we know of, and since when at least. By the clock that goes on while a computer sleeps. */
+  /** The engine had made no block beyond `height` at `at`, so a call's expiry counted from there is never past already.
+   * By the clock that goes on while a computer sleeps. */
   let tip = { height: BigInt(status.block), at: asked };
   const saw = (block: bigint | number, at = Date.now()) => {
     const height = BigInt(block);
     showFrom(height);
-    // An answer that was long on its way makes nothing older. Only a clock that was set back does.
-    if (height >= tip.height) tip = { height, at: Math.min(Math.max(at, tip.at), Date.now()) };
+    // What is true of a lower block at a later time is true of this one too, unless the clock was set back since.
+    if (height >= tip.height) tip = { height, at: tip.at > Date.now() ? at : Math.max(at, tip.at) };
   };
   const hub = openHub(status.network, status.hub);
 
@@ -225,10 +226,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       tell();
     };
     const take = (events: StreamEvent[]) => {
-      for (const { block } of events) saw(BigInt(block));
+      for (const { block } of events) showFrom(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, alone, saw, crowd);
+    return follow(url, { ...options, take }, alone, showFrom, saw, crowd);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -260,8 +261,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const signer = Ed25519Signer.fromSeed(seed);
       const wallet = openWallet(client, signer, status.blockMs);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
+        const sent = Date.now();
         const done = await wallet.executeAndWait(expiring(request), wait);
-        saw(done.receipt.blockHeight);
+        saw(done.receipt.blockHeight, sent);
         return done;
       };
       return { ...wallet, executeAndWait };
@@ -561,7 +563,8 @@ function follow(
   url: string,
   { contracts, take, connected, heard }: FollowOptions,
   alone: () => boolean,
-  saw: (block: bigint) => void,
+  showFrom: (block: bigint) => void,
+  saw: (block: bigint, at: number) => void,
   crowd: (isCrowded: boolean) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
@@ -618,6 +621,7 @@ function follow(
       };
       wait();
       const quiet = alone() ? "&background" : "";
+      const opened = Date.now();
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         const why = answer.ok ? "" : await answer.text();
@@ -642,7 +646,9 @@ function follow(
           rest = lines.pop()!;
           for (const line of lines) {
             if (line.startsWith(": at ")) {
-              saw(BigInt(line.slice(5)));
+              // It may have been on its way for seconds, so it says how long after it had our question it looked.
+              const [block, after] = line.slice(5).split(" ");
+              if (after) saw(BigInt(block!), opened + Number(after));
               if (most !== BEATLESS_MS) {
                 most = BEATLESS_MS;
                 wait();
@@ -654,7 +660,7 @@ function follow(
               most = SILENT_MS;
               wait();
               // No event of that block or before will come, so what is read now has to show it.
-              saw(BigInt(line.slice(7).trim() || 0));
+              showFrom(BigInt(line.slice(7).trim() || 0));
               void ready();
             }
             if (line.startsWith("data: ")) {

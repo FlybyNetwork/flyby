@@ -166,6 +166,8 @@ interface Stream {
   /** By name. */
   wanted: Map<string, ContractAddress>;
   response: ServerResponse;
+  /** When it was asked for, by `performance.now()`. */
+  opened: number;
   /** It is told what happens after this block. Not set until every read includes its contracts. */
   since?: bigint;
 }
@@ -214,11 +216,13 @@ export async function startServer(options: ServerOptions) {
     });
 
   let beaten = { at: 0, block: -1n };
-  function goesOn(block: bigint) {
+  /** Says `block`, which was the newest `age` milliseconds ago, and how long after a stream's opening that was: only so can a page
+   * tell a line that was held up. */
+  function goesOn(block: bigint, age: number) {
     const at = performance.now();
     if (block <= beaten.block || at < beaten.at + BEAT_MS) return;
     beaten = { at, block };
-    for (const stream of streams) if (stream.since !== undefined) write(stream.response, `: at ${block}\n\n`);
+    for (const stream of streams) if (stream.since !== undefined) write(stream.response, `: at ${block} ${Math.floor(at - age - stream.opened)}\n\n`);
   }
 
   /** Calls sent lately, by hash, oldest first. */
@@ -239,11 +243,13 @@ export async function startServer(options: ServerOptions) {
         if (stream.since === undefined) stream.response.write(`: ready ${since}\n\n`);
         stream.since ??= since;
       }
-      goesOn(told);
       return allOf([...all.values()]);
     },
-    // One that came during the read is told at once from where it hears.
-    async (age, newest, isWanted) => [...streams].some((s) => s.since === undefined) || (news.isOn() ? news.after(newest, HOLD_MS) : rest(isWanted ? beat(age) : UNWANTED_MS)),
+    async (age, newest, isWanted) => {
+      goesOn(newest, age);
+      // One that came during the read is told at once from where it hears.
+      return [...streams].some((s) => s.since === undefined) || (news.isOn() ? news.after(newest, HOLD_MS) : rest(isWanted ? beat(age) : UNWANTED_MS));
+    },
     (events, behind) => {
       const wire = events.map(toWire);
       pass(wire);
@@ -611,7 +617,7 @@ export async function startServer(options: ServerOptions) {
       streams.delete(most[0]!);
       most[0]!.response.destroy();
     }
-    const stream = { who, wanted: new Map(contracts.map((c) => [toBase58(c), c])), response };
+    const stream = { who, wanted: new Map(contracts.map((c) => [toBase58(c), c])), response, opened: performance.now() };
     response.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache",

@@ -184,7 +184,7 @@
       "get": {
         "operationId": "followEvents",
         "summary": "New events of 1 to 8 contracts",
-        "description": "A server-sent stream. `: ready 4190` means that every event after block 4190 will reach you, and `: at 4192`, about twice a second and once a second at rest, that the session goes on and is at that block, while events of blocks before it may still come. Each data line is a JSON list of Event. A crash can still undo the newest block: before you act outside the session on an event, wait until the session is two blocks further.",
+        "description": "A server-sent stream. `: ready 4190` means that every event after block 4190 will reach you, and `: at 4192 1650`, about twice a second and once a second at rest, that the session goes on and was at that block 1650 milliseconds after you asked for the stream. Events of blocks before it may still come. Each data line is a JSON list of Event. A crash can still undo the newest block: before you act outside the session on an event, wait until the session is two blocks further.",
         "parameters": [
           {
             "name": "contract",

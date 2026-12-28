@@ -69,7 +69,7 @@
 data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
 <li><code>: ready 4190</code> means every event after block 4190 will reach you. Now read the state, as of that block or later.</li>
 <li>A <code>data</code> line can hold events of several blocks. Topics and data are hexadecimal.</li>
-<li><code>: at 4192</code> says where the session is, about twice a second, or once a second at rest. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
+<li><code>: at 4192 1650</code> says where the session was 1650 milliseconds after you asked for the stream. It comes about twice a second, or once a second at rest. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
 <li>Over a megabyte behind, you're cut off. Nothing is sent again, so read the state when you reconnect.</li>
 </ul>
 </section>
