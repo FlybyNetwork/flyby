@@ -1,6 +1,8 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
+use soroban_sdk::token::StellarAssetClient;
+use soroban_sdk::Event as _;
 
 struct World {
     chain: Env,
@@ -13,7 +15,10 @@ fn world() -> World {
     chain.mock_all_auths();
     let hub = TestHub::new(&chain);
     let owner = Address::generate(&chain);
-    let book = chain.register(Tapline, (hub.hub.address.clone(), owner));
+    let dollar = chain.register_stellar_asset_contract_v2(owner.clone());
+    StellarAssetClient::new(&chain, &dollar.address()).mint(&hub.hub.address, &6000);
+    let args = (hub.hub.address.clone(), owner, dollar.address());
+    let book = chain.register(Tapline, args);
     World {
         book: TaplineClient::new(&chain, &book),
         hub,
@@ -27,18 +32,44 @@ impl World {
         self.book.open(&self.hub.operator, &engine_app)
     }
 
-    fn after(&self, taps: i128) -> Bytes {
+    /// After that many taps, with the prices of the ten seconds from ten times as many on.
+    fn after(&self, taps: i128) -> Totals {
+        Totals {
+            taps,
+            staked: 200,
+            paid: 190,
+            held: 5010,
+            owed: 700,
+            since: 77,
+            from: taps as u64 * 10,
+            until: taps as u64 * 10 + 10,
+            prices: BytesN::from_array(&self.chain, &[taps as u8; 32]),
+        }
+    }
+
+    fn bytes(&self, t: &Totals) -> Bytes {
         let mut state = Bytes::new(&self.chain);
-        for n in [taps, 200, 190, 5010] {
+        for n in [t.taps, t.staked, t.paid, t.held, t.owed] {
             state.extend_from_array(&n.to_be_bytes());
         }
-        state.extend_from_array(&77u64.to_be_bytes());
+        for n in [t.since, t.from, t.until] {
+            state.extend_from_array(&n.to_be_bytes());
+        }
+        state.append(&t.prices.clone().into());
         state
     }
 
-    fn commit(&self, id: u64, number: u64, state: &Bytes, release: bool) -> bool {
+    /// As the session sends them: the record, and the same to be checked.
+    fn commit(&self, id: u64, number: u64, totals: &Totals) -> bool {
+        let state = self.bytes(totals);
+        let action = Some((number, state.clone()));
         let (app, key) = (&self.book.address, &record(&self.chain));
-        self.hub.commit(app, key, id, number, state, release, None)
+        self.hub.commit(app, key, id, number, &state, false, action)
+    }
+
+    fn release(&self, id: u64, number: u64, state: &Bytes) -> bool {
+        let (app, key) = (&self.book.address, &record(&self.chain));
+        self.hub.commit(app, key, id, number, state, true, None)
     }
 
     fn taps(&self) -> i128 {
@@ -54,47 +85,208 @@ fn the_totals_follow_the_session_and_come_home() {
     assert_eq!(w.book.totals(), None);
     let engine_app = BytesN::from_array(&w.chain, &[9; 32]);
     assert!(w.book.try_open(&w.hub.operator, &engine_app).is_err());
-    assert!(w.commit(id, 1, &w.after(6), false));
-    let written = Totals {
-        taps: 6,
-        staked: 200,
-        paid: 190,
-        held: 5010,
-        since: 77,
+    assert!(w.commit(id, 1, &w.after(6)));
+    let event = Accepted {
+        from: 60,
+        until: 70,
+        prices: w.after(6).prices,
     };
-    assert_eq!(w.book.totals(), Some(written));
+    let told = w.chain.events().all().filter_by_contract(&w.book.address);
+    assert_eq!(told, [event.to_xdr(&w.chain, &w.book.address)]);
+    assert_eq!(w.book.totals(), Some(w.after(6)));
     w.book.close();
-    assert!(w.commit(id, 2, &w.after(7), true));
+    assert!(w.release(id, 2, &w.bytes(&w.after(7))));
     assert_eq!(w.taps(), 7);
     assert_ne!(w.open(), id);
     assert_eq!(w.taps(), 7);
 }
 
 #[test]
+fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
+    let w = world();
+    let id = w.open();
+    let good = w.after(6);
+    assert!(w.commit(id, 1, &good));
+    let next = w.after(7);
+    let bad = [
+        (
+            Error::OwesTooMuch,
+            Totals {
+                owed: 5011,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::NotBacked,
+            Totals {
+                held: 6001,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::GoesBack,
+            Totals {
+                taps: 5,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::GoesBack,
+            Totals {
+                staked: 199,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::GoesBack,
+            Totals {
+                paid: 189,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::GoesBack,
+            Totals {
+                since: 78,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::GoesBack,
+            Totals {
+                from: 60,
+                until: 69,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::BadState,
+            Totals {
+                from: 81,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::BadState,
+            Totals {
+                owed: -1,
+                ..next.clone()
+            },
+        ),
+    ];
+    let app = &w.book.address;
+    for (number, (why, totals)) in (2..).zip(&bad) {
+        let refused = w.book.try_flyby_action(app, &w.bytes(totals));
+        assert_eq!(refused, Err(Ok(*why)));
+        // The hub takes the record, as it knows no app's rules. This contract does not.
+        assert!(w.commit(id, number, totals));
+        assert_eq!(w.book.totals(), Some(good.clone()));
+    }
+    // To the last dollar is allowed.
+    let full = Totals {
+        held: 6000,
+        owed: 6000,
+        ..next
+    };
+    assert!(w.commit(id, 2 + bad.len() as u64, &full));
+    assert_eq!(w.book.totals(), Some(full));
+}
+
+#[test]
+fn a_report_beside_a_release_is_refused_and_the_release_has_its_prices() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6)));
+    let [report, release] = [
+        w.after(7),
+        Totals {
+            from: 0,
+            ..w.after(8)
+        },
+    ];
+    let (app, key) = (&w.book.address, &record(&w.chain));
+    let beside = Some((2, w.bytes(&report)));
+    assert!(w
+        .hub
+        .commit(app, key, id, 2, &w.bytes(&release), true, beside));
+    assert_eq!(w.book.totals(), Some(release));
+}
+
+#[test]
+fn a_record_that_breaks_a_rule_comes_home_without_its_totals() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6)));
+    let owes = Totals {
+        owed: 5011,
+        ..w.after(7)
+    };
+    assert!(w.release(id, 2, &w.bytes(&owes)));
+    assert_eq!(w.taps(), 6);
+    let id = w.open();
+    assert!(w.release(id, 1, &Bytes::from_slice(&w.chain, b"nonsense")));
+    assert_eq!(w.taps(), 6);
+    w.open();
+}
+
+#[test]
 fn a_silent_session_loses_the_record() {
     let w = world();
     let id = w.open();
-    assert!(w.commit(id, 1, &w.after(6), false));
+    assert!(w.commit(id, 1, &w.after(6)));
     let ready = w.book.close();
     assert!(w.book.try_rollback().is_err());
     w.chain.ledger().set_sequence_number(ready);
     w.book.rollback();
-    assert!(!w.commit(id, 2, &w.after(7), true));
+    assert!(!w.release(id, 2, &w.bytes(&w.after(7))));
     assert_eq!(w.taps(), 6);
+}
+
+#[test]
+fn a_silent_session_leaves_no_totals_that_were_refused() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6)));
+    let owes = Totals {
+        owed: 5011,
+        ..w.after(7)
+    };
+    w.commit(id, 2, &owes);
+    w.chain.ledger().set_sequence_number(w.book.close());
+    w.book.rollback();
+    assert_eq!(w.taps(), 6);
+    w.open();
 }
 
 #[test]
 fn nobody_else_writes_the_totals_or_moves_the_record() {
     let w = world();
     w.open();
+    let state = w.bytes(&w.after(9));
+    let stranger = Address::generate(&w.chain);
+    let refused = w.book.try_flyby_action(&stranger, &state);
+    assert_eq!(refused, Err(Ok(Error::NotAllowed)));
     w.chain.set_auths(&[]);
     let engine_app = BytesN::from_array(&w.chain, &[9; 32]);
     assert!(w.book.try_open(&w.hub.operator, &engine_app).is_err());
     assert!(w.book.try_close().is_err());
     assert!(w.book.try_rollback().is_err());
-    let state = w.after(9);
-    assert!(w
-        .book
-        .try_flyby_undelegate(&record(&w.chain), &state)
-        .is_err());
+    let key = record(&w.chain);
+    assert!(w.book.try_flyby_undelegate(&key, &state).is_err());
+    let app = &w.book.address;
+    assert!(w.book.try_flyby_action(app, &state).is_err());
+}
+
+#[test]
+fn asking_for_the_totals_keeps_the_contract_from_being_archived() {
+    let w = world();
+    let left = || {
+        w.chain
+            .as_contract(&w.book.address, || w.chain.storage().instance().get_ttl())
+    };
+    let days = left();
+    w.chain.ledger().with_mut(|l| l.sequence_number += days);
+    assert_eq!(left(), 0);
+    w.book.totals();
+    assert_eq!(left(), 518_400);
 }

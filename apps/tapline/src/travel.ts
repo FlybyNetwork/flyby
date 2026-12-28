@@ -3,7 +3,7 @@
 const SHORT = 0.08;
 const LONG = 34;
 /** Seconds after the tap. Only the confirmation is a measured figure; the rest is an example. */
-const CONFIRMED = 0.076;
+const CONFIRMED = 0.067;
 const COLUMN_FROM = 7;
 const TOUCHED = 9.2;
 const CASHED = 15;
@@ -90,7 +90,7 @@ export function startTravel() {
     pen.globalAlpha = 1;
 
     const events: [number, string, string, number][] = [[0, "Tap", "", 0]];
-    if (zoom < 0.55) events.push([CONFIRMED, "Confirmed", "76 ms", 0]);
+    if (zoom < 0.55) events.push([CONFIRMED, "Confirmed", "67 ms", 0]);
     if (shown) events.push([TOUCHED, "Line touches, paid", "", shown]);
     if (zoom > 0.97) events.push([CASHED, "Cash out", "", 1]);
     for (const [at, name, note, alpha] of events) {

@@ -129,7 +129,8 @@ test("a record and tokens come home with the council's signatures", async () => 
   const wasmHash = await uploadCode(net, alice, "flyby_counter");
   const hub = session.hub.options.contractId;
   const made = await Counter.deploy({ hub, owner: user }, { ...clientOptions(net, alice), wasmHash });
-  const counter = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const counter = new Counter({ ...clientOptions(net, alice), contractId: (await made.signAndSend()).result.options.contractId });
   const game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: {

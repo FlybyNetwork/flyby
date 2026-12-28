@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt, exactly, type Pair } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, leastOf, type Pair } from "./market.ts";
 
 /** Seconds of past price shown to the left of now. */
 export const PAST = 14;
@@ -176,6 +176,8 @@ export class Chart {
   private canvas: HTMLCanvasElement;
   /** Row height in dollars. */
   step: number;
+  /** What stands before a stake and what it pays. Nothing if these are points. */
+  sign = "$";
   /** Kept, as to make one for every price would take a fifth of a frame's drawing. */
   private rowFormat: Intl.NumberFormat;
   private priceFormat: Intl.NumberFormat;
@@ -212,7 +214,8 @@ export class Chart {
   /** Width of one figure in a font of one pixel, once it is known. */
   private wide = 0;
 
-  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number) => void) {
+  /** `tapped` gets the odds that were on the square, or read out: the player goes by those, and not by what they are now. */
+  constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number, seen: number) => void) {
     this.canvas = canvas;
     this.step = Number(row) / 1e8;
     this.rowFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
@@ -234,7 +237,7 @@ export class Chart {
     canvas.addEventListener("click", (e) => {
       if (!this.isOnBoard(e.offsetX, e.offsetY)) return;
       const { column, row } = this.boxAt(e.offsetX, e.offsetY);
-      tapped(column, row);
+      tapped(column, row, payAt(this.board, column, row));
     });
     canvas.addEventListener("pointermove", (e) => {
       this.hover = e.pointerType === "mouse" && this.isOnBoard(e.offsetX, e.offsetY) ? { x: e.offsetX, y: e.offsetY } : undefined;
@@ -257,9 +260,9 @@ export class Chart {
         // A held key must not go on buying as the squares move past.
         // Nor may a press buy another column than the one read out, whose sales have ended meanwhile.
         // Nor at odds far from those that were read out.
-        const change = payAt(this.board, at.column, at.row) / this.told;
-        if (this.aim.column !== at.column || change < 0.9 || change > 1.1) (this.aim = at), (this.pushed = true);
-        else if (!e.repeat) tapped(at.column, at.row);
+        const pays = payAt(this.board, at.column, at.row);
+        if (this.aim.column !== at.column || pays < leastOf(this.told) || pays > 1.1 * this.told) (this.aim = at), (this.pushed = true);
+        else if (!e.repeat) tapped(at.column, at.row, this.told);
       } else return;
       e.preventDefault();
     });
@@ -287,7 +290,8 @@ export class Chart {
     const pays = payAt(board, column, row);
     this.told = pays;
     const says = pays ? `pays ${(pays / 100).toFixed(2)} times` : "not on sale";
-    return `$${this.label(row)}, ${column - columnAt(this.now)} columns ahead: ${says}.`;
+    const ahead = column - columnAt(this.now);
+    return `$${this.label(row)}, ${ahead} ${ahead === 1 ? "column" : "columns"} ahead: ${says}.`;
   }
 
   /** The middle of a square, from the canvas's corner. */
@@ -633,7 +637,7 @@ export class Chart {
     pen.strokeStyle = colours.mark;
     if (picked) this.corners(this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight);
     pen.fillStyle = colours.mark;
-    if (says) this.under(`$${exactly((stake * says) / 100)}`, this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight, text);
+    if (says) this.under(`${this.sign}${exactly((stake * says) / 100)}`, this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight, text);
     this.font(text);
     pen.textAlign = "left";
     pen.textBaseline = "middle";
@@ -816,8 +820,9 @@ export class Chart {
     const { stake, payout, state, dropped, why } = mark;
     const { pen, colours } = this;
     const { x, y, won, tone, solid } = this.looks(mark, at);
-    const sum = dropped ? `$${exactly(stake)}` : won ? `+$${exactly(payout)}` : state === "lost" ? `−$${stake.toFixed(2)}` : `$${exactly(state === "back" ? stake : payout)}`;
-    const words = dropped ? (why ?? "refused") : { sending: "sending", open: `for $${stake < 1 ? stake.toFixed(2) : stake}`, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
+    const { sign } = this;
+    const sum = dropped ? `${sign}${exactly(stake)}` : won ? `+${sign}${exactly(payout)}` : state === "lost" ? `−${sign}${stake.toFixed(2)}` : `${sign}${exactly(state === "back" ? stake : payout)}`;
+    const words = dropped ? (why ?? "refused") : { sending: "sending", open: `for ${sign}${stake < 1 ? stake.toFixed(2) : stake}`, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
     const hasWords = height > 3.2 * text;
     const size = Math.min(text, (width - 8) / (sum.length * 0.62));
     const left = x + (width - sum.length * this.figure(size)) / 2;

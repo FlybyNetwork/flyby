@@ -50,7 +50,8 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_roulette") });
-  const home = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
   const { initialize, table, bank, ball, laid, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
   const app = await deploy(session.wallet, engineCode("roulette"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: dollar } }));

@@ -10,7 +10,7 @@ import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index
 import { toBase58 } from "@thruputchain/client";
 import { sameCode } from "./saved.ts";
 
-const WASM = new URL("../contracts/stellar/flyby_standings.wasm", import.meta.url);
+export const WASM = new URL("../contracts/stellar/flyby_standings.wasm", import.meta.url);
 
 export interface Room {
   stellar: string;
@@ -30,8 +30,8 @@ export async function openRoom(
   saved: Room,
   store: () => void,
   report: (event: Record<string, unknown>) => void,
-  /** `both`: whether its page also needs the contract that keeps the standings to be the newest. */
-  game: { code: URL; both?: boolean; start: (home: ReturnType<typeof toEngine>) => Start },
+  /** `more`: contracts on Stellar that its page also needs to be the newest. */
+  game: { code: URL; more?: URL[]; start: (home: ReturnType<typeof toEngine>) => Start | Promise<Start> },
 ) {
   const { network, hub, operator, port } = flyby.status;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
@@ -46,7 +46,7 @@ export async function openRoom(
     saved.funded = true;
     store();
   }
-  sameCode(saved, [readFileSync(game.code), ...(game.both ? [readFileSync(WASM)] : [])], report);
+  sameCode(saved, [game.code, ...(game.more ?? [])].map((file) => readFileSync(file)), report);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
     const made = await Standings.deploy({ hub, host: owner.publicKey() }, { ...options, wasmHash });
@@ -55,7 +55,7 @@ export async function openRoom(
     report({ kind: "deployed", home: saved.home });
   }
   if (!saved.app) {
-    const app = await deploy(wallet, readFileSync(game.code), 50n * TOKEN, game.start(toEngine(saved.home)));
+    const app = await deploy(wallet, readFileSync(game.code), 50n * TOKEN, await game.start(toEngine(saved.home)));
     await lasting(flyby);
     saved.app = toBase58(app);
     store();

@@ -2,14 +2,15 @@ import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
+import { CELL } from "../../cell.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, whenMoved } from "../../moved.ts";
-import { nameOf } from "../../names.ts";
+import { nameOf, nameTag } from "../../names.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
-import { Example } from "./example.ts";
+import { CAUGHT_MS, Example } from "./example.ts";
 import { best, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
@@ -22,9 +23,11 @@ const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 /** Between two calls that say where one steers, and at most between two that say that one is still there. */
 const PACE_MS = 50;
 const PULSE_MS = 1000;
+/** For how long an arena that a round left empty is shown before the example. */
+const RESULT_MS = 10_000;
 const SHOOT_MS = 60;
 
-type Contracts = { hub: string; operator: number; app: string; home: string; bots: string[] };
+type Contracts = { hub: string; operator: number; app: string; home: string; rounds?: string; bots: string[] };
 const panel = $("panel"), canvas = $<HTMLCanvasElement>("arena"), start = $<HTMLButtonElement>("play");
 const map = new Minimap($<HTMLCanvasElement>("map"));
 const painter = new Painter(canvas), sight = new Sight(), play = startSounds($<HTMLButtonElement>("mute"));
@@ -35,7 +38,7 @@ let me: Player | undefined, balance = 0n, owed = 0n;
 let bots: string[] = [];
 
 const signIn = startSignIn({
-  app: "engulf", name: "Engulf", line: `You get ${START} test XLM to play with.`,
+  app: "engulf", name: CELL, line: `You get ${START} test XLM to play with.`,
   arrival: async () => {
     await joined;
     return me!.arrival($("purse"));
@@ -73,6 +76,7 @@ const game = new Game({
   out: (out) => left(out),
   round: (round, winner) => {
     if (!round.isOver) return isPlaying() && play("in");
+    overAt = performance.now();
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
     else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
@@ -119,6 +123,8 @@ async function begin(of: number) {
   result = undefined;
   sight.begin(of, life.call, life.wish);
   painter.cut();
+  // The name of somebody in the list, whose card would lie on the arena.
+  document.querySelector<HTMLElement>(".sign-card")?.hidePopover?.();
   play("in");
   canvas.focus({ preventScroll: true });
   want({}, true);
@@ -162,13 +168,7 @@ function seen(what: string) {
     // Then it is shown again next time.
   }
 }
-/** With a keyboard, a key is shown until it was used once. */
-function used(key: "split" | "shoot") {
-  $(key).classList.add("used");
-  seen(key);
-}
-for (const key of ["split", "shoot"] as const) $(key).classList.toggle("used", hasSeen(key));
-const split = () => isPlaying() && (want({ splits: life.wish.splits + 1 }, true), play("split"), used("split"));
+const split = () => isPlaying() && (want({ splits: life.wish.splits + 1 }, true), play("split"));
 let shotAt = 0;
 function shoot() {
   // A held key repeats faster than the arena steps, and what is left over would go on after it.
@@ -176,7 +176,6 @@ function shoot() {
   shotAt = performance.now();
   want({ shots: life.wish.shots + 1 }, true);
   play("shoot");
-  used("shoot");
 }
 const leave = () => isPlaying() && (want({ leaves: !life.wish.leaves }, true), void unstick());
 
@@ -193,7 +192,7 @@ async function unstick() {
   isUnsticking = true;
   try {
     if (life.wish.leaves) return await me!.leave();
-    if (!was && isPlaying()) notice("The arena has stopped. Cash out to get your XLM at once.", 0);
+    if (!was && isPlaying()) notice("The arena has stopped. Get out to get your XLM at once.", 0);
     // The timer may only have been dropped.
     if (performance.now() - wokenAt < 10_000) return;
     wokenAt = performance.now();
@@ -291,7 +290,7 @@ async function missed() {
   if (!held || life.sits !== held) return;
   if (end?.life === held.life && end.seat === held.seat) return left(end, end.eater);
   stop();
-  result = { title: "Your cell is gone", line: "The page had no connection when it happened. What you got out with is in your balance." };
+  result = { title: "Your cell is gone", line: "The page had no connection, so it can't show how it ended. If you got out, the XLM is in your balance." };
   void purse();
 }
 function stop() {
@@ -346,8 +345,9 @@ function show() {
   $("panel").hidden = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
-  put("title", result?.title ?? "Eat, grow, cash out");
-  put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
+  $("how").hidden = !!result;
+  put("title", result?.title ?? "Eat, grow, get out");
+  put("line", result?.line ?? "You enter with 5 test XLM: 4 are your cell and 1 is scattered as dots. What you eat is yours if you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
     const goesBack = isStuck && isSeated && !isIn;
@@ -356,7 +356,7 @@ function show() {
   }
   $("back").hidden = !isSeated || isIn || isElsewhere || isStuck || isEntering;
   $("purse").hidden = !signIn.who;
-  put("balance", `${xlm(balance + owed)} XLM`);
+  put("balance", `${xlm(balance + owed)} test XLM`);
 }
 
 function why(text = "", isBad = false) {
@@ -454,10 +454,10 @@ $("home").onclick = async () => {
   }
 };
 
-function row(place: string, name: string, worth: string) {
+function row(place: string, name: string, worth: string, called: Node | string = nameOf(name)) {
   const li = document.createElement("li"), who = document.createElement("span");
   li.classList.toggle("me", name === me?.name);
-  who.textContent = nameOf(name);
+  who.append(called);
   const tag = name === me?.name ? "you" : bots.includes(name) ? "bot" : "";
   if (tag) who.append(" ", Object.assign(document.createElement("small"), { textContent: tag }));
   li.append(Object.assign(document.createElement("em"), { textContent: place }), who, Object.assign(document.createElement("b"), { textContent: worth }));
@@ -480,10 +480,15 @@ async function standings() {
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
   $("best").hidden = !all.length;
-  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth))));
+  const people = all.filter(({ name }) => !contracts.bots.includes(name));
+  $("none").hidden = !!people.length;
+  $("standings").replaceChildren(...people.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
-let example: Example | undefined, exampleSight: Sight | undefined, exampleAt = 0, isExample = false;
+/** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const exampleSight = new Sight();
+let example: Example | undefined, exampleAt = 0, exampleNow = 0, isExample = false, overAt = Number.NEGATIVE_INFINITY;
 /** Watching, the page follows whoever is biggest. */
 let followed: Spot | undefined;
 let watched: number | undefined, watchedAt = 0;
@@ -504,6 +509,7 @@ function biggest(pieces: Shown[]) {
   return [...sums].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
+let askOpen = async () => {};
 let drawnAt = 0;
 function frame() {
   requestAnimationFrame(frame);
@@ -511,18 +517,26 @@ function frame() {
   drawnAt = now;
   pulse(now);
   if (quietAt && now > quietAt) notice("", 0);
-  isExample = !isPlaying() && !game.sitters.some(Boolean);
+  const wasExample = isExample;
+  isExample = !isPlaying() && !game.sitters.some(Boolean) && !(game.round.isOver && now - overAt < RESULT_MS);
+  // Everybody is out at once also when the session closes, and nothing in the arena says that.
+  if (isExample && !wasExample) void askOpen();
   let scene, reach = ARENA;
   if (isExample) {
-    example ??= new Example();
-    if (!exampleSight) (exampleSight = new Sight()).reset(example.arena.dots);
-    if (now - exampleAt > 1000) exampleAt = now - BEAT_MS;
-    while (now - exampleAt >= BEAT_MS) {
+    if (!calm.matches || !example) exampleNow = now;
+    if (!example) {
+      example = new Example();
+      exampleSight.reset(example.arena.dots);
+      exampleAt = now - (calm.matches ? CAUGHT_MS : BEAT_MS);
+    } else if (exampleNow - exampleAt > 1000) exampleAt = now - BEAT_MS;
+    while (exampleNow - exampleAt >= BEAT_MS) {
       exampleAt += BEAT_MS;
       const step = example.step();
       exampleSight.step({ ...step, time: exampleAt }, 0);
     }
-    scene = exampleSight.scene(now, 0, 0);
+    scene = exampleSight.scene(exampleNow, 0, 0);
+    // In a picture that would never be over.
+    if (calm.matches) scene.swallowed = [];
   } else {
     reach = game.round.isOver ? ARENA : side(game.round.ends - game.now());
     scene = sight.scene(now, game.now() - now, game.late, reach);
@@ -545,7 +559,7 @@ function frame() {
   } else if (!followed) painter.look({ x: 0, y: 0 }, radius(STAKE), now);
   const leaving = game.frames.at(-1)?.players.get(hot ?? -1)?.leaving;
   $("leave").classList.toggle("on", life.wish.leaves);
-  put("leaves", isPlaying() && life.wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Cash out");
+  put("leaves", isPlaying() && life.wish.leaves ? `Getting out ${Math.max(0, (3000 - (leaving ?? 0)) / 1000).toFixed(1)} s` : "Get out");
   // Beside the panel, or above it.
   const box = isPlaying() ? undefined : panel.getBoundingClientRect();
   painter.middle = !box ? { x: 0, y: 0 } : box.width > innerWidth * 0.7 ? { x: 0, y: (box.top - innerHeight) / 2 } : { x: box.right / 2, y: 0 };
@@ -558,16 +572,22 @@ function frame() {
 }
 
 function clock() {
-  const { round } = game, left = round.ends - game.now(), isLost = game.isRead && !isExample && isQuiet();
+  const { round } = game, left = round.ends - game.now();
+  // A session at rest is heard every 1.5 s only.
+  const isLost = game.isRead && (game.sitters.some(Boolean) ? isQuiet() : game.quiet() > 5000);
   // Only a step tells the session's time.
   const isRunning = game.isRead && !isExample && round.ends > 0 && game.frames.length > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
+  $("nobody").hidden = !isExample || !game.isRead || isLost || !isOpen || !!newer;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
-  put("phase", trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : isStuck ? "Stopped" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
+  const line = trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : "");
+  put("phase", isExample ? ["Example", line].filter(Boolean).join(". ") : line || (isStuck ? "Stopped" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);
-  if (!isPlaying() && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
-  else if ($("why").textContent!.startsWith("This round") && (round.isOver || left > SHUT_MS)) why();
+  const isClosing = isRunning && !round.isOver && left < SHUT_MS;
+  if (!isPlaying() && !isEntering && isClosing && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
+  // An empty arena begins a whole round with whoever comes.
+  else if ($("why").textContent!.startsWith("This round") && !isClosing) why();
 }
 
 let trouble = "";
@@ -590,8 +610,9 @@ whenMoved("/game.json", function moved(now) {
 for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();
+    $("rounds").hidden = !contracts.rounds;
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
-    whenClosing(flyby, (open) => { isOpen = open; show(); });
+    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me = new Player(flyby, contracts.app);
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;
@@ -602,7 +623,7 @@ for (;;) {
     break;
   } catch (e) {
     console.warn(e);
-    trouble = silent(e, "The session is not running right now");
+    trouble = silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
 }

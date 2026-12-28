@@ -20,7 +20,8 @@ const CROWDED = "Too many calls from your network. Trying again.";
 const FULL = "This session is nearly full. For now it only lets money out: cash-outs, and in some apps a call like a refund.";
 
 /** Says so on top of the page while the session does not answer, gives this network no stream or has no more room, and once it is
- * about to end, as what is left in it then stays there. `heard` is told whether it still takes money in. */
+ * about to end, as what is left in it then stays there. `heard` is told whether it still takes money in.
+ * What comes back looks at once. */
 export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">, heard = (_isOpen: boolean) => {}) {
   let bar: HTMLElement | undefined;
   let missed = 0;
@@ -64,4 +65,5 @@ export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">
   void check();
   // Not only at the next look, up to a minute later: a press waits without a word meanwhile.
   addEventListener("offline", () => void check());
+  return check;
 }
