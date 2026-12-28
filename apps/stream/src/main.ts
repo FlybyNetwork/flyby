@@ -42,7 +42,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   names: false,
-  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "the pay that is running" : ""].filter(Boolean).join(" and ") || undefined,
+  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "a running stream" : ""].filter(Boolean).join(" and ") || undefined,
 });
 const { flyby, contracts } = await joined;
 const app = engineAddress(contracts.app);
@@ -92,7 +92,7 @@ const xlmOnStellar = tokens[0]!.stellar;
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 /** What they fill in before they press "open". */
 const FIELDS = ["rate", "time", "to"];
-const RUNS = "A stream of yours is running already.";
+const RUNS = "You already have a stream running.";
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
 /** When "open" was last pressed by a person. A browser asks for a passkey only right after that. */
@@ -106,7 +106,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 /** What the contract refuses, in words. */
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
-  TooLate: "The stream's time is up. Everyone gets paid out now.",
+  TooLate: "The stream's time is up. Both sides get paid out now.",
   NotAllowed: "The first money has to come from the browser that opened the stream.",
   NotHere: `This stream is over.${watched ? "" : " Start a new one."}`,
   NotOver: "The stream still runs. Try again in a few seconds.",
@@ -330,7 +330,7 @@ async function start() {
     await again();
   }
   if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
-  if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and this pay can't carry one. Enter another.");
+  if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && (await isNew(named))) {
     say("Opening their account on Stellar");

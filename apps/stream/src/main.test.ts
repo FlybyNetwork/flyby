@@ -265,7 +265,7 @@ test("no second stream starts while one from another browser runs, or while nobo
   const running = { ...stream, over: false, left: 100n * TOKEN };
   streams.set(8n, running);
   await start();
-  assert.deepEqual([did, part("notice").textContent, part("end").hidden], [[], "A stream of yours is running already.", false]);
+  assert.deepEqual([did, part("notice").textContent, part("end").hidden], [[], "You already have a stream running.", false]);
   // Nobody has to press for a page to find it: it asks again until Stellar answers.
   streams.set(8n, { ...running, over: true });
   await look();
