@@ -217,7 +217,7 @@ export async function witness({ session, dir, port, stellar, upTo, say }: Witnes
     let began: { block: number; at: number } | undefined;
     for (;;) {
       if (ended) throw ended;
-      if (stop.aborted) return;
+      if (stop.aborted) return right && tellAll(right.block, right.time);
       if (member.session && (member.session.hub !== hub || member.session.operator !== operator)) throw new Error(`${dir} belongs to another session. Name an empty folder with --dir`);
       next ??= member.at;
       const behind = next && await onStellar.compare(member.supports, next.time).then((upTo) => upTo < next!.time, (e) => {
