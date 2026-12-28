@@ -43,7 +43,11 @@ export class Late extends Told {
 class Refused extends Error {}
 
 /** The wallet's account has too little for a deposit. */
-export class TooLittle extends Error {}
+export class TooLittle extends Told {
+  constructor() {
+    super("Your account on Stellar has too little XLM for this deposit. Add some and try again.");
+  }
+}
 
 export interface AccountOptions {
   /** Names what is kept in the browser. */
@@ -233,7 +237,13 @@ export class Account {
     const isLate = (now: number) => Math.abs(now - asked) > COMES_MS;
     if (!asked || (pressed && isLate(pressed))) {
       localStorage.setItem(this.coming, String((asked = Date.now())));
+      const isOff = !navigator.onLine;
       const isRefused = await this.flyby.faucet(this.address, undefined, STORAGE, Number(this.options.start / TOKEN)).then((gave) => !gave, (e) => {
+        // Nothing can have left a browser that was offline before and after.
+        if (isOff && !navigator.onLine) {
+          localStorage.removeItem(this.coming);
+          throw e;
+        }
         if (!(e instanceof NotTaken)) return void console.warn("No answer from the faucet:", e);
         localStorage.removeItem(this.coming);
         throw new Refused("The faucet gave nothing", { cause: e });

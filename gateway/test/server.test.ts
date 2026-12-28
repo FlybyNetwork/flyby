@@ -19,6 +19,7 @@ import {
   gas,
   nameMessage,
   NETWORKS,
+  NoAnswer,
   NotTaken,
   openFlyby,
   openWallet,
@@ -899,16 +900,17 @@ test("one address cannot empty the faucet of XLM, and 300 players behind one get
   const gave = new Map<string, number>();
   let from = "";
   let gift = async () => true;
+  let rest = async () => false;
   const failed: unknown[] = [];
   t.after(await startServer({
     ...options,
     port: 9759,
     onError: (e) => failed.push(e),
     limits: { callsPerSecond: 2000, faucetPerHour: 90 },
-    faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), !!xlm && gift()),
+    faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), xlm ? gift() : rest()),
   }));
   const engine = toBase58(operator.account.address);
-  const ask = async (who: string, times: number, xlm: number) => {
+  const ask = async (who: string, times: number, xlm?: number) => {
     from = who;
     const came = [];
     for (let i = 0; i < times; i++) {
@@ -930,11 +932,19 @@ test("one address cannot empty the faucet of XLM, and 300 players behind one get
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));
   gift = async () => { throw new Error("Friendbot refused"); };
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(502));
+  // The XLM goes last, so whatever became of the tokens, it was not sent.
+  for (const why of [new NotTaken("Nothing was sent"), new NoAnswer("No answer to the call")]) {
+    gift = async () => { throw why; };
+    assert.deepEqual(await ask("4.1.1.3", 6, 1000), Array(6).fill(424));
+  }
   gift = async () => { throw new Unsure("Nobody knows"); };
   assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
   gift = async () => true;
   assert.deepEqual(await ask("4.1.1.3", 26, 1000), [...Array(25).fill(true), false]);
-  assert.equal(failed.length, 17);
+  // One who asked for tokens alone has to look whether they came.
+  rest = async () => { throw new NoAnswer("No answer to the call"); };
+  assert.deepEqual(await ask("4.1.1.4", 1), [502]);
+  assert.equal(failed.length, 30);
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {

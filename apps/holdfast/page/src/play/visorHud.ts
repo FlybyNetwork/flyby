@@ -288,7 +288,7 @@ function bottomRight(): string {
   p.tx(x + 14, 850, 10.5, "", "font-weight:500", "a sh", "name");
   p.tx(x + 14, 871, 9.5, "", "font-weight:400", "a sh soft md mb", "mode");
   p.tx(x + 14, 871, 9.5, "", "", "a sh tag", "tag");
-  p.tx(x + 92, 871, 9.5, "", "font-weight:400", "a sh n rs", "rsec");
+  p.tx(x + 104, 871, 9.5, "", "font-weight:400", "a sh n rs", "rsec");
   p.el(
     x,
     846,

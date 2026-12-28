@@ -100,6 +100,7 @@ test("once somebody is in, the dialog does not go back to the ways to sign in, a
   signIn.onChange((who) => told.push(who!.address));
   const need = signIn.need();
   await press("Connect Wallet");
+  assert.equal(dialog()!.ariaLabel, "Connect Wallet");
   await press("xBull");
   await press("Back");
   await press("Create New Passkey Wallet");
@@ -441,6 +442,25 @@ test("an account that has money already sees the dialog close", async () => {
   assert.deepEqual([it.asked, dialog()], [0, undefined]);
 });
 
+test("one who had the money gets more by a press only, also while the page asks for them", async () => {
+  slowly();
+  const { it, open } = money();
+  it.isHere = true;
+  const { signIn } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  const own = signIn.money();
+  await turns();
+  assert.equal(it.asked, 0);
+  const pressed = signIn.moneyAgain();
+  await turns();
+  assert.equal(it.asked, 1);
+  it.come();
+  await Promise.all([own, pressed]);
+  assert.equal(it.asked, 1);
+});
+
 test("closing the dialog while the money comes ends what was wanted, and not the money", async () => {
   slowly();
   const { it, open } = money();
@@ -466,7 +486,7 @@ test("an empty faucet is waited for in the dialog, second by second", async () =
   const { signIn } = await open();
   const need = signIn.need();
   await press("Create New Passkey Wallet");
-  it.fail(new Error("Too many faucet requests; try again later"));
+  it.fail(new sdk.FaucetEmpty("Too many faucet requests; try again later"));
   await pass(5);
   assert.ok(says(/faucet is empty right now. Trying again in 1\d s/));
   await pass(16);

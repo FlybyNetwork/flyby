@@ -10,7 +10,7 @@ import { nameTag } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { startCoin } from "./coin.ts";
-import { began, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, TossEvent, type Waiting } from "./flipper.ts";
+import { began, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
 import { startSounds } from "./sounds.ts";
 
 const part = (name: string) => document.querySelector<HTMLElement>(name)!;
@@ -24,6 +24,8 @@ let stake = 5n * TOKEN;
 let balance = 0n;
 /** The money and the approval are both there. */
 let ready = false;
+/** Their first money is here, or was. */
+let hadFirst = false;
 let now: Awaited<ReturnType<Flipper["look"]>> | undefined;
 let count: Awaited<ReturnType<Flipper["count"]>>;
 /** This player's stake while they wait for a person, as the session has it: they may have left it from another device. */
@@ -138,6 +140,7 @@ function against(): [link: "take" | "wait" | "", ...line: string[]] {
   if (rival) return ["", "Against ", toBase58(rival.player), `, who waits on ${name(!heads)}`];
   const same = waiting(heads);
   if (same) return ["take", "", toBase58(same.player), ` waits on ${name(heads)} too.`];
+  if (signIn.who && hadFirst && balance < TOKEN) return ["wait", `You have no test XLM. Your next flip gets you ${START}.`];
   return ["wait", stake <= now.most ? "Against our computer." : now.most >= TOKEN ? `Our computer takes up to ${xlm(now.most)} XLM right now.` : "Our computer is out of XLM right now."];
 }
 
@@ -171,7 +174,7 @@ async function has(on: bigint) {
     await again();
     say("");
   }
-  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM.`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or cash out: your next flip then starts with ${START} again.`);
 }
 
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
@@ -440,7 +443,10 @@ $("proof").addEventListener("beforetoggle", async (e) => {
 });
 
 /** Whoever is signed in finds the money there before the first press. */
-const prepare = () => signIn.who && again().then(() => (ready ? undefined : signIn.money(say).then(again))).catch(console.warn);
+const prepare = () => signIn.who && again().then(() => (ready ? undefined : signIn.money(say).then(again))).then(() => {
+  hadFirst = true;
+  draw();
+}).catch(console.warn);
 signIn.onChange(prepare);
 say("");
 draw();

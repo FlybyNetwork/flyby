@@ -1,0 +1,38 @@
+> example
+> node examples/counter.ts https://session.flyby.network
+
+Faucet: a Stellar account and an engine account            10.2 s
+
+Deploy the same app on both sides
+  Stellar contract                                         9.8 s
+  Engine contract                                          469 ms
+  Point the first at the second                            3.1 s
+
+Play on the engine
+  Hand the counter over                                    5.7 s
+  100 increments, one after the other                      6.5 s
+  20 more by a timer, one every 50 ms                      1.1 s
+  A roll of the die                                        125 ms
+
+Settle on Stellar
+  Commit 121 to Stellar                                    6.3 s
+  Hand the counter back                                    9.9 s
+
+Tokens
+  Deposit 50 XLM                                           5.5 s
+  Cash 20 XLM out to a friend                              4.8 s
+
+Hub CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP
+App CBMSG27GCGTT3JODLFQDUGPHVYL6H3NM36SLU24CDN2FYDHNOFXM6HO5
+Player 39hTzLCKNHPPg8kVcDjN9e2vFaMUP5zU72mwTNKrzjrx
+
+delegated                https://testnet.steexp.com/tx/a6e622d087b66c3131aeb43a939bf5b4d252ed1ba0542d60e883c4ecf59f0afb
+committed                https://testnet.steexp.com/tx/dd65685c55e5eeea4fe4150d8727997ac37576c77b0390cee50453406461131b
+action_ran               https://testnet.steexp.com/tx/dd65685c55e5eeea4fe4150d8727997ac37576c77b0390cee50453406461131b
+undelegation_requested   https://testnet.steexp.com/tx/e95d2c3c3a29b1f82093f33a41931b275505099b3decd27c2f12fc4ec82c10c7
+committed                https://testnet.steexp.com/tx/fdc7fc8e1e3bdf67631988839beb29d2a3606af48b52ccf669509b759fd22171
+deposited                https://testnet.steexp.com/tx/b50a067396df378852d7a9181b3202ad5a2f4281e32c97090ac7a9fe2e0a87b2
+cashed_out               https://testnet.steexp.com/tx/c751ea671f51f34740626d416b40174526571f5df068e5b13044eda22e18aee5
+real 65.30
+user 1.74
+sys 0.24
