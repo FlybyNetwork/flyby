@@ -45,14 +45,17 @@ it("goes at once where no seat was ever taken", async () => {
   expect([loaded, waits.mock.calls.length]).toEqual([[{ idle: true }], 0]);
 });
 
-it("goes to the region that was picked, also if the way back into the old one ends while the player waits", async () => {
+it("keeps the region that was picked last at once, and goes there also if the way back into the old one ends while the player waits", async () => {
   let letGo!: () => void;
   const depart = departure(() => (net.leave = () => new Promise((done) => (letGo = done))), () => {});
+  void depart({ play: true }, "asia");
   void depart({ play: true }, "us");
+  // At once, as a reload may come before the contract lets them go.
+  expect(loaded).toEqual(["asia", "us"]);
   await settle();
   // The old region, as it is kept once somebody is in.
   loaded.push("eu");
   letGo();
   await settle();
-  expect(loaded).toEqual(["eu", "us", { play: true }]);
+  expect(loaded).toEqual(["asia", "us", "eu", "us", { play: true }]);
 });

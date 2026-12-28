@@ -19,7 +19,7 @@ const MOST = 100;
 const READ_MS = 60_000;
 /** After too many new names, as long as this passes before the next try. */
 const AGAIN_MS = 60_000;
-/** What a guest's key chose to be called, which goes along to every region it plays in, and then to their account. */
+/** What a key chose to be called, which goes along to every region it plays in. */
 const CHOSEN = "flyby-chosen-name";
 const SILENT = "The session doesn't answer right now. Try again in a moment.";
 
@@ -54,24 +54,12 @@ function chosen(): string | undefined {
     // None, or not ours.
   }
 }
-function choose(what?: string) {
-  try {
-    if (what) localStorage.setItem(CHOSEN, what);
-    else localStorage.removeItem(CHOSEN);
-  } catch (e) {
-    console.warn("Nothing is kept here:", e);
-  }
-}
 function called(account: string) {
   const here = known.get(account);
   if (here || account !== mine?.account) return here ?? defaultOf(account);
-  const name = wish();
-  return (name === refused?.name ? undefined : name) || defaultOf(account);
+  const who = whoPlays(), name = who ? who.name : chosen();
+  return (!who && name === refused?.name ? undefined : name) || defaultOf(account);
 }
-/** What they want to be called, if they ever said. */
-const wish = () => whoPlays()?.name ?? chosen();
-/** One who took their name back is known by the usual one of their key, also after they sign up. */
-const isUsual = (name: string) => name === defaultOf(mine!.account) || name === defaultName(mine!.account);
 const tags = () => document.querySelectorAll<HTMLElement>("[data-player]");
 
 /** Tells where the names are, and which key plays: it signs the player's own. */
@@ -83,9 +71,7 @@ export function playAs({ url }: Pick<Flyby, "url">, wallet: Wallet) {
     [isOn, isOff, refused] = [false, false, undefined];
     tell();
   }
-  const account = toBase58(wallet.account.address);
-  if (mine?.account !== account) refused = undefined;
-  mine = { url, wallet, account };
+  mine = { url, wallet, account: toBase58(wallet.account.address) };
   soon();
 }
 
@@ -211,20 +197,16 @@ function draw() {
 async function agree() {
   if (!isOn) return;
   const who = whoPlays();
-  const here = known.get(mine!.account);
-  // They had one before they signed up, or last logged out.
-  const had = chosen() ?? (here && !isUsual(here) ? here : undefined);
+  const [here, usual] = [known.get(mine!.account), defaultOf(mine!.account)];
+  // They had one before they last logged out, or signed up. The key's own usual one is what a guest has who wanted none.
+  const had = here && here !== usual && here !== defaultName(mine!.account) ? here : chosen();
   if (who && who.name === undefined && had) {
     signedIn({ ...who, name: had });
-    // The account may not have it either, and hears so itself.
-    if (refused) refused.until = 0;
     tell();
   }
-  // From now on the name is the account's, which can be renamed in any app.
-  if (who && chosen() !== undefined) choose();
   const wanted = who ? who.name ?? had : chosen();
   if (!who && wanted === undefined) return;
-  const name = wanted || defaultOf(mine!.account);
+  const name = wanted || usual;
   if (name === here || (name === refused?.name && Date.now() < refused.until)) return;
   const { url } = mine!;
   const { code, why } = await send(name);
@@ -234,7 +216,7 @@ async function agree() {
   if (code >= 400 && code < 500 && code !== 409) {
     refused = { name, why, until: code === 429 ? Date.now() + AGAIN_MS : Infinity };
     draw();
-  } else if (code === 200 && wanted) refused = undefined;
+  }
   const now = whoPlays();
   // It was taken away.
   if (code === 422 && now?.name === name) signedIn({ ...now, name: "" });
@@ -254,7 +236,10 @@ async function send(name: string): Promise<{ code: number; why?: string }> {
   });
   const said = await answer.text();
   if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
-  if (mine!.url === url) known.set(account, JSON.parse(said).name);
+  if (mine!.url === url) {
+    known.set(account, JSON.parse(said).name);
+    refused = undefined;
+  }
   draw();
   return { code: 200 };
 }
@@ -273,10 +258,13 @@ async function rename(text: string): Promise<string | undefined> {
   const name = rules.tidy(text);
   const why = (name && rules.whyNotName(name)) || (await send(name || defaultOf(mine!.account))).why;
   if (why) return why;
-  refused = undefined;
   const who = whoPlays();
   if (who) signedIn({ ...who, name });
-  else choose(JSON.stringify({ account, name }));
+  try {
+    localStorage.setItem(CHOSEN, JSON.stringify({ account, name }));
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
   // Another region is shown by now, and has yet to hear it.
   if (mine!.url !== url) soon();
   tell();
@@ -338,7 +326,7 @@ export function isUnnamed() {
   const who = whoPlays();
   if (!isOn || !who || who.name !== undefined || chosen()) return false;
   const here = known.get(mine!.account);
-  return !here || isUsual(here);
+  return !here || here === defaultName(who.address);
 }
 
 export interface OwnName {
@@ -351,10 +339,11 @@ export interface OwnName {
 /** Tells what others call the player, at every look at the names: nothing until the session has told any, unless they chose theirs before. */
 export function ownName(told: (own?: OwnName) => void) {
   const draw = () => {
-    if (!mine || isOff || (!isOn && !wish())) return told();
-    const name = called(mine.account);
-    const isRefused = !!refused && name !== refused.name;
-    told({ name, isPicked: whoPlays()?.name !== undefined || !isUsual(name), ...(isRefused && { refused: { name: refused!.name, why: refused!.why } }) });
+    const own = chosen();
+    if (!mine || isOff || (!isOn && !own)) return told();
+    const [name, who] = [called(mine.account), whoPlays()];
+    const isRefused = !who && !!own && own === refused?.name && name !== own;
+    told({ name, isPicked: who?.name !== undefined || name !== defaultOf(mine.account), ...(isRefused && { refused: { name: own, why: refused!.why } }) });
   };
   changed.add(draw);
   draw();
