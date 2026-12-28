@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Flyby, openFlyby } from "@flyby/sdk";
-import { startHost as startOvergrow } from "../../apps/overgrow/host/host.ts";
+import { startHost as startEngulf } from "../../apps/engulf/host/host.ts";
 import { startHost as startHoldfast } from "../../apps/holdfast/host/host.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -33,7 +33,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHoldfast]] as const) {
+for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast]] as const) {
   test(`${name} opens its room once`, async () => {
     const file = join(dir, `${name}.json`);
     const once = async () => {
@@ -43,14 +43,16 @@ for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHold
       return { app, home, bots, told };
     };
     const first = await once();
-    assert.deepEqual(first.told, ["deployed", "deployed", "opened"]);
+    // Engulf's computers have money of their own.
+    const [more, kept] = name === "Engulf" ? [["stocked"], ["approved"]] : [[], []];
+    assert.deepEqual(first.told, ["deployed", "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "engine", "funded", "hash", "home", "stellar"]);
+    assert.deepEqual(Object.keys(saved).sort(), ["app", ...kept, "bots", "engine", "funded", "hash", "home", "stellar"]);
     assert.deepEqual(await once(), { ...first, told: [] });
-    // Holdfast goes to a new arena if this differs, so what only Overgrow's page needs must not be in it.
+    // Holdfast goes to a new arena if this differs, so what only Engulf's page needs must not be in it.
     const sum = createHash("sha256");
-    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/overgrow.rv32a", "stellar/flyby_overgrow.wasm"])
+    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/engulf.rv32a", "stellar/flyby_standings.wasm"])
       sum.update(readFileSync(new URL(`../../contracts/${its}`, import.meta.url)));
     assert.equal(saved.hash, sum.digest("hex"));
   });

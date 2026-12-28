@@ -122,7 +122,7 @@ the app lock it, at first and after each release. `get_caller()` says who plays,
 `flyby.wallet`. Keys are free, so one person can be many players.
 
 Start from `--from predict`: its `deploy.ts` locks one (`join`) unless it's locked already (`joined`).
-`apps/overgrow` is a whole game on one, and `apps/engulf` one with money in it.
+`apps/engulf` is a whole game on one, with money in it.
 
 ### Built in
 

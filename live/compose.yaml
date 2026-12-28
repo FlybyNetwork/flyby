@@ -10,7 +10,6 @@ x-names: &names
   VITE_TAPLINE: https://tapline.trade
   WWW_FLYBY: https://www.flyby.network
   WWW_TAPLINE: https://www.tapline.trade
-  VITE_OVERGROW: https://overgrow.flyby.network
   VITE_ENGULF: https://engulf.flyby.network
   VITE_EXCHANGE: https://exchange.flyby.network
   VITE_DICE: https://dice.flyby.network
@@ -43,7 +42,6 @@ services:
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
-      - overgrow:/flyby/apps/overgrow/data
       - engulf:/flyby/apps/engulf/data
       - exchange:/flyby/apps/exchange/data
       - dice:/flyby/apps/dice/data
@@ -75,7 +73,6 @@ networks:
 volumes:
   session:
   tapline:
-  overgrow:
   engulf:
   exchange:
   dice:

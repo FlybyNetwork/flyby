@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
-const apps = ["OVERGROW", "ENGULF", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "HOLDFAST"].map((name) => {
+const apps = ["ENGULF", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "HOLDFAST"].map((name) => {
   const at = process.env[`VITE_${name}`];
   assert(at, `VITE_${name} is not set`);
   return `${at}/`;
@@ -20,7 +20,7 @@ const pages = [
   ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/about/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
-  ...["OVERGROW", "ENGULF", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
+  ...["ENGULF", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];
 for (const page of pages) {
   const answer = await get(page);

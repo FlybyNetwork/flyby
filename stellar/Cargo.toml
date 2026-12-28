@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["sdk", "hub", "counter", "probe", "apps/*/stellar"]
+members = ["sdk", "hub", "counter", "standings", "probe", "apps/*/stellar"]
 # `apps` is a link, so that every source is inside this folder: cargo puts the full path of any other into the build.
 
 [workspace.package]

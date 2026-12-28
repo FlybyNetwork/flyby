@@ -1,4 +1,4 @@
-# Flyby on Stellar testnet with its eleven apps on top: `docker compose up`.
+# Flyby on Stellar testnet with its ten apps on top: `docker compose up`.
 services:
   flyby:
     build: .
@@ -6,11 +6,10 @@ services:
     logging: { driver: local }
     restart: on-failure
     stop_grace_period: 30s
-    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5174:5174", "127.0.0.1:5175:5175", "127.0.0.1:5176:5176", "127.0.0.1:5177:5177", "127.0.0.1:5178:5178", "127.0.0.1:5179:5179", "127.0.0.1:5171:5171", "127.0.0.1:5181:5181", "127.0.0.1:5182:5182", "127.0.0.1:5183:5183", "127.0.0.1:8787:8787"]
+    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5175:5175", "127.0.0.1:5176:5176", "127.0.0.1:5177:5177", "127.0.0.1:5178:5178", "127.0.0.1:5179:5179", "127.0.0.1:5171:5171", "127.0.0.1:5181:5181", "127.0.0.1:5182:5182", "127.0.0.1:5183:5183", "127.0.0.1:8787:8787"]
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
-      - overgrow:/flyby/apps/overgrow/data
       - engulf:/flyby/apps/engulf/data
       - exchange:/flyby/apps/exchange/data
       - dice:/flyby/apps/dice/data
@@ -24,7 +23,6 @@ services:
 volumes:
   session:
   tapline:
-  overgrow:
   engulf:
   exchange:
   dice:

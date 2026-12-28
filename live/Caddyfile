@@ -40,12 +40,6 @@ import region.Caddyfile
 	redir {$VITE_TAPLINE}{uri} permanent
 }
 
-{$VITE_OVERGROW} {
-	import door
-	root {$DIST:/dist}/overgrow
-	import page
-}
-
 {$VITE_ENGULF} {
 	import door
 	root {$DIST:/dist}/engulf

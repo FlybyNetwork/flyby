@@ -1,5 +1,5 @@
 [package]
-name = "flyby-overgrow"
+name = "flyby-standings"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

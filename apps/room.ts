@@ -6,11 +6,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { clientOptions, deploy, engineAddress, type Flyby, lasting, openHub, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { sameCode } from "./saved.ts";
 
-const WASM = new URL("../contracts/stellar/flyby_overgrow.wasm", import.meta.url);
+const WASM = new URL("../contracts/stellar/flyby_standings.wasm", import.meta.url);
 
 export interface Room {
   stellar: string;

@@ -1,4 +1,4 @@
-//! Overgrow on Stellar: keeps the standings and lends them to a session,
+//! The half on Stellar of the games that keep their best players there: holds the standings and lends them to a session,
 //! where the game is played.
 #![no_std]
 
@@ -37,10 +37,10 @@ enum Key {
 }
 
 #[contract]
-pub struct Overgrow;
+pub struct Standings;
 
 #[contractimpl]
-impl Overgrow {
+impl Standings {
     pub fn __constructor(env: Env, hub: Address, host: Address) {
         env.storage().instance().set(&Key::Hub, &hub);
         env.storage().instance().set(&Key::Host, &host);

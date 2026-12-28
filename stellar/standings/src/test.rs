@@ -7,7 +7,7 @@ use soroban_sdk::testutils::{Address as _, Ledger as _};
 struct World {
     chain: Env,
     hub: TestHub,
-    game: OvergrowClient<'static>,
+    game: StandingsClient<'static>,
     operator: u32,
 }
 
@@ -16,10 +16,10 @@ fn world() -> World {
     chain.mock_all_auths();
     let hub = TestHub::new(&chain);
     let host = Address::generate(&chain);
-    let game = chain.register(Overgrow, (hub.hub.address.clone(), host));
+    let game = chain.register(Standings, (hub.hub.address.clone(), host));
     World {
         operator: hub.operator,
-        game: OvergrowClient::new(&chain, &game),
+        game: StandingsClient::new(&chain, &game),
         hub,
         chain,
     }
