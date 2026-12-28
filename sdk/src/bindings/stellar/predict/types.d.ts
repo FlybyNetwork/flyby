@@ -1,66 +1,56 @@
 /**
-* Error Enum: Error
+* A bet that ended. Who made it stays on the session.
 */
+export interface Bet {
+    end: bigint;
+    /**
+     * When it ended, in Unix milliseconds. It ran for ten seconds.
+     */
+    ends: bigint;
+    /**
+     * Later bets have higher ones.
+     */
+    id: bigint;
+    /**
+     * Twice the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
+     */
+    paid: bigint;
+    stake: bigint;
+    /**
+     * Bitcoin's price in dollars, with eight decimal places. The end is zero if there was none.
+     */
+    start: bigint;
+    /**
+     * Whether it was on a higher price or on a lower one.
+     */
+    up: boolean;
+}
+/**
+ * Error Enum: Error
+ */
 export declare const Error: {
     1: {
         message: string;
     };
 };
 /**
- * Struct: Round
- */
-export interface Round {
-    down: bigint;
-    end: bigint;
-    /**
-     * It ran from 12 seconds times one more than this after 1970, for 12 seconds.
-     */
-    number: bigint;
-    outcome: Outcome;
-    /**
-     * Bitcoin's price in dollars, with eight decimal places. Zero for one that was missing.
-     */
-    start: bigint;
-    /**
-     * What was staked on each side.
-     */
-    up: bigint;
-}
-/**
- * The market as it was when its newest round ended. The operator of its session signs it, and Stellar does not check it.
+ * The market as it was when the session last wrote it. Its operator signs it, and Stellar does not check it.
  */
 export interface Market {
-    downs: bigint;
     /**
-     * What the market held as the latest round ended, and what the stakes that nobody had claimed by then can take out, in
-     * the token's smallest units. It holds more if somebody sent it some, and what rounding leaves stays in both.
+     * All bets that ended so far, and how many of them were won and lost. The others gave the stake back.
+     */
+    bets: bigint;
+    /**
+     * What the market held as the latest bet ended, and how much of that was set aside for open bets: their stakes, and as
+     * much from the bank. In the token's smallest units. It holds more if somebody sent it some.
      */
     held: bigint;
+    /**
+     * The newest bets that ended, newest first.
+     */
+    latest: Array<Bet>;
+    lost: bigint;
     owed: bigint;
-    /**
-     * All rounds so far that somebody had a stake in, and how many of them ended up and down. The others gave every stake back.
-     */
-    played: bigint;
-    /**
-     * The latest of the rounds, newest first.
-     */
-    rounds: Array<Round>;
-    ups: bigint;
-}
-/**
- * Enum: Outcome
- */
-export declare enum Outcome {
-    /**
-     * Enum Case: Up
-     */
-    Up = 0,
-    /**
-     * Enum Case: Down
-     */
-    Down = 1,
-    /**
-     * Every stake can be claimed back.
-     */
-    Void = 2
+    won: bigint;
 }

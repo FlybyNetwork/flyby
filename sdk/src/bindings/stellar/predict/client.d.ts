@@ -1,4 +1,4 @@
-import { Round, Market } from './types.js';
+import { Market } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
@@ -14,13 +14,7 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * How a round ended, if it is among the latest: for a contract that pays by it.
-     */
-    round(args: {
-        number: bigint;
-    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Round | null, Error>>>;
-    /**
-     * The market as it last wrote it, and nothing before the first round.
+     * The market as the session last wrote it, and nothing before the first bet ended.
      */
     market(options?: MethodOptions): Promise<AssembledTransaction<Result<Market | null, Error>>>;
     /**
@@ -53,7 +47,6 @@ export declare class Client extends ContractClient {
     readonly fromJson: {
         open: (json: string) => AssembledTransaction<bigint>;
         close: (json: string) => AssembledTransaction<number>;
-        round: (json: string) => AssembledTransaction<Result<Round | null, Error>>;
         market: (json: string) => AssembledTransaction<Result<Market | null, Error>>;
         rollback: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -62,7 +55,6 @@ export declare class Client extends ContractClient {
     readonly fromJSON: {
         open: (json: string) => AssembledTransaction<bigint>;
         close: (json: string) => AssembledTransaction<number>;
-        round: (json: string) => AssembledTransaction<Result<Round | null, Error>>;
         market: (json: string) => AssembledTransaction<Result<Market | null, Error>>;
         rollback: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;

@@ -1,5 +1,4 @@
-//! Predict on Stellar: lends its market to a session, where the rounds run, and answers
-//! other contracts with how the latest rounds ended.
+//! Predict on Stellar: lends its market to a session, where the bets run, and keeps what the session tells of them.
 #![no_std]
 
 use flyby_stellar::HubClient;
@@ -16,50 +15,44 @@ pub enum Error {
     BadState = 1,
 }
 
-/// The newest rounds that are kept.
+/// The newest bets that are kept.
 const KEPT: usize = 10;
-/// The bytes of a round, and those before the first one.
-const ROUND: usize = 57;
+/// The bytes of a bet, and those before the first one.
+const BET: usize = 49;
 const HEAD: usize = 56;
 
-#[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u32)]
-pub enum Outcome {
-    Up = 0,
-    Down = 1,
-    /// Every stake can be claimed back.
-    Void = 2,
-}
-
+/// A bet that ended. Who made it stays on the session.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Round {
-    /// It ran from 12 seconds times one more than this after 1970, for 12 seconds.
-    pub number: u64,
-    /// Bitcoin's price in dollars, with eight decimal places. Zero for one that was missing.
+pub struct Bet {
+    /// Later bets have higher ones.
+    pub id: u64,
+    /// When it ended, in Unix milliseconds. It ran for ten seconds.
+    pub ends: u64,
+    /// Whether it was on a higher price or on a lower one.
+    pub up: bool,
+    pub stake: i128,
+    /// Bitcoin's price in dollars, with eight decimal places. The end is zero if there was none.
     pub start: u64,
     pub end: u64,
-    /// What was staked on each side.
-    pub up: i128,
-    pub down: i128,
-    pub outcome: Outcome,
+    /// Twice the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
+    pub paid: i128,
 }
 
-/// The market as it was when its newest round ended. The operator of its session signs it, and Stellar does not check it.
+/// The market as it was when the session last wrote it. Its operator signs it, and Stellar does not check it.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Market {
-    /// All rounds so far that somebody had a stake in, and how many of them ended up and down. The others gave every stake back.
-    pub played: u64,
-    pub ups: u64,
-    pub downs: u64,
-    /// What the market held as the latest round ended, and what the stakes that nobody had claimed by then can take out, in
-    /// the token's smallest units. It holds more if somebody sent it some, and what rounding leaves stays in both.
+    /// All bets that ended so far, and how many of them were won and lost. The others gave the stake back.
+    pub bets: u64,
+    pub won: u64,
+    pub lost: u64,
+    /// What the market held as the latest bet ended, and how much of that was set aside for open bets: their stakes, and as
+    /// much from the bank. In the token's smallest units. It holds more if somebody sent it some.
     pub held: i128,
     pub owed: i128,
-    /// The latest of the rounds, newest first.
-    pub rounds: Vec<Round>,
+    /// The newest bets that ended, newest first.
+    pub latest: Vec<Bet>,
 }
 
 #[contracttype]
@@ -108,16 +101,10 @@ impl Predict {
         }
     }
 
-    /// The market as it last wrote it, and nothing before the first round.
+    /// The market as the session last wrote it, and nothing before the first bet ended.
     pub fn market(env: Env) -> Result<Option<Market>, Error> {
         let record = hub(&env).record(&env.current_contract_address(), &market(&env));
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
-    }
-
-    /// How a round ended, if it is among the latest: for a contract that pays by it.
-    pub fn round(env: Env, number: u64) -> Result<Option<Round>, Error> {
-        let market = Self::market(env)?;
-        Ok(market.and_then(|m| m.rounds.iter().find(|r| r.number == number)))
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -125,7 +112,7 @@ impl Predict {
         if key != market(&env) {
             return Err(Error::BadState);
         }
-        // One that comes back empty says nothing of the rounds so far.
+        // One that comes back empty says nothing of the bets so far.
         if decode(&state)?.is_some() {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -159,39 +146,48 @@ fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<{ HEAD + KEPT * ROUND }> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<{ HEAD + KEPT * BET }> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let number = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
     let amount = |at: usize| match i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap()) {
         amount if amount < 0 => Err(Error::BadState),
         amount => Ok(amount),
     };
-    let mut rounds = Vec::new(state.env());
-    for at in (HEAD..bytes.len()).step_by(ROUND) {
-        // Zeros stand for a round there is not yet.
+    let mut latest = Vec::new(state.env());
+    for at in (HEAD..bytes.len()).step_by(BET) {
+        // Zeros stand for a bet there is not yet.
         if number(at) == 0 {
             break;
         }
-        rounds.push_back(Round {
-            number: number(at),
-            start: number(at + 8),
-            end: number(at + 16),
-            up: amount(at + 24)?,
-            down: amount(at + 40)?,
-            outcome: match bytes[at + 56] {
-                0 => Outcome::Up,
-                1 => Outcome::Down,
-                2 => Outcome::Void,
-                _ => return Err(Error::BadState),
+        let (start, end) = (number(at + 16), number(at + 24));
+        let stake = amount(at + 32)?;
+        let up = match bytes[at + 48] {
+            0 => false,
+            1 => true,
+            _ => return Err(Error::BadState),
+        };
+        latest.push_back(Bet {
+            id: number(at),
+            ends: number(at + 8),
+            up,
+            stake,
+            start,
+            end,
+            paid: if end == 0 || end == start {
+                stake
+            } else if (end > start) == up {
+                stake.checked_mul(2).ok_or(Error::BadState)?
+            } else {
+                0
             },
         });
     }
-    Ok((!rounds.is_empty()).then_some(Market {
-        played: number(0),
-        ups: number(8),
-        downs: number(16),
+    Ok((!latest.is_empty()).then_some(Market {
+        bets: number(0),
+        won: number(8),
+        lost: number(16),
         held: amount(24)?,
         owed: amount(40)?,
-        rounds,
+        latest,
     }))
 }
