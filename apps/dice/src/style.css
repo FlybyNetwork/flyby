@@ -80,7 +80,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #die { --ring: min(45vw, 100dvh - 19rem, 40rem); grid-area: die; position: relative; display: grid; place-items: center; width: var(--ring); aspect-ratio: 1; }
 #die svg { fill: none; stroke: var(--edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ring { position: absolute; inset: 0; overflow: visible; }
-.ring text { font: 8px var(--mono); fill: var(--soft); stroke: none; text-anchor: middle; dominant-baseline: central; transform-box: fill-box; transform-origin: center; }
+.ring text { font: 8px var(--mono); fill: var(--soft); stroke: none; text-anchor: middle; dominant-baseline: central; transform-box: view-box; transform-origin: 0 0; }
 .ring .far { stroke: url(#fade); stroke-width: 0.5; stroke-dasharray: 1.5 2.5; }
 .ring circle { fill: var(--soft); stroke: none; }
 .ring g:first-of-type { stroke: #7a3038; }
