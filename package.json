@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node start.ts",
     "new": "node new.ts",
+    "witness": "node gateway/src/witness-main.ts",
     "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc && tsc -p apps/holdfast/page",

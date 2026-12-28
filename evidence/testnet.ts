@@ -58,8 +58,9 @@ export async function newCounter(flyby: Awaited<ReturnType<typeof openFlyby>>, o
   const { hub, operator, port, tasks, random } = flyby.status;
   const wasmHash = await uploadCode(net, owner, "flyby_counter");
   const made = await StellarCounter.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash });
-  const counter = (await made.signAndSend()).result;
-  const app = counter.options.contractId;
+  const app = (await made.signAndSend()).result.options.contractId;
+  // The client that comes back bids the least, which doesn't get in when Stellar is busy.
+  const counter = new StellarCounter({ ...clientOptions(net, owner), contractId: app });
   const game = await deploy(player, engineCode("flyby_counter"), 10n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: { port: engineAddress(port), home: toEngine(app), tasks: engineAddress(tasks), random: engineAddress(random) },

@@ -4,13 +4,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkRests, runAgain, Seen } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -110,9 +112,50 @@ test("a call our own engine had no room for is not held against the operator", a
   t.after(() => void engine.close());
   const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
-  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1);
-  for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call/);
-  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, /comes out differently/);
+  let again: (() => Promise<typeof block | undefined>) | undefined;
+  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1, again);
+  for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
+  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
+  block.txsHash = "other";
+  await assert.rejects(run, { message: /comes out differently: its calls make something else/, doubt: "engine" });
+  // Asked for once more, it's the operator's word only if it comes the same.
+  again = async () => ({ ...block, storageHash: "d" });
+  await assert.rejects(run, { message: /its calls make something else/, doubt: "engine" });
+  for (const change of [{ eventsHash: "other" }, { time: "2" }, { calls: [] }]) {
+    again = async () => ({ ...block, ...change });
+    await assert.rejects(run, { message: /Block 2 .* gave another one when it was asked again/, doubt: "garbled" });
+  }
+  again = async () => undefined;
+  await assert.rejects(run, { doubt: "garbled" });
+});
+
+test("blocks that skip one or go back in time are named", () => {
+  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: "", eventsHash: "", storageHash: "", calls: [] });
+  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100);
+  assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
+  assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
+  assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
+});
+
+test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-often-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let asked = 0;
+  const stellar = { getHealth: async () => {
+    asked++;
+    throw new Error("Request failed with status code 429");
+  } };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
+  const seen = new Seen(join(root, "seen.db"));
+  const find = async (restMs?: number) => {
+    const arrivals = new Arrivals(seen, hub as never, 1, stellar as never, () => {}, restMs);
+    await assert.rejects(arrivals.find(1n, AbortSignal.timeout(1500)));
+    if (restMs === undefined) assert.match(arrivals.waits!, /arrival 1, and the Stellar server didn't say whether it has it: .*429/);
+  };
+  await find(10_000);
+  assert.equal(asked, 1);
+  await find();
+  assert.equal(asked, 3);
 });
 
 test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {
@@ -136,7 +179,12 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
   await arrivals.find(5n, signal);
+  const found = arrivals.find(12n, signal);
+  await sleep(10);
+  assert.match(arrivals.waits!, /arrival 12, and it was not looked up on Stellar yet|arrival 12, and Stellar does not show it/);
   left = [9, 10, 11, 12];
+  await found;
+  assert.equal(arrivals.waits, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
 });
@@ -195,9 +243,28 @@ test("a block that was seen cannot come back as another one", (t) => {
   assert.throws(() => seen.past(5), /not known/);
   assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
   for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
-    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), /was another one before/);
+    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), { message: /was another one before/, doubt: "garbled" });
   }
   seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
+  assert.throws(() => seen.keep([block(5)], seen.past(4)), { message: /was another one before/, doubt: "garbled" });
+});
+
+test("a folder from before all totals were kept can't tell when something was said", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-older-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db");
+  const out = { token: "T", player: Buffer.alloc(32), to: "G", total: 5n, amount: 5n };
+  const older = new Seen(file);
+  older.add(2, { bundles: [], exits: [out as never] });
+  older.close();
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE made");
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  seen.add(3, { bundles: [], exits: [{ ...out, total: 9n } as never] });
+  assert(seen.supports({ out } as never));
+  assert.throws(() => seen.saidIn({ out } as never), /older version/);
 });
 
 test("a member that begins again far behind can be stopped on the way", (t) => {
