@@ -19,12 +19,13 @@ export interface Payment {
   block: bigint;
 }
 
-/** All payments to `address` since the last look, oldest first, and of those before the first look the newest `few`. */
-export const payments = (client: Flyby["client"], app: ContractAddress, address: ContractAddress, few: number) =>
+/** All payments to `address` since the last look, oldest first. The first look reads from block `after` on, but no more than the last
+ * `blocks`, or without one the newest `few` that are among the session's last 20,000 events. */
+export const payments = (client: Flyby["client"], app: ContractAddress, address: ContractAddress, few: number, { after, blocks }: { after?: bigint; blocks?: bigint } = {}) =>
   since(client, [PayEvent.filter({ addresses: [app], topics: { to: address } })], (event, block): Payment | undefined => {
     const pay = PayEvent.decode(event);
     return pay ? { budget: pay.topics.budget, order: pay.fields.order, amount: pay.fields.amount, block } : undefined;
-  }, { few, most: 20 });
+  }, after === undefined ? { few, most: 20 } : { after, blocks });
 
 /** The shop as its program tells of it, and when it last did, by its clock. */
 export interface Sign { app: string; address: string; at: number }

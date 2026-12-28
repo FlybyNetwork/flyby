@@ -11,7 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import { tell } from "../../bring.ts";
 import { load } from "../../saved.ts";
 import { payments } from "../src/shop.ts";
-import { Files, open, Shop, standing } from "./shop.ts";
+import { Files, lifeOf, open, Shop, standing } from "./shop.ts";
 
 const PAGE = fileURLToPath(new URL("../public", import.meta.url));
 const { values } = parseArgs({
@@ -44,7 +44,9 @@ const shop = new Shop({
     return found ? { low: dollars(found.low), high: dollars(found.high) } : undefined;
   },
 }, files);
-const stop = open(flyby, app, shop, files, payments(flyby.client, engineAddress(app), address, 1000), standing(flyby, engineAddress(app), address), {
+// Without a note it is new, or lost it.
+const after = files.answered < 0n ? undefined : files.answered;
+const stop = open(flyby, app, shop, files, payments(flyby.client, engineAddress(app), address, 1000, { after, blocks: lifeOf(flyby.status) }), standing(flyby, engineAddress(app), address), {
   report: log,
   alive: (at) => tell(files.served, files.sign({ app, address: toBase58(address), at })),
 });

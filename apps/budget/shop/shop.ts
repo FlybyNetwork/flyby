@@ -72,16 +72,20 @@ export async function next(feed: Feed, { first, last }: Pick<Sold, "first" | "la
   return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);
 }
 
+/** As many blocks as a budget can live. */
+export const lifeOf = ({ blockMs }: Flyby["status"]) => blocksIn(BigInt(LIFE_MS / 10), blockMs);
+
 /** What the session says an open budget had spent, up to and with this block. */
 export interface Standing { budget: bigint; spent: bigint; block: bigint }
 
-/** Reads how each open budget stands that pays `shop`. Whoever looks for payments after that finds all that this counts. */
+/** Reads how each open budget stands that pays `shop`. Whoever looks for payments after `standing` finds all that it counts. `find` goes
+ * through three days of the session's events the first time, which can take minutes. */
 export function standing({ client, status }: Pick<Flyby, "client" | "status">, app: ContractAddress, shop: ContractAddress) {
   const filters = [budget.v0_1.FundEvent.filter({ addresses: [app] })];
-  const funded = since(client, filters, (event) => budget.v0_1.FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), status.blockMs) });
+  const funded = since(client, filters, (event) => budget.v0_1.FundEvent.decode(event)?.topics.budget, { blocks: lifeOf(status) });
   const open = new Set<bigint>();
-  return async () => {
-    for (const id of await funded()) open.add(id);
+  const find = async () => { for (const id of await funded()) open.add(id); };
+  const read = async () => {
     const found: Standing[] = [];
     let last = 0n;
     for (const id of open) {
@@ -97,6 +101,7 @@ export function standing({ client, status }: Pick<Flyby, "client" | "status">, a
     }
     return found;
   };
+  return { find, standing: read };
 }
 
 export const nothing = (block = -1n): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: String(block), bought: [] });
@@ -107,7 +112,7 @@ export class Shop {
   #files: Files;
   #sold = new Map<bigint, Sold>();
   #waiting = new Map<bigint, (Payment & { nth: number })[]>();
-  /** The newest block that had a payment. */
+  /** The newest block up to which it has taken all payments. */
   #seen = -1n;
 
   constructor(feed: Feed, files: Files) {
@@ -121,8 +126,8 @@ export class Shop {
   }
 
   /** Takes payments, a block's all at once and in their order. Those that it answered before are not taken again, also where a budget's file
-   * is gone. */
-  take(paid: Payment[]) {
+   * is gone. `upTo` is the block up to which these are all. */
+  take(paid: Payment[], upTo = -1n) {
     const counts = new Map<string, number>();
     for (const one of paid) {
       const place = `${one.budget} ${one.block}`, nth = (counts.get(place) ?? 0) + 1;
@@ -135,7 +140,7 @@ export class Shop {
       this.#waiting.set(one.budget, queue);
     }
     // Only now, as a file that can't be read ends this early.
-    const newest = paid.at(-1)?.block ?? -1n;
+    const last = paid.at(-1)?.block ?? -1n, newest = upTo > last ? upTo : last;
     if (newest > this.#seen) this.#seen = newest;
   }
 
@@ -186,10 +191,15 @@ export class Shop {
     for (const budget of this.#sold.keys()) if (!this.#waiting.has(budget)) this.#sold.delete(budget);
   }
 
-  /** Notes that all it has seen is answered, before it drops files older than `ms`. */
+  /** Notes up to where all is answered, so that one that starts again goes on from there. */
+  note() {
+    if (!this.isBehind && this.#seen > this.#files.answered) this.#files.answered = this.#seen;
+  }
+
+  /** Drops files older than `ms`, once it is noted that they are answered. */
   drop(ms: number) {
     if (this.isBehind) return;
-    if (this.#seen > this.#files.answered) this.#files.answered = this.#seen;
+    this.note();
     this.#files.drop(ms);
   }
 
@@ -212,34 +222,51 @@ const OLD_MS = 4 * 24 * 60 * MINUTE_MS;
 
 /** Answers whatever `look` finds, as soon as it hears of a payment, until the function that it gives is called. */
 export function open(
-  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve">, look: () => Promise<Payment[]>, standing: () => Promise<Standing[]>,
+  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve">, look: (() => Promise<Payment[]>) & { upTo?: bigint }, budgets: ReturnType<typeof standing>,
   { report, alive }: { report(event: object): void; alive(at: number): void },
 ) {
   let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
   /** What `look` found and the shop could not take, as it gives most of it only once. */
   let found: Payment[] = [];
-  /** Whether it may have missed some, after a start or while the session was away. */
-  let isUnsure = true;
+  /** Whether it may have missed some, after a start or while the session was away: then it finds the open budgets, and compares them. It
+   * answers and gives signs of life meanwhile. */
+  let [isUnsure, isFinding, isFound] = [true, false, false];
+  async function find() {
+    if (!isUnsure || isFinding) return;
+    [isUnsure, isFinding] = [false, true];
+    try {
+      await budgets.find();
+      isFound = true;
+      void act();
+    } catch (e) {
+      isUnsure = true;
+      trouble(e);
+    }
+    isFinding = false;
+  }
   async function act() {
     isWanted = true;
     if (isBusy) return;
     isBusy = true;
     while (isWanted) {
       isWanted = false;
-      const settles = isUnsure;
-      isUnsure = false;
+      const settles = isFound;
+      isFound = false;
       try {
-        const standings = settles ? await standing() : [];
+        const standings = settles ? await budgets.standing() : [];
         shop.take(found);
         found = await look();
-        shop.take(found);
+        shop.take(found, look.upTo);
         found = [];
         shop.settle(standings);
         await shop.answer();
         last = "";
-        if (Date.now() - signed >= SIGN_MS) alive((signed = Date.now()));
+        if (Date.now() - signed >= SIGN_MS) {
+          shop.note();
+          alive((signed = Date.now()));
+        }
       } catch (e) {
-        isUnsure ||= settles;
+        isFound ||= settles;
         trouble(e);
       }
     }
@@ -264,9 +291,10 @@ export function open(
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.
   alive(0);
-  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { isUnsure = true; return act(); }, take: () => void act() });
-  const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(act, IDLE_MS), setInterval(tidy, MINUTE_MS)];
+  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { isUnsure = true; void find(); return act(); }, take: () => void act() });
+  const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(() => { void find(); void act(); }, IDLE_MS), setInterval(tidy, MINUTE_MS)];
   void act();
+  void find();
   return () => {
     unfollow();
     timers.forEach(clearInterval);
