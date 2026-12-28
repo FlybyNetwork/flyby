@@ -7,10 +7,10 @@
 <h2>Missing records</h2>
 <p>A record you locked doesn't show up on the session.</p>
 <ul>
-<li>Your session contract refused it or took over nine seconds, so it was released again. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
+<li>Your session contract refused it or took over nine seconds, so it was released again. Check that <code>flyby_receive</code> accepts your Stellar contract as <code>app</code>, and the state and data it sends.</li>
 <li>It went to another operator. In <code>record</code> on the hub, the operator must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
 <li>The session is new, so your contract there is gone. Deploy it again and give <code>set_session</code> the new address.</li>
-<li>The hub is new too, as <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub, without an error.</li>
+<li>The hub is new too. <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub without an error.</li>
 </ul>
 </section>
 <section id="delegate-is-refused">
