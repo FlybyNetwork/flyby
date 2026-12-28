@@ -145,6 +145,7 @@ function hasRoom({ full }: Status) {
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+  const asked = Date.now();
   const answer = statusOf(url);
   /** Whether this session is not to be asked any more. */
   let isOff = false;
@@ -184,30 +185,53 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
   });
   const showFrom = readFrom(client);
-  /** The newest block we know of, and when we heard of it. */
-  let tip = { height: BigInt(status.block), at: performance.now() };
-  const saw = (block: bigint) => {
+  /** The newest block we know of, and since when at least. By the clock that goes on while a computer sleeps. */
+  let tip = { height: BigInt(status.block), at: asked };
+  const saw = (block: bigint, at = Date.now()) => {
     showFrom(block);
-    if (block > tip.height) tip = { height: block, at: performance.now() };
+    if (block > tip.height) tip = { height: block, at };
   };
   const hub = openHub(status.network, status.hub);
 
   const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
     asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }));
 
+  /** The streams of this page that are refused, as its network has too many open. */
+  const crowded = new Set<object>();
+  /** Whom to tell so, each with what it heard last. */
+  const tellCrowded = new Map<(isCrowded: boolean) => void, boolean>();
+  function tell() {
+    for (const [told, heard] of tellCrowded) {
+      // Asked anew for each, as the one before may have stopped its stream.
+      const isCrowded = crowded.size > 0;
+      if (heard === isCrowded) continue;
+      tellCrowded.set(told, isCrowded);
+      try {
+        told(isCrowded);
+      } catch (e) {
+        console.error("The app failed at what onCrowded told it:", e);
+      }
+    }
+  }
+
   function followed(options: FollowOptions) {
+    const crowd = (isCrowded: boolean) => {
+      if (isCrowded) crowded.add(crowd);
+      else crowded.delete(crowd);
+      tell();
+    };
     const take = (events: StreamEvent[]) => {
       for (const { block } of events) saw(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, alone, saw);
+    return follow(url, { ...options, take }, alone, saw, crowd);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
   function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
-    const age = performance.now() - tip.at;
+    const age = Date.now() - tip.at;
     const { expiryBlocks, ...rest } = request;
-    if (!expiryBlocks || age > FRESH_MS) return request;
+    if (!expiryBlocks || age < 0 || age > FRESH_MS) return request;
     const blocks = blocksIn(expiryBlocks, status.blockMs);
     return { ...rest, blockExpiryHeight: blockHeight(tip.height + blocks + BigInt(Math.ceil(age / status.blockMs))) };
   }
@@ -222,6 +246,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     url,
     status,
     client,
+
+    /** Tell it of a block that you read elsewhere, as from the session's status, and by `Date.now()` when you asked: the answer may have been
+     * long on its way. For two seconds from then, a call needs no trip to ask for the newest. */
+    saw,
 
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
@@ -396,6 +424,14 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Streams new events of some contracts until the returned function is called. */
     follow: followed,
 
+    /** Tells once the visitor's network has too many streams open for this page to get its own, also if that is so already,
+     * and once it has it or follows nothing any more. Returns a function that ends that. */
+    onCrowded(told: (isCrowded: boolean) => void) {
+      tellCrowded.set(told, false);
+      tell();
+      return () => { tellCrowded.delete(told); };
+    },
+
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
      * Reads never overlap, so an older state never replaces a newer one. `again` reads once more,
      * and is done once a read that began after it is shown. One that fails is tried again each second. */
@@ -513,18 +549,27 @@ export function engineAddress(base58: string) {
 /** A line is given up on after this long without a word, and sooner at a gateway that tells twice a second that it goes on. */
 const SILENT_MS = 60_000;
 const BEATLESS_MS = 8000;
+/** One that is refused is asked for this often as closely as any other, ten seconds long, and then with growing pauses up to this. */
+const CLOSE_TRIES = 20;
+const REFUSED_MS = 30_000;
 
 function follow(
   url: string,
   { contracts, take, connected, heard }: FollowOptions,
   alone: () => boolean,
   saw: (block: bigint) => void,
+  crowd: (isCrowded: boolean) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
   const stop = new AbortController();
   let turn = new AbortController();
-  page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
+  /** Ends the pause before the next try. */
+  let goOn = () => {};
+  page?.addEventListener("visibilitychange", () => (turn.abort(), goOn()), { signal: stop.signal });
+  let refusals = 0;
+  // It may be another network, which refused nothing.
+  if (page) globalThis.addEventListener?.("online", () => (refusals = 0, goOn()), { signal: stop.signal });
   let failed = false;
   let pause = 500;
   let failedAt = Number.NEGATIVE_INFINITY;
@@ -548,7 +593,7 @@ function follow(
   }
   async function ready() {
     const mine = turn;
-    while (mine === turn && !stop.signal.aborted) {
+    while (mine === turn && !mine.signal.aborted) {
       try {
         return await connected?.();
       } catch (e) {
@@ -571,7 +616,17 @@ function follow(
       const quiet = alone() ? "&background" : "";
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
-        if (!answer.ok || !answer.body) throw new Error(await answer.text());
+        const why = answer.ok ? "" : await answer.text();
+        // A contract that logs too much gets the same status, and is not the network's.
+        if (answer.status === 429 && why.startsWith("Too many")) {
+          // The first may only be a page before this one that has just closed.
+          if (++refusals > 1) crowd(true);
+        } else if (answer.ok) {
+          // Nothing else ends it, as a line that is lost in between.
+          refusals = 0;
+          crowd(false);
+        }
+        if (!answer.ok || !answer.body) throw new Error(why);
         // Not `for await`, which Safari learned late.
         const text = answer.body.pipeThrough(new TextDecoderStream()).getReader();
         let rest = "";
@@ -614,12 +669,18 @@ function follow(
         // One that failed on our side is still open at the gateway, which allows only so many.
         turn.abort();
       }
-      await new Promise((done) => setTimeout(done, 500));
+      if (stop.signal.aborted) return;
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, Math.min(REFUSED_MS, 500 * 2 ** Math.max(0, refusals - CLOSE_TRIES)));
+        goOn = () => (clearTimeout(timer), done());
+      });
     }
   })();
   return () => {
     stop.abort();
     turn.abort();
+    goOn();
+    crowd(false);
   };
 }
 

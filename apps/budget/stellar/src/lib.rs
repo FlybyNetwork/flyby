@@ -50,7 +50,7 @@ pub struct Budget {
     /// The budget's number on that session.
     pub session: u64,
     pub over: bool,
-    /// None while it runs, and if the session never said.
+    /// None while it runs, and if the session never said an amount.
     pub spent: Option<i128>,
 }
 
@@ -152,12 +152,15 @@ impl Budgets {
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key))
     }
 
-    /// Ends a budget whose session did not answer `end`. This brings back no money.
+    /// Ends a budget whose session did not answer `end`. This moves no money: whom the program paid keeps that,
+    /// and only the session can send the owner the rest, and only once.
     pub fn rollback(env: Env, owner: Address, id: u64) -> Result<(), Error> {
         owner.require_auth();
         let key = key(&env, &owner, id);
         let state = hub(&env).rollback(&env.current_contract_address(), &key);
-        close(&env, owner, id, &state)
+        // A session can commit anything. If it is no amount, what was spent stays unknown.
+        close(&env, owner.clone(), id, &state)
+            .or_else(|_| close(&env, owner, id, &Bytes::new(&env)))
     }
 
     /// How many budgets an owner has had. The next one gets this number.
