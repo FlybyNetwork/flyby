@@ -41,6 +41,26 @@
       <li>The keys and threshold can't change. Read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
   </section>
+  <section id="at-work">
+    <h2>One at work</h2>
+    <p>We ran a session on testnet with four members, and then used the operator's own keys to cheat. All four members were ours, on one
+      machine, so this shows that the check works. It doesn't show that anybody independent does it.</p>
+    <table class="few">
+      <thead><tr><th>What was sent to Stellar</th><th>What the hub did</th></tr></thead>
+      <tbody>
+        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/4a94a03cb18643c896f50ab0fd798b119b6c32d1cbba8b5ed5c665eab2875fe4">Took it</a></td></tr>
+        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/1296f349205ce565607c40b1b51042b25aa8ab653d14554389ff9b4a8ce9c090">Took it</a></td></tr>
+        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/e25c3b16b4178f6c59850cd31c0d6c92ce821f0f298c082d84457a7af8b9fa96">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/c94a818f8cd143301acd8d81f1271eb2dc9769dee792ed6fac06fc75a483c946">Refused it</a></td></tr>
+        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/2cb1845d8ec2a309eae5a6af0e9fd70ff93bb97e625686dccd6b89fa378718c6">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/1f7a9f689f313e07200984f76415530ee3573581f6f29dd35dc3e7767e84a1b3">Took it</a></td></tr>
+      </tbody>
+    </table>
+    <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
+      <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
+      twelve minutes, with new keys:</p>
+    <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
+  </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
     <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again, and the hub can't replace it. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>
@@ -49,6 +69,8 @@
       <li>With four or more, one can be off for a few days and catch up.</li>
       <li>While too few are up, play goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
+      <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
+        commit can take several minutes on one machine, as they first have to run every block made without them.</li>
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
   </section>
@@ -57,6 +79,7 @@
     <ul>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
+      <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that players share with a last bet of its own.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>

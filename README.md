@@ -324,7 +324,9 @@ The main limits are here, and more are on the [security page](https://flyby.netw
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
   wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
-  (`npm start -- --council 2`). It only helps if different people run it. Members have no stakes. The public session has none yet.
+  (`npm start -- --council 2`). [One with four members](evidence/council.txt) on testnet signed a counter's commits and refused a wrong
+  count, with links to the transactions, and `node evidence/council.ts` does it again. We ran all four ourselves, so that shows the
+  check works, not that anybody independent does it. A council only helps if different people run it. Members have no stakes. The public session has none yet.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
