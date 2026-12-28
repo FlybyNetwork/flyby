@@ -429,7 +429,10 @@ impl FlybyApp for Predict {
         );
         ensure(self.here() == Some(delegation), PredictError::WrongMarket);
         self.here.set_exclusive(&false);
-        for round in self.begun.get() {
+        let begun = self.begun.get();
+        // A first stake in the same block writes it too, so only one of the two goes through and no round is missed.
+        self.begun.set_exclusive(&Vec::new());
+        for round in begun {
             let (up, down) = self.pots(round);
             if up + down == 0 {
                 continue;

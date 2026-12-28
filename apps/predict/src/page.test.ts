@@ -21,7 +21,9 @@ function element(): Element {
   });
   return it;
 }
+let seen = () => {};
 const page = anything({
+  addEventListener: (kind: string, does: () => void) => { if (kind === "visibilitychange") seen = does; },
   hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() },
   getElementById: (id: string) => elements.get(id) ?? (elements.set(id, element()), elements.get(id)),
 }) as { hidden: boolean };
@@ -43,6 +45,7 @@ let flyby: sdk.Flyby;
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 
+modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 /** What was pressed before the page started over. */
 let wanted: string | undefined;
@@ -119,16 +122,53 @@ test("whoever watched a bet, on the round that ran or on the next, was not away 
   assert.equal(notice(), "2 rounds with your bets ended. In all, you won 10 XLM");
 });
 
-test("nobody is told how a bet ended while the page is hidden, unless they watched it", async () => {
-  const { at, again, notice } = await visit({});
-  Object.assign(at.rounds, { "-5": 0 });
-  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([String(open - 5n)]));
-  page.hidden = true;
-  await again();
-  assert.equal(notice(), "");
-  page.hidden = false;
-  await again();
-  assert.match(notice(), /^While you were away, you lost 5 XLM on /);
+test("how a bet ended while the page is hidden is told once they look at it again, also if they had watched it", async () => {
+  for (const [round, does, says] of [["-5", 0, /^While you were away, you lost 5 XLM on /], ["-1", "runs", /^You won 5 XLM on /]] as const) {
+    const { at, again, notice } = await visit(does === "runs" ? { [round]: does } : {});
+    await again();
+    at.open = open + 2n;
+    at.rounds[round] = does === "runs" ? 10 : does;
+    localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([String(open + BigInt(round))]));
+    page.hidden = true;
+    await again();
+    seen();
+    await wait(5);
+    assert.equal(notice(), "");
+    // Another tab, or this one opened anew, still has it to tell.
+    assert.ok(localStorage.getItem(`predict-ended-${toBase58(address(2))}`)?.includes(String(open + BigInt(round))));
+    page.hidden = false;
+    seen();
+    await wait(5);
+    assert.match(notice(), says);
+  }
+});
+
+test("a cash-out that can't collect one bet leaves in sight how another ended", async () => {
+  const { at, notice } = await visit({});
+  Object.assign(at.rounds, { "-5": 10, "-4": 0 });
+  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-5n, -4n].map((n) => String(open + n))));
+  mock.method(Player.prototype, "claim", async () => { throw new Error("Refused"); });
+  mock.method(Player.prototype, "balance", async () => 0n);
+  await elements.get("out")!.click();
+  assert.match(notice(), /^While you were away, 2 rounds with your bets ended\. In all, you got back what you bet\. Nothing was sent\. 10 XLM couldn't be collected/);
+});
+
+test("once a round's bets have closed, the buttons are for the next, but for a bet of theirs", async () => {
+  const round = Math.floor(Date.now() / 30_000), text = (id: string) => elements.get(id)!.textContent;
+  mock.method(Date, "now", () => round * 30_000 + 28_000);
+  try {
+    const { at, again } = await visit({});
+    at.open = BigInt(round);
+    mock.method(Player.prototype, "stakes", async () => ({ pots: [40n * TOKEN, 10n * TOKEN], mine: [0n, 0n] }));
+    await again();
+    assert.deepEqual([text("up"), text("down"), text("ifup")], ["0", "0", "5 comes back unless somebody bets on down"]);
+    mock.method(Player.prototype, "stakes", async () => ({ pots: [40n * TOKEN, 10n * TOKEN], mine: [5n * TOKEN, 0n] }));
+    await again();
+    assert.deepEqual([text("up"), text("ifdown")], ["40", "Bets have closed"]);
+    assert.match(text("ifup"), /5/);
+  } finally {
+    mock.restoreAll();
+  }
 });
 
 test("what they are told on coming back stays beside what comes of the side they had pressed", async () => {

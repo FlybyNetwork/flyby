@@ -558,6 +558,33 @@ fn stellar_is_told_of_the_latest_rounds_and_of_all_the_money() {
     assert_eq!(told.money, [staked - 40, staked - 40]);
 }
 
+#[test]
+fn a_round_older_than_all_that_are_kept_is_counted_and_replaces_none() {
+    let g = Game::new();
+    let newer: Vec<_> = (1..=KEPT as u64).map(|n| 1 + 2 * n).collect();
+    let stake = |round: u64| {
+        g.at((round - 1) * ROUND + 2000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+    };
+    stake(1);
+    g.price(ROUND + 10, 500);
+    g.price(2 * ROUND + 10, 501);
+    for round in &newer {
+        stake(*round);
+        g.play(*round, 500 + round, 501 + round).assert_success();
+    }
+    let late = g.claim("alice", 1);
+    late.assert_success();
+    let told = told(&late).remove(0);
+    let all = newer.len() as u64 + 1;
+    assert_eq!(told.counts, [all, all, 0]);
+    let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
+    let newest: Vec<_> = newer.iter().rev().map(|n| g.number(*n)).collect();
+    assert_eq!(kept, newest);
+}
+
 /// The money it tells of moves with every bet and claim, and that must not hold up the end of a round.
 #[test]
 fn a_round_ends_in_a_block_with_bets_and_claims() {
@@ -614,6 +641,36 @@ fn a_market_that_comes_back_counts_on() {
     assert_eq!(told.counts, [3, 1, 1]);
     let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
     assert_eq!(kept, [7, 4, 1].map(|n| g.number(n)));
+}
+
+#[test]
+fn a_first_stake_in_the_block_of_a_release_is_never_missed() {
+    let g = Game::new();
+    let release = || {
+        g.run("operator", || {
+            FlybyAppClient::new(&who("predict")).flyby_release(ID)
+        })
+    };
+    g.at(1000);
+    g.stake("alice", 1, true, 10).assert_success();
+    assert!(!release().is_success());
+    g.env.advance_block();
+    let released = release();
+    released.assert_success();
+    assert_eq!(told(&released).remove(0).counts, [1, 0, 0]);
+    // The other way round nothing is taken.
+    g.env.advance_block();
+    let home = released.filter_events::<CommitEvent>(&who("port"));
+    let home = home[0].payload().state.as_slice().to_vec();
+    g.lend(ID + 1, HOME, home).assert_success();
+    g.at(ROUND + 1000);
+    g.run("operator", || {
+        FlybyAppClient::new(&who("predict")).flyby_release(ID + 1)
+    })
+    .assert_success();
+    assert!(!g.stake("bob", 2, true, 10).is_success());
+    g.env.advance_block();
+    assert_eq!(g.balance("bob"), 1000);
 }
 
 /// The session stood still while they ran, so no timer came.
