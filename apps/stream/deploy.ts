@@ -12,6 +12,7 @@ await launch({
   Home,
   initialize: (at, { port, home, tasks, xlm }) =>
     Streams.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
-  waysOut: [Streams.v0_1.collect, Streams.v0_1.close],
+  // A pause too, or a full session would have the payer go on paying.
+  waysOut: [Streams.v0_1.collect, Streams.v0_1.close, Streams.v0_1.pause],
   join: (home, session) => home.set_session(session),
 });

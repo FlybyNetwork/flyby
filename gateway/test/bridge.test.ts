@@ -690,6 +690,81 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
+test("payments that Stellar refuses hold up nobody, however large and however often a little more is owed", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("bad", 1_000_000n), cashOut("bad2", 1n)]));
+  t.after(() => payments.close());
+  for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
+  t.mock.timers.tick(3_600_000);
+  payments.owe(Array.from({ length: 12 }, (_, i) => cashOut(`good${i}`, 1000n)));
+  const went: string[] = [];
+  for (let turn = 1; turn <= 13; turn++) {
+    t.mock.timers.tick(1000);
+    payments.owe([cashOut("bad", 1_000_000n + BigInt(turn), 1n), cashOut("bad2", BigInt(turn + 1), 1n)]);
+    const out = payments.next(turn % 2 === 1)!;
+    went.push(out.to);
+    if (out.to.startsWith("bad")) payments.failed(out, true);
+    else payments.paid(out);
+  }
+  assert.equal(went.filter((to) => to.startsWith("good")).length, 12);
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 2 }, "a refusal long ago does not look like a payout that is stuck");
+});
+
+test("a payment that was too small for a new account goes at once when more is owed", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("new", 5n)]));
+  t.after(() => payments.close());
+  for (let i = 0; i < 12; i++) {
+    payments.failed(payments.next(false)!, true);
+    t.mock.timers.tick(600_000);
+  }
+  payments.failed(payments.next(false)!, true);
+  payments.owe([cashOut("new", 5n)]);
+  assert.equal(payments.next(false), undefined, "nothing more is owed");
+  payments.owe([cashOut("new", 12n, 7n)]);
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 1 });
+  assert.equal(payments.unpaid().get("xlm"), 11n);
+  const out = payments.next(false)!;
+  assert.deepEqual(out, cashOut("new", 12n));
+  assert.equal(payments.unpaid().size, 0, "it may be paid by now");
+  // Another one while it is on its way.
+  payments.owe([cashOut("new", 13n, 1n)]);
+  assert.equal(payments.unpaid().size, 0);
+  payments.failed(out, true);
+  const more = payments.next(false)!;
+  assert.deepEqual(more, cashOut("new", 13n), "that one may be enough");
+  payments.failed(more, true);
+  assert.equal(payments.next(false), undefined);
+  t.mock.timers.tick(600_000);
+  assert.deepEqual(payments.next(false), cashOut("new", 13n));
+});
+
+test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const isBusy of [false, true]) {
+    const payments = new Payments(owing([cashOut("never", 5n), cashOut("later", 5n)]));
+    t.after(() => payments.close());
+    for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
+    let [never, later] = [0, 0];
+    let paid = 0;
+    for (let turn = 1; turn <= 2000 && !paid; turn++) {
+      t.mock.timers.tick(1000);
+      if (isBusy) payments.owe([cashOut("other", BigInt(turn), 1n)]);
+      payments.owe([cashOut("never", 5n + BigInt(turn), 1n)]);
+      const out = payments.next(turn % 2 === 1)!;
+      if (out.to === "never") never++;
+      if (out.to === "later") later++;
+      // Its account can take the money from here on.
+      if (out.to === "other" || (out.to === "later" && turn > 1000)) payments.paid(out);
+      else payments.failed(out, true);
+      if (out.to === "later" && turn > 1000) paid = turn;
+    }
+    assert.ok(paid && paid <= 1650, `paid at turn ${paid}, after ${later} tries`);
+    assert.ok(never > later);
+    assert.equal(payments.health().failed, 1);
+  }
+});
+
 test("those who wait for a cash-out are owed it, but for one that may have been paid", (t) => {
   const file = owing([cashOut("a", 3n * 10n ** 9n), { ...cashOut("b", 5n * 10n ** 9n), token: "test" }]);
   let payments = new Payments(file);

@@ -114,7 +114,7 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
 
   async stream(address) {
     const ids = once((await all(address, "FundEvent", stream.v0_1.FundEvent)).map((e) => e.stream as bigint));
-    return { parts: ids.map((id) => ({ ask: Streams.v0_1.stream.viewRequest({ address, args: { id } }), owes: (s) => dollars(s.over ? 0n : s.left + s.owed) })) };
+    return { parts: ids.map((id) => ({ ask: orShorter(Streams.v0_1.stream.viewRequest({ address, args: { id } })), owes: (s) => lumens(s.over ? 0n : s.left + s.owed) })) };
   },
 
   async roulette(address) {
@@ -182,6 +182,21 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
     };
   },
 };
+
+/** Also reads the answer of a contract from before its record got an optional field at the end. */
+function orShorter({ request, method }: ContractViewRequest): ContractViewRequest {
+  const decodeViewOutcome: typeof method.decodeViewOutcome = (answer) => {
+    try {
+      return method.decodeViewOutcome(answer);
+    } catch (e) {
+      const { output } = answer;
+      if (!("returnData" in output)) throw e;
+      return method.decodeViewOutcome({ ...answer, output: { ...output, returnData: Uint8Array.of(...output.returnData, 0) } });
+    }
+  };
+  return { request, method: { ...method, decodeViewOutcome } };
+}
+
 const SEAT = most(0) * BigInt(pays(0) - 1) + 3n * most(37) * BigInt(pays(37) - 1) + 2n * most(43) * BigInt(pays(43) - 1);
 
 /** The answers to any number of questions. Those that fit in one request are of the same block. */

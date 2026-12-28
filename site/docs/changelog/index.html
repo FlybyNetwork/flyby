@@ -9,6 +9,7 @@
 <ul>
 <li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates, <code>open</code> on Stellar and the record it makes have <code>time</code>, the seconds it runs from the first money on, instead of <code>ends</code>, a Unix time. It's 258,600 at most.</li>
 <li><code>open</code> there also takes <code>from</code>, the session account that adds the first money. It has ten minutes, and until then nobody else can add any. Copies keep the old rules.</li>
+<li>In the <a href="/docs/templates/stream/">stream</a> template on Stellar, each payer counts their own streams. <code>end</code>, <code>rollback</code>, <code>stream</code> and <code>streams</code> take the <code>payer</code> first.</li>
 <li>The <a href="/docs/prices/#from-a-contract-on-stellar">price oracle on Stellar</a> has a new address. From now on it keeps it when a new session starts on the same hub.</li>
 <li>The <code>timestamp</code> of its <code>lastprice</code> is now the start of the price's minute, so up to 59 seconds older. If your contract refuses prices older than 60 seconds, it will often refuse a good one. Allow 180, as <a href="/docs/prices/#from-a-contract-on-stellar">our example</a> does, or check the exact <code>second</code> in <code>last_save</code>.</li>
 <li>In <a data-app="roulette">Roulette</a>'s contract <code>laid</code> takes the place of <code>pots</code>, and <code>bet</code> takes no <code>salt</code> any more. Its record on Stellar has 100 bytes instead of 68.</li>
@@ -20,6 +21,8 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a signature, and whoever is paid has a page of their own.</li>
+<li><code>flyby.paidOut</code> takes the account as a third argument, for a call that paid several.</li>
 <li>The oracle follows the first four dollar prices of the session it was first deployed with. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
 <li>In the <a href="/docs/templates/dice/">dice</a> template people play at once and can keep their best round under an account later. Until then it belongs to the browser, and on a shared one whoever logs in next may keep it.</li>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
@@ -34,6 +37,7 @@
 <li>Roulette's number no longer depends on the bets. Its record on Stellar now ends with the SHA-256 of the last ball's request and random value. <code>laid</code> also says how many players have a bet, and can be read until the next ball lands.</li>
 <li>One address may <a href="/docs/reference/limits/">send up to 400 calls a second</a> to a session on our engine. With the SDK it was 100 before.</li>
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>
+<li>A cash-out that Stellar refused is tried again at once when the same account is owed more. A new account only takes a first payment of 1 XLM or more.</li>
 </ul>
 </section>
 <section id="27-december-2026">
