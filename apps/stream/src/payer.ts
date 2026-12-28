@@ -31,7 +31,7 @@ interface Place {
 
 export class Payer extends Account {
   #contract: string;
-  /** What the next stream takes: with less than that a press brings more test money. */
+  /** What the last stream that needed more test money takes. With less than that a gift that was asked for is still on its way. */
   takes = TOKEN;
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {

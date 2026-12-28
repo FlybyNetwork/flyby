@@ -2,6 +2,7 @@ import { engineAddress, friendbot, fromEngine, needsMemo, NoAnswer, openRpc, TOK
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
+import { Late } from "../../account.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
@@ -147,7 +148,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() <= 0 ? "" : watched || isMine() || isDry ? took : "Only the browser that started it can pause it.";
   if (!watched) {
@@ -415,6 +416,7 @@ async function start() {
     return "You signed a stream that is still on its way to the session. It shows here when it arrives.";
   }
   const takes = rate * BigInt(time);
+  let late: Late | undefined;
   if (!ready || (takes > balance && takes <= most())) {
     say("Getting your test money");
     me.takes = takes > TOKEN ? takes : TOKEN;
@@ -423,12 +425,11 @@ async function start() {
     } catch (e) {
       if (!ready) throw e;
       console.warn("No more test money:", e);
-    } finally {
-      me.takes = TOKEN;
+      late = e instanceof Late ? e : undefined;
     }
     await again();
   }
-  if (takes > balance) throw new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
+  if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
   if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && !isLooked && (await isNew(named))) {

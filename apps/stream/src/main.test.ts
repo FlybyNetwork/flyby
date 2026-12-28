@@ -5,6 +5,7 @@ import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, rpc, StrKey, type xdr } from "@stellar/stellar-sdk";
 import "../../errors.ts";
+import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
 
 /** As much of an element as the page asks of one. */
@@ -74,6 +75,8 @@ let [isLost, onFails] = [false, false];
 /** What this player has on the session, and what the faucet makes of it. */
 let mine = 5n * TOKEN;
 let topUp = async () => {};
+/** What the page says that the next stream takes. */
+let takes = TOKEN;
 /** What Stellar has of its transactions. */
 let links: { terms?: string; payout?: string; end?: string } = { terms: "aa", payout: "bb", end: "cc" };
 /** It ended just before the call. */
@@ -129,7 +132,8 @@ mock.module("./payer.ts", { namedExports: {
       if (paused && isLost) throw new NoAnswer("The session did not answer");
     };
     balance = async () => mine;
-    takes = TOKEN;
+    get takes() { return takes; }
+    set takes(amount: bigint) { takes = amount; }
     approved = async () => true;
     look = async (id: bigint) => (await read, id === 99n ? undefined : (streams.get(id) ?? stream));
     collect = async (id: bigint) => {
@@ -233,7 +237,7 @@ test("a pause stops the count and the coins at once, and says how long this pres
   await settled();
   assert.deepEqual([did.at(-1), part("pause").textContent, part("how").textContent], ["pause 2", "Go on", "earned, paused"]);
   assert.equal(part("flow").classes.has("runs"), false);
-  assert.match(part("state").textContent, /^Paused\. It still ends in \d+ s$/);
+  assert.match(part("state").textContent, /^Paused, also if you leave this page\. It still ends in \d+ s$/);
   assert.match(part("took").textContent, /^The session had it 0\.\d\d s after your press\./);
   part("end").press();
   await settled();
@@ -453,6 +457,11 @@ test("a next stream that takes more than is left gets test money first, up to wh
   [mine, topUp] = [5n * TOKEN, async () => { throw new Error("The faucet is empty"); }];
   assert.deepEqual(await press("6"), ["money"]);
   assert.match(part("notice").textContent, /^This takes 60 XLM, and you have 5\./);
+  // It is late, and may still come, so nobody is told to enter less.
+  topUp = async () => { throw new Late(); };
+  assert.deepEqual(await press("6"), ["money"]);
+  assert.match(part("notice").textContent, /^Your test XLM hasn't come in two minutes\./);
+  assert.equal(takes, 60n * TOKEN, "until it is here, what is there is not taken for it");
   assert.deepEqual(await press("10.1"), []);
   assert.deepEqual([part("open").disabled, part("much").textContent], [true, "You can put in 100 XLM at most."]);
   [mine, topUp] = [150n * TOKEN, async () => {}];
