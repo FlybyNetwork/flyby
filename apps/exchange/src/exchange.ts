@@ -1,4 +1,5 @@
 // Generated from exchange.rv32a - Exchange interface v0.1.0
+// Generated from exchange.rv32a - FlybyApp interface v0.1.0
 // DO NOT EDIT. Re-run codegen to update.
 
 import * as __gh_protocol from "@thruputchain/protocol";
@@ -15,8 +16,17 @@ const __gh_entrypoints = {
       config: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("c163fbec41b6c0fa")),
       depth: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("70a69558bede12de")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("d542927a5c180291")),
+      kept: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("cbed2fc0337aec1b")),
+      link: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("0ba53f34294126a6")),
       orders: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e845ce3124f6c60e")),
       place: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("5c13b91b5d3bd4a9")),
+      save: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("25c6180f5c3dedc6")),
+    },
+  },
+  FlybyApp: {
+    v0_1: {
+      flybyReceive: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("cfeea54a3b0857b7")),
+      flybyRelease: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("309a240177029fe7")),
     },
   },
 } as const;
@@ -29,9 +39,13 @@ export namespace exchange {
 
     export interface Depth { "bids": __gh_codegen.exchange$v0_1$Level[]; "asks": __gh_codegen.exchange$v0_1$Level[]; }
 
-    export type ExchangeError = 1n | 2n | 3n | 4n | 5n | 6n | 7n;
+    export type ExchangeError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n;
+
+    export interface Kept { "tally": __gh_codegen.exchange$v0_1$Tally; "record": __gh_codegen.exchange$v0_1$Record | null; }
 
     export interface Level { "price": bigint; "lots": bigint; }
+
+    export interface Link { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
     export interface NewOrder { "buy": boolean; "price": bigint; "lots": bigint; "rest": boolean; "until": bigint; }
 
@@ -40,6 +54,10 @@ export namespace exchange {
     export interface Orders { "bids": __gh_codegen.exchange$v0_1$Order[]; "asks": __gh_codegen.exchange$v0_1$Order[]; }
 
     export interface Placed { "id": bigint; "traded": bigint; "quote": bigint; "open": bigint; }
+
+    export interface Record { "delegation": bigint; "saved": bigint; }
+
+    export interface Tally { "trades": bigint; "last": bigint; "at": bigint; "from": bigint; "high": bigint; "low": bigint; "lots": bigint; }
 
     export interface BookEvent extends __gh_client_contract.DecodedContractEvent<
       "BookEvent",
@@ -74,6 +92,16 @@ export namespace exchange {
   }
 }
 
+export namespace flyby_engine {
+
+  export namespace v0_1 {
+
+    export type StellarAddress =
+      { case: "Account"; value: readonly [__gh_client_contract.FixedBytes<32>] }
+      | { case: "Contract"; value: readonly [__gh_client_contract.FixedBytes<32>] };
+  }
+}
+
 export namespace Exchange {
 
   export namespace v0_1 {
@@ -94,8 +122,15 @@ export namespace Exchange {
       quote: __gh_protocol.ContractAddress;
       lot: bigint;
       least: bigint;
+      link: __gh_codegen.exchange$v0_1$Link;
     }
     export type InitializeResult = void;
+
+    export type KeptArgs = void;
+    export type KeptResult = __gh_codegen.exchange$v0_1$Kept;
+
+    export type LinkArgs = void;
+    export type LinkResult = __gh_codegen.exchange$v0_1$Link;
 
     export interface OrdersArgs {
       owner: __gh_protocol.ContractAddress;
@@ -108,6 +143,9 @@ export namespace Exchange {
     }
     export type PlaceResult = __gh_codegen.exchange$v0_1$Placed[];
 
+    export type SaveArgs = void;
+    export type SaveResult = void;
+
     export type DeclaredException =
       {
         kind: "declared";
@@ -115,6 +153,29 @@ export namespace Exchange {
         selector: 0x246bce7148037263n;
         value: __gh_codegen.exchange$v0_1$ExchangeError;
       };
+    export type Exception = __gh_client_contract.ContractException<DeclaredException>;
+  }
+}
+
+export namespace FlybyApp {
+
+  export namespace v0_1 {
+
+    export interface FlybyReceiveArgs {
+      delegation: bigint;
+      app: __gh_codegen.flyby_engine$v0_1$StellarAddress;
+      key: globalThis.Uint8Array;
+      state: globalThis.Uint8Array;
+      data: globalThis.Uint8Array;
+    }
+    export type FlybyReceiveResult = void;
+
+    export interface FlybyReleaseArgs {
+      delegation: bigint;
+    }
+    export type FlybyReleaseResult = void;
+
+    export type DeclaredException = never;
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
   }
 }
@@ -157,8 +218,23 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("quote"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("lot"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("least"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("link"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Link") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("kept"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Kept") }, args: [] } },
+          effect: null,
+        },
+        {
+          name: __gh_s("link"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Link") }, args: [] } },
           effect: null,
         },
         {
@@ -177,6 +253,41 @@ export const spec: __gh_client_contract.ContractSpec = {
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Placed") }, args: [] } }, max_len: 4294967295n } },
           effect: null,
+        },
+        {
+          name: __gh_s("save"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+      ],
+    },
+    {
+      name: __gh_s("FlybyApp"),
+      vers: __gh_s("0.1.0"),
+      throws: [
+      ],
+      methods: [
+        {
+          name: __gh_s("flyby_receive"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+            { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
+            { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 4096n } } },
+            { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("flyby_release"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
         },
       ],
     },
@@ -218,6 +329,20 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("OrderTooLarge"), value: 5n },
           { name: __gh_s("TooManyOrders"), value: 6n },
           { name: __gh_s("NoOrder"), value: 7n },
+          { name: __gh_s("NotAllowed"), value: 8n },
+          { name: __gh_s("WrongRecord"), value: 9n },
+          { name: __gh_s("TooSoon"), value: 10n },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Kept") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("tally"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Tally") }, args: [] } } },
+          { name: __gh_s("record"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Record") }, args: [] } } } },
         ],
       },
     },
@@ -229,6 +354,17 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("price"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lots"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Link") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
         ],
       },
     },
@@ -281,6 +417,52 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("traded"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("quote"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("open"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Record") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("saved"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Tally") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("trades"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("last"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("high"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("low"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("lots"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefUnion,
+      union_def: {
+        name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") },
+        type_params: [],
+        cases: [
+          {
+            name: __gh_s("Account"),
+            discriminant: 0n,
+            case_type: { v: __gh_contract_spec.ContractUnionCaseKind.UnionCaseTuple, tuple: [{ v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } }] },
+          },
+          {
+            name: __gh_s("Contract"),
+            discriminant: 1n,
+            case_type: { v: __gh_contract_spec.ContractUnionCaseKind.UnionCaseTuple, tuple: [{ v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } }] },
+          },
         ],
       },
     },
@@ -433,8 +615,59 @@ export const Exchange = {
           publicName: "least",
           type: spec.interfaces[0]!.methods[3]!.args[3]!.ty,
         },
+        {
+          abiName: "link",
+          publicName: "link",
+          type: spec.interfaces[0]!.methods[3]!.args[4]!.ty,
+        },
       ],
       returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      throws: [
+        {
+          selector: 0x246bce7148037263n,
+          name: "ExchangeError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    kept: __gh_client_contract.defineContractMethod<
+      Exchange.v0_1.KeptArgs,
+      Exchange.v0_1.KeptResult,
+      Exchange.v0_1.DeclaredException
+    >({
+      interfaceName: "Exchange",
+      interfaceVersion: "0.1.0",
+      abiName: "kept",
+      publicName: "kept",
+      entrypoint: __gh_entrypoints.Exchange.v0_1.kept,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      throws: [
+        {
+          selector: 0x246bce7148037263n,
+          name: "ExchangeError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    link: __gh_client_contract.defineContractMethod<
+      Exchange.v0_1.LinkArgs,
+      Exchange.v0_1.LinkResult,
+      Exchange.v0_1.DeclaredException
+    >({
+      interfaceName: "Exchange",
+      interfaceVersion: "0.1.0",
+      abiName: "link",
+      publicName: "link",
+      entrypoint: __gh_entrypoints.Exchange.v0_1.link,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0x246bce7148037263n,
@@ -454,15 +687,15 @@ export const Exchange = {
       abiName: "orders",
       publicName: "orders",
       entrypoint: __gh_entrypoints.Exchange.v0_1.orders,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "owner",
           publicName: "owner",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0x246bce7148037263n,
@@ -482,26 +715,122 @@ export const Exchange = {
       abiName: "place",
       publicName: "place",
       entrypoint: __gh_entrypoints.Exchange.v0_1.place,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
       args: [
         {
           abiName: "orders",
           publicName: "orders",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
         },
         {
           abiName: "replace",
           publicName: "replace",
-          type: spec.interfaces[0]!.methods[5]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0x246bce7148037263n,
           name: "ExchangeError",
           type: spec.interfaces[0]!.throws[0]!.ty,
         },
+      ],
+      codecs: __gh_codecs,
+    }),
+    save: __gh_client_contract.defineContractMethod<
+      Exchange.v0_1.SaveArgs,
+      Exchange.v0_1.SaveResult,
+      Exchange.v0_1.DeclaredException
+    >({
+      interfaceName: "Exchange",
+      interfaceVersion: "0.1.0",
+      abiName: "save",
+      publicName: "save",
+      entrypoint: __gh_entrypoints.Exchange.v0_1.save,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      throws: [
+        {
+          selector: 0x246bce7148037263n,
+          name: "ExchangeError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+  },
+} as const;
+
+export const FlybyApp = {
+  v0_1: {
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    flybyReceive: __gh_client_contract.defineContractMethod<
+      FlybyApp.v0_1.FlybyReceiveArgs,
+      FlybyApp.v0_1.FlybyReceiveResult,
+      FlybyApp.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyApp",
+      interfaceVersion: "0.1.0",
+      abiName: "flyby_receive",
+      publicName: "flybyReceive",
+      entrypoint: __gh_entrypoints.FlybyApp.v0_1.flybyReceive,
+      effect: spec.interfaces[1]!.methods[0]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[1]!.methods[0]!.args[0]!.ty,
+        },
+        {
+          abiName: "app",
+          publicName: "app",
+          type: spec.interfaces[1]!.methods[0]!.args[1]!.ty,
+        },
+        {
+          abiName: "key",
+          publicName: "key",
+          type: spec.interfaces[1]!.methods[0]!.args[2]!.ty,
+        },
+        {
+          abiName: "state",
+          publicName: "state",
+          type: spec.interfaces[1]!.methods[0]!.args[3]!.ty,
+        },
+        {
+          abiName: "data",
+          publicName: "data",
+          type: spec.interfaces[1]!.methods[0]!.args[4]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[0]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    flybyRelease: __gh_client_contract.defineContractMethod<
+      FlybyApp.v0_1.FlybyReleaseArgs,
+      FlybyApp.v0_1.FlybyReleaseResult,
+      FlybyApp.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyApp",
+      interfaceVersion: "0.1.0",
+      abiName: "flyby_release",
+      publicName: "flybyRelease",
+      entrypoint: __gh_entrypoints.FlybyApp.v0_1.flybyRelease,
+      effect: spec.interfaces[1]!.methods[1]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[1]!.methods[1]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[1]!.return_type,
+      throws: [
       ],
       codecs: __gh_codecs,
     }),
@@ -537,6 +866,9 @@ export const exchange = {
       "OrderTooLarge": 5n,
       "TooManyOrders": 6n,
       "NoOrder": 7n,
+      "NotAllowed": 8n,
+      "WrongRecord": 9n,
+      "TooSoon": 10n,
     },
     PushedOutEvent: __gh_client_contract.defineContractEvent<
       "PushedOutEvent",
@@ -601,9 +933,14 @@ export namespace __gh_codegen {
   export type exchange$v0_1$Config = exchange.v0_1.Config;
   export type exchange$v0_1$Depth = exchange.v0_1.Depth;
   export type exchange$v0_1$ExchangeError = exchange.v0_1.ExchangeError;
+  export type exchange$v0_1$Kept = exchange.v0_1.Kept;
   export type exchange$v0_1$Level = exchange.v0_1.Level;
+  export type exchange$v0_1$Link = exchange.v0_1.Link;
   export type exchange$v0_1$NewOrder = exchange.v0_1.NewOrder;
   export type exchange$v0_1$Order = exchange.v0_1.Order;
   export type exchange$v0_1$Orders = exchange.v0_1.Orders;
   export type exchange$v0_1$Placed = exchange.v0_1.Placed;
+  export type exchange$v0_1$Record = exchange.v0_1.Record;
+  export type exchange$v0_1$Tally = exchange.v0_1.Tally;
+  export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
 }

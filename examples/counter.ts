@@ -61,7 +61,9 @@ const onStellar = await step("  Stellar contract", async () => {
     { hub: hubId, owner: user.publicKey() },
     { ...clientOptions(network, user), wasmHash },
   );
-  return (await made.signAndSend()).result;
+  const { contractId } = (await made.signAndSend()).result.options;
+  // Not the client that `deploy` gives back: that one bids the least there is for a place in a ledger, and is left out of busy ones.
+  return new StellarCounter({ ...clientOptions(network, user), contractId });
 });
 const appId = onStellar.options.contractId;
 const code = readFileSync(new URL("../contracts/engine/flyby_counter.rv32a", import.meta.url));
