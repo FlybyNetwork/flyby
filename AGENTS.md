@@ -19,5 +19,6 @@ What's real, what's a stand-in and what isn't built is in the [README](README.md
 
 - To build an app on Flyby, read [site/public/skill.md](site/public/skill.md) in full and follow it.
 - `npm run new -- <name>` makes an app. Leave the ones in `apps/` alone unless you were asked to change them.
+- To build contracts: `rustup target add wasm32v1-none`, and the `stellar` tool, 30 or newer. On a Mac `brew install stellar-cli`, on Linux `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"` in this folder. Don't build it with cargo.
 - Tests: `npm test`, `(cd engine && cargo test)`, `(cd stellar && cargo test)`.
 - Never print or commit keys. They are in the folders called `data` and in `.env` files.
