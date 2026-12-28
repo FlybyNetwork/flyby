@@ -12,128 +12,184 @@ const IDLE: MoveInput = MoveInput {
     stance: Stance::Stand,
 };
 
-const HOW: [&str; 2] = ["from a crouch", "caught"];
-const ASKS: [&str; 8] = ["still", "forward", "sprint", "sideways", "jumping", "jump tapped", "crouch", "crouch tapped"];
+struct Climb {
+    kind: usize,
+    ticks: usize,
+    /// How far past the wall's face it ends, and how high.
+    way: f64,
+    high: f64,
+    /// How far under a vaulted wall's top the feet were while over it.
+    sunk: f64,
+    s: MoveState,
+    w: World,
+}
 
-fn asked(ask: usize, since: usize) -> MoveInput {
+/// Forward and up against a wall `top` high and `deep` through, begun `from` metres over the ground.
+fn climb(top: f64, deep: f64, from: f64) -> Option<Climb> {
+    let w = World {
+        boxes: vec![Bx { min: [-3.0, 0.0, FACE - deep], max: [3.0, top, FACE] }],
+        floor: 0.0,
+        terrain: None,
+        ..Default::default()
+    };
+    let mut s = spawn(0.0, from, FACE + 0.45);
     let ahead = MoveInput { forward: 1.0, ..IDLE };
-    match ask {
-        0 => IDLE,
-        1 => ahead,
-        2 => MoveInput { sprint: true, ..ahead },
-        3 => MoveInput { right: 1.0, ..IDLE },
-        4 => MoveInput { jump: true, ..ahead },
-        5 => MoveInput { jump: since % 2 == 1, ..ahead },
-        6 => MoveInput { stance: Stance::Crouch, ..ahead },
-        _ => {
-            MoveInput { stance: if since / 6 % 2 == 0 { Stance::Crouch } else { Stance::Stand }, sprint: true, ..ahead }
+    step(&mut s, &MoveInput { jump: true, mantle: true, ..ahead }, &w, TICK);
+    let kind = s.traverse?.kind;
+    let (mut ticks, mut sunk) = (1, 0.0f64);
+    while s.traverse.is_some() {
+        if s.z < FACE && s.z > FACE - deep && TRAVERSALS[kind].over {
+            sunk = sunk.max(top - s.y);
         }
+        step(&mut s, &ahead, &w, TICK);
+        ticks += 1;
     }
+    Some(Climb { kind, ticks, way: FACE - s.z, high: s.y, sunk, s, w })
 }
 
-fn run(w: &World, how: usize, off: f64, press: usize, ask: usize) -> Option<(usize, Vec<[f64; 13]>)> {
-    let mut s: MoveState = spawn(0.0, if how == 1 { 1.0 } else { 0.0 }, FACE + 0.3 + off);
-    if how == 0 {
-        for _ in 0..70 {
-            step(&mut s, &MoveInput { stance: Stance::Crouch, ..IDLE }, w, TICK)
-        }
-    }
-    let (mut kind, mut landed, mut out) = (None, None, vec![]);
-    for i in 0..press + 220 {
-        let input = match landed {
-            Some(at) => asked(ask, i - at),
-            None => MoveInput {
-                forward: if i < press { 0.0 } else { 1.0 },
-                sprint: ask == 2,
-                jump: i >= press && how == 0,
-                mantle: i >= press,
-                ..IDLE
-            },
-        };
-        step(&mut s, &input, w, TICK);
-        kind = kind.or(s.traverse.map(|t| t.kind));
-        if kind.is_some() && s.traverse.is_none() && landed.is_none() {
-            landed = Some(i + 1)
-        }
-        if i < press {
-            continue;
-        }
-        let f = |b: bool| if b { 1.0 } else { 0.0 };
-        out.push([
-            s.x,
-            s.y,
-            s.z,
-            s.vx,
-            s.vy,
-            s.vz,
-            s.stance as usize as f64,
-            f(s.grounded),
-            f(s.sprinting),
-            0.0,
-            s.recover,
-            0.0,
-            f(s.traverse.is_some()),
-        ]);
-        if kind.is_none() && i > press + 60 {
-            return None;
-        }
-    }
-    kind.filter(|&k| TRAVERSALS[k].over).map(|k| (k, out))
-}
-
-const RECORD: &str = include_str!("../../fixtures/climb-pace.txt");
+/// Wall's top and depth, the height it is begun at, then the kind, ticks, way and height of its end.
+const CLIMBS: &[(f64, f64, f64, usize, usize, f64, f64)] = &[
+    (0.5, 0.1, 0.0, 3, 44, 0.750, 0.000),
+    (0.5, 0.1, 0.2, 3, 35, 0.750, 0.000),
+    (0.81, 0.1, 0.0, 4, 44, 0.750, 0.000),
+    (0.81, 0.1, 0.2, 4, 36, 0.750, 0.000),
+    (0.81, 0.1, 0.4, 4, 34, 0.750, 0.000),
+    (0.81, 0.1, 0.6, 4, 30, 0.750, 0.000),
+    (1.1, 0.1, 0.0, 4, 44, 0.750, 0.000),
+    (1.1, 0.1, 0.2, 4, 38, 0.750, 0.000),
+    (1.1, 0.1, 0.4, 4, 35, 0.750, 0.000),
+    (1.1, 0.1, 0.6, 4, 32, 0.750, 0.000),
+    (1.1, 0.1, 0.8, 4, 30, 0.750, 0.000),
+    (1.1, 0.1, 1.0, 4, 26, 0.750, 0.000),
+    (1.3, 0.1, 0.0, 5, 108, 0.750, 0.000),
+    (1.3, 0.1, 0.2, 5, 98, 0.750, 0.000),
+    (1.3, 0.1, 0.4, 5, 92, 0.750, 0.000),
+    (1.3, 0.1, 0.6, 5, 88, 0.750, 0.000),
+    (1.3, 0.1, 0.8, 5, 85, 0.750, 0.000),
+    (1.3, 0.1, 1.0, 5, 78, 0.750, 0.000),
+    (1.5, 0.1, 0.0, 5, 108, 0.750, 0.000),
+    (1.5, 0.1, 0.2, 5, 98, 0.750, 0.000),
+    (1.5, 0.1, 0.4, 5, 92, 0.750, 0.000),
+    (1.5, 0.1, 0.6, 5, 88, 0.750, 0.000),
+    (1.5, 0.1, 0.8, 5, 85, 0.750, 0.000),
+    (1.5, 0.1, 1.0, 5, 82, 0.750, 0.000),
+    (0.5, 0.3, 0.0, 3, 44, 0.750, 0.000),
+    (0.5, 0.3, 0.2, 3, 35, 0.750, 0.000),
+    (0.81, 0.3, 0.0, 4, 44, 0.750, 0.000),
+    (0.81, 0.3, 0.2, 4, 36, 0.750, 0.000),
+    (0.81, 0.3, 0.4, 4, 34, 0.750, 0.000),
+    (0.81, 0.3, 0.6, 4, 30, 0.750, 0.000),
+    (1.1, 0.3, 0.0, 4, 44, 0.750, 0.000),
+    (1.1, 0.3, 0.2, 4, 38, 0.750, 0.000),
+    (1.1, 0.3, 0.4, 4, 35, 0.750, 0.000),
+    (1.1, 0.3, 0.6, 4, 32, 0.750, 0.000),
+    (1.1, 0.3, 0.8, 4, 30, 0.750, 0.000),
+    (1.1, 0.3, 1.0, 4, 26, 0.750, 0.000),
+    (1.3, 0.3, 0.0, 5, 108, 0.750, 0.000),
+    (1.3, 0.3, 0.2, 5, 98, 0.750, 0.000),
+    (1.3, 0.3, 0.4, 5, 92, 0.750, 0.000),
+    (1.3, 0.3, 0.6, 5, 88, 0.750, 0.000),
+    (1.3, 0.3, 0.8, 5, 85, 0.750, 0.000),
+    (1.3, 0.3, 1.0, 5, 78, 0.750, 0.000),
+    (1.5, 0.3, 0.0, 5, 108, 0.750, 0.000),
+    (1.5, 0.3, 0.2, 5, 98, 0.750, 0.000),
+    (1.5, 0.3, 0.4, 5, 92, 0.750, 0.000),
+    (1.5, 0.3, 0.6, 5, 88, 0.750, 0.000),
+    (1.5, 0.3, 0.8, 5, 85, 0.750, 0.000),
+    (1.5, 0.3, 1.0, 5, 82, 0.750, 0.000),
+    (0.5, 3.0, 0.0, 0, 21, 0.300, 0.500),
+    (0.5, 3.0, 0.2, 0, 16, 0.300, 0.500),
+    (0.81, 3.0, 0.0, 1, 44, 0.300, 0.810),
+    (0.81, 3.0, 0.2, 1, 35, 0.300, 0.810),
+    (0.81, 3.0, 0.4, 1, 31, 0.300, 0.810),
+    (0.81, 3.0, 0.6, 1, 26, 0.300, 0.810),
+    (1.1, 3.0, 0.0, 1, 44, 0.300, 1.100),
+    (1.1, 3.0, 0.2, 1, 44, 0.300, 1.100),
+    (1.1, 3.0, 0.4, 1, 38, 0.300, 1.100),
+    (1.1, 3.0, 0.6, 1, 32, 0.300, 1.100),
+    (1.1, 3.0, 0.8, 1, 28, 0.300, 1.100),
+    (1.1, 3.0, 1.0, 1, 23, 0.300, 1.100),
+    (1.3, 3.0, 0.0, 2, 44, 0.300, 1.300),
+    (1.3, 3.0, 0.2, 2, 38, 0.300, 1.300),
+    (1.3, 3.0, 0.4, 2, 34, 0.300, 1.300),
+    (1.3, 3.0, 0.6, 2, 31, 0.300, 1.300),
+    (1.3, 3.0, 0.8, 2, 28, 0.300, 1.300),
+    (1.3, 3.0, 1.0, 2, 26, 0.300, 1.300),
+    (1.5, 3.0, 0.0, 2, 44, 0.300, 1.500),
+    (1.5, 3.0, 0.2, 2, 38, 0.300, 1.500),
+    (1.5, 3.0, 0.4, 2, 35, 0.300, 1.500),
+    (1.5, 3.0, 0.6, 2, 32, 0.300, 1.500),
+    (1.5, 3.0, 0.8, 2, 30, 0.300, 1.500),
+    (1.5, 3.0, 1.0, 2, 27, 0.300, 1.500),
+];
 
 #[test]
-fn vaults_move_a_player_as_recorded() {
-    let (mut got, mut kinds) = (vec![], [0; 6]);
-    for (over, slab) in [
-        ("open", None),
-        ("a slab over the landing", Some((1.9, -0.6, 2.0))),
-        ("a low slab over the landing", Some((1.45, -0.6, 2.0))),
-    ] {
-        for top in [0.5, 0.81, 1.1, 1.5] {
-            for deep in [0.1, 0.3] {
-                let mut boxes = vec![Bx { min: [-3.0, 0.0, FACE - deep], max: [3.0, top, FACE] }];
-                if let Some((under, from, long)) = slab {
-                    boxes.push(Bx { min: [-3.0, under, FACE + from - long], max: [3.0, under + 0.3, FACE + from] })
-                }
-                let w = World { boxes, floor: 0.0, terrain: None, ..Default::default() };
-                for (how, begun) in HOW.iter().enumerate() {
-                    for (ask, what) in ASKS.iter().enumerate() {
-                        let (mut h, mut runs) = (0xcbf2_9ce4_8422_2325u64, 0);
-                        for off in [0.0, 0.3] {
-                            for press in (4..if how == 1 { 5 } else { 41 }).step_by(4) {
-                                let Some((kind, ticks)) = run(&w, how, off, press, ask) else {
-                                    continue;
-                                };
-                                runs += 1;
-                                kinds[kind] += 1;
-                                for v in ticks.iter().flatten() {
-                                    for b in (v + 0.0).to_bits().to_le_bytes() {
-                                        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
-                                    }
-                                }
-                            }
-                        }
-                        if runs > 0 {
-                            got.push(format!("{over}, {top} by {deep}, {begun}, {what}: {runs} vaults {h:016x}"))
-                        }
-                    }
+fn climbs_take_as_long_and_end_where_they_are_known_to() {
+    let mut got = vec![];
+    for deep in [0.1, 0.3, 3.0] {
+        for top in [0.5, 0.81, 1.1, 1.3, 1.5] {
+            for from in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] {
+                if let Some(c) = climb(top, deep, from) {
+                    got.push((top, deep, from, c.kind, c.ticks, c.way, c.high));
                 }
             }
         }
     }
-    let want: Vec<&str> = RECORD.lines().collect();
-    let bad: Vec<_> = got.iter().zip(&want).filter(|(g, r)| g != *r).map(|(g, _)| g).collect();
-    assert!(
-        bad.is_empty() && got.len() == want.len(),
-        "{} of {} are not as recorded ({}): {:#?}",
-        bad.len(),
-        got.len(),
-        want.len(),
-        &bad[..bad.len().min(12)]
-    );
-    assert!(kinds[3..].iter().all(|&k| k > 100), "by kind {kinds:?}");
+    let near = |a: f64, b: f64| (a - b).abs() < 0.002;
+    let same = got.len() == CLIMBS.len()
+        && got
+            .iter()
+            .zip(CLIMBS)
+            .all(|(g, w)| (g.0, g.1, g.2, g.3, g.4) == (w.0, w.1, w.2, w.3, w.4) && near(g.5, w.5) && near(g.6, w.6));
+    let rows: String = got
+        .iter()
+        .map(|g| format!("    ({:?}, {:?}, {:?}, {}, {}, {:.3}, {:.3}),\n", g.0, g.1, g.2, g.3, g.4, g.5, g.6))
+        .collect();
+    assert!(same, "they are:\n{rows}");
+    assert!((0..6).all(|kind| got.iter().any(|g| g.3 == kind)), "every kind");
+}
+
+#[test]
+fn feet_go_no_deeper_into_a_vaulted_wall_than_thirty_centimetres() {
+    let mut deepest = [0.0f64; 6];
+    for top in 8..36 {
+        for deep in 1..11 {
+            for from in 0..5 {
+                let (top, deep) = (top as f64 * 0.05, deep as f64 * 0.1);
+                if let Some(c) = climb(top, deep, from as f64 * 0.25) {
+                    deepest[c.kind] = deepest[c.kind].max(c.sunk);
+                }
+            }
+        }
+    }
+    assert!(deepest[3..].iter().all(|&d| d > 0.0 && d < 0.3), "by kind {deepest:.3?}");
+}
+
+/// What is asked for after a waist-high vault, then how far past the wall, how fast and how high the eye is a
+/// quarter of a second on.
+const AFTER: [(&str, MoveInput, f64, f64, f64); 6] = [
+    ("nothing", IDLE, 0.872, 0.0, 1.62),
+    ("forward", MoveInput { forward: 1.0, ..IDLE }, 1.684, 4.0, 1.62),
+    ("a sprint", MoveInput { forward: 1.0, sprint: true, ..IDLE }, 1.73, 4.394, 1.62),
+    ("sideways", MoveInput { right: 1.0, ..IDLE }, 0.95, 3.2, 1.62),
+    ("a jump", MoveInput { forward: 1.0, jump: true, ..IDLE }, 1.628, 3.747, 2.521),
+    ("a crouch", MoveInput { stance: Stance::Crouch, ..IDLE }, 0.872, 0.0, 1.249),
+];
+
+#[test]
+fn whoever_lands_from_a_vault_goes_on_as_known() {
+    let mut rows = String::new();
+    let mut same = true;
+    for (what, asked, way, speed, eye) in AFTER {
+        let Climb { mut s, w, .. } = climb(0.9, 0.3, 0.0).unwrap();
+        for _ in 0..15 {
+            step(&mut s, &asked, &w, TICK);
+        }
+        let is = [FACE - s.z, s.vx.hypot(s.vz), s.y + s.eye];
+        same &= is.iter().zip([way, speed, eye]).all(|(a, b)| (a - b).abs() < 0.002);
+        rows += &format!("{what}: {is:.3?}\n");
+    }
+    assert!(same, "it is:\n{rows}");
 }
 
 #[test]

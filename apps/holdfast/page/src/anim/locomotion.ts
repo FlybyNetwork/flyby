@@ -49,7 +49,7 @@ export interface LocomotionInput extends SwimDisplay {
 const DIRS = ["F", "FR", "R", "BR", "B", "BL", "L", "FL"];
 const P = "MM_Common_";
 const FADE = 0.12;
-// Ground speed each clip's planted foot implies, per direction in DIRS order.
+// Ground speed each clip's planted foot implies, per direction in DIRS order, measured on the soldier as drawn.
 // Sideways and backward steps are shorter than forward ones, so playback is scaled per clip or the feet slide.
 const CLIP_SPEED = {
   walk: [2.45, 2.46, 2.11, 2.18, 2.15, 2.16, 2.16, 2.46],

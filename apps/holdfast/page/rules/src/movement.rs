@@ -161,17 +161,19 @@ pub struct Traversal {
     pub advance: [f64; 9],
 }
 /// `u²(3 - 2u)` at nine even times: how far along a climb goes, then how high one onto a ledge, up by five eighths of its
-/// time, and one over a wall, up by half its time and down from five eighths on.
+/// time, and one over a wall, up by half its time and down from five eighths on. Over a high one they are up by three
+/// eighths, or their feet would go deep into it.
 const ALONG: [f64; 9] = [0.0, 0.043, 0.156, 0.316, 0.5, 0.684, 0.844, 0.957, 1.0];
 const ONTO: [f64; 9] = [0.0, 0.104, 0.352, 0.648, 0.896, 1.0, 1.0, 1.0, 1.0];
 const OVER: [f64; 9] = [0.0, 0.156, 0.5, 0.844, 1.0, 1.0, 0.741, 0.259, 0.0];
+const OVER_HIGH: [f64; 9] = [0.0, 0.259, 0.741, 1.0, 1.0, 1.0, 0.741, 0.259, 0.0];
 pub const TRAVERSALS: [Traversal; 6] = [
     Traversal { over: false, fits: 0.4, seconds: 0.3, rise: ONTO, advance: ALONG },
     Traversal { over: false, fits: 0.8, seconds: 0.67, rise: ONTO, advance: ALONG },
     Traversal { over: false, fits: 1.6, seconds: 0.67, rise: ONTO, advance: ALONG },
     Traversal { over: true, fits: 0.4, seconds: 0.67, rise: OVER, advance: ALONG },
     Traversal { over: true, fits: 0.8, seconds: 0.67, rise: OVER, advance: ALONG },
-    Traversal { over: true, fits: 1.6, seconds: 1.67, rise: OVER, advance: ALONG },
+    Traversal { over: true, fits: 1.6, seconds: 1.67, rise: OVER_HIGH, advance: ALONG },
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

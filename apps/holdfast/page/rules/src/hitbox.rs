@@ -46,7 +46,8 @@ const LEAN_R: usize = 2;
 const STAND: usize = 3;
 const CROUCH: usize = 4;
 /// The drawn soldier's parts at rest in each key pose, in the body's frame (metres from the feet: right,
-/// up, ahead of the facing): end a, end b, radius, in SHAPES' order.
+/// up, ahead of the facing): end a, end b, radius, in SHAPES' order. These, UPRIGHT, LEVEL, SWIM and PRONE_AIMED
+/// were measured on the soldier the page draws, in the moves it draws.
 const KEYS: [[[f64; 7]; KEYED]; 3] = [
     // lying
     [

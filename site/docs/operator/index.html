@@ -47,6 +47,7 @@
       <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
       <li>With under 10&nbsp;GB free the session slows down. With under 2 it takes only cash-outs, as a full disk would stop it for good.</li>
       <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
+      <li><code>live/room.sh</code> tells how many days are left until the session slows down, at the pace of the last day. Run it every ten minutes, by cron for example. Its line starts with <code>ok</code>, with <code>soon</code> under 10 days, or with <code>now</code> under 5 days or when the session doesn't answer. Little engine memory left counts too. It needs a session disk of its own: what is used and then freed still counts as used, so big files that came and went can set it off for up to a day.</li>
     </ul>
   </section>
   <section id="memory">
