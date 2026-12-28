@@ -1,14 +1,14 @@
 // The first dollars, or a top-up, when the faucet has none to give: says so, and asks again by itself.
 
-import { NotTaken } from "@flyby/sdk";
+import { needsTokens, NotTaken } from "@flyby/sdk";
 
 const FIRST_MS = 15_000;
 const LONGEST_MS = 60_000;
 
 /** The faucet has nothing for this player right now. */
 export class NoGift extends NotTaken {}
-/** An account's calls are paid for with free tokens, which it can run out of. No word about them is for players. */
-export const isDry = (e: unknown) => e instanceof Error && e.message.includes("session tokens");
+/** An account's calls are paid for with free tokens, which it can run out of. */
+export const isDry = (e: unknown) => needsTokens(e);
 
 /** Whether a call came to nothing only because there was no gift for it yet. */
 export const isShort = (e: unknown) => e instanceof NoGift || isDry(e);

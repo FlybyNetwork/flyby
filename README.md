@@ -3,8 +3,7 @@
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
 Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. With Flyby, your
-contract locks a piece of its state for a *session*, a fast chain that aims for a block every 10 ms. It gets the state
-back when it's released.
+contract locks a record for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
 
 - It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust).
 - We run a public session at <https://flyby.network>. You can [run your own](https://flyby.network/docs/operator/) without asking us.
@@ -12,9 +11,16 @@ back when it's released.
 
 ## Check it yourself
 
-With Node 22.18 or newer, `npm install`, then `npm run example -- https://session.flyby.network`. It lends a counter to our public
-session, adds to it 120 times, takes it back, moves test XLM in and out, and links each transaction on Stellar. On 28 December 2026
-that took 22 seconds to install and 65 to run. [What it printed](evidence/example.txt).
+With Node 22.18 or newer:
+
+```sh
+npm install
+npm run example -- https://session.flyby.network
+```
+
+This locks a counter for our public session, adds to it 120 times and releases it. It also moves test XLM in and out, and
+links each transaction on Stellar. On 28 December 2026 it took 22 seconds to install and 65 to run.
+[What it printed](evidence/example.txt).
 
 ## Run it
 
@@ -33,7 +39,7 @@ to sign in with a Stellar wallet or a passkey. The first run takes a few minutes
 - Ports 5171 to 5179, 5181 to 5183, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
-While it runs, `npm run example` takes a record and a token there and back, and prints each transaction.
+While it runs, `npm run example` makes the same trip on your own session.
 
 ### Your own app
 
@@ -89,19 +95,19 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 
 | Transaction | What it shows |
 |---|---|
-| [9ba9ccf3…](https://testnet.steexp.com/tx/9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d) | A counter is lent to the session |
+| [9ba9ccf3…](https://testnet.steexp.com/tx/9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d) | A counter is locked for the session |
 | [e7da08a1…](https://testnet.steexp.com/tx/e7da08a19da46a871b918eb2158c2db021bb304de2633d2fe4b0708e3320c052) | The operator commits 5. The session goes on to 8, and the operator is killed |
-| [1f700de4…](https://testnet.steexp.com/tx/1f700de40885cf6c4ab45409033582ce2295d48f0b2c08a2b0df2409ea10a4d0) | The owner asks for the counter |
+| [1f700de4…](https://testnet.steexp.com/tx/1f700de40885cf6c4ab45409033582ce2295d48f0b2c08a2b0df2409ea10a4d0) | The owner asks for its release |
 | [8a1a9751…](https://testnet.steexp.com/tx/8a1a9751dfd3c37581cafa00edaeafcd1e5c0f58852fee935c7cc0bf1a0a131f) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
 | [908c4b44…](https://testnet.steexp.com/tx/908c4b444e4d58d2a4c6e6dae83bddd01132ba030102ddd2fc76fa29e4e9042e) | Refused: a commit with a forged signature |
 | [85e15444…](https://testnet.steexp.com/tx/85e15444d29fef62cd867cf9f0993470e9d5406a8c1c4b0cdf3ac574c15f68d1) | Refused: the operator's own commit, sent a second time |
-| [aa8502d7…](https://testnet.steexp.com/tx/aa8502d7d199fe5ddca370191cc3576fdfe5a3855fce8bd2375c982e8578e32b) | Refused: a commit for a record lent to another operator |
+| [aa8502d7…](https://testnet.steexp.com/tx/aa8502d7d199fe5ddca370191cc3576fdfe5a3855fce8bd2375c982e8578e32b) | Refused: a commit for a record locked for another operator |
 | [26f123f5…](https://testnet.steexp.com/tx/26f123f5f9a797f6debb2a88090edc7bb3ec6c3e1c5ca79745661711c87febf6) | Refused: a late commit, after the owner took the counter back |
 | [1ee8e4b3…](https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef) | Refused: a cash-out, sent a second time |
 | [9a8ba65c…](https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a) | Refused: a cash-out of more than was deposited with the operator |
 | [e1e42a42…](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326) | Refused: the owner's own 30 XLM, without the operator's signature |
 
-- **Deposits have no way out without the operator.** Those 30 XLM are still in the hub.
+- Those 30 XLM are still in the hub. Deposits have no way out without the operator.
 - The hub can't tell a wrong state from a right one if the operator signed it. Nor does it know who owns what on the session,
   so an operator could pay everyone's deposits to one player.
 
@@ -143,11 +149,11 @@ timers, random values and prices.
 
 ### Our engine
 
-A session is one node, run by one operator. It isn't a network of validators. It runs `thruput node`, which its own
-help calls "a local development node". `npm start` installs Thruput's release, and everything works on that.
+A session is one node, run by one operator, with no other validators. It runs `thruput node`, which its own help calls
+"a local development node". `npm start` installs Thruput's release, and everything works on that.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
-what it means for a power cut where that matters. To build it you need about 6 GB of memory a job, 30 GB of disk, and hours
+what it means for a power cut where that matters. A build needs about 6 GB of memory a job and 30 GB of disk, and takes hours
 on a small machine:
 
 ```sh
@@ -157,21 +163,20 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
 
 ## Trust
 
-These are the main limits. The [security page](https://flyby.network/security/) has all that we know of.
+The main limits are here, and all that we know of on the [security page](https://flyby.network/security/).
 
 - **The operator** orders the calls, signs the commits, sets the clock and posts [the prices](https://flyby.network/docs/prices/).
-  Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay deposits out
-  wrongly. It can't touch another operator's records or tokens, or pay out more of a token than was deposited with it.
+  Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
+  wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
-  (`npm start -- --council 2`). It only helps if different people run it, and the public session has none yet. Members have no stakes. If
-  they fall behind, the session waits.
+  (`npm start -- --council 2`). It only helps if different people run it. Members have no stakes. The public session has none yet.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
-  can't leave, and nor can the auction's records.
+  and the auction's records can't leave.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
-  bets close and could refuse a bet that would win. In Coin flip it could let whoever joins a waiting player win.
+  bets close and could refuse a winning one. In Coin flip it could let whoever joins a waiting player win.
 - **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
@@ -182,9 +187,8 @@ These are the main limits. The [security page](https://flyby.network/security/) 
   [the limits](https://flyby.network/docs/reference/limits/), new actions, timers and random requests are dropped.
 - [An action](https://flyby.network/docs/commits/) runs once or not at all. One that fails is dropped and undoes nothing.
 - Anyone can use an operator, and it pays their Stellar fees, up to 1 XLM a transaction.
-- History is never trimmed: some 2 GB a day idle (1 on our patched engine), 4 GB an hour in use, more with
-  many calls. At full speed,
-  [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
+- History is never trimmed: about 2 GB a day idle (1 with our patches), 4 GB an hour in use, more with
+  many calls. At full speed, [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
 - Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
@@ -215,12 +219,12 @@ npm test                       # needs `npm start -- --network local` once, with
 npm run check:templates        # makes, builds and tests an app from every template
 ```
 
-`gateway/test/crash.test.ts` kills the gateway five times during play and counts every token after. In `gateway/test/council.test.ts` the
+`gateway/test/crash.test.ts` kills the gateway five times during play, then counts every token. In `gateway/test/council.test.ts` the
 operator lies. CI doesn't prove that a built contract came from its source, but [you can check](evidence/).
 
 ## Versions
 
-There are no numbered releases yet, and anything can still change. The [changelog](https://flyby.network/docs/changelog/)
+There are no numbered releases, and anything can still change. The [changelog](https://flyby.network/docs/changelog/)
 lists what affects your code first. A hub on Stellar can't be upgraded, so a new version is a new hub.
 [What's missing for real money](https://flyby.network/docs/project/#real-money) has no date.
 

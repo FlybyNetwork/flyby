@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NoAnswer } from "@flyby/sdk";
+import { NoAnswer, NoTokens } from "@flyby/sdk";
 import { askingAgain, isDry, NoGift, waiting } from "./gift.ts";
 
 const turns = () => new Promise((done) => setTimeout(done, 0));
@@ -39,7 +39,7 @@ test("a faucet that has nothing is asked again after 15 seconds, then less often
 });
 
 test("what a player reads while waiting is plain, whatever the error says", () => {
-  const dry = new NoAnswer("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
+  const dry = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
   assert.ok(isDry(dry));
   for (const why of [none, dry, new Error("fetch failed")]) {
     for (const hasDollars of [false, true]) {
