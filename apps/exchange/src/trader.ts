@@ -20,9 +20,9 @@ const after = (first: () => Promise<void>, signer: StellarSigner | ContractSigne
 /** Signs nothing, for what goes on by itself. */
 const silent = (signer: StellarSigner | ContractSigner, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
 
-/** The faucet sends test dollars with what pays for storage. */
+/** The faucet sends test dollars with what pays for storage, while it has any. */
 const withDollars = (places: Places): Places => places.map(([name, about], i) =>
-  [name, i < places.length - 1 ? about : about ? `${about}, with 1,000 TESTUSD` : "With 1,000 TESTUSD"]);
+  [name, i < places.length - 1 ? about : about ? `${about}, with up to 1,000 TESTUSD` : "With up to 1,000 TESTUSD"]);
 
 /** What `bring` tells, and what it needs for a new deposit. */
 export interface Steps {

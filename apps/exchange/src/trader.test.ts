@@ -110,7 +110,7 @@ test("the first test money comes once, and not to one who has dollars or offers,
   assert.deepEqual(await andStays(() => trader["deposit"].set()), [true, true]);
   const told: unknown[] = [];
   await trader.arrival({} as HTMLElement).bring((_, places) => told.push(places));
-  assert.deepEqual([new Set(told).size, (told[0] as string[][]).at(-1)], [1, ["Your balance", "With 1,000 TESTUSD"]]);
+  assert.deepEqual([new Set(told).size, (told[0] as string[][]).at(-1)], [1, ["Your balance", "With up to 1,000 TESTUSD"]]);
   assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
   balances[XLM] = 0n;
   assert.equal(await isHere(), true, "what is spent does not come back by itself");

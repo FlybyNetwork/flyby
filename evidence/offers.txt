@@ -1,4 +1,5 @@
 28 December 2026, 10:43 UTC. Node on a Mac at a home, against our public session and Stellar's test network.
+The medians were worked out again from the 20 rounds below, as the mean of the middle two.
 
 $ node evidence/offers.ts 20
 2026-12-28T10:43:17.374Z, seller GACELXUQMAQ3YSOCQRRTEYBT2UKQPQ6OSKKKG3QTMSJOGB7V7MEYVDEF, book CV297DnFAAiK8GKSySh8RmpeaBqJAsp9N8hdF5JdrmKr
@@ -125,6 +126,6 @@ $ node evidence/offers.ts 20
    https://session.flyby.network/blocks?from=4223641
 
 Stellar, place: median 4466 ms, fastest 4226 ms, slowest 4683 ms
-Stellar, cancel: median 4909 ms, fastest 4531 ms, slowest 5267 ms
-Exchange, place: median 68 ms, fastest 60 ms, slowest 87 ms
+Stellar, cancel: median 4910 ms, fastest 4531 ms, slowest 5267 ms
+Exchange, place: median 69 ms, fastest 60 ms, slowest 87 ms
 Exchange, cancel: median 65 ms, fastest 61 ms, slowest 95 ms

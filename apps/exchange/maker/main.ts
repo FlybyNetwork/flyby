@@ -10,6 +10,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Exchange } from "../src/exchange.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
+import { hold } from "./hold.ts";
 import { startMaker } from "./maker.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
 
@@ -30,8 +31,10 @@ for (const [name, value] of Object.entries(settings)) {
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
+const file = join(values.dir, `maker-${flyby.status.port}.json`);
+process.once("exit", hold(file));
 const maker = await startMaker(flyby, {
-  file: join(values.dir, `maker-${flyby.status.port}.json`),
+  file,
   app: values.app,
   settings,
   stock: STOCK,

@@ -4,7 +4,7 @@ An order book for test XLM and TESTUSD, a dollar we made up. One contract on a s
 
 | The same offer, 20 times | Exchange | Stellar's own order book |
 | --- | --- | --- |
-| Placed | 68 ms | 4.5 s |
+| Placed | 69 ms | 4.5 s |
 | Cancelled | 65 ms | 4.9 s |
 
 Medians from a home on 28 December 2026, from before the call was signed until its result was known. On our public session and on Stellar's
@@ -34,10 +34,11 @@ Our market maker calls the contract like anybody else, and it can quote on a boo
 
 ```sh
 curl -s https://exchange.flyby.network/market.json      # "app" is the book's address, a new one with each session
-npm run maker -w @flyby/exchange -- --gateway https://session.flyby.network --app <address>
+npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.flyby.network --app <address>
 ```
 
-- It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/local`.
+- It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/mine`. Two makers can't
+  share a folder on one session.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file.
 - Ctrl-C takes its offers out of the book.
 
@@ -66,7 +67,7 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
   session starts a new one at a new address.
 - **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the best price
   goes, and its owner gets the money back.
-- **TESTUSD** can be cashed out to Stellar, where it's worth nothing, but not deposited again.
+- **TESTUSD** is our own test token. It can be cashed out to Stellar, but not deposited again.
 - **The key** to somebody's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - The contract can also end an offer at a set time, or replace all offers of an account in one call. The page doesn't use either.
 

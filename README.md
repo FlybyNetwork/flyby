@@ -220,7 +220,7 @@ With our engine, on the server that runs our apps:
 
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)). Of 40 clicks 38 were
   confirmed, and the page said why of the other two. The page shows how long your own last tap took.
-- An offer on Exchange took 68 ms to place and 65 ms to cancel. In Stellar's own order book the same offer took 4.5 and 4.9 seconds
+- An offer on Exchange took 69 ms to place and 65 ms to cancel. In Stellar's own order book the same offer took 4.5 and 4.9 seconds
   (medians of 20, [28 December](evidence/offers.txt)).
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](evidence/one-player.txt)).

@@ -7,7 +7,7 @@ const read = async <T>(url: string) => (await fetch(url)).json() as Promise<T>;
 const { app, home } = await read<{ app: string; home?: string }>("/market.json");
 $("app").textContent = app;
 $("where").hidden = false;
-$("join").textContent = `npm run maker -w @flyby/exchange -- --gateway ${GATEWAY} --app ${app}`;
+$("join").textContent = `npm run maker -w @flyby/exchange -- --dir data/mine --gateway ${GATEWAY} --app ${app}`;
 if (home) {
   $("home").textContent = `${home.slice(0, 6)}…${home.slice(-4)}`;
   $("home").title = home;

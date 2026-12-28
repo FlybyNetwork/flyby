@@ -225,6 +225,20 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   submit();
   await wait(100);
   assert.deepEqual(orders.map(({ buy, lots }) => [buy, lots]), [[false, 1250]]);
+  // One order at a time, and the page says so if a press comes too soon after one, or while one has no answer.
+  const EARLY = "One at a time: a press too soon isn't sent";
+  await wait(400);
+  assert.notEqual(element("detail").textContent, EARLY);
+  submit();
+  submit();
+  await wait(100);
+  assert.deepEqual([orders.length, element("detail").textContent], [2, EARLY]);
+  await wait(1000);
+  submit();
+  await wait(100);
+  assert.equal(orders.length, 3);
+  assert.notEqual(element("detail").textContent, EARLY);
+  orders.length = 1;
 
   // One that was approved and never sent, and that Stellar takes no more.
   made.flyby.deposit = async (...given) => {
