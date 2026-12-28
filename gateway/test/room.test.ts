@@ -12,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { startHost as startEngulf } from "../../apps/engulf/host/host.ts";
 import { Cell } from "../../apps/engulf/src/game.ts";
+import { closeRoom, type Room } from "../../apps/room.ts";
 import { startHost as startHoldfast } from "../../apps/holdfast/host/host.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -49,7 +50,7 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
     };
     const first = await once();
     // Engulf's computers have money of their own.
-    const [more, kept] = name === "Engulf" ? [["stocked"], ["approved", "pocketed"]] : [[], []];
+    const [more, kept] = name === "Engulf" ? [["stocked"], ["pocketed"]] : [[], []];
     assert.deepEqual(first.told, ["deployed", "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
@@ -62,6 +63,16 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
     assert.equal(saved.hash, sum.digest("hex"));
   });
 }
+
+test("a host that starts while the room is on its way home opens it again, if the session goes on", async () => {
+  const file = join(dir, "Engulf.json"), told: unknown[] = [];
+  assert.ok(await closeRoom(flyby, JSON.parse(readFileSync(file, "utf8")) as Room));
+  const { app, stop } = await startEngulf(flyby, file, ({ kind }) => told.push(kind));
+  stop();
+  assert.deepEqual(told, ["opened"]);
+  const cell = new Cell(flyby, app, new Uint8Array(32).fill(6));
+  await assert.rejects(cell.enter(0), (e: Error) => e.message !== "WrongRoom");
+});
 
 test("Engulf's room goes home from a session that closes, and nobody gets into it any more", async () => {
   await close();

@@ -64,9 +64,16 @@ export async function openRoom(
   // Looked at on every start: if the session was silent for an hour, the room may have been taken home.
   const home = new Standings({ ...options, contractId: saved.home });
   const engine_app = Buffer.from(engineAddress(saved.app));
-  const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
+  const look = () => openHub(network, hub, owner).record({ app: saved.home!, key: Buffer.from("room") });
+  let record = await look();
   // It is home already or on its way, and nobody could play for long.
   if (flyby.status.closing && (!record.result || record.result.rollback_from)) return { home: saved.home, app: saved.app, code: saved.hash };
+  // It was asked back, and the session lets it go any moment. Until then no other can be opened.
+  for (let i = 0; record.result?.rollback_from; i++) {
+    if (i > 60) throw new Error("The room is still on its way home");
+    await sleep(2000);
+    record = await look();
+  }
   const delegation =
     record.result?.delegation ??
     (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
