@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { tapline } from "./tapline.ts";
+import type { Verdict } from "./verdict.ts";
 
 /** What is shown every 100 ms, for each letter: `x` in a short break, `c` closed for longer, `.` on sale. */
 function shown(course: string) {
@@ -69,10 +70,12 @@ test("a refusal is told before a late or racing price and before a countdown, bu
 
 test("a page asks Stellar every ten seconds at most, and no late answer undoes a newer one or marks an open board", async () => {
   let now = 0;
-  const answers: ((is: boolean) => void)[] = [];
-  const refusal = new Refusal(() => new Promise((done) => answers.push(done)), () => now);
+  const answers: ((verdict: Verdict) => void)[] = [];
+  /** The place in Stellar's log that each look went on from. */
+  const from: (string | undefined)[] = [];
+  const refusal = new Refusal(({ cursor }) => (from.push(cursor), new Promise((done) => answers.push(done))), () => now);
   const heard = async (i: number, is: boolean) => {
-    answers[i]!(is);
+    answers[i]!({ ok: !is, cursor: String(i) });
     await new Promise((done) => setTimeout(done));
     return refusal.is;
   };
@@ -93,4 +96,7 @@ test("a page asks Stellar every ten seconds at most, and no late answer undoes a
   assert.equal(await heard(4, true), true);
   refusal.over();
   assert.equal(refusal.is, false);
+  now = 50_000;
+  refusal.look();
+  assert.deepEqual(from, [undefined, undefined, undefined, "2", "2", "4"], "each goes on from the newest answer that counted");
 });

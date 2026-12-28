@@ -2,6 +2,7 @@ import { type Flyby, gas } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import type { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Tapline } from "./tapline.ts";
+import type { Verdict } from "./verdict.ts";
 
 /** Most breaks are over before anyone could read of them, and what is shown stays as long as it takes to read. */
 const READ_MS = 1500;
@@ -68,10 +69,11 @@ export class Refusal {
   #askedAt = Number.NEGATIVE_INFINITY;
   #asked = 0;
   #heard = 0;
-  readonly #ask: () => Promise<boolean>;
+  #last: Verdict = {};
+  readonly #ask: (last: Verdict) => Promise<Verdict>;
   readonly #clock: () => number;
 
-  constructor(ask: () => Promise<boolean>, clock = () => performance.now()) {
+  constructor(ask: (last: Verdict) => Promise<Verdict>, clock = () => performance.now()) {
     [this.#ask, this.#clock] = [ask, clock];
   }
 
@@ -80,9 +82,9 @@ export class Refusal {
     if (this.#clock() - this.#askedAt < 10_000) return;
     this.#askedAt = this.#clock();
     const turn = ++this.#asked;
-    this.#ask().then((is) => {
+    this.#ask(this.#last).then((verdict) => {
       // A later one was quicker.
-      if (turn > this.#heard) [this.#heard, this.is] = [turn, is];
+      if (turn > this.#heard) [this.#heard, this.#last, this.is] = [turn, verdict, verdict.ok === false];
     }).catch(console.warn);
   }
 

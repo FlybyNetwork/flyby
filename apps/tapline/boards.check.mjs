@@ -1,8 +1,7 @@
 // Tries the built board in Chrome: practice points through Back and Forward, and what a refused board says while a price is late.
 // Prices and odds are those of a running session. What Stellar answers, the late price and the missing squares are made up here.
 // Usage: node apps/tapline/boards.check.mjs [https://session.flyby.network] [https://tapline.trade]
-// It wants a page that was built for it: VITE_GATEWAY=http://localhost:5468/live npx vite build --outDir <folder>, and DIST=<folder>.
-// Needs Chrome and playwright-core, which PLAYWRIGHT=<a package.json beside it> finds if it is installed elsewhere.
+// The README says how to build a page for it and what it needs.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -25,7 +24,7 @@ const hex = (bytes) => `0x${Buffer.from(bytes).toString("hex")}`;
 const [BOARD, QUOTE] = [Tapline.v0_1.board, FlybyFeed.v0_1.quote].map(({ entrypoint }) => hex(entrypoint));
 
 /** What is made up at the moment. */
-const world = { isShut: false, isLate: false, ok: true };
+const world = { isShut: false, isLate: false };
 const served = { shut: 0, late: 0, answers: 0 };
 /** Each feed's quote from when prices began to be late. */
 const quotes = new Map();
@@ -158,21 +157,23 @@ async function boards() {
 async function refusal() {
   const page = await board();
   const { hub } = await (await fetch(`${session}/status`)).json();
+  /** What Stellar said to each report so far. */
+  const log = [true];
   // Only the hub's answers to reports are made up. All else is asked of Stellar.
   await page.route(({ hostname }) => /stellar/.test(hostname) && !/tapline|flyby/.test(hostname), async (route) => {
     const asked = route.request().postDataJSON();
     if (asked?.method !== "getEvents") return route.continue();
     served.answers++;
     const latestLedger = 1_000_000;
-    const cursor = `${(BigInt(latestLedger) << 32n) + BigInt(served.answers)}-0`;
-    const event = {
-      type: "contract", ledger: latestLedger, ledgerClosedAt: new Date().toISOString(), contractId: hub, id: cursor, txHash: "ab".repeat(32), transactionIndex: 1, operationIndex: 0, inSuccessfulContractCall: true,
+    const cursorAt = (n) => `${(BigInt(latestLedger) << 32n) + BigInt(n)}-0`;
+    const { cursor } = asked.params.pagination ?? {};
+    const from = cursor ? Number(BigInt(cursor.split("-")[0]) & 0xffffffffn) : 0;
+    const events = log.slice(from).map((ok, i) => ({
+      type: "contract", ledger: latestLedger, ledgerClosedAt: new Date().toISOString(), contractId: hub, id: cursorAt(from + i + 1), txHash: "ab".repeat(32), transactionIndex: 1, operationIndex: 0, inSuccessfulContractCall: true,
       topic: [nativeToScVal("action_ran", { type: "symbol" }).toXDR("base64")],
-      value: nativeToScVal({ number: served.answers, ok: world.ok }, { type: { number: ["symbol", "u64"], ok: ["symbol", null] } }).toXDR("base64"),
-    };
-    // Whoever asks for more has all there is.
-    const events = asked.params.pagination?.cursor ? [] : [event];
-    await route.fulfill({ json: { jsonrpc: "2.0", id: asked.id, result: { events, cursor, latestLedger, oldestLedger: 1, latestLedgerCloseTime: "0", oldestLedgerCloseTime: "0" } }, headers: { "access-control-allow-origin": "*" } });
+      value: nativeToScVal({ number: from + i + 1, ok }, { type: { number: ["symbol", "u64"], ok: ["symbol", null] } }).toXDR("base64"),
+    }));
+    await route.fulfill({ json: { jsonrpc: "2.0", id: asked.id, result: { events, cursor: cursorAt(log.length), latestLedger, oldestLedger: 1, latestLedgerCloseTime: "0", oldestLedgerCloseTime: "0" } }, headers: { "access-control-allow-origin": "*" } });
   });
   const said = () => page.evaluate(() => [...globalThis.said, [Math.round(performance.now()), document.getElementById("closed").textContent, !document.getElementById("meanwhile").hidden]]);
   /** All that it says in the next so many seconds, one after the other. */
@@ -194,7 +195,7 @@ async function refusal() {
   await sleep(9000);
   const plain = await late();
   check("(control) a board with no squares says that the price is late", plain.texts.some((text) => text.startsWith("Short break")), plain);
-  world.ok = false;
+  log.push(false);
   await sleep(14_000);
   const [refused] = await during(1);
   check("after a refusal it says so, and invites to practise", refused?.startsWith("Stellar refused") && refused.endsWith("[practice]"), refused);
@@ -206,7 +207,7 @@ async function refusal() {
   check("and after it", after.length === 1 && after[0] === refused, after);
   await page.screenshot({ path: join(DIST, "refused.png") });
   world.isShut = false;
-  world.ok = true;
+  log.push(true);
   await sleep(2000);
   const open = await during(3);
   check("it goes once squares are there", open.length === 1 && open[0] === "", open);

@@ -699,7 +699,7 @@ async function open() {
   });
 
   let noneSince: number | undefined;
-  const refusal = new Refusal(async () => (await import("./totals.ts")).isRefused(flyby, app));
+  const refusal = new Refusal(async (last) => (await import("./totals.ts")).answerTo(flyby, app, last));
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
     if (await restsNow(GATEWAY)) {
