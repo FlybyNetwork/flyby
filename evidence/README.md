@@ -88,9 +88,11 @@ Between the two it takes the operator's keys from the session's folder and commi
 operator's signature is all it asks for there. The witness ends with 20 and names the transaction. We run both sides, so it shows that the
 check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
 
+- **What its answers prove.** 0, "all right": every commit, action and cash-out that the operator brought to Stellar up to that block follows from the
+  blocks that the session gives. 20, "differs": a transaction or a block that it names does not. 21, "couldn't check": nothing, for or against the operator.
 - **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: calls that the operator left out, wrong clocks,
   wrong prices and random values held back, for example.
-- **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says that it couldn't check, and ends with 21.
+- **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says so and ends with 21.
 - **The speed.** The blocks were fetched before, so the network doesn't count there. Over a home's line our public session's were checked at 270 to 390 a second, on two of the PC's threads. Started again at block 506,482, it first read its own blocks back, which took 25 s at most. Its folder had 4.7 GB then.
 
 ## What to know when you read them

@@ -78,6 +78,8 @@ type OurName = (typeof OUR_NAMES)[number];
 class Disagreement extends Error {}
 /** It may be another version of ours, which only a person can tell. */
 class OtherCode extends Disagreement {}
+/** The blocks as we got them can't be run or contradict themselves. It may be the line, and no lie. */
+class Garbled extends Disagreement {}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
 /** What is asked for is not what our own engine said. */
@@ -280,7 +282,7 @@ export async function startMember(options: MemberOptions) {
       if (blocks.length) {
         // The next ones are on their way while these run.
         coming = after(blocks.at(-1)!.height);
-        checkOrder(blocks, height);
+        checkOrder(blocks, height, at?.time);
         await untilTime(blocks);
         past = seen.keep(blocks, past);
         // In small steps, so that what they hold is signed soon.
@@ -386,7 +388,7 @@ export async function startMember(options: MemberOptions) {
     if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again.
     seen.spoiled = true;
-    options.report({ kind: "disagrees", why, isOtherCode: e instanceof OtherCode });
+    options.report({ kind: "disagrees", why, isOtherCode: e instanceof OtherCode, isGarbled: e instanceof Garbled });
   });
   return {
     url: `http://${options.host}:${options.port}/`,
@@ -420,9 +422,12 @@ export async function startMember(options: MemberOptions) {
   };
 }
 
-function checkOrder(blocks: Block[], height: number) {
-  for (const [i, block] of blocks.entries()) {
-    if (block.height !== height + 1 + i) throw new Disagreement(`Block ${height + 1 + i} is missing`);
+export function checkOrder(blocks: Block[], height: number, time = 0) {
+  for (const { height: is, time: made } of blocks) {
+    if (is !== ++height) throw new Garbled(`Block ${height} is missing, and the session gives block ${is} instead`);
+    // Our engine would not make it, and say nothing.
+    if (millis(made) < time) throw new Garbled(`Block ${height} can't be run: it says that it was made ${time - millis(made)} ms before the block it follows`);
+    time = millis(made);
   }
 }
 
@@ -441,10 +446,12 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
   for (const block of blocks) {
     const head = await made(client, block.height);
     if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
-      if (failed && !LASTING.has(failed.data?.kind ?? "")) throw new Unfit(`Our engine did not take a call: ${failed.message}`);
+      if (failed && !LASTING.has(failed.data?.kind ?? "")) throw new Unfit(`Our engine did not take a call by block ${block.height}: ${failed.message}`);
       // Whether our engine took every call then, nobody knows any more.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
-      throw new Disagreement(`Block ${block.height} comes out differently${failed ? ` (${failed.message})` : ""}`);
+      const why = failed ? ` (${failed.message})` : "";
+      if (head.txsHash !== block.txsHash) throw new Garbled(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`);
+      throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`);
     }
   }
 }

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Address, Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -27,7 +27,7 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reac
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
-import { Refused, uploadCode } from "../src/stellar.ts";
+import { bundleMessage, Refused, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
@@ -46,6 +46,10 @@ let shown = "";
 let tamper = (blocks: Block[]) => blocks;
 /** What its status says instead. */
 let altered: object = {};
+/** The block up to which a witness found it right. */
+let rightTo: number;
+let counter: Counter;
+let game: Awaited<ReturnType<typeof deploy>>;
 const server = createServer(async (request, response) => {
   const url = new URL(request.url!, "http://session");
   if (!session) return void response.writeHead(503).end();
@@ -135,8 +139,8 @@ test("a record and tokens come home with the council's signatures", async () => 
   const hub = session.hub.options.contractId;
   const made = await Counter.deploy({ hub, owner: user }, { ...clientOptions(net, alice), wasmHash });
   // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
-  const counter = new Counter({ ...clientOptions(net, alice), contractId: (await made.signAndSend()).result.options.contractId });
-  const game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
+  counter = new Counter({ ...clientOptions(net, alice), contractId: (await made.signAndSend()).result.options.contractId });
+  game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: {
         port: session.port, home: toEngine(counter.options.contractId), tasks: session.tasks, random: session.random,
@@ -167,50 +171,85 @@ test("a record and tokens come home with the council's signatures", async () => 
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });
 
-test("a witness finds a session right, and never one that alters an answer", async (t) => {
-  const honest = tamper;
-  t.after(() => ([altered, tamper] = [{}, honest]));
+/** What a new witness ends with. */
+async function witnessed(path: string, upTo: number) {
+  let done: Compared | undefined;
+  const dir = join(root, "witness");
+  const lines: string[] = [];
+  const why = await witness({ session: shown + path, dir, port: 9670, stellar: net, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) }, new AbortController().signal)
+    .then(() => undefined, (e) => e);
+  rmSync(dir, { recursive: true, force: true });
+  return { ...verdict(done, why), done, lines };
+}
+
+test("a witness finds a session right", async () => {
   // Stellar's clock may be a little ahead of the block that is named.
   await sleep(3000);
-  const upTo = Number((await session.client.getChainTip()).blockHeight) - 1;
-  let runs = 0;
-  const ending = async (path: string) => {
-    let done: Compared | undefined;
-    const dir = join(root, `witness-${runs++}`);
-    const lines: string[] = [];
-    const why = await witness({ session: shown + path, dir, port: 9670, stellar: net, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) }, t.signal)
-      .then(() => undefined, (e) => e);
-    rmSync(dir, { recursive: true, force: true });
-    return { ...verdict(done, why), done, lines };
-  };
-  const { code, text, done, lines } = await ending("altered/");
+  rightTo = Number((await session.client.getChainTip()).blockHeight) - 1;
+  const { code, text, done, lines } = await witnessed("", rightTo);
   assert.equal(code, ENDS.right, `${text}\n${lines.join("\n")}`);
   assert(done!.commits >= 1 && done!.actions === 1 && done!.cashOuts === 1, text);
+});
 
+test("a witness names a commit that doesn't follow from the blocks that the session gives", async () => {
+  const [carol, player] = [Keypair.random(), openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)))];
+  await Promise.all([friendbot(net, carol.publicKey()), fund(session.wallet, player.account.address, 10n * TOKEN)]);
+  const app = counter.options.contractId;
+  const hers = new Counter({ ...clientOptions(net, carol), contractId: app });
+  const delegation = (await (await hers.delegate({ user: carol.publicKey(), player: Buffer.from(player.account.address) })).signAndSend()).result.unwrap();
+  await until("the record", () => log.some((e: any) => e.kind === "arrived" && e.arrival === delegation));
+
+  // The operator and all its members sign what nobody tapped.
+  const { hub, operator: id } = session;
+  const state = Buffer.alloc(8);
+  state.writeBigUInt64BE(1_000_000n);
+  const key = Buffer.from(new Address(carol.publicKey()).toScVal().toXdr());
+  const bundle = { app, commits: [{ key, delegation, after: 0n, number: 1n, state, release: false }], actions: [] };
+  const keyIn = (file: string, name: string) => Keypair.fromRawEd25519Seed(Buffer.from(JSON.parse(readFileSync(join(root, file), "utf8"))[name], "hex"));
+  const signatures = [operator(), keyIn("one/key.json", "signer"), keyIn("two/key.json", "signer")]
+    .map((who, signer) => ({ signer, signature: Buffer.from(who.sign(bundleMessage(hub, id, bundle))) }));
+  const sent = await (await hub.commit({ operator: id, ...bundle, signatures }, clientOptions(net, keyIn("session/keys.json", "owner")))).signAndSend();
+  sent.result.unwrap();
+  assert.equal((await hers.count({ user: carol.publicKey() })).result.unwrap(), 1_000_000n);
+  // And what its blocks say of the same commit.
+  await run(player, EngineCounter.v0_1.increment.invocation(game, gas(), { delegation }));
+  await run(player, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+
+  await sleep(3000);
+  const upTo = Number((await session.client.getChainTip()).blockHeight) - 1;
+  const { code, text } = await witnessed("", upTo);
+  assert.equal(code, ENDS.differs, text);
+  assert.match(text, new RegExp(`Transaction ${sent.sendTransactionResponse!.hash} took commit 1 of record ${delegation}, with the state 00000000000f4240 .*Our engine says something else of commit 1 of ${delegation}`));
+});
+
+test("a witness never finds a session right that alters an answer", async (t) => {
+  const honest = tamper;
+  t.after(() => ([altered, tamper] = [{}, honest]));
   const [token] = session.tokens;
   const other = toBase58(session.wallet.account.address);
   for (const lie of [
     { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other },
     { tokens: [{ ...token, engine: other }] }, { tokens: [{ ...token, stellar: session.hub.options.contractId }] },
-    { network: NETWORKS.testnet }, { block: upTo }, { engine: "0.1.0" },
+    { network: NETWORKS.testnet }, { block: rightTo }, { engine: "0.1.0" },
   ]) {
     altered = lie;
-    const { code, text } = await ending("altered/");
+    const { code, text } = await witnessed("altered/", rightTo);
     assert.notEqual(code, ENDS.right, `${JSON.stringify(lie)}: ${text}`);
     t.diagnostic(`${Object.keys(lie)}: ${text.slice(0, 160)}`);
   }
   altered = {};
   const second = (change: (b: Block) => Partial<Block>) => (blocks: Block[]) => blocks.map((b) => (b.height === 2 ? { ...b, ...change(b) } : b));
-  for (const lie of [
-    second((b) => ({ time: String(BigInt(b.time) + 60_000_000_000n) })),
-    second((b) => ({ eventsHash: b.storageHash })),
-    (blocks: Block[]) => blocks.map((b) => (b.calls.length && b.height > 2 ? { ...b, calls: [] } : b)),
-    (blocks: Block[]) => blocks.filter((b) => b.height !== 40),
-  ]) {
+  // What can't be run as it came may be the line's fault. What can, and makes something else, is not.
+  for (const [lie, code, why] of [
+    [second((b) => ({ time: String(BigInt(b.time) + 60_000_000_000n) })), ENDS.unchecked, /Block 3 can't be run: it says that it was made \d+ ms before the block it follows/],
+    [(blocks: Block[]) => blocks.filter((b) => b.height !== 40), ENDS.unchecked, /Block 40 is missing/],
+    [(blocks: Block[]) => blocks.map((b) => (b.calls.length ? { ...b, calls: [] } : b)), ENDS.unchecked, /Block \d+ comes out differently: the calls .* are not the ones in its own hash/],
+    [second((b) => ({ eventsHash: b.storageHash })), ENDS.differs, /Block 2 comes out differently: its calls make something else/],
+  ] as const) {
     tamper = lie;
-    const { code, text } = await ending("altered/");
-    assert.notEqual(code, ENDS.right, text);
-    t.diagnostic(`blocks: ${text.slice(0, 160)}`);
+    const is = await witnessed("altered/", rightTo);
+    assert.equal(is.code, code, is.text);
+    assert.match(is.text, why);
   }
 });
 

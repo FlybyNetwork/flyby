@@ -274,12 +274,13 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   const member = await start({
     session, dir, port, stellar, host: "127.0.0.1",
     report: (event) => {
-      const { kind, what, why, isOtherCode } = event as { kind: string; what?: string; why?: string; isOtherCode?: boolean };
+      const { kind, what, why, isOtherCode, isGarbled } = event as { kind: string; what?: string; why?: string; isOtherCode?: boolean; isGarbled?: boolean };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
       if (kind === "stuck") ended ??= new Error(why);
       if (kind === "disagrees") {
-        ended ??= isOtherCode
-          ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
+        ended ??= isGarbled
+          ? new Error(`${why}. Try once more, with an empty folder and over another line`)
+          : isOtherCode ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
           : new Differs(`${why}. This is by engine ${THRUPUT}${engine ? "" : ", and the session doesn't say which one it runs. Ask before you believe it"}`);
       }
     },

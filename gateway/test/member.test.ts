@@ -10,7 +10,7 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkRests, runAgain, Seen } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -111,8 +111,18 @@ test("a call our own engine had no room for is not held against the operator", a
   const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1);
-  for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call/);
-  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, /comes out differently/);
+  for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
+  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, /comes out differently: the calls .* are not the ones in its own hash/);
+  block.txsHash = "other";
+  await assert.rejects(run, /comes out differently: its calls make something else/);
+});
+
+test("blocks that skip one or go back in time are named", () => {
+  const block = (height: number, ms: number) => ({ height, time: `${ms}000000`, txsHash: "", eventsHash: "", storageHash: "", calls: [] });
+  checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100);
+  assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
+  assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
+  assert.throws(() => checkOrder([block(5, 100)], 4, 101), /Block 5 can't be run/);
 });
 
 test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {

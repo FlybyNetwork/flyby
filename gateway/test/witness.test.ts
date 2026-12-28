@@ -382,7 +382,7 @@ test("how a witness ends when it's stopped, its engine fails or the member finds
   assert.match((await (await run(t, other)).ending).text, /^COULDN'T CHECK: none belongs to another session/);
   const why = "Block 7 comes out differently";
   for (const [event, code] of [
-    [{ kind: "disagrees", why }, ENDS.differs], [{ kind: "disagrees", why, isOtherCode: true }, ENDS.unchecked], [{ kind: "stuck", why }, ENDS.unchecked],
+    [{ kind: "disagrees", why }, ENDS.differs], [{ kind: "disagrees", why, isGarbled: true }, ENDS.unchecked], [{ kind: "disagrees", why, isOtherCode: true }, ENDS.unchecked], [{ kind: "stuck", why }, ENDS.unchecked],
   ] as const) {
     const { ending, report } = await run(t, {});
     report(event);
