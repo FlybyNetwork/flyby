@@ -8,7 +8,7 @@ back when it's released.
 
 - Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or play [Tapline](https://tapline.trade), which
   pays if Bitcoin's price touches the square you tapped.
-- If whoever runs the session goes silent, your contract can take its record back after about an hour. We
+- If whoever runs the session goes silent, your contract can take its record back about an hour after asking. We
   [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
 - It's a testnet prototype that nobody has audited, and [you trust that operator](#trust). You can
   [be one yourself](https://flyby.network/docs/operator/).
@@ -137,8 +137,8 @@ exchanges, checked against two other sources. These are stand-ins:
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
-  those of Reflector, RedStone and Chainlink that agree within 2%. It needs three that agree, and ours may be the third. A price of the last two can be up to 25 hours old, as they write
-  when it has moved 0.5% or once a day. None of our apps settles by the guard yet, only [an example](stellar/worth/src/lib.rs#L61) asks it.
+  those of Reflector, RedStone and Chainlink that agree within 2%. It needs three that agree, and ours may be the
+  third. A price of the last two can be up to 25 hours old, as they write when it has moved 0.5% or once a day. None of our apps settles by the guard yet, only [an example](stellar/worth/src/lib.rs#L61) asks it.
 - **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 
 ## On testnet
@@ -194,8 +194,8 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 - **One operator** runs a session, on one node. It orders the calls, signs the commits, sets the clock and posts the prices.
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay its deposits out
   wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
-- **Deposits have no way out without it.** If it goes silent, records can be taken back, as of the last commit. Tokens and the auction's
-  records can't. So don't use it for real money.
+- **Deposits have no way out without it.** If it goes silent, records can be taken back about an hour after asking, as of the last commit.
+  Tokens and the auction's records can't. So don't use it for real money.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
