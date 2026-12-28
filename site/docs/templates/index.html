@@ -16,6 +16,21 @@
     </tbody>
   </table>
   </div>
+  <section id="fit">
+    <h2>Which one fits</h2>
+    <div class="wide" tabindex="0" role="region" aria-label="Which template fits">
+    <table>
+      <thead><tr><th>You make</th><th>Start from</th><th>What it gives you</th><th>Don't use it if</th></tr></thead>
+      <tbody>
+        <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns and can wait five seconds</td></tr>
+        <tr><td>A market on short price moves</td><td>predict</td><td>Bets that land while the price still holds, settled by a contract that reads the price itself</td><td>You trade real assets, or need Stellar's pools in the same call</td></tr>
+        <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
+        <tr><td>A program that buys data or services</td><td>budget</td><td>One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td>It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
+        <tr><td>Paid work or a service by the minute</td><td>stream</td><td>Pay by the second that can be paused, paid out to a Stellar account</td><td>You pay once a month. A normal payment is cheaper and trusts nobody</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
   <section id="copy">
     <h2>Setup</h2>
     <p>With <code>npm start</code> running, pick a name and a template in a second terminal:</p>

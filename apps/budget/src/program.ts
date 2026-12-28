@@ -1,4 +1,4 @@
-import { blocksIn, type Flyby, gas, needsTokens, refusal, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, refusal, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -59,7 +59,10 @@ export interface Told {
   /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
   ready(): void;
   found(id: bigint, budget: Budget): void;
-  paid(id: bigint, order: bigint): void;
+  /** Before a payment is sent, as its answer can be lost. */
+  paying(id: bigint, order: bigint): void;
+  /** What became of it: it was paid, in this block, it was not, or nobody knows. */
+  sent(id: bigint, order: bigint, isPaid: boolean | undefined, block?: bigint): void;
   done(id: bigint, why: string): void;
   trouble(e: unknown): void;
 }
@@ -84,26 +87,35 @@ export class Program {
     return fund(this.#flyby, this.address);
   }
 
-  /** Pays for `order`. "TooFast" means wait, and those in `DONE` that this budget is. */
+  /** Pays for `order`, and gives the block. "TooFast" means wait, and those in `DONE` that this budget is. */
   async pay(id: bigint, amount: bigint, order: bigint) {
-    await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
+    const { receipt } = await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
+    return receipt.blockHeight;
   }
 
   /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
-   * tried again. Throws what the contract refuses once the budget is done. */
-  async spend(id: bigint, amount: bigint, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+   * tried again. While `may` says no it waits. Throws what the contract refuses once the budget is done. */
+  async spend(id: bigint, amount: bigint, { isOn = () => true, may = () => true, now = Date.now, told }: {
+    isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number; told?: Pick<Told, "sent">;
+  } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
     while (isOn()) {
-      await through(() => this.#once(one, amount, now), isOn);
-      await sleep(until(one.next, now()));
+      // Each try asks, as the shop can close and answers can go missing while calls don't get through.
+      await through(async () => {
+        if (!(await may())) return sleep(PAUSE_MS);
+        if (!isOn()) return;
+        await this.#once(one, amount, now, told);
+        await sleep(until(one.next, now()));
+      }, isOn);
     }
   }
 
   /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so one
-   * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it. */
-  async work(amount: bigint, told: Told, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+   * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it, and waits while
+   * `may` says no. */
+  async work(amount: bigint, told: Told, { isOn = () => true, may = () => true, now = Date.now }: { isOn?: () => boolean; may?: (id: bigint) => boolean; now?: () => number } = {}) {
     const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
     /** Those that got money and were not looked at yet. */
     const fresh = new Set<bigint>();
@@ -135,15 +147,20 @@ export class Program {
             all.set(id, running(id, amount, budget));
             told.found(id, budget);
           }
+          // One that waits is not paid from, so nothing else tells that it is over.
+          for (const id of all.keys()) {
+            if (may(id) || (await look(this.#flyby, this.#app, id))?.over === false) continue;
+            all.delete(id);
+            told.done(id, "NotHere");
+          }
         } catch (e) {
           told.trouble(e);
         }
       }
       for (const one of all.values()) {
-        if (until(one.next, now())) continue;
+        if (until(one.next, now()) || !may(one.id)) continue;
         try {
-          const order = await this.#once(one, amount, now);
-          if (order) told.paid(one.id, order);
+          await this.#once(one, amount, now, told);
         } catch (e) {
           const why = DONE.find((one) => one === (e as Error).message);
           if (why) {
@@ -160,22 +177,24 @@ export class Program {
     }
   }
 
-  /** Pays once, notes when to try again, and gives the order's number if it was paid. */
-  async #once(one: Running, amount: bigint, now: () => number) {
+  /** Pays once, and notes when to try again. */
+  async #once(one: Running, amount: bigint, now: () => number, told?: Pick<Told, "sent"> & Partial<Pick<Told, "paying">>) {
     const order = BigInt(Date.now()), from = now();
+    told?.paying?.(one.id, order);
     let isPaid = true;
     try {
-      await this.pay(one.id, amount, order);
+      const block = await this.pay(one.id, amount, order);
+      told?.sent(one.id, order, true, block);
       // No more than all of it can be on its way back, unless the clock was set back.
       one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
     } catch (e) {
+      told?.sent(one.id, order, e instanceof NoAnswer ? undefined : false);
       if ((e as Error).message !== "TooFast") throw e;
       isPaid = false;
       one.fullAt = from + MINUTE_MS;
     }
     const at = now();
     one.next = at + (isPaid ? Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS) : LONGEST_MS);
-    return isPaid ? order : undefined;
   }
 }
 

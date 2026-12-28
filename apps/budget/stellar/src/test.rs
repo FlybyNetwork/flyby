@@ -38,7 +38,31 @@ impl World {
 
     fn open_as(&self, owner: &Address) -> u64 {
         self.budgets
-            .open(owner, &self.agent, &self.to, &500, &60, &self.from)
+            .open(owner, &self.agent, &self.to, &500, &60, &5000, &self.from)
+    }
+
+    /// Opens one, ends it `after` so many seconds with `spent`, and says whether that broke its terms.
+    fn breaks(
+        &self,
+        (per_minute, time, total): (i128, u64, i128),
+        after: u64,
+        spent: i128,
+    ) -> bool {
+        let id = self.budgets.open(
+            &self.owner,
+            &self.agent,
+            &self.to,
+            &per_minute,
+            &time,
+            &total,
+            &self.from,
+        );
+        let now = self.chain.ledger().timestamp();
+        self.chain.ledger().set_timestamp(now + after);
+        assert!(self.finish(id, spent));
+        let budget = self.budgets.budget(&self.owner, &id);
+        assert_eq!((budget.over, budget.spent), (true, Some(spent)));
+        budget.broke
     }
 
     fn finish(&self, id: u64, spent: i128) -> bool {
@@ -79,6 +103,60 @@ fn what_was_spent_comes_home_once() {
 }
 
 #[test]
+fn what_the_session_says_was_spent_is_held_against_the_signed_terms() {
+    let w = world();
+    // 500 at once and 500 more for each minute, however long after its end the session says so.
+    for (time, most) in [(1, 508), (59, 991), (60, 1000), (61, 1008), (300, 3000)] {
+        for after in [time, time + 5, time + 600, time + 86_400] {
+            assert!(!w.breaks((500, time, 5000), after, most), "{time} {after}");
+            assert!(
+                w.breaks((500, time, 5000), after, most + 1),
+                "{time} {after}"
+            );
+        }
+    }
+    // The total holds however slowly it was spent.
+    assert!(!w.breaks((500, 3600, 700), 3600, 700));
+    assert!(w.breaks((500, 3600, 700), 3600, 701));
+    assert!(!w.breaks((500, 60, 700), 60, 0));
+    for odd in [-1, i128::MIN, i128::MAX] {
+        assert!(w.breaks((500, 60, 700), 60, odd));
+    }
+    let terms = (MOST, LONGEST, MOST);
+    assert!(!w.breaks(terms, LONGEST, MOST));
+    assert!(w.breaks(terms, LONGEST, MOST + 1));
+}
+
+#[test]
+fn one_that_ends_early_had_less_time_give_or_take_two_minutes_between_the_clocks() {
+    let w = world();
+    let hour = (600, 3600, 60_000);
+    // By the clock here it ran for no time at all, or a few seconds: the session's may be ahead.
+    for after in [0, 5, 60, 600] {
+        let most = 600 + 10 * (i128::from(after) + 120);
+        assert!(!w.breaks(hour, after, 600 + 10 * i128::from(after)));
+        assert!(!w.breaks(hour, after, most), "{after}");
+        assert!(w.breaks(hour, after, most + 1), "{after}");
+    }
+    // The room for the clocks is never on top of the signed time.
+    assert!(w.breaks((600, 60, 60_000), 60, 1201));
+}
+
+#[test]
+fn one_that_broke_its_terms_keeps_no_other_from_coming_home() {
+    let w = world();
+    let (honest, another) = (w.open(), w.open());
+    assert!(w.breaks((500, 60, 700), 60, 701));
+    assert!(w.finish(honest, 420) && w.finish(another, 0));
+    assert!(!w.budgets.budget(&w.owner, &honest).broke);
+    // Nor does it lock itself in: what the session committed last counts also if the owner takes it back.
+    let budget = w.roll_back(&5001_i128.to_be_bytes());
+    assert_eq!((budget.spent, budget.broke), (Some(5001), true));
+    let budget = w.roll_back(&[]);
+    assert_eq!((budget.spent, budget.broke), (None, false));
+}
+
+#[test]
 fn only_the_owner_opens_and_ends_a_budget() {
     let w = world();
     let id = w.open();
@@ -89,7 +167,7 @@ fn only_the_owner_opens_and_ends_a_budget() {
     assert!(w.budgets.try_end(&w.owner, &id).is_err());
     assert!(w
         .budgets
-        .try_open(&w.owner, &w.agent, &w.to, &500, &60, &w.from)
+        .try_open(&w.owner, &w.agent, &w.to, &500, &60, &5000, &w.from)
         .is_err());
 }
 
@@ -134,19 +212,29 @@ fn a_release_that_cannot_be_read_is_refused() {
 #[test]
 fn limits_have_to_make_sense() {
     let w = world();
-    let open = |per_minute: i128, time: u64| {
-        let opened = w
-            .budgets
-            .try_open(&w.owner, &w.agent, &w.to, &per_minute, &time, &w.from);
+    let open_for = |per_minute: i128, time: u64, total: i128| {
+        let opened = w.budgets.try_open(
+            &w.owner,
+            &w.agent,
+            &w.to,
+            &per_minute,
+            &time,
+            &total,
+            &w.from,
+        );
         opened.err().map(|e| e.unwrap())
     };
+    let open = |per_minute, time| open_for(per_minute, time, 1);
     assert_eq!(open(0, 60), Some(Error::BadLimit));
     assert_eq!(open(MOST + 1, 60), Some(Error::BadLimit));
     assert_eq!(open(1, 0), Some(Error::BadTime));
     assert_eq!(open(1, u64::MAX), Some(Error::BadTime));
     // Longer than three days could outlast the session, and ten minutes of those are for the first money.
     assert_eq!(open(1, 258_601), Some(Error::BadTime));
-    assert_eq!(open(MOST, LONGEST), None);
+    for total in [0, -1, MOST + 1] {
+        assert_eq!(open_for(1, 60, total), Some(Error::BadTotal));
+    }
+    assert_eq!(open_for(MOST, LONGEST, MOST), None);
 }
 
 #[test]
@@ -169,7 +257,7 @@ fn the_contract_that_holds_the_money_is_nobody_to_pay() {
     let itself = BytesN::from_array(&w.chain, &[9; 32]);
     let opened = w
         .budgets
-        .try_open(&w.owner, &w.agent, &itself, &500, &60, &w.from);
+        .try_open(&w.owner, &w.agent, &itself, &500, &60, &5000, &w.from);
     assert_eq!(opened.err(), Some(Ok(Error::BadPayee)));
     assert_eq!(w.budgets.budget(&w.owner, &w.open()).to, w.to);
 }

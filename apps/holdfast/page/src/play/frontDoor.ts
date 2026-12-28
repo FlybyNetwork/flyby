@@ -102,6 +102,7 @@ const CSS = `
 .hf-door :is(nav,footer) :is(a,button),.hf-door .hf-where button,.hf-door [data-sign][data-sign][data-sign][data-sign]{min-height:44px}
 .hf-door nav button{padding:0 7px;white-space:nowrap}
 }
+@media (max-width:384px){.hf-door header{column-gap:4px}.hf-door nav button{padding:0 4px}.hf-door [data-sign]{margin-left:0}}
 @media (orientation:landscape) and (max-height:560px){
 .hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
 .hf-door :is(.hf-film,.hf-stage){grid-row:1/3}
@@ -204,6 +205,9 @@ async function doorMenu(back: HTMLElement, store: Promise<SettingsStore>): Promi
   }
   return doorSettings;
 }
+
+/** The game's name, which the build makes a button for the list of all apps. */
+export const gameName = () => (document.getElementById("name") as HTMLTemplateElement | null)?.content.cloneNode(true) ?? "Holdfast";
 
 /** Draws the front door; `go` opens the game, `settings` the settings page, `credits` the Credits panel, opened at once if
  *  `creditsAsked`. Both open on `kept`, the page's settings, which play uses too. */
@@ -412,7 +416,7 @@ export function frontDoor(
   const root = el(
     "div",
     { class: "hf-door" },
-    el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
+    el("header", {}, el("b", {}, gameName()), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
     el("main", { class: "hf-cols" }, ...(handheld ? [el("div", { class: "hf-film" }, gameFilm())] : []), stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",
@@ -493,6 +497,7 @@ export function frontDoor(
     },
     close: () => {
       leave();
+      document.getElementById("apps-list")?.hidePopover?.();
       root.remove();
       doorSettings?.el.remove();
       deaf();

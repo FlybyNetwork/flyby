@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BID, errorCode, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
-import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import type { ActionCall, Commit, Client as Hub, SignerChange } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
   Asset,
   Contract,
   hash,
   type Keypair,
+  nativeToScVal,
   Operation,
   rpc,
   scvSortedMap,
@@ -268,13 +269,21 @@ export function cashOutMessage(hub: Hub, operator: number, { token, player, to, 
   return message(hub, "flyby_cash_out_v1", "cash_out", { operator, token, player, to, total, signatures: [] });
 }
 
-/** Both signed messages are the call's own arguments plus where they are valid. */
-function message(hub: Hub, domain: string, method: string, args: object) {
+/** What `FlybyHub::change_signers` wants signed, or `accept_signers`. */
+export function signersMessage(hub: Hub, step: "change" | "accept", operator: number, change: Omit<SignerChange, "from">) {
+  const { number, signers, threshold } = change;
+  const args = { operator, signers, threshold, signatures: [] };
+  return message(hub, `flyby_${step}_signers_v1`, "change_signers", args, { number: nativeToScVal(number, { type: "u64" }) });
+}
+
+/** The signed messages are the call's own arguments plus where, and in what turn, they are valid. */
+function message(hub: Hub, domain: string, method: string, args: object, turn: Record<string, xdr.ScVal> = {}) {
   const names = hub.spec.getFunc(method).inputs.map((i) => i.name.toString());
   const values = hub.spec.funcArgsToScVals(method, args);
   const { contractId, networkPassphrase } = hub.options;
   const fields: Record<string, xdr.ScVal> = {
     ...Object.fromEntries(names.map((name, i) => [name, values[i]!])),
+    ...turn,
     domain: xdr.ScVal.scvSymbol(domain),
     network: xdr.ScVal.scvBytes(hash(new TextEncoder().encode(networkPassphrase))),
     hub: new Address(contractId).toScVal(),

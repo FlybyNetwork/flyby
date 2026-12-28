@@ -15,7 +15,7 @@ jobs:
       - run: npm run check
       - run: sh live/door.check.sh
       - run: node --test --experimental-test-module-mocks "apps/*.test.ts" "live/*.test.ts"
-      - run: npm test -w site -w apps/tapline -w apps/engulf -w apps/exchange -w apps/stream -w apps/dice -w apps/auction -w apps/predict -w apps/budget -w apps/roulette -w apps/coinflip -w apps/holdfast
+      - run: npm test -w site -w apps/tapline -w apps/outgrow -w apps/exchange -w apps/stream -w apps/dice -w apps/auction -w apps/predict -w apps/budget -w apps/roulette -w apps/coinflip -w apps/holdfast
       - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/busy.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/alarm.test.ts test/exchanges.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/news.test.ts test/names.test.ts test/pace.test.ts test/post.test.ts test/within.test.ts test/journal-writer.test.ts test/keys.test.ts test/numbers.test.ts test/options.test.ts test/space.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts test/regions.test.ts
         working-directory: gateway
   contracts:
@@ -32,7 +32,7 @@ jobs:
       - if: matrix.chain == 'engine'
         run: |
           BUILT=1 cargo test --locked -p holdfast full_room
-          BUILT=1 cargo test --locked -p engulf -- full_arena largest_way_home
+          BUILT=1 cargo test --locked -p outgrow -- full_arena largest_way_home
           BUILT=1 cargo test --locked -p auction full_of_bids
         working-directory: engine
   # The rules that Holdfast's page and its computer players run.
@@ -62,7 +62,7 @@ jobs:
       - run: >
           curl -sf --retry 60 --retry-delay 3 --retry-all-errors
           "http://127.0.0.1:8400/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
-      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/roulette.test.ts test/stream.test.ts test/tapline.test.ts test/council.test.ts test/budget.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts
+      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/exchange.test.ts test/roulette.test.ts test/stream.test.ts test/tapline.test.ts test/council.test.ts test/signers.test.ts test/budget.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts
         working-directory: gateway
       # Our own build of the engine, once there is one to download: a repository variable names the archive and its hash.
       - if: vars.FLYBY_ENGINE_URL

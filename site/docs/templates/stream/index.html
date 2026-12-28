@@ -28,13 +28,15 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   </section>
   <section id="pause">
     <h2>Pauses</h2>
-    <p><code>pause</code> stops the pay in the block that has the call, without a signature, and takes the same call to go on. It's the reason to run this on a session: on Stellar alone each pause would be a signed transaction that waits for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <p><code>pause</code> stops the pay in the block that has the call, and takes the same call to go on. Nobody is prompted, as a key in the browser signs it. On Stellar alone each pause would wait for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <p>It's the only thing here that needs a session. The pay is the rate times the time, so a contract on Stellar could count it by the ledger's clock and hold the money itself, with no operator to trust.</p>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>stream.earn(now);
 stream.paused = Some(now);</code></pre>
     <ul>
       <li>Only the session account that added the first money can pause.</li>
       <li>The end stays where it was. What isn't earned during a pause goes back to the payer.</li>
       <li>What was earned before can be paid out during a pause.</li>
+      <li>"End it now" pauses the pay before it asks for a signature. If the payer leaves the page at that moment without signing, the stream stays paused and the worker earns nothing until the payer presses "Go on".</li>
       <li>Pausing twice changes nothing. Before the first money there's nothing to pause, and the call is refused.</li>
     </ul>
   </section>
@@ -50,6 +52,9 @@ stream.paused = Some(now);</code></pre>
       <li>The payer can end it early on Stellar. The worker gets what was earned until the session acts on that, and the payer gets the rest.</li>
       <li>The record is released with the total.</li>
     </ul>
+    <p>The contract on Stellar then compares that total with the signed terms. If it's more than the rate times the time, the stream has <code>broke</code>, and the payer's page says so. It refuses nothing, as that would undo the whole commit, with other people's streams.</p>
+    <pre data-src="apps/stream/stellar/src/lib.rs"><code>stream.per_second * i128::from(stream.time.min(since + APART))</code></pre>
+    <p>Stellar gets only the total, signed by the operator. It can't check that it's true, or count the pauses. A stream that ends early is timed by Stellar's clock, with two minutes to spare.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>
@@ -61,7 +66,7 @@ stream.paused = Some(now);</code></pre>
       <li>A stream you start on another device shows here at once while this page is connected, otherwise after a reload.</li>
       <li>The page looks for a running stream before it asks for a signature. If the same payer starts one on another device while the wallet or passkey prompt is open here, both can pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
-      <li>An early end takes a few seconds, and pay goes on until then. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
+      <li>An early end takes a few seconds. The page pauses the pay first, but only in the browser that opened the stream. From another one pay goes on until the session acts. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
       <li>The contract doesn't renew a payer's list of streams on Stellar, so the testnet archives it after a week. The next stream brings it back, for a small fee.</li>
