@@ -160,8 +160,8 @@ These are the main limits. The [security page](https://flyby.network/security/) 
   [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
 - Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds
-  [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 121 of
-  every 100 staked on Bitcoin's nearest squares.
+  [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
+  every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than
   two players behind one internet address, they're held back now and then.
 

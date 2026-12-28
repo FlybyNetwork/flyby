@@ -5,10 +5,10 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { Book, UNIT } from "../src/feed.ts";
-import { COLUMN, COLUMNS, ENOUGH, outcome, PAIRS } from "../src/market.ts";
+import { COLUMN, COLUMNS, ENOUGH, LEAD, outcome, PAIRS } from "../src/market.ts";
 import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 
-const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3", closing = String(feed === "btc" || feed === "fut" ? PAIRS.btc.lead : PAIRS.xlm.lead)] = process.argv.slice(2).filter((arg) => arg !== "--write");
+const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3", closing = String(LEAD)] = process.argv.slice(2).filter((arg) => arg !== "--write");
 const height = BigInt(given);
 const pair = { row: height, more: BigInt(more) };
 /** Milliseconds before a column at which its sales end. */
@@ -145,6 +145,65 @@ show("if such columns were void", done.filter((bet) => !bet.void));
 show("in those columns", done.filter((bet) => bet.void));
 show("if prices ended after a second", done.map((bet) => ({ ...bet, got: bet.first })));
 show("   after two", done.map((bet) => ({ ...bet, got: bet.second })));
+/** The pool as the contract keeps it, played by `picks`, each a list of bets in order of time and the stakes put on them. */
+const POOL = 40_000;
+function play(picks: { bet: Bet & Got; stake: number }[]) {
+  let [free, least, refused, shut] = [POOL, POOL, 0, 0];
+  const rooms = new Map<number, { left: number; bets: { got: number; stake: number; payout: number }[] } | undefined>();
+  const lost = new Map<number, number>();
+  const settle = (before: number) => {
+    for (const [column, room] of rooms) {
+      if ((column + 1) * COLUMN * 1000 > before) continue;
+      rooms.delete(column);
+      if (!room) continue;
+      free += room.left;
+      const hour = Math.floor(((column + 1) * COLUMN) / 3600);
+      for (const { got, stake, payout } of room.bets) {
+        const paid = got === 1 ? stake : got ? payout : 0;
+        free += payout - paid;
+        lost.set(hour, (lost.get(hour) ?? 0) + paid - stake);
+      }
+      least = Math.min(least, free + [...rooms.values()].reduce((sum, r) => sum + (r ? r.left + r.bets.reduce((a, b) => a + b.payout, 0) : 0), 0));
+    }
+  };
+  for (const { bet, stake } of picks) {
+    settle(bet.at);
+    if (!rooms.has(bet.column)) {
+      const hour = Math.floor(bet.at / 3_600_000);
+      const down = (lost.get(hour) ?? 0) + (lost.get(hour - 1) ?? 0);
+      if (down > free / 10) rooms.set(bet.column, undefined), shut++;
+      else rooms.set(bet.column, { left: free / 20, bets: [] }), (free -= free / 20);
+    }
+    const room = rooms.get(bet.column);
+    const payout = (stake * bet.pays) / 100;
+    if (!room || payout - stake > room.left / 8) refused++;
+    else (room.left -= payout - stake), room.bets.push({ got: bet.got, stake, payout });
+  }
+  settle(Infinity);
+  return `ends with ${free.toFixed(0)}, least ${least.toFixed(0)}; ${refused} of ${picks.length} taps refused, ${shut} columns not opened`;
+}
+/** Always the same luck. */
+let seed = 1;
+const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+/** `each` taps of 1 to 5 in every half minute, on squares picked blindly. */
+function some(bets: typeof done, each: number) {
+  const halves = Map.groupBy(bets, ({ at }) => Math.floor(at / 30_000));
+  return [...halves.values()].flatMap((list) => Array.from({ length: each }, () => ({ bet: list[Math.floor(chance() * list.length)]!, stake: 1 + Math.floor(chance() * 5) }))).sort((a, b) => a.bet.at - b.bet.at);
+}
+for (const s of [1, 2, 3, 5].filter((s) => s * 1000 >= shut)) {
+  console.log(`\nSales that end ${s} s before a column`);
+  const sold = done.filter(({ wait }) => wait >= s * 1000);
+  const ahead = sold.filter(({ hint, way }) => Math.abs(hint) >= 0.5 && Math.sign(hint) === way);
+  show("everyone", sold);
+  show("on the nearest", sold.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000));
+  show("who sees the leader first", ahead);
+  show("   on the nearest", ahead.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000));
+  show("   and only at moves of 1 bp", ahead.filter(({ wait, hint }) => wait < s * 1000 + COLUMN * 1000 && Math.abs(hint) >= 1));
+  const plain = some(sold, 24);
+  console.log(`   a pool of ${POOL}, 24 taps each half minute: ${play(plain)}`);
+  const sharp = some(ahead.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000), 2).map(({ bet }) => ({ bet, stake: 5 }));
+  console.log(`   and one more player ahead of it, 2 taps of 5: ${play([...plain, ...sharp].sort((a, b) => a.bet.at - b.bet.at))}`);
+}
 if (process.argv.includes("--write")) {
   const each = Math.ceil(kept.length / 150);
   writeFileSync(new URL(`../contract/tests/${feed === "xlm" ? "xlm" : "btc"}.txt`, import.meta.url), `${kept.filter((_, i) => i % each === 0).join("\n")}\n`);
