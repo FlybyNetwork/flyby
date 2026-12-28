@@ -4,9 +4,10 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "dev": "node deploy.ts --replace && vite --host 127.0.0.1 --port 5180",
+    "shop": "node shop/main.ts",
+    "dev": "node deploy.ts --replace && { node shop/main.ts & trap 'kill $!' EXIT; vite --host 127.0.0.1 --port 5180; }",
     "build": "vite build",
-    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\""
+    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\" \"shop/*.test.ts\""
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "2.8.0",

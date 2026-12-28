@@ -3,10 +3,12 @@
 import { updatedSinceLoad } from "./errors.ts";
 import { codeIn } from "./core/download.ts";
 import { sayReload, showLoadFailed } from "./loadFailed.ts";
-import { doorAsked, frontDoor, isHandheld } from "./play/frontDoor.ts";
+import { frontDoor, isHandheld } from "./play/frontDoor.ts";
+import { arrive, visit } from "./play/visit.ts";
 import { packs } from "virtual:packs";
 import type { SettingsStore } from "./core/settings.ts";
 
+const creditsAsked = arrive();
 // The page's one settings store, for the door's menu and for play: neither keeps a copy that overwrites the other's changes.
 const settings: Promise<SettingsStore> = import("./core/settings.ts").then((m) => new m.SettingsStore());
 // A phone is only told of the game, whatever address it was sent: it is spared the load.
@@ -14,8 +16,8 @@ const loads = !isHandheld();
 // Greyed from the start: a press before the game holds the door would reload the page into play.
 const signing = (button: HTMLElement) => import("./link/signIn.ts").then((m) => m.signing(button));
 const door =
-  !loads || doorAsked(location.search)
-    ? frontDoor(settings, undefined, undefined, undefined, undefined, signing)
+  !loads || !visit().play
+    ? frontDoor(settings, undefined, undefined, undefined, undefined, signing, creditsAsked)
     : null;
 if (door) {
   // Gone at once: a loading screen fading over the door would dim it for its first half second.

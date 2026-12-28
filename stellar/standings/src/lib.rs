@@ -26,7 +26,7 @@ pub enum Error {
 pub struct Winner {
     /// The player's address on the engine.
     pub player: BytesN<32>,
-    /// What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Engulf with.
+    /// What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Outgrow with.
     pub score: u32,
 }
 

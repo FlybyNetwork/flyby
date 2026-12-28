@@ -26,6 +26,11 @@ export declare const Error: {
  */
 export interface Stream {
     /**
+     * Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
+     * also keep back the other streams of the same commit.
+     */
+    broke: boolean;
+    /**
      * All that was earned. None while it runs, and if the session never said an amount.
      */
     earned: bigint | null;
@@ -33,6 +38,10 @@ export interface Stream {
      * Who puts the first money in on the session, which starts the time.
      */
     from: Uint8Array;
+    /**
+     * When these terms were signed, by the ledger's clock.
+     */
+    opened: bigint;
     /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */

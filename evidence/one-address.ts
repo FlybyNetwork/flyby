@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deploy, engineAddress, gas, openFlyby, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Match, Shooter, SHOT_MS } from "../apps/holdfast/src/game.ts";
+import { HEAL_MS, Match, Shooter, SHOT_MS } from "../apps/holdfast/src/game.ts";
 import { engineCode } from "../gateway/src/artifacts.ts";
 
 const [url = "http://127.0.0.1:8787", from, isFlood] = process.argv.slice(2);
@@ -84,8 +84,9 @@ async function play() {
   clearInterval(steps);
   clearInterval(shots);
   counts = false;
-  await sleep(3000);
-  for (const [me, seat] of seats) await me.leave(seat).catch(() => {});
+  // Whoever was just hit may not leave.
+  await sleep(HEAL_MS + 1000);
+  for (const [me, seat] of seats) await me.leave(seat).catch((e) => console.warn("Could not leave:", e));
   return { ...taken, times };
 }
 

@@ -53,7 +53,7 @@ export const FOOTER = `<footer class="ground">
       <a data-app="stream">Stream</a>
       <a data-app="exchange">Exchange</a>
       <a data-app="auction">Sealed bids</a>
-      <a data-app="engulf">${CELL}</a>
+      <a data-app="outgrow">${CELL}</a>
       <a data-app="predict">Up or down</a>
       <a data-app="roulette">Roulette</a>
       <a data-app="coinflip">Coin flip</a>

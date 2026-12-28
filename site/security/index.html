@@ -26,7 +26,7 @@
         </p>
         <p>
           A session is one node, with no other validators. It runs <code>thruput node</code>, which its own help calls
-          "a local development node", with our patches on the public session.
+          "a local development node", with our patches on our public sessions.
         </p>
         <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
         <table class="plain reach">
@@ -35,8 +35,8 @@
             <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not your rules</td></tr>
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it. The operator sets a cap. For test XLM there is none here</td></tr>
-            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible. In Coin flip it also runs the bot you flip against, and could stay silent when that bot would lose</td></tr>
-            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. In Roulette they aren't, but it knows each number early. In Coin flip it could be the person you flip against and pick a seed that wins, or let whoever joins a waiting player win. For other values it can drop the call, or ask first if players share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
+            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible. In Coin flip it also runs the bot you flip against, and could stay silent when that bot would lose. You then get your stake back</td></tr>
+            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. In Roulette they aren't, but it knows each number before bets close, and could refuse a winning one. In Coin flip it could be the person you flip against and pick a seed that wins, or let whoever joins a waiting player win. For other values it can drop the call, or ask first if players share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
             <tr><td>Read a sealed bid early</td><td><b class="yes">Yes, in our auction</b></td><td>The program that opens the bids is its own, and has the key to them</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>On Stellar too, and a council doesn't check prices. An honest operator <a href="/docs/prices/#sources">stops when other sources disagree</a></td></tr>
             <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>With a council it can run late, but not over five seconds ahead</td></tr>
@@ -108,11 +108,13 @@
           <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger.</dd></div>
           <div><dt>The oracle's owner</dt><dd>Our server's key can replace the <a href="/docs/prices/#from-a-contract-on-stellar">price oracle</a>'s code at the same address, and so its answers, or move it to another session. It can't change the <a href="/docs/prices/#guard">price guard</a>, or set or move its price. It can stop it by code that uses up the call's budget or gives an answer the guard can't read. And when only two of the three independent oracles agree, ours decides whether the guard answers with their price or not at all.</dd></div>
           <div><dt>The deposit cap is shared</dt><dd>One player can fill it and keep the others out until the operator raises it.</dd></div>
+          <div><dt>Passkey accounts</dt><dd>They live on Stellar, and any device with the passkey finds them again. What was still on the session under a browser's own key stays in that browser. Nobody has audited the library behind them.</dd></div>
           <div><dt>Slow cash-outs</dt><dd>One goes out each ledger. <a href="/docs/reference/limits/">The longest waiting and the largest take turns</a>. There's no fee, so anyone can clog the queue.</dd></div>
           <div><dt>Slow apps</dt><dd>If an app doesn't answer for a record within nine seconds, that record and those behind it are released back to Stellar. Other apps' records don't wait.</dd></div>
           <div><dt>Long outages</dt><dd>A session that was off for more than about seven days can't start again, as Stellar no longer has the events it missed. Its records can be taken back, but deposits stay in the hub.</dd></div>
           <div><dt>Tapline's odds</dt><dd>They kept 4% of blind taps over six quarters of real Bitcoin prices, but they can be beaten. The pool lost 7.1% of the stakes in the week of a crash. A pool of 40,000 with many players fell to a hundredth in its worst 13 weeks, and a program that learnt from months of prices gained 4.7% on a seventh of the squares, and 10% on its best 3%. Someone who sees Binance's prices before the board got back about 130 of every 100 staked on Bitcoin's nearest squares. That was on three days in December 2026, with squares closed one second ahead. With real money those squares would have to pay less, as closing them earlier isn't enough. XLM's odds were tested on only ten hours of its price, and kept 15%.</dd></div>
           <div><dt>Exchange's record</dt><dd>Each new session starts a new record at a new address on Stellar, and the old one goes on answering with what it had. So check how old the save is, and look the address up again, under “How it works” on <a data-app="exchange">Exchange</a>.</dd></div>
+          <div><dt>Aim in Holdfast</dt><dd>Its contract trusts a player's aim, so a changed page can aim by machine.</dd></div>
           <div><dt>Games in test money</dt><dd>If test dollars are late, Roulette and Tapline may give you them up to three times. If you wait at two stakes in Coin flip, the page shows only the later coin. Both are paid.</dd></div>
           <div><dt>Not built</dt><dd>Private sessions, one session across several regions, disputes.</dd></div>
         </dl>
@@ -122,8 +124,8 @@
         <h2>Your data</h2>
         <dl class="terms">
           <div><dt>Your calls are public</dt><dd>Anyone can read every call and the address that made it, as on Stellar. Assume they always can.</dd></div>
-          <div><dt>Keys stay in your browser</dt><dd>We never get them. If you clear the browser's data you lose them, and whatever was still on the session.</dd></div>
-          <div><dt>One cookie, no tracking</dt><dd>The cookie keeps you signed in across our apps on flyby.network. It holds your Stellar address, a name if your passkey has one, and how you signed in. It goes with each request to them, and we don't store it. Tapline has its own address and keeps the same in your browser's storage. The gateway keeps your internet address in memory for its limits, and never writes it down. Stellar's public servers see that address, and so do wallet makers' if you open the wallet list.</dd></div>
+          <div><dt>Keys stay in your browser</dt><dd>We never get them. If you clear the browser's data you lose them, and whatever was still on the session. A name you pick is kept there too, and each region you play in gets it.</dd></div>
+          <div><dt>Two cookies, no tracking</dt><dd>One keeps you signed in across our apps on flyby.network. It holds your Stellar address, the name you chose, if any, and how you signed in. The other only says that this browser was offered a name, so that no app asks again. It stays when you log out. Both last up to a year after you last opened one of these apps. They go with requests to flyby.network and those apps, and we don't store them. Tapline has its own address and keeps the same in your browser's storage. The gateway keeps your internet address in memory for its limits, and never writes it down. Stellar's public servers see that address, and so do wallet makers' if you open the wallet list.</dd></div>
         </dl>
       </section>
 

@@ -32,7 +32,8 @@
 
       <section id="guard">
         <h2>Price guard</h2>
-        <p>Our operator could post a wrong price. The guard is a contract on Stellar that also asks three independent oracles: Reflector, RedStone and Chainlink. It gives the median of those that agree. Ours has no part in that price. It takes three fresh prices within 2% of it, and ours can be the third.</p>
+        <p>Our operator could post a wrong price. The guard is a contract on Stellar that also asks three independent oracles: Reflector, RedStone and Chainlink. It gives the median of those that agree. Ours has no part in that price. It takes three within 2% of it, and ours can be the third.</p>
+        <p>A price counts for 15 minutes if it's Reflector's, 3 if it's ours, and 25 hours if it's RedStone's or Chainlink's. Those two write once a day, or when the price has moved 0.5%. None of our apps settles by the guard yet.</p>
         <p class="after" id="guard-note">Asking the guard</p>
         <div class="wide" id="guard-table" hidden>
           <table class="few"><caption></caption><thead><tr><th>Oracle</th><th>Price</th><th>From</th><th>State</th></tr></thead><tbody></tbody><tfoot><tr><th>Price</th><td></td><td></td><td></td></tr></tfoot></table>
