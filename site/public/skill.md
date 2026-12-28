@@ -19,7 +19,7 @@ at the end. An app is two contracts and a client. In code `delegate` locks, `und
 Needs Node 22.18 or newer, and Rust with `rustup`. From the root of the Flyby repository:
 
 ```sh
-npm start          # a session on Stellar testnet, its page and ten apps, until you stop it
+npm start          # a session on Stellar testnet, its page and eleven apps, until you stop it
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 

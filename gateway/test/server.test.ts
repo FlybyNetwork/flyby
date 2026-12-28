@@ -42,6 +42,7 @@ import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { type ServerOptions, startServer } from "../src/server.ts";
+import { XLM_LOW } from "../src/session.ts";
 
 const url = "http://127.0.0.1:9621";
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -891,6 +892,32 @@ test("a name is set by its player, read with others in one request, and refused 
   for (let i = 3; i < 7; i++) assert.equal((await send(`Ash ${i}`, i, `4.4.4.${i}`))[0], 200);
   assert.deepEqual(await send("Ash 7", 7, "4.4.4.7"), [429, "You've changed your name a few times already. Try again in an hour."]);
   assert.equal((await fetch(`${url}/names?of=${",".repeat(100)}`)).status, 400);
+});
+
+test("one address cannot empty the faucet of XLM, and 100 players behind one get theirs", async (t) => {
+  const gave = new Map<string, number>();
+  let from = "";
+  t.after(await startServer({
+    ...options,
+    port: 9759,
+    limits: { callsPerSecond: 2000, faucetPerHour: 30 },
+    faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), !!xlm),
+  }));
+  const engine = toBase58(operator.account.address);
+  const ask = async (who: string, times: number, xlm: number) => {
+    from = who;
+    const came = [];
+    for (let i = 0; i < times; i++) {
+      const answer = await fetch("http://127.0.0.1:9759/faucet", { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens: 6, xlm }) });
+      assert.equal(answer.status, 200);
+      came.push((await answer.json()).xlm);
+    }
+    return came;
+  };
+  // Those past it get the rest, and hear that no XLM came.
+  assert.deepEqual(await ask("4.1.1.1", 12, 1000), [...Array(10).fill(true), false, false]);
+  assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_LOW, "less than the faucet holds");
+  assert.deepEqual(await ask("4.1.1.2", 100, 100), Array(100).fill(true));
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {

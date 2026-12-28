@@ -87,3 +87,9 @@ import region.Caddyfile
 	root {$DIST:/dist}/roulette
 	import page
 }
+
+{$VITE_COINFLIP} {
+	import door
+	root {$DIST:/dist}/coinflip
+	import page
+}

@@ -1,4 +1,5 @@
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./about.css";
 import source from "../contract/src/dock.rs?raw";
 import { REWIND_MS } from "./game.ts";

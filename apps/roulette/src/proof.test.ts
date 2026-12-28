@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkRandom, randomProver } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { isProven, landsOn, roundsOf } from "./proof.ts";
+import { digestOf, isKept, isProven, landsOn, roundsOf } from "./proof.ts";
 
 const table = new Uint8Array(32).fill(3) as ContractAddress;
 const ROUND = 99_911_250;
@@ -37,6 +37,30 @@ test("a number that somebody could have picked among several does not hold, howe
     assert.equal(await checkRandom(asked, answered, key), true);
     assert.equal(await isProven(ROUND, number, table, asked, answered, key), false);
   }
+});
+
+test("a request or a proof that was changed is not the one that Stellar holds", async () => {
+  const { asked, answered, key, number } = await drawn();
+  const compare = async (a = asked, b = answered, round = ROUND) =>
+    isKept({ round, digest: await digestOf(a, b), isRight: await isProven(ROUND, number, table, a, b, key) }, kept);
+  const kept = { round: ROUND, digest: await digestOf(asked, answered) };
+  assert.equal(await compare(), true);
+  const { proof } = answered.fields;
+  for (const part of ["point", "challenge", "response"] as const) {
+    const bytes = new Uint8Array(proof[part]);
+    bytes[3]! ^= 1;
+    const fields = { ...answered.fields, proof: { ...proof, [part]: bytes } } as typeof answered.fields;
+    assert.equal(await compare(asked, { ...answered, fields }), false, part);
+  }
+  for (const other of [{ tag: 1n }, { count: 2n }, { seed: new Uint8Array(32).fill(1) }, { key: new Uint8Array(32).fill(1) }]) {
+    const changed = { ...asked, fields: { ...asked.fields, ...other } } as typeof asked;
+    assert.notEqual(await digestOf(changed, answered), kept.digest);
+    assert.equal(await compare(changed), false);
+  }
+  // A proof that is good, but not the one that was sent.
+  assert.equal(isKept({ round: ROUND, digest: kept.digest, isRight: true }, { round: ROUND, digest: "00" }), false);
+  // Stellar keeps the newest round only.
+  assert.equal(await compare(asked, answered, ROUND - 1), undefined);
 });
 
 test("a value lands where the contract says", () => {

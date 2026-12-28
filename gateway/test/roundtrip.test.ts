@@ -41,7 +41,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { TORN } from "../src/server.ts";
-import { startSession } from "../src/session.ts";
+import { startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { stocked } from "./stocked.ts";
@@ -50,8 +50,9 @@ const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
+const errors: unknown[] = [];
 const open = (at = dir, closing = false) =>
-  startSession({ dir: at, closing, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
+  startSession({ dir: at, closing, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)) });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -264,7 +265,7 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args: { addr: session.wallet.account.address } }))).value;
   const stock = await until("the faucet's stock", async () => {
     const { amount } = await stocked({ hub: session.hub.options.contractId, tokens: session.tokens }, dir, since);
-    return amount === (await inFaucet()) ? amount : undefined;
+    return amount >= XLM_LOW && amount === (await inFaucet()) ? amount : undefined;
   });
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
   assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN + stock, 25n * TOKEN]);
@@ -280,7 +281,7 @@ test("tokens go in, move at engine speed, and come out once", async () => {
   assert(behind[1]!.owed > 0n && behind[1]!.held === behind[1]!.owed);
 
   const over = await session.hub.deposit(
-    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 2_000_000n * TOKEN },
+    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 200_000_000_000n * TOKEN },
     clientOptions(net, alice),
   );
   assert.throws(() => checkHub(over), /OverCap/);
@@ -484,19 +485,55 @@ test("a new session starts with the keys of an old one", async () => {
   session = await open(next);
 });
 
+/** Of XLM: what the hub holds and may hold. */
+const xlmPool = async () => {
+  const { cap, deposited, paid } = (await session.hub.pool({ operator: session.operator, token: session.tokens[0]!.stellar })).result;
+  return { cap, held: deposited - paid };
+};
+const giveAway = async (times: number) => {
+  for (let i = 0; i < times; i++) assert.equal(await session.giveXlm(randomBytes(32) as Uint8Array as ContractAddress, 1000n * TOKEN), true);
+};
+
+test("a session from before may hold more XLM from its next start, and one with a limit of its own keeps it, with room for its users", async () => {
+  const next = join(dir, "next");
+  const token = session.tokens[0]!.stellar;
+  const limit = async (cap: bigint) => {
+    (await (await session.hub.set_cap({ operator: session.operator, token, cap })).signAndSend()).result.unwrap();
+    await session.stop();
+    session = await open(next);
+    return (await xlmPool()).cap;
+  };
+  await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW);
+  assert.equal(await limit(1_000_000n * TOKEN), 100_000_000_000n * TOKEN);
+  const own = 30_000n * TOKEN;
+  assert.equal(await limit(own), own);
+  const { held } = await xlmPool();
+  await giveAway(8);
+  // Long enough for an order, which would leave less than this deposit.
+  await sleep(20_000);
+  assert.equal((await xlmPool()).held, held);
+  const args = { from: user, operator: session.operator, token, player: wallet.account.address, amount: 5000n * TOKEN };
+  (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+});
+
 test("a session that closes takes no deposits, and still pays out", async () => {
   const [token] = session.tokens;
   const deposit = () => session.hub.deposit(
     { from: user, operator: session.operator, token: token!.stellar, player: wallet.account.address, amount: 2n * TOKEN },
     clientOptions(net, alice),
   );
+  const balance = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token!.engine, args: { addr: wallet.account.address } }))).value;
+  await until("the deposit before", async () => (await balance()) === 5000n * TOKEN);
   (await (await deposit()).signAndSend()).result.unwrap();
   await session.stop();
+  errors.length = 0;
   session = await open(join(dir, "next"), true);
   const late = await deposit();
   assert.throws(() => checkHub(late), /OverCap/);
   wallet = openWallet(session.client, player);
-  await until("the deposit", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token!.engine, args: { addr: wallet.account.address } }))).value === 2n * TOKEN);
+  await until("the deposit", async () => (await balance()) === 5002n * TOKEN);
+  // The faucet has run low, and knows that no more may come.
+  assert((await xlmPool()).cap === 0n && !errors.some((e) => String(e).includes("Error(Contract, #4)")), String(errors));
   await fund(session.wallet, wallet.account.address, 10n * TOKEN);
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };

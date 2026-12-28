@@ -6,7 +6,7 @@ services:
     logging: { driver: local }
     restart: on-failure
     stop_grace_period: 30s
-    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5175:5175", "127.0.0.1:5176:5176", "127.0.0.1:5177:5177", "127.0.0.1:5178:5178", "127.0.0.1:5179:5179", "127.0.0.1:5171:5171", "127.0.0.1:5181:5181", "127.0.0.1:5182:5182", "127.0.0.1:5183:5183", "127.0.0.1:8787:8787"]
+    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5175:5175", "127.0.0.1:5176:5176", "127.0.0.1:5177:5177", "127.0.0.1:5178:5178", "127.0.0.1:5179:5179", "127.0.0.1:5171:5171", "127.0.0.1:5181:5181", "127.0.0.1:5182:5182", "127.0.0.1:5183:5183", "127.0.0.1:5184:5184", "127.0.0.1:8787:8787"]
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
@@ -18,6 +18,7 @@ services:
       - budget:/flyby/apps/budget/data
       - stream:/flyby/apps/stream/data
       - roulette:/flyby/apps/roulette/data
+      - coinflip:/flyby/apps/coinflip/data
       - holdfast:/flyby/apps/holdfast/data
       - site:/flyby/site/data
 volumes:
@@ -31,5 +32,6 @@ volumes:
   budget:
   stream:
   roulette:
+  coinflip:
   holdfast:
   site:

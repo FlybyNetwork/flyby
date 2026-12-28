@@ -32,6 +32,7 @@ import {
   TOKEN,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
+import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { keysIn, stocked } from "./stocked.ts";
 
@@ -194,8 +195,11 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
         assert(Date.now() < end, `No refill:\n${log}`);
         if ((await inFaucet(flyby)) < 4500n * TOKEN) continue;
         const who = flyby.wallet(randomBytes(32)).account.address;
-        await flyby.faucet(who, undefined, 1, 1000);
-        handed += await held(flyby, who);
+        const came = await flyby.faucet(who, undefined, 1, 1000);
+        const due = came ? 1000n * TOKEN : 0n;
+        // The engine can tell of it a moment later.
+        await until("what the faucet said it gave", async () => (await held(flyby, who)) === due);
+        handed += due;
       }
       const due = await FlybyPort.v0_1.nextArrival.view({ client: flyby.client, address: engineAddress(flyby.status.port) });
       caught = due.value <= now.last;
@@ -205,6 +209,8 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
   }
   assert(handed > 0n);
   const whole = async () => (await stocked(flyby.status, dir, since)).amount === handed + (await inFaucet(flyby));
+  // With this much it orders no more, so nothing is on its way.
+  await until("the faucet to be full", async () => (await inFaucet(flyby)) >= XLM_LOW, 150);
   await until("all that came to be handed out or left", whole);
   // Nothing comes twice later either.
   await sleep(5000);

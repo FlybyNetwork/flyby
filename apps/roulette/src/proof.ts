@@ -4,6 +4,7 @@ import { checkRandom, engineAddress, type Flyby } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { roulette } from "./roulette.ts";
+import type { Kept } from "./kept.ts";
 import { closes } from "./table.ts";
 
 const { BallEvent } = roulette.v0_1;
@@ -25,11 +26,13 @@ export interface Proven {
   value: string;
   /** As `isProven` says. */
   isRight: boolean;
+  /** As `digestOf` makes it. */
+  digest: string;
   /** All that a check needs, for one who wants to run it elsewhere. */
   all: string;
 }
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+export const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** The number a random value lands on, as in contract/src/lib.rs. */
 export const landsOn = (value: Uint8Array) => Number(new DataView(value.buffer, value.byteOffset).getBigUint64(0) % 37n);
@@ -52,6 +55,20 @@ export async function isProven(round: number, number: number, table: ContractAdd
   if (asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte)) return false;
   return landsOn(answered.fields.value) === number && checkRandom(asked, answered, key);
 }
+
+const sha256 = async (...parts: (string | Uint8Array)[]) =>
+  new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(parts.flatMap((part) => [...(typeof part === "string" ? new TextEncoder().encode(part) : part)]))));
+const whole = (n: bigint) => new Uint8Array(new BigUint64Array([n]).buffer).reverse();
+
+/** The SHA-256 of a round's request and proof that the table sends to Stellar, as `digest` in contract/src/lib.rs. The proof
+ * is in it by its point, whose hash is the value, so what the session says of the value does not count. */
+export async function digestOf({ topics: { app }, fields: { tag, count, seed, key } }: Asked, { fields: { proof } }: Answered) {
+  return hex(await sha256("flyby_roulette/1", app, whole(tag), whole(count), seed, key, await sha256("flyby_random/val", proof.point)));
+}
+
+/** Whether Stellar holds this very request and proof. Nothing if it holds those of another round, as it keeps only the newest. */
+export const isKept = ({ round, digest, isRight }: Pick<Proven, "round" | "digest" | "isRight">, kept: Pick<Kept, "round" | "digest">) =>
+  kept.round === round ? isRight && kept.digest === digest : undefined;
 
 /** Reads the operator's key at once: one that is read after a request proves less. */
 export function openProofs(flyby: Flyby, app: string) {
@@ -93,12 +110,13 @@ export function openProofs(flyby: Flyby, app: string) {
     const [askedAfter, answeredAfter] = await Promise.all([after(asked.blockHeight), after(answered.blockHeight)]);
     const { seed, count } = asked.fields;
     const { proof, value } = answered.fields;
+    const digest = await digestOf(asked, answered);
     const all = {
       app, tag: String(round), count: String(count), seed: hex(seed), key: hex(operator),
-      proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number,
+      proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number, digest,
     };
     return {
-      round, number, value: all.value,
+      round, number, digest, value: all.value,
       asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
       isRight: await isProven(round, number, table, asked, answered, operator),
       all: JSON.stringify(all, null, 2),

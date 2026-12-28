@@ -8,7 +8,7 @@ import { isTestnet, onBlock, onSession } from "./pulse.ts";
 
 export const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
-  engulf: import.meta.env.VITE_ENGULF ?? "http://localhost:5183",
+  engulf: import.meta.env.VITE_ENGULF ?? "http://localhost:5184",
   exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",
   dice: import.meta.env.VITE_DICE ?? "http://localhost:5176",
   auction: import.meta.env.VITE_AUCTION ?? "http://localhost:5177",
@@ -16,6 +16,7 @@ export const APPS: Record<string, string> = {
   budget: import.meta.env.VITE_BUDGET ?? "http://localhost:5179",
   stream: import.meta.env.VITE_STREAM ?? "http://localhost:5171",
   roulette: import.meta.env.VITE_ROULETTE ?? "http://localhost:5182",
+  coinflip: import.meta.env.VITE_COINFLIP ?? "http://localhost:5183",
   holdfast: import.meta.env.VITE_HOLDFAST ?? "http://localhost:5181",
 };
 const TOKENS =

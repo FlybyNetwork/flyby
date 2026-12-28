@@ -3,8 +3,8 @@
 import type { Flyby } from "@flyby/sdk";
 import { $ } from "../../buttons.ts";
 import { brief } from "../../who.ts";
-import { readKept } from "./kept.ts";
-import { openProofs } from "./proof.ts";
+import { type Kept, readKept } from "./kept.ts";
+import { isKept, openProofs, type Proven } from "./proof.ts";
 import { called, closes, toneOf } from "./table.ts";
 
 export interface Latest {
@@ -26,6 +26,7 @@ function fact(name: string, ...what: (string | Node)[]) {
   text.append(...what);
   row.append(term, text);
   facts.append(row);
+  return text;
 }
 const code = (text: string) => Object.assign(document.createElement("code"), { textContent: text });
 const link = (text: string, href?: string) =>
@@ -69,6 +70,37 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     (from?.isConnected && from !== document.body ? from : $("numbers").querySelector<HTMLElement>("[tabindex='0']"))?.focus();
   }
 
+  /** Says whether Stellar holds the hash that this browser makes of a round's request and proof. */
+  function compare(proven: Proven, kept: Kept) {
+    const isSame = isKept(proven, kept);
+    if (isSame === false) {
+      verdict.className = "wrong";
+      verdict.textContent = `Stellar and the session do not agree on round ${count(proven.round)}: its request and proof do not give the hash that Stellar holds.`;
+      limits.textContent = "";
+    }
+    return isSame ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest)]
+      : isSame === false ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
+      : ["It holds the hash of the newest round only, and that is another one by now."];
+  }
+
+  /** A round gets to Stellar some seconds after its ball rests. */
+  async function onStellar(proven: Proven, isOurs: () => boolean) {
+    const text = fact("On Stellar", "Reading");
+    try {
+      for (let tries = 0; tries < 6 && isOurs(); tries++) {
+        const kept = await readKept(flyby, home);
+        if (!isOurs()) return;
+        if ((kept.round ?? 0) >= proven.round) return text.replaceChildren(...compare(proven, kept));
+        text.textContent = "Not there yet. Looking again in a moment";
+        await new Promise((done) => setTimeout(done, 3000));
+      }
+      if (isOurs()) text.textContent = "Not there yet. Open it again in a moment.";
+    } catch (e) {
+      console.warn("Could not read Stellar:", e);
+      if (isOurs()) text.textContent = "Stellar did not answer. Open it again in a moment.";
+    }
+  }
+
   async function number(i: number, latest: Latest) {
     const it = latest.numbers[i]!;
     const isOurs = open(called(it), "Finding its round");
@@ -102,6 +134,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
       copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser did not allow it"));
       fact("Proof", copy);
+      if (proven.round === latest.round) await onStellar(proven, isOurs);
     } catch (e) {
       console.warn("Could not read the round:", e);
       if (isOurs()) verdict.textContent = "The session did not answer. Open it again in a moment.";
@@ -112,8 +145,9 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     const isOurs = open("On Stellar", "Reading from Stellar");
     newer.hidden = older.hidden = true;
     try {
-      const { ledger, numbers, round, commit } = await readKept(flyby, home);
+      const kept = await readKept(flyby, home);
       if (!isOurs()) return;
+      const { ledger, numbers, round, commit } = kept;
       // A ball that is still running keeps its secret.
       const shown = round !== undefined && !isOut(round) ? numbers.slice(1) : numbers;
       about.textContent = `Read from Stellar itself, as of ledger ${count(ledger)}`;
@@ -123,6 +157,10 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       else fact("Newest commit", "None in the last quarter of an hour");
       fact("Contract", link(brief(home), explorer && `${explorer}/contract/${home}`), ". While the session runs, the hub holds its record, and its function last() reads it there.");
       limits.textContent = "A number gets there some seconds after its ball rests.";
+      if (round === undefined || !isOut(round)) return;
+      const text = fact(`Round ${count(round)}`, "Checking");
+      const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));
+      if (isOurs()) text.replaceChildren(...(proven ? compare(proven, kept) : ["The session has no request and proof of it to compare."]));
     } catch (e) {
       console.warn("Could not read Stellar:", e);
       if (isOurs()) verdict.textContent = "Stellar did not answer. Open it again in a moment.";

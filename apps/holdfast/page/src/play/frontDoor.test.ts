@@ -36,6 +36,13 @@ vi.mock("../../../src/regions.ts", () => ({
     return () => regions.stopped++;
   },
 }));
+const shown = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped: 0 }));
+vi.mock("./arenaView.ts", () => ({
+  arenaView: () => ({
+    watch: (arena?: { name: string }) => shown.watched.push(arena?.name),
+    stop: () => shown.stopped++,
+  }),
+}));
 const looped = vi.hoisted(() => ({ started: 0, stopped: 0 }));
 vi.mock("../audio/music.ts", () => ({
   menuLoop: () => {
@@ -51,7 +58,9 @@ beforeEach(() => {
   pointer.fine = true;
   vi.stubGlobal("matchMedia", () => ({ matches: pointer.fine }));
 });
+const doors: { close(): void }[] = [];
 afterEach(() => {
+  for (const door of doors.splice(0)) door.close();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -68,6 +77,7 @@ class Node_ {
   hidden = false;
   textContent = "";
   constructor(readonly tag: string) {}
+  classList = { add() {}, toggle() {} };
   setAttribute(k: string, v: string) {
     this.attrs[k] = v;
   }
@@ -106,6 +116,7 @@ function drawn(
   answer: (url: string, init?: RequestInit) => Promise<unknown> = down,
   kept = noStore,
   arenas: Arena[] = [],
+  signing?: (button: unknown) => Promise<unknown>,
 ) {
   const body = new Node_("body"),
     asked: string[] = [],
@@ -151,7 +162,9 @@ function drawn(
     (back) => opened.push(back as unknown as Node_),
     (back) => credited.push(back as unknown as Node_),
     arenas,
+    signing as Parameters<typeof frontDoor>[5],
   );
+  doors.push(door);
   const form = body.all("form")[0],
     play = form.all("button").find((b) => b.attrs.type === "submit")!;
   const byClass = (name: string) =>
@@ -239,6 +252,7 @@ describe("the regions", () => {
       [" Europe 3 playing 150 ms", "* US West 1 playing 40 ms"],
       [false, ""],
     ]);
+    expect(shown.watched.at(-1), "the match with people in it is the one on the screen").toBe("us");
     // The nearest stays chosen as the measures move about.
     d.tell({ eu: look(30, "a"), us: look(40, "d") });
     expect(d.rows()[1]).toBe("* US West 1 playing 40 ms");
@@ -507,11 +521,12 @@ describe("play loading behind the door", () => {
 });
 
 describe("Settings and the rest of the door", () => {
-  it("has Settings and How it works under Play, each a way of its own that starts no match", () => {
+  it("has Settings above and How it works below, each a way of its own that starts no match", () => {
     const d = drawn("?door"),
       [open] = d.nav.all("button");
-    expect(d.nav.kids.map((k) => (k as Node_).kids.join(""))).toEqual(["Settings", "How it works"]);
-    expect([open.attrs.type, d.nav.all("a")[0].attrs.href]).toEqual(["button", "/about/"]);
+    const about = d.body.all("footer")[0].all("a")[0];
+    expect([open.kids.join(""), about.kids.join("")]).toEqual(["Settings", "How it works"]);
+    expect([open.attrs.type, about.attrs.href]).toEqual(["button", "/about/"]);
     open.on.click({});
     expect([d.opened, d.went]).toEqual([[open], []]);
   });
@@ -540,13 +555,20 @@ describe("Settings and the rest of the door", () => {
     const store = new SettingsStore(null),
       d = drawn("?door", down, Promise.resolve(store)),
       line = () =>
-        d.form
-          .all("p")
-          .map((p) => p.textContent)
-          .find((t) => t.includes("to move"));
-    await vi.waitFor(() => expect(line()).toMatch(/^KeyW KeyA KeyS KeyD to move, .*KeyR to reload/));
+        d.body
+          .all("li")
+          .map((li) => (li.kids as (Node_ | string)[]).map((k) => (typeof k === "string" ? k : k.kids.join(""))).join(" "));
+    await vi.waitFor(() => expect(line()).toEqual(expect.arrayContaining(["KeyW KeyA KeyS KeyD Move", "KeyR Reload"])));
     store.update({ controls: { binds: { ...DEFAULT_BINDS, reload: "KeyK" } } });
-    expect(line()).toContain("KeyK to reload");
+    expect(line()).toContain("KeyK Reload");
+    // The sound beside them goes off, and comes back as loud as it was.
+    store.update({ audio: { master: 0.4 } });
+    const sound = d.nav.all("button")[1];
+    const says = () => [sound.kids.join(""), store.value.audio.master];
+    sound.on.click({});
+    expect(says()).toEqual(["Sound off", 0]);
+    sound.on.click({});
+    expect(says()).toEqual(["Sound on", 0.4]);
   });
   it("tells a phone the game needs a computer, with a link to send there and no Play or Settings", () => {
     pointer.fine = false;
@@ -558,11 +580,9 @@ describe("Settings and the rest of the door", () => {
       },
     });
     const d = drawn("?door");
-    expect([d.form.all("button").map((b) => b.kids.join("")), d.nav.all("button")]).toEqual([
-      ["Send the link to my computer"],
-      [],
-    ]);
-    expect(d.form.all("p").some((p) => p.kids.join("").startsWith("This game needs a computer"))).toBe(true);
+    expect(d.form.all("button").map((b) => b.kids.join(""))).toEqual(["Send the link to my computer"]);
+    expect(d.nav.all("button").map((b) => b.kids.join(""))).not.toContain("Settings");
+    expect(d.form.all("p").some((p) => p.kids.join("").startsWith("You need a mouse and a keyboard"))).toBe(true);
     d.form.all("button")[0].on.click({});
     d.press();
     expect([shared.length, d.went]).toEqual([1, []]);
@@ -573,6 +593,59 @@ describe("Settings and the rest of the door", () => {
     ].map(([, px]) => Number(px));
     expect(sizes.length).toBeGreaterThan(10);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe("who plays", () => {
+  /** A sign-in that says who it is once told, as `who`. */
+  const signIn = (who?: object, wanted?: string) => {
+    const s = { who, asked: [] as string[], wanted: () => wanted, ...Promise.withResolvers<object>() };
+    return Object.assign(s, {
+      need: (w: string) => {
+        s.asked.push(w);
+        return s.promise.then((now) => (s.who = now));
+      },
+    });
+  };
+  const at = async (s: ReturnType<typeof signIn>) => {
+    const d = drawn("?door", up, noStore, [], async () => s);
+    d.door.hold();
+    d.door.ready();
+    await settle();
+    return d;
+  };
+  it("is asked at Play, which then goes on by itself", async () => {
+    const s = signIn(),
+      d = await at(s);
+    expect(d.press()).toBe(undefined);
+    await settle();
+    expect([s.asked, d.moved]).toEqual([["play"], []]);
+    s.resolve({});
+    await settle();
+    expect(d.moved).toEqual(["?play&online=flyby"]);
+  });
+  it("is not asked again once they signed in", async () => {
+    const s = signIn({}),
+      d = await at(s);
+    d.press();
+    expect([s.asked, d.moved.length]).toEqual([[], 1]);
+  });
+  it("stays at the door if the question is closed", async () => {
+    const s = signIn(),
+      d = await at(s);
+    d.press();
+    s.reject(new Error("closed"));
+    await settle();
+    expect([d.moved, d.state()]).toEqual([[], [false, ""]]);
+  });
+  it("goes in when the page started over with the keys of whoever signed in", async () => {
+    const d = drawn("?door", up, noStore, [], async () => signIn({}, "play"));
+    d.door.hold();
+    await settle();
+    expect([d.moved, d.state()]).toEqual([[], [true, "You go in when it has loaded"]]);
+    d.door.ready();
+    await settle();
+    expect(d.moved.length).toBe(1);
   });
 });
 

@@ -35,6 +35,7 @@ impl World {
         state.extend_from_array(&3i128.to_be_bytes());
         state.extend_from_array(&4i128.to_be_bytes());
         state.extend_from_array(&numbers);
+        state.extend_from_array(&[spins as u8; 32]);
         state
     }
 
@@ -56,6 +57,7 @@ fn the_latest_numbers_follow_the_session_and_come_home() {
     assert_eq!((last.spins, last.round), (2, 100));
     assert_eq!((last.staked, last.paid), (3, 4));
     assert_eq!(last.numbers, soroban_sdk::vec![&w.chain, 36, 0]);
+    assert_eq!(last.digest.to_array(), [2; 32]);
     w.game.close();
     assert!(w.commit(id, 2, &w.table(3, &[7, 36, 0]), true));
     assert_eq!(w.game.last().unwrap().spins, 3);

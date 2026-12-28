@@ -100,6 +100,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "coinflip"
+version = "0.1.0"
+dependencies = [
+ "coinflip",
+ "flyby-engine",
+ "flyby-port",
+ "flyby-random",
+ "flyby-token",
+ "thruput-erc20-if",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
