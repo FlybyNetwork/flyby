@@ -121,6 +121,8 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #hand { flex-wrap: wrap; gap: 0 1rem; }
   #took { order: 2; grid-area: auto / 1 / auto / -1; justify-self: start; margin-top: 0.25rem; text-align: left; }
   #said { order: 4; grid-row: auto; }
+  /* With nothing to say it would only cover the lines below it. */
+  #said:has(#notice:empty) { position: static; }
 }
 /* A phone on its side. */
 @media (max-height: 30rem) {
