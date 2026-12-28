@@ -28,6 +28,10 @@ for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
 done
 
+# Where cargo builds: a folder in each of the two, unless CARGO_TARGET_DIR or a setting of cargo's names another.
+target() { (cd "$1" && cargo metadata --no-deps --format-version 1) | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'; }
+on_engine=$(target engine) on_stellar=$(target stellar)
+
 if [ $# -eq 0 ]; then
   (cd stellar && stellar contract build)
 elif [ -n "$stellar" ]; then
@@ -35,23 +39,23 @@ elif [ -n "$stellar" ]; then
 fi
 for name in $engine; do
   (cd engine && thruput build --package "flyby-$name" --bindings ts)
-  cp "engine/target/thruput/flyby_$name.rv32a" contracts/engine/
-  cp "engine/target/thruput/flyby_$name.ts" sdk/src/bindings/
+  cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
+  cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
 for app in $apps; do
   # Half of the memory a contract gets holds Holdfast's dock, and most of it an arena of Engulf's, so their stacks have less than the usual 30K.
   case $app in holdfast | engulf) stack="--stack-size 12K" ;; *) stack="" ;; esac
   (cd engine && thruput build --package "$app" --bindings ts $stack)
-  cp "engine/target/thruput/$app.rv32a" contracts/engine/
-  cp "engine/target/thruput/$app.ts" "apps/$app/src/"
+  cp "$on_engine/thruput/$app.rv32a" contracts/engine/
+  cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done
-if [ $# -eq 0 ]; then cp stellar/target/wasm32v1-none/release/flyby_probe.wasm contracts/stellar/; fi
+if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi
 
 # The Stellar generator writes a package; only its compiled module is kept.
 tmp=sdk/src/bindings/tmp
 trap 'rm -rf "$tmp"' EXIT
 for name in $stellar; do
-  cp "stellar/target/wasm32v1-none/release/flyby_$name.wasm" contracts/stellar/
+  cp "$on_stellar/wasm32v1-none/release/flyby_$name.wasm" contracts/stellar/
   npx --no-install stellar-js generate --overwrite --output-dir "$tmp" \
     --contract-name "$name" --wasm "contracts/stellar/flyby_$name.wasm" >/dev/null
   npx --no-install tsc --ignoreConfig --target es2024 --module nodenext --declaration \
