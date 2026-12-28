@@ -1,10 +1,11 @@
 // Runs a session's blocks again and compares what reached Stellar with them. It ends with 0 if all is
 // right, with 20 if something differs, and with 21 if it couldn't be checked.
 // Without --to it goes on with each new block. Stopped with Ctrl-C, it goes on from there the next time.
-// Usage: npm run witness -- --session https://… [--to 100000] [--network testnet|local]
+// Usage: npm run witness -- --session https://… [--to 5000] [--network testnet|local]
 //   [--rpc https://…] [--dir data/witness] [--port 8770]
 
 import { parseArgs } from "node:util";
+import { installEngine } from "./install.ts";
 import { type Compared, ENDS, verdict, words } from "./verdict.ts";
 
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
@@ -44,7 +45,7 @@ try {
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   if (!session) throw new Error("Name the session with --session");
   // Here, so that without `npm install` it ends as it says above.
-  const [{ NETWORKS }, { witness }] = await Promise.all([import("@flyby/sdk"), import("./witness.ts")]);
+  const [{ NETWORKS }, { witness }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./witness.ts"), import("./member.ts")]);
   await witness({
     session: session.replace(/\/*$/, "/"),
     dir,
@@ -53,8 +54,12 @@ try {
     upTo: to === undefined ? undefined : Number(to),
     say,
     onCompared: (now) => (compared = now),
-  }, stop.signal);
+  }, stop.signal, (options) => {
+    installEngine(say);
+    return startMember(options);
+  });
 } catch (e) {
+  if ((e as { code?: string }).code === "ERR_MODULE_NOT_FOUND") end("Its packages are missing. Run `npm ci` in the root folder first");
   end(/EADDRINUSE|^Port \d+ is taken/.test(words(e)) ? `${words(e)}. Name another one with --port, whose next one is free too` : e);
 }
 end();
