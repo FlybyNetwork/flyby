@@ -188,7 +188,7 @@ const signIn = {
 let changed = () => {};
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
 mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
-  localStorage.setItem(place, "{}");
+  localStorage.setItem(place, JSON.stringify({ stellar: [1], engine: [2] }));
   return {};
 } } });
 mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
@@ -304,7 +304,7 @@ test("one who is in the table is asked once, and signs in and signs only if they
 test("a player hears before they sign in what becomes of the game that the account has here, and only then goes along", async () => {
   assert.doesNotMatch(options.line, /before/);
   localStorage.setItem(`${key().replace("test-", "")}-GOTHER`, "{}");
-  assert.match(options.line, /you go on with that game\. The one you have now is back when you log out\.$/);
+  assert.match(options.line, /you go on with that game\. The one you have now stays in this browser for whoever logs in next\. .* keep that under your account instead\.$/);
   assert.equal(options.goesAlong(), false);
   assert.equal(asked!.goesAlong, true);
   [table.at(-1)!.account, holder, signIn.who, closes] = [undefined, undefined, undefined, true];
@@ -639,4 +639,15 @@ test("a best round that is not in the table is offered again until it is there, 
   await look();
   await look();
   assert.deepEqual(calls, ["offer ME", `offer ${ACCOUNT.address}`]);
+});
+
+test("one who comes back logged in hears of a round that a guest left in this browser, as long as no account has it", async () => {
+  [signIn.who, isAway, state] = [ACCOUNT, false, undefined];
+  for (const [account, says] of [["GOTHER", /^Ten turns a round/], [undefined, /^A round of 55 played without an account is still in this browser\. Log out to keep it\.$/]] as const) {
+    holder = account;
+    const page = `./main.ts?left-${account}`;
+    await import(page);
+    await settled();
+    assert.match(text("notice"), says);
+  }
 });

@@ -18,6 +18,9 @@ const slow = (name: string) => {
     return { result: { unwrap: () => 8n } };
   } };
 };
+/** How long Stellar has for each offer, and how many seconds its clock is ahead of this one. */
+const limits: number[] = [];
+let ahead = 0;
 const funded: string[] = [];
 /** What the contract answers of whom. */
 let bests: Record<string, { account?: string; best: number }> = {};
@@ -30,7 +33,7 @@ mock.module("@flyby/sdk", { namedExports: {
   friendbot: async (_: unknown, address: string) => void funded.push(address),
   openRpc: () => ({
     getAccount: async (address: string) => { if (!known.has(address)) throw new Error("Not found"); },
-    getLatestLedger: async () => ({ sequence: 100 }),
+    getLatestLedger: async () => ({ sequence: 100, closeTime: Math.floor(Date.now() / 1000) + ahead }),
     getEvents: async (ask: typeof asked) => (asked = ask, { events }),
   }),
 } });
@@ -38,7 +41,7 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   options;
   constructor(options: { publicKey: string }) { this.options = options; }
   keep = async (call: object) => ({ call, payer: this.options.publicKey });
-  offer = async (_: object, { timeoutInSeconds }: { timeoutInSeconds: number }) => (assert(timeoutInSeconds <= 30), slow("offer"));
+  offer = async (_: object, { timeoutInSeconds }: { timeoutInSeconds: number }) => (limits.push(timeoutInSeconds), slow("offer"));
   delegate = async () => slow("delegate");
   request_undelegation = async () => slow("bring home");
   best_of = async ({ who }: { who: string }) => ({ result: { unwrap: () => ({ user: who, best: 0, ...bests[who] }) } });
@@ -187,6 +190,7 @@ test("the calls of the browser's key go to Stellar one after the other, and a pr
   assert.equal(await home, true);
   // Another tab has the same key.
   const other = new Game(flyby as never, contracts, keys);
+  ahead = 20;
   const theirs = other.offer("C");
   await settled();
   const again = game.start();
@@ -198,6 +202,14 @@ test("the calls of the browser's key go to Stellar one after the other, and a pr
   assert.deepEqual(names().slice(4), ["offer", "delegate"]);
   calls[5]!.answer(true);
   await again;
+  ahead = 3600;
+  const last = game.offer("D");
+  await settled();
+  calls[6]!.answer(true);
+  await last;
+  assert.deepEqual(limits.slice(0, 2), [30, 30]);
+  assert(limits[2]! >= 49 && limits[2]! <= 50, "a slow clock would end it before it is sent");
+  assert.equal(limits[3], 60, "and no press waits for longer");
 });
 
 test("a roll goes with the game it was in, however that ends or the next one opens", async () => {

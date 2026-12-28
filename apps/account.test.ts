@@ -231,7 +231,7 @@ test("the keys that a page plays with replace an account's own only if they go a
   const next = await page();
   next.playerKeys("app-test-keys", () => "five");
   assert.equal(next.claim("app", first, true), true);
-  const older = Object.keys(localStorage).filter((place) => place.startsWith("app-older-")).map(stored);
+  const older = Object.keys(localStorage).filter((place) => place.startsWith(`app-older-${first}-`)).map(stored);
   assert.deepEqual(older.sort(), ["one", "two"], "none is gone for good");
   localStorage.setItem(`app-keys-${first}`, "two");
   // As after a crash, or in a tab that knows nothing of it yet.

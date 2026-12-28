@@ -428,8 +428,8 @@ export function playerKeys(free: string, fresh: () => string) {
 const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
 
 /** Puts keys that no other place has aside, as what they hold on Stellar would be out of reach for good. */
-function putAside(app: string, text: string) {
-  const place = `${app}-older-${owner() ?? "guest"}`;
+function putAside(app: string, text: string, whose = owner() ?? "guest") {
+  const place = `${app}-older-${whose}`;
   localStorage.setItem(`${place}-${Object.keys(localStorage).filter((key) => key.startsWith(place)).length}`, text);
 }
 /** Has the keys that this page plays with outlast it, also where all was cleared and another tab has made others since. */
@@ -466,7 +466,7 @@ export function claim(app: string, account: string, goesAlong = false) {
     const taken = isTaken(app, text);
     const older = localStorage.getItem(theirs);
     if (!taken && (older === null || (goesAlong && inUse.get(free) === text))) {
-      if (older !== null) putAside(app, older);
+      if (older !== null) putAside(app, older, account);
       localStorage.setItem(theirs, text);
     }
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.

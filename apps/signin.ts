@@ -31,7 +31,8 @@ export interface SignIn {
   moneyAgain(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
-  /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It is back when they sign out. */
+  /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It stays in this browser for whoever
+   * signs in next. */
   readonly left: string | undefined;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
@@ -622,7 +623,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     // Somebody may have come and gone while this tab slept.
     if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
     if (who || !now) return startOver();
-    const stays = answerOf(() => options.stays?.());
+    // Of a round that went to another account meanwhile, nothing stays for the next one.
+    const stays = isOutdated(app) ? undefined : answerOf(() => options.stays?.());
     if (!enter(now)) {
       if (stays) sessionStorage.setItem(waiting, stays);
       return startOver();

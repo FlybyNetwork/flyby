@@ -93,7 +93,7 @@ const signIn = startSignIn({
     const others = (!mine || now || best()) && Object.keys(localStorage).some((place) => place.startsWith(THEIRS));
     const then = !others ? "" : ` If you've played with that account in this browser before, ${isKeeping
       ? "you go on with the game you have now. This page no longer shows what the account banked before, its open game or a best round it didn't keep."
-      : "you go on with that game. The one you have now is back when you log out."}`;
+      : "you go on with that game. The one you have now stays in this browser for whoever logs in next. To make its best round yours, keep that under your account instead."}`;
     return `One signature puts your best round on Stellar under your account.${then}`;
   },
   goesAlong: () => isKeeping,
@@ -124,6 +124,7 @@ const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
 let loan: Partial<Awaited<ReturnType<Game["loan"]>>> = {};
 const HELLO = "Ten turns a round. Bank the pot before a one takes it.";
+const STILL = "Your game is still open.";
 const isPublic = flyby.status.network.passphrase.startsWith("Test");
 /** Has a link lead to an explorer, which knows nothing of a private network. */
 const link = (id: string, to: string) => { if (isPublic) $<HTMLAnchorElement>(id).href = to; };
@@ -295,7 +296,7 @@ async function goOn() {
       game.asked = { seed, key: Uint8Array.from(key) };
       void recall();
     }
-    if (now && $("notice").textContent === HELLO) say(heard("Your game is still open."));
+    if (now && $("notice").textContent === HELLO) say(heard(STILL));
   } finally {
     goingOn = false;
   }
@@ -396,7 +397,7 @@ on("roll", "Rolling", async () => {
       // The press was not meant to risk a pot that nobody saw.
       if (current().pot > 0n) {
         land(face);
-        return "Your game is still open.";
+        return STILL;
       }
       say("Rolling");
     }
@@ -564,5 +565,16 @@ $("proof").addEventListener("beforetoggle", async (e) => {
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 void often();
-say(signIn.left ? `You logged in on another tab, so you play as your account now. ${signIn.left} will be back when you log out.` : HELLO);
+say(signIn.left ? `You logged in on another tab, so you play as your account now. ${signIn.left} will stay in this browser for whoever logs in next. Log out to go on with that game.` : HELLO);
 draw();
+
+/** A round that a guest left in this browser is free for whoever logs in next, so one who comes back logged in hears of it. */
+async function tellOfGuest() {
+  const free = localStorage.getItem(KEYS);
+  if (!signIn.who || signIn.left || free === null) return;
+  const { stellar, engine } = JSON.parse(free);
+  const { mine } = await new Game(flyby, contracts, { stellar: Uint8Array.from(stellar), engine: Uint8Array.from(engine) }).onStellar();
+  if (!mine.best || mine.account || ![HELLO, STILL].includes($("notice").textContent)) return;
+  say(`A round of ${mine.best} played without an account is still in this browser. Log out to keep it.`);
+}
+void tellOfGuest().catch(console.warn);

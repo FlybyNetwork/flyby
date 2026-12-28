@@ -37,7 +37,7 @@ test("the button opens the dialog, as often as it is pressed", async () => {
   for (let i = 0; i < 2; i++) {
     (part("#account").onclick as () => void)();
     await turns();
-    assert(says(/^One signature puts your best round on Stellar.* is back when you log out\.$/));
+    assert(says(/^One signature puts your best round on Stellar.* stays in this browser for whoever logs in next\./));
     await press("Close");
     assert.equal(dialog(), undefined);
   }

@@ -1,6 +1,6 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
+import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
@@ -17,7 +17,7 @@ const { play, roll, bank } = Dice.v0_1;
 const { RollEvent } = dice.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 
-/** After this long Stellar takes an offer no more, and a press waits no longer for it. */
+/** After this long Stellar takes an offer no more, and a press waits no longer for it. Twice as long where the clock is slow. */
 const OFFER_S = 30;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
@@ -245,8 +245,9 @@ export class Game {
   /** Asks the contract to put a player or an account back into the table, with the best round that it has of them. Nobody pressed
    * for it, so it waits until no press waits. */
   async offer(who: string) {
+    const late = await lateBy(openRpc(this.#flyby.status.network));
     for (let last; last !== this.#sent;) await (last = this.#sent);
-    (await this.#inTurn(async () => send(await this.#home.offer({ who }, { timeoutInSeconds: OFFER_S })))).unwrap();
+    (await this.#inTurn(async () => send(await this.#home.offer({ who }, { timeoutInSeconds: OFFER_S + Math.min(OFFER_S, late) })))).unwrap();
   }
 
   async #delegate() {

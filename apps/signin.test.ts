@@ -367,7 +367,19 @@ test("a guest whose account is another's game here hears after the page started 
   leave();
   const [first, second] = [await open(undefined, undefined, { stays }), await open(undefined, undefined, { stays })];
   assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30", undefined]);
-  assert.equal(stored()["app-test-keys"], guest.keys, "and is back when they sign out");
+  assert.equal(stored()["app-test-keys"], guest.keys, "and is there for whoever signs in next");
+});
+
+test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
+  await open(undefined, undefined, { stays: () => "A pot of 30" });
+  const keys = stored()["app-test-keys"]!;
+  localStorage.removeItem("app-test-keys");
+  Object.assign(localStorage, { [`app-keys-${another}`]: keys, "app-claims": "9", [`app-keys-${address}`]: "theirs" });
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  assert.equal((await open()).signIn.left, undefined);
 });
 
 test("an app that cannot answer yet keeps nobody from signing in or out", async () => {
