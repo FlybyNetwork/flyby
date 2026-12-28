@@ -684,6 +684,7 @@ impl FlybyApp for Tapline {
         self.record.set_exclusive(&delegation);
         // Stellar may have taken the record back without the last commit.
         self.told.delete_exclusive();
+        self.proven.delete_exclusive();
     }
 
     /// The market goes on without its record.

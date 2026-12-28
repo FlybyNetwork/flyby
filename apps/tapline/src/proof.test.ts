@@ -30,24 +30,40 @@ const bars = (from: number, until: number, prices: Record<number, [bigint, bigin
   });
 /** Seconds are counted from the column's start. */
 const accepted = async (tx: string, from: number, until: number, prices = {}) => ({
-  txHash: tx, ledger: 990,
+  txHash: tx, ledger: NEWEST,
   value: nativeToScVal({ from: BigInt(START + from), until: BigInt(START + until), prices: Buffer.from(await hashOf(bars(from, until, prices)), "hex") }),
 });
-/** Stellar, one page of events after another. */
-const stellar = (...pages: unknown[][]) => {
-  let page = 0;
-  const cursor = () => `${(BigInt(page === pages.length ? 1000 : 900 + page) << 32n).toString()}-1`;
-  return {
-    getHealth: async () => ({ latestLedger: 1000, oldestLedger: 700 }),
-    getEvents: async ({ startLedger = 702 }) => {
-      if (startLedger < 702) throw new Error("startLedger must be within the ledger range");
-      return { events: pages[page++] ?? [], cursor: cursor(), latestLedger: 1000 };
+const NEWEST = 200_000;
+const OLDEST = 80_000;
+interface Chain {
+  /** Between two ledgers. */
+  seconds?: number;
+  /** Every how many ledgers something happens on Stellar at all. */
+  busy?: number;
+}
+/** Stellar that long after the bet's last second. It gives the market's events one page after another. */
+const look = (pages: { txHash: string; ledger?: number }[][], after = 60, { seconds = 5, busy = 1 }: Chain = {}) => {
+  const now = START + 5 + after;
+  const closes = (ledger: number) => now - (NEWEST - ledger) * seconds;
+  const asked: number[] = [];
+  let [page, start] = [0, 0];
+  const server = {
+    getHealth: async () => ({ latestLedger: NEWEST, oldestLedger: OLDEST, latestLedgerCloseTime: String(now) }),
+    getEvents: async ({ filters, startLedger, limit }: { filters: object[]; startLedger?: number; limit: number }) => {
+      if (startLedger !== undefined && (startLedger < OLDEST + 2 || startLedger > NEWEST)) throw new Error("startLedger must be within the ledger range");
+      if (!filters.length) {
+        asked.push(startLedger!);
+        assert.equal(limit, 1);
+        const ledger = Math.ceil(startLedger! / busy) * busy;
+        return { events: ledger > NEWEST ? [] : [{ ledger, ledgerClosedAt: new Date(closes(ledger) * 1000).toISOString() }], cursor: "", latestLedger: NEWEST };
+      }
+      start = startLedger ?? start;
+      const events = (pages[page++] ?? []).filter(({ ledger = NEWEST }) => ledger >= start);
+      return { events, cursor: `${(BigInt(page === pages.length ? NEWEST : NEWEST - 100 + page) << 32n).toString()}-1`, latestLedger: NEWEST };
     },
   } as unknown as NonNullable<Parameters<typeof check>[3]>;
+  return Object.assign(check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, server), { asked, closes, start: () => start });
 };
-/** Stellar's time is that long after the bet's last second. */
-const look = (server: ReturnType<typeof stellar>, after = 60) =>
-  check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, { ...server, getLatestLedger: async () => ({ closeTime: String(START + 5 + after) }) } as typeof server);
 
 test("the hash is of each second's lowest and highest price, eight bytes each", async () => {
   const bytes = Buffer.alloc(32);
@@ -58,7 +74,7 @@ test("the hash is of each second's lowest and highest price, eight bytes each", 
 test("a touched square leads to the transaction that has its prices", async (t) => {
   const prices = { 3: [FAR, BigInt(ROW) * HEIGHT] as [bigint, bigint], 4: null };
   feeding(t, prices);
-  const found = await look(stellar([await accepted("early", -90, -30)], [], [await accepted("mine", -30, 40, prices), await accepted("later", 40, 100)]));
+  const found = await look([[await accepted("early", -90, -30)], [], [await accepted("mine", -30, 40, prices), await accepted("later", 40, 100)]]);
   assert.equal(found.end, "won");
   assert.deepEqual(found.commits.map(({ tx, isSame }) => [tx, isSame]), [["mine", true]]);
   assert.deepEqual([found.isWhole, found.isSoon], [true, false]);
@@ -68,7 +84,7 @@ test("a touched square leads to the transaction that has its prices", async (t) 
 test("a price that was changed after the commit is found out, in either of the two that a column can be in", async (t) => {
   const commits = [await accepted("first", -30, 2), await accepted("second", 2, 60)];
   feeding(t, { 3: [FAR, FAR + 1n] });
-  const found = await look(stellar(commits));
+  const found = await look([commits]);
   assert.equal(found.end, "lost");
   assert.deepEqual(found.commits.map(({ tx, isSame }) => [tx, isSame]), [["first", true], ["second", false]]);
   assert.equal(found.isWhole, true);
@@ -76,9 +92,9 @@ test("a price that was changed after the commit is found out, in either of the t
 
 test("prices that Stellar has none or half of are not called checked", async (t) => {
   feeding(t);
-  const none = await look(stellar([], []));
+  const none = await look([[], []]);
   assert.deepEqual([none.commits.length, none.isWhole, none.isSoon], [0, false, true]);
-  const half = await look(stellar([await accepted("half", -30, 2)]), 3600);
+  const half = await look([[await accepted("half", -30, 2)]], 3600);
   assert.deepEqual([half.commits.length, half.isWhole, half.isSoon], [1, false, false]);
 });
 
@@ -87,13 +103,23 @@ test("the player's own clock changes nothing, an hour late or early", async (t) 
   const clock = t.mock.method(Date, "now");
   for (const off of [-3600, 0, 3600]) {
     clock.mock.mockImplementation(() => (START + 65 + off) * 1000);
-    const starts: number[] = [];
-    const server = stellar([await accepted("half", -30, 2)]);
-    const { getEvents } = server;
-    server.getEvents = async (asked) => (starts.push(asked.startLedger!), getEvents(asked));
-    const half = await look(server);
-    assert.deepEqual([starts[0], half.commits.length, half.isSoon], [1000 - 13 - 120, 1, true], `${off} seconds off`);
-    assert.equal((await look(stellar([], []), 3600)).isSoon, false);
+    const half = look([[await accepted("half", -30, 2)]]);
+    assert.deepEqual([(await half).commits.length, (await half).isSoon], [1, true], `${off} seconds off`);
+    assert.ok(half.closes(half.start()) < START - 30);
+    assert.equal((await look([[], []], 3600)).isSoon, false);
+  }
+});
+
+test("the search begins before the bet, however often ledgers close and however little happens in them", async (t) => {
+  feeding(t);
+  for (const seconds of [0.5, 1, 5, 6]) for (const busy of [1, 300]) for (const after of [70, 200, 600, 3600, 40_000]) {
+    const name = `${seconds} s, each ${busy}, ${after} s ago`;
+    // Told a minute after the bet, and later prices each minute from then on.
+    const ledgerAt = (second: number) => NEWEST - Math.floor((after - second) / seconds);
+    const found = look([[{ ...(await accepted("mine", -30, 40)), ledger: ledgerAt(60) }, { ...(await accepted("later", 40, 100)), ledger: ledgerAt(65) }]], after, { seconds, busy });
+    assert.deepEqual([(await found).commits.map(({ tx }) => tx), (await found).isWhole], [["mine"], true], name);
+    assert.ok(found.asked.length <= 8, `${name}: ${found.asked.length} reads`);
+    if (busy === 1) assert.ok(found.asked.length <= 3 && START - found.closes(found.start()) < 60 + 0.3 * after + 300, `${name}: not far too early`);
   }
 });
 
@@ -101,7 +127,7 @@ test("prices that the session has let go of are not called changed", async (t) =
   const WEEK = 604_800;
   const verdict = async (after: number, gone: Record<number, null>) => {
     feeding(t, gone);
-    const { end, commits } = await look(stellar([await accepted("mine", -30, 40)]), after);
+    const { end, commits } = await look([[await accepted("mine", -30, 40)]], after);
     return [end, commits[0]!.isSame, commits[0]!.isOld];
   };
   const first = { [-30]: null, [-29]: null };
@@ -113,13 +139,13 @@ test("prices that the session has let go of are not called changed", async (t) =
 
 test("a bet from near the end of what Stellar keeps is still looked for", async (t) => {
   feeding(t);
-  const found = await look(stellar([await accepted("mine", -30, 40)]), 7 * 86_400);
+  const found = await look([[await accepted("mine", -30, 40)]], 7 * 86_400);
   assert.equal(found.isWhole, true);
 });
 
 test("a session without the bet's prices gives no verdict, unless Stellar has the hash of none", async (t) => {
   const none = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [i - 100, null]));
   feeding(t, none);
-  for (const pages of [[[], []], [[await accepted("other", -30, 40)]]]) assert.equal((await look(stellar(...pages), 3600)).end, undefined);
-  assert.equal((await look(stellar([await accepted("none", -30, 40, none)]))).end, "back");
+  for (const pages of [[[], []], [[await accepted("other", -30, 40)]]]) assert.equal((await look(pages, 3600)).end, undefined);
+  assert.equal((await look([[await accepted("none", -30, 40, none)]])).end, "back");
 });

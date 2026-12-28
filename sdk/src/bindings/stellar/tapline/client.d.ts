@@ -14,7 +14,8 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * The last that kept every rule. Nothing before the first time.
+     * The last that kept every rule. Nothing before the first time. Sent as a transaction, this keeps the contract
+     * for 30 more days.
      */
     totals(options?: MethodOptions): Promise<AssembledTransaction<Totals | null>>;
     /**

@@ -104,8 +104,10 @@ impl Tapline {
         let _ = accept(&env, &hub.address, &state);
     }
 
-    /// The last that kept every rule. Nothing before the first time.
+    /// The last that kept every rule. Nothing before the first time. Sent as a transaction, this keeps the contract
+    /// for 30 more days.
     pub fn totals(env: Env) -> Option<Totals> {
+        renew(&env);
         decode(&stored(&env)).ok()
     }
 
@@ -136,11 +138,14 @@ fn record(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"totals")
 }
 
+/// Stellar archives a contract nobody renews: this gives it 30 more days.
+fn renew(env: &Env) {
+    env.storage().instance().extend_ttl(518_400 / 2, 518_400);
+}
+
 fn hub(env: &Env) -> HubClient<'_> {
-    let storage = env.storage().instance();
-    // Stellar archives a contract nobody renews: this gives it 30 more days.
-    storage.extend_ttl(518_400 / 2, 518_400);
-    let address: Address = storage.get(&Key::Hub).unwrap();
+    renew(env);
+    let address: Address = env.storage().instance().get(&Key::Hub).unwrap();
     HubClient::new(env, &address)
 }
 

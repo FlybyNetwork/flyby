@@ -23,6 +23,8 @@ const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url)
 const RECORD = new TextEncoder().encode("totals");
 /** How often to look whether there is something to tell Stellar. */
 const REPORT_MS = 60_000;
+/** And after a report that failed. One has the prices of two minutes at most, so the next must not come much later. */
+const RETRY_MS = 10_000;
 /** Stellar archives a contract that nobody renews for 30 days. */
 const RENEW_MS = 7 * 86_400_000;
 /** A stop waits this long for what is under way with Stellar. */
@@ -264,6 +266,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let refused = 0;
   let rest = 0;
   let renewed = 0;
+  let retrying: ReturnType<typeof setInterval> | undefined;
   /** Of a market that is ending: its pool was taken out, and Stellar was told so. */
   let isOver = false;
   /** Has the totals written to Stellar. Whether there are new ones the contract knows, whatever changed them. The market
@@ -281,6 +284,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       if ((await Tapline.v0_1.isTold.view({ ...view, args: undefined })).value) isOver = isEmpty;
       else await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
       refused = 0;
+      clearInterval(retrying);
       if (Date.now() > renewed + RENEW_MS) {
         renewed = Date.now();
         await onStellar.renew(flyby, ownerOf(saved), saved.home!);
@@ -290,7 +294,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       // The record went home, so it has to be handed over again.
       if (why.includes("WrongRecord")) kept = false;
       // Each time later, up to an hour: a hand-over costs a transaction on Stellar.
+      clearInterval(retrying);
       if (!kept) rest = Math.min(2 ** refused++, 60) - 1;
+      else if (!isClosed) retrying = setInterval(() => void tell(), RETRY_MS);
       report({ kind: "retrying", job: "tell Stellar", why });
     } finally {
       telling = false;
@@ -335,6 +341,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       await told();
       store();
       isClosed = true;
+      clearInterval(retrying);
     },
   };
 }

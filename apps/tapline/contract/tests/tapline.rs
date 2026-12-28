@@ -477,7 +477,10 @@ fn a_record_that_was_taken_back_is_told_again() {
     g.next_block();
     g.receive(2, HOME).assert_success();
     g.next_block();
-    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    let again = g.report();
+    assert_eq!(told(&again), [[1, 100, 100, FUND]]);
+    let (from, until, _) = proof(&again);
+    assert_eq!(from, until - PROVEN);
     assert!(told(&g.report()).is_empty());
 }
 

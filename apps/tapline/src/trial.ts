@@ -67,9 +67,11 @@ export class Trial {
     this.bets.mine.clear();
   }
 
-  /** New points, once none are left to play with. */
+  /** New points, once none are left to play with. False while some are on a square, as those may come back. */
   again() {
+    if (this.bets.running.length) return false;
     this.points = START;
+    return true;
   }
 
   private end(mark: Mark) {

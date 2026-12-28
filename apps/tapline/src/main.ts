@@ -203,8 +203,9 @@ $("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice("Yo
 
 function practise(column: number, row: number, pays: number) {
   if (!trial.tap(column, row, pays)) {
-    trial.again();
-    return notice(`Your points are used up. Here are ${START} new ones.`);
+    if (trial.again()) return notice(`Your points are used up. Here are ${START} new ones.`);
+    play("refused");
+    return notice("Your last points are in play. You get new ones once those squares have ended.");
   }
   play("tap", { row });
   say(`${COSTS} practice points placed. It pays ${((COSTS * pays) / 100).toFixed(2)} if the line touches it.`);

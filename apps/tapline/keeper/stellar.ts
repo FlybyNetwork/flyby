@@ -21,7 +21,7 @@ export const onStellar = {
     const home = new Home({ ...clientOptions(network, owner), contractId });
     return (await (await home.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result;
   },
-  /** Any call that is sent, and not only tried, keeps the contract for 30 more days. */
+  /** This call keeps the contract for 30 more days once it is sent, and not only tried. */
   async renew({ status: { network } }: Flyby, owner: Keypair, contractId: string) {
     const home = new Home({ ...clientOptions(network, owner), contractId });
     await (await home.totals()).signAndSend({ force: true });

@@ -91,6 +91,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   // A column that is far enough off to be opened and tapped, once a minute of prices is there.
   const bottom = PRICE / ROW + 2n;
   let had = 0n;
+  let refused = "nothing was on sale";
   const { column, row } = await until("a bet that is taken", async () => {
     const column = columnAt(Date.now()) + 4;
     if (!isSold(column)) return;
@@ -101,10 +102,10 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
     const row = bottom + BigInt(best);
     had = await held(them);
     // The odds may move before it lands.
-    const taken = await run(player, tap.invocation(app, gas(), { column: BigInt(column), row, stake: DOLLAR, least: 0n }), tap).catch(() => undefined);
+    const taken = await run(player, tap.invocation(app, gas(), { column: BigInt(column), row, stake: DOLLAR, least: 0n }), tap).catch((e) => { refused = e.message; return undefined; });
     spent.tap = taken?.receipt.gasUsed ?? 0n;
     return taken && { column, row };
-  }, 300);
+  }, 300).catch((e) => { throw new Error(`${e.message}: ${refused}`); });
   const args = { column: BigInt(column), row };
   const bet = (await whole(() => tapOf.view({ ...at, args: { ...args, player: them } }))).value!;
   const before = (await whole(() => totals.view({ ...at, args: undefined }))).value;

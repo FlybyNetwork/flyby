@@ -20,7 +20,11 @@ async function totals() {
   flyby.catch(() => {});
   const rows = [...document.querySelectorAll("#totals tbody tr")];
   await Promise.all((await MARKETS).map(async (market, i) => {
-    const { home, totals, note } = await look(flyby, market && engineAddress(market.app));
+    // One board that can't be read says nothing about the other.
+    const { home, totals, note } = await (async () => look(flyby, market && engineAddress(market.app)))().catch((e) => {
+      console.warn(e);
+      return { home: undefined, totals: undefined, note: "the totals couldn't be read. Load the page again to retry." };
+    });
     const cells = rows.map((row) => row.querySelectorAll("td")[i]!);
     const shown = totals ? rowsOf(totals) : [];
     cells.forEach((cell, n) => (cell.textContent = shown[n] ?? "–"));
@@ -32,7 +36,7 @@ async function totals() {
 }
 totals().catch(() => {
   for (const cell of document.querySelectorAll("#totals tbody td")) cell.textContent = "–";
-  $("t-btc").textContent = "The totals could not be read. Load the page again to retry.";
+  $("t-btc").textContent = "The totals couldn't be read. Load the page again to retry.";
   $("t-xlm").hidden = true;
 });
 

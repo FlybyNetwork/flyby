@@ -413,13 +413,13 @@ async function keeping(t: TestContext, saved: object) {
     await pause();
     return keeper;
   };
-  return { calls, did, kept, world, begin, settled, moves, minutes, file };
+  return { calls, did, kept, world, begin, settled, moves, minutes, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
 
 test("a market's contract on Stellar is made and its record lent once, and then it is told each minute if there is something new", async (t) => {
-  const { calls, did, kept, world, begin, settled, moves, minutes, file } = await keeping(t, OWNER);
+  const { calls, did, kept, world, begin, settled, moves, minutes, pause, file } = await keeping(t, OWNER);
   await begin();
   assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report", "renew"]);
   assert.equal(kept(), 1);
@@ -430,8 +430,16 @@ test("a market's contract on Stellar is made and its record lent once, and then 
   world.fails = true;
   await minutes();
   world.fails = false;
+  t.mock.timers.tick(10_000);
+  await pause();
+  assert.equal(did("report"), 3, "one that failed is made up for soon");
+  world.told = false;
+  t.mock.timers.tick(40_000);
+  await pause();
+  assert.equal(did("report"), 3, "and then it is each minute again");
+  world.told = true;
   await minutes(2);
-  assert.equal(did("report"), 3, "one that failed is made up for once");
+  assert.equal(did("report"), 3);
   // Nobody plays, and no event says that the owner moved money.
   for (const [amount, reports] of [[-3n, 4], [2n, 5]] as const) {
     moves(amount);

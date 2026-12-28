@@ -1,7 +1,9 @@
 import { type Flyby, fromEngine, openRpc, readOptions } from "@flyby/sdk";
 import { Client as Home, type Totals } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import { type ContractAddress, isThruputError } from "@thruputchain/client";
-import { Tapline } from "./tapline.ts";
+import { past } from "../../past.ts";
+import { healthOf } from "./proof.ts";
+import { Tapline, tapline } from "./tapline.ts";
 
 type Session = Pick<Flyby, "client" | "record" | "status">;
 
@@ -17,10 +19,10 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
 /** What Stellar says of a market, without the session: its totals, whether its record is lent, and the time there in seconds. */
 export async function readTotals(flyby: Session, home: string) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
-  const [totals, record, { closeTime }] = await Promise.all([
-    contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), openRpc(flyby.status.network).getLatestLedger(),
+  const [totals, record, { now }] = await Promise.all([
+    contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), healthOf(openRpc(flyby.status.network)),
   ]);
-  return { totals: totals ?? undefined, isLent: !!record, now: Number(closeTime) };
+  return { totals: totals ?? undefined, isLent: !!record, now };
 }
 
 /** Reports go out about once a minute. */
@@ -29,9 +31,21 @@ const OLD_SECONDS = 300;
 const settledBy = ({ client }: Session, app: ContractAddress) =>
   Tapline.v0_1.totals.view({ client, address: app, args: undefined }).then(({ value }) => value.taps, () => undefined);
 
-/** Stellar refuses totals that break a rule, and has older ones then. */
-function whyOld({ taps, until }: Totals, now: number, settled = taps) {
+/** When the market settled the first of its latest `count` taps, in seconds. */
+async function settledAt({ client }: Session, app: ContractAddress, count: number) {
+  const { SettleEvent } = tapline.v0_1;
+  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5);
+  // If it is further back than that, it is older still.
+  const first = blocks[Math.min(count, blocks.length) - 1];
+  const block = first && (await client.getBlockByHeight({ blockHeight: first.block }));
+  return block ? Number(BigInt(block.blockTimepoint) / 1_000_000_000n) : undefined;
+}
+
+/** Stellar refuses totals that break a rule, and has older ones then. Of a tap that was only just settled it can't know yet. */
+async function whyOld(session: Session, app: ContractAddress, { taps, until }: Totals, now: number, settled = taps) {
   if (settled <= taps || now - Number(until) < OLD_SECONDS) return;
+  const at = await settledAt(session, app, Number(settled - taps)).catch(() => undefined);
+  if (at === undefined || now - at < OLD_SECONDS) return;
   const since = new Date(Number(until) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `these are from ${since}. Stellar has taken over none since, and the session says that it settled ${(settled - taps).toLocaleString("en-US")} more.`;
 }
@@ -50,7 +64,7 @@ export async function look(session: Promise<Session>, app: ContractAddress | und
   if (!home) return { note: "no contract on Stellar. A market that is just made gets one within minutes, and one from before there were totals goes on without." };
   try {
     const [{ totals, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
-    if (totals && isLent) return { home, totals, note: whyOld(totals, now, settled) };
+    if (totals && isLent) return { home, totals, note: await whyOld(flyby, app, totals, now, settled) };
     if (totals) return { home, totals, note: "the session doesn't have the record at the moment, so these are the last totals from before." };
     return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session doesn't have the record yet. The first totals follow once it does." };
   } catch {

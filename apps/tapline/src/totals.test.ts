@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Flyby, toEngine } from "@flyby/sdk";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
+import { CxsWriter } from "@thruputchain/protocol";
 import { StrKey } from "@stellar/stellar-sdk";
-import { Tapline } from "./tapline.ts";
+import { Tapline, tapline } from "./tapline.ts";
 import { homeOf, look, rowsOf } from "./totals.ts";
 
 /** Stellar's time, which this computer's is far from. */
 const NOW = 1_798_100_000;
 const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32) };
+
+/** What a market says once it has settled a tap. */
+const SETTLED = (() => {
+  const { topics } = tapline.v0_1.SettleEvent.filter({ addresses: [new Uint8Array(32) as ContractAddress], topics: { player: new Uint8Array(32) as ContractAddress } });
+  const data = new CxsWriter();
+  for (const n of [1000n, 5n]) data.writeUint64(n);
+  for (const n of [10n, 30n]) data.writeInt128(n);
+  return { topics: [topics!.topic0![0]!, topics!.topic1![0]!], data: data.finish() };
+})();
 
 test("a market says itself where its totals are, and one that does not answer is not taken for one without", async (t) => {
   const app = new Uint8Array(32).fill(1) as ContractAddress;
@@ -25,7 +35,12 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   const home = StrKey.encodeContract(Buffer.alloc(32, 7));
   let book: unknown = { port: app, home: toEngine(home) };
   t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
-  const session = Promise.resolve({ client: {} } as Flyby);
+  /** How many seconds ago each tap was settled, the latest first. */
+  let ago = [400, 600, 3000];
+  const session = Promise.resolve({ client: {
+    getEvents: async () => ({ events: ago.map((_, i) => ({ event: SETTLED, blockHeight: BigInt(i) })), nextCursor: null }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(NOW - ago[Number(blockHeight)]!) * 1_000_000_000n }),
+  } } as unknown as Flyby);
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
   let settled = 1234n;
   t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: settled } }));
@@ -33,7 +48,15 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   assert.deepEqual(await lent(), { home, totals, note: undefined });
   settled = 1236n;
   assert.match((await lent()).note!, /taken over none since, and the session says that it settled 2 more/);
-  totals.until = BigInt(NOW - 60);
+  // After a quiet hour two taps are settled, and the report on them goes out within a minute.
+  totals.until = BigInt(NOW - 3600);
+  for (const [seconds, isOld] of [[[2, 30], false], [[2, 299], false], [[2, 301], true]] as const) {
+    ago = [...seconds, 3700];
+    assert.equal(!!(await lent()).note, isOld, `${seconds}`);
+  }
+  ago = [];
+  assert.equal((await lent()).note, undefined, "nothing says that they are old");
+  ago = [400, 600, 3000];
   const clock = t.mock.method(Date, "now");
   for (const off of [-3600, 0, 3600]) {
     clock.mock.mockImplementation(() => (NOW + off) * 1000);

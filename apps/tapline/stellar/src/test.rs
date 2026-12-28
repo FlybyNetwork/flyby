@@ -1,6 +1,6 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::StellarAssetClient;
 use soroban_sdk::Event as _;
 
@@ -259,4 +259,18 @@ fn nobody_else_writes_the_totals_or_moves_the_record() {
     assert!(w.book.try_flyby_undelegate(&key, &state).is_err());
     let app = &w.book.address;
     assert!(w.book.try_flyby_action(app, &state).is_err());
+}
+
+#[test]
+fn asking_for_the_totals_keeps_the_contract_from_being_archived() {
+    let w = world();
+    let left = || {
+        w.chain
+            .as_contract(&w.book.address, || w.chain.storage().instance().get_ttl())
+    };
+    let days = left();
+    w.chain.ledger().with_mut(|l| l.sequence_number += days);
+    assert_eq!(left(), 0);
+    w.book.totals();
+    assert_eq!(left(), 518_400);
 }

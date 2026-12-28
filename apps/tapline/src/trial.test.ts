@@ -46,12 +46,15 @@ test("a miss ends with its column, and with most prices missing the points come 
   assert.equal(trial.points, START - COSTS);
 });
 
-test("points run out, and start again", () => {
-  const { trial } = round();
+test("points run out, and start again once the last square has ended", () => {
+  const { trial, hold } = round();
   for (let i = 0; i < START / COSTS; i++) assert.equal(trial.tap(C, SQUARE + i, 200), true);
   assert.equal(trial.tap(C, SQUARE - 1, 200), false);
-  trial.again();
-  assert.equal(trial.tap(C, SQUARE - 1, 200), true);
+  hold(-1, 5);
+  assert.deepEqual([trial.again(), trial.points], [false, 0]);
+  hold(5, 6);
+  assert.deepEqual([trial.again(), trial.points], [true, START]);
+  assert.equal(trial.tap(C + 2, SQUARE - 1, 200), true);
 });
 
 test("a square goes by the prices that a broken stream missed", () => {

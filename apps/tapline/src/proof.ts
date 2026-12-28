@@ -10,9 +10,8 @@ import { COLUMN, outcome } from "./market.ts";
 
 /** Seconds of the feed's that are asked for at once. */
 const AT_ONCE = 20;
-/** A ledger closes every five seconds or so. These are looked through from before the bet, as some take longer. */
-const LEDGER_SECONDS = 5;
-const SPARE = 120;
+/** The search begins this long before the bet, as the clocks of Stellar and the session differ a little. */
+const EARLIER_SECONDS = 60;
 /** Commits go out about once a minute, and Stellar shows them within seconds. */
 const SOON_SECONDS = 180;
 /** The feed keeps a week. A minute less, as time goes on while it is asked. */
@@ -63,19 +62,41 @@ export async function barsOf(client: Flyby["client"], feed: ContractAddress, fro
   return bars;
 }
 
-type Server = Pick<rpc.Server, "getEvents" | "getHealth" | "getLatestLedger">;
+type Server = Pick<rpc.Server, "getEvents" | "getHealth">;
+
+/** The ledgers that a server of Stellar's has, and the time there in seconds. */
+export async function healthOf(server: Pick<rpc.Server, "getHealth">) {
+  const { latestLedger, oldestLedger, latestLedgerCloseTime } = (await server.getHealth()) as rpc.Api.GetHealthResponse & { latestLedgerCloseTime: string };
+  return { latestLedger, oldestLedger, now: Number(latestLedgerCloseTime) };
+}
+
+/** A ledger that closed before that second, but not long before, or else the oldest one there is. How often ledgers close
+ * differs between networks, so the time of each guess is read: from an event, as a ledger itself is close to a megabyte. */
+async function ledgerBefore(server: Server, second: number, { latestLedger, oldestLedger, now }: Awaited<ReturnType<typeof healthOf>>) {
+  // The oldest is let go of any moment.
+  const first = Math.max(1, oldestLedger + 2);
+  let [guess, closed, each] = [latestLedger, now, 5];
+  for (let spare = 12; ; spare *= 2) {
+    guess -= Math.ceil(Math.max(0, closed - second) / each) + spare;
+    if (guess <= first) return first;
+    const { events: [seen] } = await server.getEvents({ filters: [], startLedger: guess, limit: 1 });
+    if (!seen) continue;
+    closed = Date.parse(seen.ledgerClosedAt) / 1000;
+    if (closed < second) return guess;
+    each = Math.max(0.1, (now - closed) / Math.max(1, latestLedger - seen.ledger));
+  }
+}
 
 /** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first, and the time
  * there: whoever asks may have a clock that is hours off. */
 export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, server: Server = openRpc(network)) {
   const topics = [new Home({ ...readOptions(network), contractId: home }).spec.eventTopicFilter("Accepted", {})];
   const filters = [{ type: "contract" as const, contractIds: [home], topics }];
-  const [{ latestLedger, oldestLedger }, { closeTime }] = await Promise.all([server.getHealth(), server.getLatestLedger()]);
-  const now = Number(closeTime);
+  const health = await healthOf(server);
+  const { now } = health;
   const found: Commit[] = [];
   let cursor: string | undefined;
-  // The oldest is let go of any moment.
-  const startLedger = Math.max(1, oldestLedger + 2, latestLedger - Math.ceil(Math.max(0, now - from) / LEDGER_SECONDS) - SPARE);
+  const startLedger = await ledgerBefore(server, from - EARLIER_SECONDS, health);
   for (;;) {
     const page = await server.getEvents(cursor ? { filters, cursor, limit: 100 } : { filters, startLedger, limit: 100 });
     for (const { txHash: tx, ledger, value } of page.events) {
