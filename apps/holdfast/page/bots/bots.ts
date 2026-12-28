@@ -1,7 +1,7 @@
 // The computer players of a Holdfast session: Holdfast's own minds, playing through the calls and the news people have.
 
 import { CROUCHED, Mind, type Now, type Point, TICK } from "./mind.ts";
-import { COMPANY } from "../../src/game.ts";
+import { COMPANY } from "../../src/arenas.ts";
 import { cost, Dock, EYE, EYE_CROUCHED, LEASH, Path, PATH, whole } from "./rules.ts";
 
 /** How good they are, 0 to 1: Holdfast draws its own from the whole range, 0.5 is their middle. */

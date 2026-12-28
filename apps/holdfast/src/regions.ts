@@ -2,8 +2,8 @@
 
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import type { Arena, Look, Looks } from "./arenas.ts";
-import { AWAY_MS, COMPANY } from "./game.ts";
+import { type Arena, COMPANY, type Look, type Looks } from "./arenas.ts";
+import { AWAY_MS } from "./game.ts";
 import { Holdfast } from "./holdfast.ts";
 import type { Game } from "./session.ts";
 
