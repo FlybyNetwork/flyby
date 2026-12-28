@@ -23,12 +23,14 @@ const FULL = "This session is nearly full. For now it only lets money out: cash-
 export function whenClosing({ url }: Pick<Flyby, "url">) {
   let bar: HTMLElement | undefined;
   let missed = 0;
+  let next: ReturnType<typeof setTimeout> | undefined;
   const check = async () => {
     const now = await fetch(`${url}/status`)
       .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
       .catch(() => undefined);
     missed = now ? 0 : missed + 1;
-    setTimeout(check, now ? 60_000 : 5000);
+    clearTimeout(next);
+    next = setTimeout(check, now ? 60_000 : 5000);
     // One lost answer is no news.
     if (missed === 1) return;
     const text = now ? [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ") : AWAY;
@@ -44,4 +46,6 @@ export function whenClosing({ url }: Pick<Flyby, "url">) {
     document.body.prepend(bar);
   };
   void check();
+  // Not only at the next look, up to a minute later: a press waits without a word meanwhile.
+  addEventListener("offline", () => void check());
 }
