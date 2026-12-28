@@ -6,11 +6,11 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { Told } from "./money.ts";
-import { copyButton, hasName, isAsked, nameField } from "./names.ts";
+import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, signedIn, site, type Who, whoIs } from "./who.ts";
+import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
   address: string;
@@ -34,6 +34,8 @@ export interface SignIn {
   /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It stays in this browser for whoever
    * signs in next. */
   readonly left: string | undefined;
+  /** Opens the account's menu with the name ready to type, for a press elsewhere on the page. Does nothing while nobody is signed in. */
+  openName(): void;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
@@ -347,8 +349,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 /** As in signin.css. */
 const WIDE = 288;
 
-/** The address, and the way out. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asked: () => boolean, draw: () => void, keeps = "") {
+/** The address, and the way out. Gives what opens it at the name. */
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
   const name = nameField(draw);
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
@@ -366,6 +368,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
   menu.popover = "auto";
+  let toName = false;
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
@@ -382,7 +385,12 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   menu.ontoggle = (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     button.ariaExpanded = String(isOpen);
-    if (isOpen) (asked() ? name.form.querySelector("input")! : copy).focus();
+    if (!isOpen) return;
+    const isHere = !name.form.hidden, isWanted = toName || asksName();
+    toName = false;
+    if (isHere) offered();
+    draw();
+    (isHere && isWanted ? name.form.querySelector("input")! : copy).focus();
   };
   // A keyboard on the screen may take some of the height, for the name.
   let width = innerWidth;
@@ -392,6 +400,11 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   });
   // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
   (button as HTMLButtonElement).popoverTargetElement = menu;
+  return () => {
+    menu.hidePopover();
+    toName = true;
+    menu.showPopover();
+  };
 }
 
 /** Starts the sign-in of an app. It has to come before anything reads the player's keys. */
@@ -405,7 +418,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   let isKept = true;
   let net: StellarNetwork | undefined;
   /** Whether the button asks for a name, in the place of the address: a dialog would take the presses that are for the app. */
-  const asksName = () => options.names !== false && isAsked();
+  const asksName = () => options.names !== false && !wasOffered() && isUnnamed();
+  let openName = () => {};
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
@@ -421,12 +435,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
-    menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), () => {
-      if (!asksName()) return false;
-      signedIn({ ...whoIs()!, asks: undefined });
-      draw();
-      return true;
-    }, draw, options.keeps);
+    openName = menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {
@@ -450,8 +459,7 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
-    // One who has the usual name was here before.
-    isKept = signedIn(hasName() ? kept : { ...kept, asks: true });
+    isKept = signedIn(kept);
     const now = asking!;
     if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
@@ -665,6 +673,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
     signedIn(before);
+    if (wasOffered()) offered();
     if (isArriving()) {
       const now = begin();
       now.answer.catch(() => {});
@@ -676,5 +685,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: () => openName(), onChange: (tell) => void told.push(tell), out };
 }

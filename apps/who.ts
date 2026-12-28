@@ -10,14 +10,14 @@ export interface Who {
   key?: string;
   /** What they chose to be called. Empty if they wanted none any more. */
   name?: string;
-  /** Until they have opened their menu once or picked a name: the button asks them for one. */
-  asks?: boolean;
 }
 
 /** An address as people compare it. */
 export const brief = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
 const PLACE = "flyby-signed-in";
+/** That somebody opened the menu, which has the name. It stays when they log out. */
+const OFFERED = "flyby-name-offered";
 const SHARED = "flyby.network";
 const YEAR = 365 * 86_400;
 
@@ -27,10 +27,10 @@ const isShared = () => site() === SHARED;
 
 function read(text: string | null | undefined): Who | undefined {
   try {
-    const { address, how, id, key, name, asks } = JSON.parse(text!);
+    const { address, how, id, key, name } = JSON.parse(text!);
     const isRight = how === "wallet" ? StrKey.isValidEd25519PublicKey(address) : how === "passkey" && StrKey.isValidContract(address);
     if (!isRight || typeof id !== "string" || !/^[\w-]{1,1400}$/.test(id)) return;
-    const more = { ...(typeof name === "string" && name.length <= 32 && { name }), ...(asks === true && { asks }) };
+    const more = typeof name === "string" && name.length <= 32 ? { name } : {};
     if (how === "wallet") return { address, how, id, ...more };
     // 65 bytes, the first of them a 4.
     if (typeof key === "string" && /^B[\w-]{86}$/.test(key)) return { address, how, id, key, ...more };
@@ -38,6 +38,23 @@ function read(text: string | null | undefined): Who | undefined {
     // Broken, or not ours: nobody is signed in.
   }
 }
+
+/** Keeps a text for all apps that share the sign-in, or no longer. */
+function keep(place: string, text?: string) {
+  try {
+    if (isShared()) {
+      const value = text === undefined ? "" : encodeURIComponent(text);
+      document.cookie = `${place}=${value}; Domain=${SHARED}; Path=/; Max-Age=${value ? YEAR : 0}; Secure; SameSite=Lax`;
+    } else if (text !== undefined) localStorage.setItem(place, text);
+    else localStorage.removeItem(place);
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+}
+
+/** Whether this browser's people were offered a name. */
+export const wasOffered = () => (isShared() ? document.cookie.split("; ").includes(`${OFFERED}=1`) : localStorage.getItem(OFFERED) === "1");
+export const offered = () => keep(OFFERED, "1");
 
 export function whoIs(): Who | undefined {
   if (!isShared()) return read(localStorage.getItem(PLACE));
@@ -54,15 +71,7 @@ export function whoIs(): Who | undefined {
 
 /** Notes who is signed in, or that nobody is. False if this browser does not keep it. */
 export function signedIn(who?: Who) {
-  try {
-    if (isShared()) {
-      const value = who ? encodeURIComponent(JSON.stringify(who)) : "";
-      document.cookie = `${PLACE}=${value}; Domain=${SHARED}; Path=/; Max-Age=${who ? YEAR : 0}; Secure; SameSite=Lax`;
-    } else if (who) localStorage.setItem(PLACE, JSON.stringify(who));
-    else localStorage.removeItem(PLACE);
-  } catch (e) {
-    console.warn("Nothing is kept here:", e);
-  }
+  keep(PLACE, who && JSON.stringify(who));
   return whoIs()?.address === who?.address;
 }
 

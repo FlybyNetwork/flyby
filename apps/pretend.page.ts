@@ -31,6 +31,7 @@ export class Element extends EventTarget {
   focus() {}
   showModal() { this.open = true; }
   hidePopover() {}
+  showPopover() { for (const on of ["onbeforetoggle", "ontoggle"]) (this[on] as (e: object) => void)({ newState: "open" }); }
   close() {
     if (!this.open) return;
     this.open = false;
