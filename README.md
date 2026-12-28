@@ -148,16 +148,15 @@ From before:
 
 ## On testnet
 
-These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise. The hub is
-[`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
-`contracts/stellar/flyby_hub.wasm` byte for byte. These two print the same hash:
+These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise. A new session can have a new hub, so they can be on
+others than the public session's, which the [explorer](https://flyby.network/explorer/) names. All these hubs run
+`contracts/stellar/flyby_hub.wasm` byte for byte. For the public session's, the last two lines print the same hash:
 
 ```sh
-curl -s https://api.stellar.expert/explorer/testnet/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3 | grep -o '"wasm":"[0-9a-f]*'
+hub=$(curl -s https://session.flyby.network/status | grep -o '"hub":"[^"]*' | cut -d'"' -f4)
+curl -s https://api.stellar.expert/explorer/testnet/contract/$hub | grep -o '"wasm":"[0-9a-f]*'
 shasum -a 256 contracts/stellar/flyby_hub.wasm
 ```
-
-<!-- Replace these and the hub above when the public session moves to a new hub. -->
 
 | App | Transaction | What it shows |
 |---|---|---|
@@ -170,9 +169,9 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
 | Stream | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
-| Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball. This one is on a later session's hub, [`CALE2O77…4LDP`](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), of the same code |
+| Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball |
 | Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. This one is on the same hub as Roulette's |
-| Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). This one is on another session's hub, [`CB45WEAR…GA5LX`](https://testnet.steexp.com/contract/CB45WEAR5ITQW2SS5U7K7DDKI6BCD47T5AV6QPQNWTG4J6MQJAEGA5LX), of the same code. The game's code is in `apps/engulf`, after its first name |
+| Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
 | Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | `stellar/worth` reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
