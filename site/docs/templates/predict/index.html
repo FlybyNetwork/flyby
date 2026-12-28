@@ -47,7 +47,7 @@ self.staked.at_mut(&amp;up).increase(amount);</code></pre>
 } else {
     0
 }</code></pre>
-    <p>Anyone can end a bet once it's due, so with enough time a player could choose the moment. That's why the newest price counts for 200 milliseconds only. On the live session with visitors there, the slowest of 1,035 timers took 51.</p>
+    <p>Anyone can end a bet once it's due, so with enough time a player could choose the moment. That's why the newest price counts for 100 milliseconds only. On the live session with visitors there, the slowest of 1,035 timers took 51.</p>
     <p>After that, the middle of that second's lowest and highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. The feed keeps those for a week, so it doesn't matter who settles the bet, or when. If a second has no price, the next one counts, for 5 seconds. Then the stake goes back.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let range = (from..now.min(from + WAIT)).find_map(|second| feed.range(second, 1));
 range
@@ -55,7 +55,7 @@ range
     .or((age &gt;= WAIT).then_some(0))</code></pre>
     <ul>
       <li>If the timer never comes, anyone can call <code>settle</code>. The page does so 10 seconds after the end, and a player's next bet ends the ones that are over.</li>
-      <li>Whoever ends their own bet at the first possible moment gains 0.13% of a stake, in a replay of three days. Somebody with many accounts could hold off the end for up to 0.2 seconds and take a better price, which is worth 2% of a stake at most.</li>
+      <li>Whoever ends their own bet at the first possible moment gains 0.13% of a stake, in a replay of three days. Somebody with many accounts could hold off the end for up to 0.1 seconds and take a better price, which is worth 2% of a stake at most.</li>
       <li>On Binance's prices from 25 September to 24 December 2026, 11 in 100 bets of 10 seconds end at the price they started from, and 47 in 100 on the quietest day. With 30 seconds it's 5 in 100.</li>
       <li>To change the length, set <code>RUN_MS</code> in the contract and <code>RUNS_MS</code> in <code>src/bets.ts</code>. Then build the contracts and run <code>deploy.ts</code> with <code>--replace</code>.</li>
     </ul>

@@ -35,12 +35,14 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
 - **The end price** is the newest one when the timer comes. On the live session on 28 December 2026, with visitors there, that was 25 ms
   after the end in the middle of 1,035 cases, over 41 ms in one of 100, and 51 ms at worst. Anyone can end a bet once it is due, so the
-  newest price counts for 200 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and
+  newest price counts for 100 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and
   highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. If there was no
   price for 5 seconds, the stake goes back.
-- **Choosing the moment** within those 200 ms gains little. Whoever ends their own bet at the first possible moment gains 0.13% of a stake,
-  in a replay of three days. Somebody with many accounts could hold off the end of a bet for up to 0.2 seconds and take a better price,
+- **Choosing the moment** within those 100 ms gains little. Whoever ends their own bet at the first possible moment gains 0.13% of a stake,
+  in a replay of three days. Somebody with many accounts could hold off the end of a bet for up to 0.1 seconds and take a better price,
   which is worth 2% of a stake at most.
+- **If a timer gets lost**, nothing ends that bet by itself. Anyone can call `settle` for it, and its player's page does so 10
+  seconds after the end. If nobody does for a week, the stake goes back.
 - **Whoever sees the price first** has an edge. The session's price is a fraction of a second behind the exchange it comes from. For
   somebody who only looks at the board, up or down is even. A program that watches the exchange knows a little of what comes next. On
   Binance's prices of 24 to 26 December 2026, with a feed 200 ms behind and a press of 100 ms, it would have been right in 59 to 67 of
