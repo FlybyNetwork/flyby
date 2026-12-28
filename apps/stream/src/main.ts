@@ -543,8 +543,8 @@ on("end", "Asking Stellar to end it", async () => {
   const { id, paused } = now!;
   const who = await signIn.need();
   // Beside the request, as the device asks for a passkey only soon after the press.
-  const goOn = isMine() && left() > 0 && (!paused || held === id) ? hold(id) : undefined;
-  say(`${goOn ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
+  const goOn = isMine() && left() > 0 && all() > 0n && (!paused || held === id) ? hold(id) : undefined;
+  say(`${goOn && !paused ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
     await me.end(who);
     asked = id;

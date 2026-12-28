@@ -433,7 +433,9 @@ on("out", "Cashing out", async () => {
   await payable(network, await signIn.need(), xlmOnStellar, say);
   return cashOut(me, flyby, again);
 });
-on("open", "", async () => {
+// What didn't work is not pressed again by a reload.
+on("open", "", () => openOne().catch((e) => { keepOpening(false); throw e; }));
+async function openOne() {
   isOfBudget = true;
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   const time = Number(value("time"));
@@ -502,7 +504,7 @@ on("open", "", async () => {
   // Beside the board it says that it waits for theirs to pay.
   say("");
   return agent ? "" : start(opened);
-});
+}
 on("add", "Adding to the budget", async () => {
   isOfBudget = true;
   const amount = missing();
@@ -670,6 +672,8 @@ if (wanted !== undefined) {
 void lookFor().then(async () => {
   // Before that, a clock that is fast says the time is up.
   await clock.told();
-  const { place } = me;
-  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && !isElsewhere() && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place);
+  const { place } = me, goesOn = () => !!place?.key && sessionStorage.getItem(GOES_ON) === String(place.session);
+  // Its first money may still be on its way.
+  for (let i = 0; i < 60 && goesOn() && now && isWaiting(now); i++) await new Promise((done) => setTimeout(done, 500));
+  if (goesOn() && running === undefined && now && left() > 0 && !isWaiting(now) && !isElsewhere()) start(place!);
 });

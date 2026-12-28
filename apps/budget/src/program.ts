@@ -102,12 +102,13 @@ export class Program {
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
     while (isOn()) {
-      if (!(await may())) {
-        await sleep(PAUSE_MS);
-        continue;
-      }
-      await through(() => this.#once(one, amount, now, told), isOn);
-      await sleep(until(one.next, now()));
+      // Each try asks, as the shop can close and answers can go missing while calls don't get through.
+      await through(async () => {
+        if (!(await may())) return sleep(PAUSE_MS);
+        if (!isOn()) return;
+        await this.#once(one, amount, now, told);
+        await sleep(until(one.next, now()));
+      }, isOn);
     }
   }
 

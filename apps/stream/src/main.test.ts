@@ -304,6 +304,16 @@ test("a pause stops the count and the coins at once, and says how long this pres
   stream = { ...stream, from };
   await look();
   assert.deepEqual([part("fund").hidden, part("fund").disabled], [false, false]);
+  // No pay runs yet, so there's none to stop.
+  let signed = () => {};
+  ending = new Promise((done) => { signed = done; });
+  did.length = 0;
+  part("end").press();
+  await turn();
+  assert.doesNotMatch(part("notice").textContent, /The pay stops now/);
+  signed();
+  await settled();
+  assert.deepEqual(did, ["end"]);
   stream = funded;
   stream = { ...stream, from };
 });

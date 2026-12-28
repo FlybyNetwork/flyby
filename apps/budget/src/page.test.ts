@@ -478,6 +478,12 @@ test("a budget that a reload finds just after its money starts its program, and 
   await visit(waiting(), mine, {}, kept);
   await wait(20);
   assert.deepEqual([spending, text("pace")], [0, ""]);
+  // It lands after all.
+  now = running();
+  await again();
+  await until(() => spending === 1);
+  await part("run").click();
+  await until(() => spending === 0);
   await visit(running(), mine, {}, kept);
   await until(() => spending === 1);
   await again();
@@ -774,6 +780,18 @@ test("whoever makes a passkey and closes the view of their money goes on, also a
   }
   await part("open").click();
   assert.deepEqual([opened, sessionStorage.getItem(OPENING)], [1, null]);
+});
+
+test("an open that was refused is not pressed again by a reload", async (t) => {
+  t.after(() => { [isIn, who.how, ahead] = [true, "wallet", 0]; sessionStorage.removeItem(OPENING); });
+  [isIn, who.how] = [false, "passkey"];
+  await visit(undefined);
+  const last = sign!();
+  [sign, ahead] = [() => last, ahead + 60_000];
+  signsIn = async () => { isIn = true; };
+  await part("open").click();
+  assert.match(text("notice"), /^The shop is closed right now/);
+  assert.equal(sessionStorage.getItem(OPENING), null);
 });
 
 test("a reload opens nothing for whoever didn't sign in, has a wallet, or has a budget since", async (t) => {

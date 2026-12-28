@@ -123,6 +123,33 @@ test("while it may not pay it waits, and then goes on at once", async () => {
   assert.ok(orders.length > late.length && late[0]! >= 1_030_000 && late[0]! < 1_030_200, String(late[0]));
 });
 
+test("a call that didn't get through is tried again only while it may pay", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { it, at, orders, now } = program(), { pay } = it;
+  // The session is away for a minute, and the shop has closed meanwhile.
+  t.mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    if (at.ms > 1_010_000 && at.ms < 1_070_000) throw new NotTaken("The session is away");
+    return pay(...given);
+  });
+  const may = () => at.ms < 1_055_000 || at.ms > 1_090_000;
+  await it.spend(1n, TOKEN / 100n, { now, may, isOn: () => at.ms < 1_000_000 + 2 * MINUTE });
+  assert.ok(orders.some((ms) => ms < 1_010_000));
+  assert.ok(orders.find((ms) => ms > 1_010_000)! > 1_090_000, String(orders.find((ms) => ms > 1_010_000)));
+});
+
+test("payments whose answers are all lost stop where it may pay no more", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { it, at, orders, now } = program(), { pay } = it;
+  t.mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    await pay(...given);
+    throw new NoAnswer("No answer to the call");
+  });
+  let lost = 0;
+  const told = { sent: (_id: bigint, _order: bigint, isPaid: boolean | undefined) => { if (isPaid !== false) lost++; } };
+  await it.spend(1n, TOKEN / 100n, { now, told, may: () => lost < 10, isOn: () => at.ms < 1_000_000 + 2 * MINUTE });
+  assert.equal(orders.length, 10);
+});
+
 test("each payment is told of before it is sent, and then whether it was paid, was not, or nobody knows", async () => {
   const { it, at, work, paidOf } = elsewhere({ 2: { left: TOKEN / 25n } }, [2n]);
   const { pay } = it;
