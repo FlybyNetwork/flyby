@@ -22,6 +22,7 @@ function session(t: TestContext) {
   const sealed = new Map<string, Uint8Array>();
   const events: { blockHeight: bigint; topics: { auction: bigint }; fields: object }[] = [];
   const calls: string[] = [];
+  let [open, most] = [0, 0];
   const now = { reader: undefined as Uint8Array | undefined, behind: 0n, isBroken: false };
   const { sale: saleOf, bidOf, reader, ...rest } = Auction.v0_1;
   t.mock.method(saleOf, "view", async () => ({ value: { ...sale } }));
@@ -33,6 +34,9 @@ function session(t: TestContext) {
   const executeAndWait = async ({ invocation: { name, args } }: { invocation: { name: string; args: { reader: Uint8Array; bidder: Uint8Array; amount: bigint } } }) => {
     if (name === "readWith") now.reader = args.reader;
     if (now.isBroken || (name === "open" && Date.now() >= START + 25_000)) throw new Error("No answer");
+    most = Math.max(most, ++open);
+    await undefined;
+    open--;
     calls.push([name, args.bidder?.[0], args.amount && args.amount / TOKEN].filter(Boolean).join(" "));
     if (args.bidder && !sealed.delete(String(args.bidder))) throw new Error("NoBid");
     if (name === "settle" || (name !== "readWith" && Date.now() >= START + 10_000 && !sealed.size)) sale.over = true;
@@ -64,11 +68,11 @@ function session(t: TestContext) {
     t.mock.timers.setTime(Date.now() + 1);
     events.push({ blockHeight: height(), topics: { auction: 4n }, fields: { bidder: address(bidder), seal, copy: copy ?? copyFor(now.reader!, secret) } });
   }
-  return { start, bid, calls, said, sale, sealed, now, to: (ms: number) => t.mock.timers.setTime(START + ms), saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { start, bid, calls, most: () => most, said, sale, sealed, now, to: (ms: number) => t.mock.timers.setTime(START + ms), saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
-test("all bids open at the end and not before, the lowest first, however many pages they fill", async (t) => {
-  const { start, bid, calls, to } = session(t);
+test("all bids open at the end and not before, at once, however many pages they fill", async (t) => {
+  const { start, bid, calls, most, to } = session(t);
   const { act } = await start();
   for (const [bidder, amount] of [[21, 5], [22, 9], [23, 2], [24, 7], [25, 3]] as const) await bid(bidder, amount);
   await act();
@@ -77,7 +81,8 @@ test("all bids open at the end and not before, the lowest first, however many pa
   assert.deepEqual(calls, ["readWith"]);
   to(10_002);
   await act();
-  assert.deepEqual(calls.slice(1), ["open 23 2", "open 25 3", "open 21 5", "open 24 7", "open 22 9"]);
+  assert.deepEqual(calls.slice(1), ["open 21 5", "open 22 9", "open 23 2", "open 24 7", "open 25 3"]);
+  assert.equal(most(), 5);
   await act();
   assert.equal(calls.length, 6);
 });

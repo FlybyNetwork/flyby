@@ -42,7 +42,7 @@
   const once = nacl.box.keyPair();
   return new Uint8Array([...once.publicKey, ...nacl.box(pack(secret), nonce(once.publicKey, reader), reader, once.secretKey)]);
 }</code></pre>
-    <p><code>house/opener.ts</code> has that key. It opens all bids at the end, the lowest first. <code>npm run house</code> runs it, and two computers that bid. Without it each page opens its own bid, so it has to stay open.</p>
+    <p><code>house/opener.ts</code> has that key. It opens all bids at the end. <code>npm run house</code> runs it, and two computers that bid. Without it each page opens its own bid, so it has to stay open.</p>
     <h3>Bids that can't be read</h3>
     <p>One person could seal ten bids from ten keys, wait for the others, and open only the cheapest that wins. So the program gives a bid back at once if its copy doesn't open its seal, and before it opens any other. Only whoever deployed the contract can do that.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn refuse(&amp;mut self, auction: u64, bidder: &amp;ContractAddress) {
