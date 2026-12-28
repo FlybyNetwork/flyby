@@ -151,4 +151,9 @@ kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
   #panel h2 { font-size: 1.4rem; }
   #map { margin-top: 3.25rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5rem; height: 5rem; }
 }
+/* So little room that cells are behind them most of the time. */
+@media (max-width: 40rem), (max-height: 30rem) {
+  #ranking:not(:empty), #account[data-sign="in"] { background: #0b0c0df0; }
+  #ranking { right: calc(var(--edge) - 0.5rem); box-sizing: content-box; padding: 0.15rem 0.5rem; border-radius: 8px; text-shadow: none; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
