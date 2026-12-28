@@ -978,6 +978,20 @@ test("without a proxy, whoever is on this machine gets what an app needs to star
   assert.deepEqual(askers, ["own", "own", "own", "stranger"]);
 });
 
+test("with little disk left the apps of a first start still fit, and whoever sends too much hears that it's the disk", async (t) => {
+  const engine = createServer((req, res) => void req.resume().on("end", () => res.end('{"jsonrpc":"2.0","id":1,"result":{}}'))).listen(9775, "127.0.0.1");
+  t.after(() => (engine.closeAllConnections(), engine.close()));
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9774, node: "http://127.0.0.1:9775", pace, behindProxy: false, here: 10, isLow: () => true, room: () => ({ freeGb: 4 }), limits: { callsPerSecond: 400, faucetPerHour: 1 } }));
+  const send = (size: number, headers = {}) => fetch("http://127.0.0.1:9774/rpc", { method: "POST", headers, body: JSON.stringify({ id: 1, method: "sendTransaction", params: { signedTransaction: "0".repeat(size) } }) });
+  // About what the eleven apps deploy.
+  for (let i = 0; i < 17; i++) assert.equal((await send(100_000)).status, 200);
+  const refused = await send(600_000, { "x-forwarded-for": "8.7.1.1" });
+  assert.deepEqual([refused.status, await refused.text()], [429, "Too many bytes of calls. Only 4 GB of disk are left, so each counts 20 times until there is more room"]);
+  // Hundreds of ordinary calls from one address fit all the same.
+  for (let i = 0; i < 300; i++) assert.equal((await send(1200, { "x-forwarded-for": "8.7.1.2" })).status, 200);
+});
+
 test("blocks are read no further once whoever asked has left", async (t) => {
   let [reading, isOver] = [false, false];
   const blocks = (_from: number, _count: number, _call: number, signal: AbortSignal) => {

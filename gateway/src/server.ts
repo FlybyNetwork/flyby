@@ -11,7 +11,7 @@ import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
-import { giftsFor, type Room } from "./space.ts";
+import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 import { TORN, VIEW_TRIES } from "./whole.ts";
@@ -185,7 +185,7 @@ export async function startServer(options: ServerOptions) {
   // With more memory more may come at once, but one address must not fill it within hours.
   const gifts = allowance(Math.min(limits.faucetPerHour, giftsFor("2G")) / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
-  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
+  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const exiting = allowance(EXITS, EXITS_BURST);
   const renames = allowance(RENAMES / 3600, RENAMES);
@@ -540,7 +540,10 @@ export async function startServer(options: ServerOptions) {
         }
       }
       const size = JSON.stringify(params ?? null).length;
-      if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
+      if (!bytes(who, options.isLow() ? size * SCARCE : size)) {
+        const { low } = shortOf(options.room());
+        throw new Refusal(429, `Too many bytes of calls${low ? `. ${low}, so each counts ${SCARCE} times until there is more room` : ""}`);
+      }
     }
     const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
     const waits = method === "getTransactionStatus" || settles;
