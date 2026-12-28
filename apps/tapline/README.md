@@ -61,8 +61,6 @@ DIST=/tmp/board node apps/tapline/boards.check.mjs
 One operator runs the session and posts the prices, and the odds can be beaten. Read
 [fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).
 
-## Limits
-
 - **XLM's odds are for test money.** In ten recorded hours, tapping every square gave back 85 of every 100 staked. That's the average.
   Tapping only the two squares beside the price just before sales end gave back 111, give or take 5
   ([output](../../evidence/odds-xlm-beside.txt)). At these odds the board isn't safe for real money.

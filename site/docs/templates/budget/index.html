@@ -82,6 +82,10 @@ rate.min(budget.total)</code></pre>
       <li>A budget that got no timer may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>Only one transaction in each block can pay from a budget, because two at once could spend the same money. One transaction can hold several payments, and the shop answers each.</li>
+      <li>Adding money takes that one place too, so many small additions can hold up payments and an early end.</li>
+      <li>The contract doesn't check order numbers. The same one can be paid twice, and anyone who follows the session can read it. The shop here sells free prices. One that sells more than that has to ask the buyer to prove that an order is theirs, keep a list of what it delivered, and allow for a crash that undoes the last payments.</li>
+      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. After its end time anyone can close it.</li>
+      <li>The contract on Stellar lends each budget to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add what is missing up to <code>total</code>.</li>
       <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
