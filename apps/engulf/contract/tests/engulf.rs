@@ -657,6 +657,57 @@ fn a_gift_that_nobody_played_for_goes_back() {
     assert_eq!((s.held("house"), s.held("game")), (PURSE, 0));
 }
 
+/// Whoever is there at the end may get many times their cell, and is ranked by the cell alone.
+#[test]
+fn a_room_that_goes_home_pays_all_it_holds_and_ranks_the_cells_alone() {
+    for others in [&["bob", "cat"][..], &[]] {
+        let s = Session::open(&["ann", "bob", "cat", "dan", "house"]);
+        s.run("house", || game().give(6 * STAKE)).assert_success();
+        s.pass(10);
+        s.enter("ann", 0).assert_success();
+        for (n, name) in others.iter().enumerate() {
+            s.enter(name, n as u32 + 1).assert_success();
+        }
+        for _ in 0..30 {
+            s.tick();
+        }
+        // Not all worth the same.
+        s.put(|arena, _, _| {
+            let gone = arena.pieces[0].worth / 5;
+            arena.pieces[0].worth -= gone;
+            arena.pool += gone;
+        });
+        s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+        s.enter("dan", 9).assert_success();
+        s.assert_whole();
+        let cells = std::sync::Arc::new(std::sync::Mutex::new(vec![0; SEATS]));
+        let to = cells.clone();
+        s.put(move |arena, _, _| arena.pieces.iter().for_each(|p| to.lock().unwrap()[p.id as usize / 8] += p.worth as u64));
+        let (cells, holds, house) = (cells.lock().unwrap().clone(), s.held("game"), s.held("house"));
+        let lies = holds as u64 - STAKE - cells.iter().sum::<u64>();
+        assert!(lies > 5 * STAKE);
+
+        let released = s.release();
+        released.assert_success();
+        s.pass(10);
+        let outs = Session::outs(&released);
+        let paid: u64 = outs.iter().map(|o| o.worth).sum();
+        assert_eq!((s.held("game"), paid as i128 + s.held("house") - house), (0, holds));
+        assert!(s.held("house") - house < others.len() as i128 + 1, "no more than cannot be shared evenly");
+        let mut best: Vec<Winner> = Vec::new();
+        for out in outs.iter().filter(|o| o.why == Why::Over) {
+            let own = cells[out.seat as usize];
+            assert_eq!(out.worth, own + (lies as u128 * own as u128 / cells.iter().sum::<u64>() as u128) as u64);
+            assert!(out.worth > 2 * own);
+            best.push(Winner { player: who(["ann", "bob", "cat"][out.seat as usize]), worth: (own / CENT) as u32 });
+        }
+        assert_eq!(best.len(), others.len() + 1);
+        best.sort_by_key(|w| std::cmp::Reverse(w.worth));
+        assert_eq!(s.standings(), best);
+        assert_eq!(s.held("dan"), PURSE, "whoever only waited gets their stake");
+    }
+}
+
 #[test]
 fn what_lies_about_with_nobody_there_goes_to_the_house() {
     let s = Session::open(&["ann", "bob"]);

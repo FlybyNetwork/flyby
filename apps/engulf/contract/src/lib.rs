@@ -392,10 +392,12 @@ impl Engulf {
         }
     }
 
-    /// Tells who is out, owes them their money, and keeps the best on Stellar.
-    fn settle(&mut self, clock: &mut Clock, seats: &[Option<Seat>], outs: Vec<Out>) {
+    /// Tells who is out, owes them what they are worth with their `share` of it, and keeps on Stellar who was worth the most without.
+    fn settle(&mut self, clock: &mut Clock, seats: &[Option<Seat>], outs: Vec<Out>, share: &dyn Fn(u64) -> u64) {
         let mut standings = None;
-        for out in outs {
+        for mut out in outs {
+            let own = out.worth;
+            out.worth += share(own);
             clock.here &= !(1 << out.seat);
             let Some(player) = self.tell(seats, out) else { continue };
             if out.why == Why::Eaten {
@@ -403,7 +405,7 @@ impl Engulf {
             }
             self.owe(clock, player, out.worth);
             let all = standings.get_or_insert_with(|| (decode(&self.standings.get()), false));
-            all.1 |= rank(&mut all.0, player, (out.worth / CENT) as u32);
+            all.1 |= rank(&mut all.0, player, (own / CENT) as u32);
         }
         if let (Some((standings, true)), Some(room)) = (standings, self.open_room()) {
             let state = encode(&standings);
@@ -464,7 +466,7 @@ impl Engulf {
             }
             arena.random |= 1;
             let outs = arena.step(&mut ground, &wishes, ms, side(left));
-            self.settle(&mut clock, &seats, outs);
+            self.settle(&mut clock, &seats, outs, &|_| 0);
         }
         if let Some(player) = clock.queue.pop() {
             self.pay(&mut clock, player);
@@ -493,7 +495,7 @@ impl Engulf {
             let worth = (out.worth / CENT) as u32;
             seats[out.seat as usize].map(|s| Winner { player: s.player, worth })
         });
-        self.settle(clock, seats, outs);
+        self.settle(clock, seats, outs, &|_| 0);
         clock.is_over = true;
         log_event(&RoundEvent { round: clock.round, ends: clock.ends, is_over: true, winner });
     }
@@ -664,7 +666,7 @@ impl Engulf {
         if clock.here >> n & 1 == 1 {
             let mut arena = self.arena();
             let outs = arena.take(n, Why::Left).into_iter().collect();
-            self.settle(&mut clock, &seats, outs);
+            self.settle(&mut clock, &seats, outs, &|_| 0);
             self.arena.set_exclusive(&kept(arena.encode()));
         } else {
             self.give_back(&mut clock, &seats, n);
@@ -705,14 +707,11 @@ impl FlybyApp for Engulf {
         let (mut clock, mut arena, seats) = (self.clock.get(), self.arena(), self.all_seats());
         let mut ground = Ground::new(self.dots());
         self.take_gifts(&mut clock, &mut arena);
-        let mut outs = arena.finish(&mut ground);
+        let outs = arena.finish(&mut ground);
         let (all, pool) = (outs.iter().map(|o| o.worth).sum::<u64>().max(1), arena.pool);
-        for out in &mut outs {
-            let share = (pool as u128 * out.worth as u128 / all as u128) as u64;
-            out.worth += share;
-            arena.pool -= share;
-        }
-        self.settle(&mut clock, &seats, outs);
+        let share = |own: u64| (pool as u128 * own as u128 / all as u128) as u64;
+        arena.pool -= outs.iter().map(|o| share(o.worth)).sum::<u64>();
+        self.settle(&mut clock, &seats, outs, &share);
         for n in 0..SEATS {
             if seats[n].is_some_and(|s| s.life > clock.lives[n]) {
                 self.give_back(&mut clock, &seats, n);
