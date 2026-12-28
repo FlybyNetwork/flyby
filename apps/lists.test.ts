@@ -140,7 +140,7 @@ test("the name on every page of every app opens the list of them all, in the sit
       const open = switched(html, `VITE_${app.toUpperCase()}`, names, `/${page}`);
       assert.equal(open.match(/<button [^>]*popovertarget="apps-list"/g)?.length, 1, at);
       assert.ok(open.includes(`<span>${title}</span>`), at);
-      const [, list] = /<div id="apps-list" popover [^>]+>(.*)<\/div>/.exec(open)!;
+      const [, list] = /<div id="apps-list" popover tabindex="-1" [^>]+>(.*)<\/div>/.exec(open)!;
       const rows = [...list!.matchAll(/<(?:a(?: autofocus)? href="([^"]+)"|p aria-current="true")><b>([^<]+)<\/b> <span>[^<]+</g)].map(([, href, name]) => [href, name]);
       assert.deepEqual(rows, [...site.map(([href, name]) => [name === title ? undefined : href, name]), ["http://localhost:5172", "Flyby"]], at);
       assert.equal(list!.match(/ autofocus/g)?.length, 1, at);

@@ -175,3 +175,4 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #said > div { flex: 1; }
 }
 @media (max-width: 30rem) { header { gap: 0.5rem; } }
+@media (max-width: 22rem) { header { gap: 0.25rem; } #balance:has(.sign-coming) { white-space: normal; text-align: right; line-height: 1.2; } }
