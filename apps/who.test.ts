@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { signedIn, site, type Who, whoIs } from "./who.ts";
+import { offered, signedIn, site, type Who, wasOffered, whoIs } from "./who.ts";
 
 /** A browser's cookies, as far as we use them: written one at a time, read all at once. */
 const cookies = new Map<string, string>();
@@ -44,6 +44,20 @@ test("all apps below flyby.network share who is signed in and the passkey's site
     assert.equal(cookies.size, 0);
     signedIn();
     assert.equal(whoIs(), undefined);
+  }
+});
+
+test("that a name was offered is known to all apps that share the sign-in, and stays when they log out", () => {
+  for (const [host, next, isCookie] of [["roulette.flyby.network", "dice.flyby.network", true], ["localhost", "localhost", false]] as const) {
+    at(host);
+    assert.equal(wasOffered(), false);
+    signedIn(wallet);
+    offered();
+    if (isCookie) assert.match(written, /^flyby-name-offered=1; Domain=flyby\.network; Path=\/; Max-Age=31536000; Secure; SameSite=Lax$/);
+    at(next);
+    signedIn();
+    assert.deepEqual([wasOffered(), whoIs(), localStorage.getItem("flyby-name-offered")], [true, undefined, isCookie ? null : "1"]);
+    localStorage.removeItem("flyby-name-offered");
   }
 });
 

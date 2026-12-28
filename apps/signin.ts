@@ -7,11 +7,11 @@ import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
-import { copyButton, nameField, offerName } from "./names.ts";
+import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, signedIn, site, type Who, whoIs } from "./who.ts";
+import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
   address: string;
@@ -35,6 +35,8 @@ export interface SignIn {
   /** What `stays` said of a guest, if the page has just started over because somebody signed in elsewhere. It stays in this browser for whoever
    * signs in next. */
   readonly left: string | undefined;
+  /** Opens the account's menu with the name ready to type, for a press elsewhere on the page. Does nothing while nobody is signed in. */
+  openName(): void;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
@@ -60,7 +62,7 @@ export interface SignInOptions {
   keeps?: string;
   /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
   isBusy?: () => boolean;
-  /** False for an app that shows nobody's name. It goes on without asking for one. */
+  /** False for an app that shows nobody's name, so that it asks for none. */
   names?: boolean;
 }
 
@@ -331,7 +333,7 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     /** In place of the ways to sign in. */
     put(view: HTMLElement) {
       views.append(view);
-      show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
+      show(view, view.querySelector("h2") ?? undefined);
     },
     /** Says what is wrong. Done once they want it tried again, the browser is online again, or this is closed: true for the first. */
     trouble: (text: string) => new Promise<boolean>((again) => {
@@ -347,9 +349,16 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 /** As in signin.css. */
 const WIDE = 288;
 
-/** The address, and the way out. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, keeps = "") {
-  const name = nameField();
+/** The address, and the way out. Gives what opens it at the name. */
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
+  const name = nameField(() => {
+    // It was opened for the name before the session had told any.
+    if (toName && name.form.hidden) {
+      name.show();
+      if (!name.form.hidden) atName();
+    }
+    draw();
+  });
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = answerOf(stays);
@@ -366,6 +375,12 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
   menu.popover = "auto";
+  let toName = false;
+  const atName = () => {
+    toName = false;
+    offered();
+    name.form.querySelector("input")!.focus();
+  };
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
@@ -382,12 +397,29 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   menu.ontoggle = (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     button.ariaExpanded = String(isOpen);
-    if (isOpen) copy.focus();
+    if (!isOpen) return void (toName = false);
+    const isHere = !name.form.hidden;
+    if (isHere && (toName || asksName())) atName();
+    else {
+      if (isHere) offered();
+      copy.focus();
+    }
+    draw();
   };
   pressBeside();
-  addEventListener("resize", () => menu.hidePopover());
+  // A keyboard on the screen may take some of the height, for the name.
+  let width = innerWidth;
+  addEventListener("resize", () => {
+    if (innerWidth !== width) menu.hidePopover();
+    width = innerWidth;
+  });
   // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
   (button as HTMLButtonElement).popoverTargetElement = menu;
+  return () => {
+    menu.hidePopover();
+    toName = true;
+    menu.showPopover();
+  };
 }
 
 /** Starts the sign-in of an app. It has to come before anything reads the player's keys. */
@@ -395,11 +427,14 @@ export function startSignIn(options: SignInOptions): SignIn {
   const { app, name, network, button } = options;
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
-  /** From the first question until they can play and were asked for a name, or have closed the dialog. */
+  /** From the first question until they can play, or have closed the dialog. */
   let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask>; isIn?: SignedIn } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
+  /** Whether the button asks for a name, in the place of the address: a dialog would take the presses that are for the app. */
+  const asksName = () => options.names !== false && !wasOffered() && isUnnamed();
+  let openName = () => {};
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
@@ -415,7 +450,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
-    menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), options.keeps);
+    openName = menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {
@@ -430,9 +465,10 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   function draw() {
+    const asks = asksName();
     button.dataset.sign = who ? "in" : "out";
-    button.textContent = who ? brief(who.address) : "Sign up / Log in";
-    button.ariaLabel = who ? `Your account ${brief(who.address)}` : null;
+    button.textContent = asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
+    button.ariaLabel = who ? `${asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
     button.ariaHasPopup = "dialog";
   }
 
@@ -453,8 +489,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       return;
     }
     for (const tell of told) tell(who);
-    // Asked now, as they have a name of the usual kind before the money is there.
-    void settle(now, who!, options.names === false ? undefined : offerName(() => now.dialog?.end()));
+    void settle(now, who!);
   }
 
   function begin(wanted?: string) {
@@ -472,7 +507,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     return now.answer;
   }
 
-  /** What they wanted goes on if they are in and only the name was left. If not, just the money does, if it is on its way. */
+  /** What they wanted goes on if they are in. If not, just the money does, if it is on its way. */
   function closed() {
     const now = asking;
     if (!now) return;
@@ -536,8 +571,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!(await (await options.arrival!()).isHere())) await money(false, say);
   }
 
-  /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
-  async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
+  /** Has the dialog show the money come, unless they have it, then goes on with what they wanted. */
+  async function settle(now: NonNullable<typeof asking>, as: SignedIn) {
     const isOpen = () => asking === now;
     // Without it they are in all the same.
     const arrival = await (async () => options.arrival?.())().catch((e) => void console.warn(e));
@@ -567,9 +602,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     }
     if (!isOpen()) return;
     now.isIn = as;
-    if (!now.dialog) return closed();
-    if (offer) now.dialog.put(offer);
-    else now.dialog.end();
+    if (now.dialog) now.dialog.end();
+    else closed();
   }
 
   let greeting: AbortController | undefined;
@@ -633,7 +667,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (answerOf(() => options.isBusy?.())) return void answerOf(() => isOutdated(app) && saveKeys(app));
     if (who && !isKept) return;
     // Somebody may have come and gone while this tab slept.
-    if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
+    if (now?.address === who?.address) return isOutdated(app) ? startOver() : draw();
     if (who || !now) return startOver();
     // Of a round that went to another account meanwhile, nothing stays for the next one.
     const stays = isOutdated(app) ? undefined : answerOf(() => options.stays?.());
@@ -647,6 +681,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     greet();
   }
 
+  // Also while nobody is signed in: it's for the browser.
+  if (wasOffered()) offered();
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));
@@ -665,5 +701,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: () => openName(), onChange: (tell) => void told.push(tell), out };
 }
