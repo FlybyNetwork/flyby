@@ -194,6 +194,9 @@ pub struct Auction {
     /// clash with a bid being opened.
     looks: Map<u64, Value<Look>>,
     bids: Map<(u64, ContractAddress), Value<Bid>>,
+    /// Whoever puts money in writes it exclusively, and so does whoever ends the auction:
+    /// they would not see each other in one block, and the money would stay with nobody
+    /// to move it.
     rosters: Map<u64, Value<Roster>>,
     /// Everyone who bid, in the order they came, `PAGE` by `PAGE`.
     bidders: Map<(u64, u32), Value<Vec<ContractAddress>>>,
@@ -378,6 +381,7 @@ impl Auction {
         sale.is_off = !is_sold;
         sale.best = sale.best.filter(|_| is_sold);
         self.sales.at_mut(&auction).set_exclusive(&sale);
+        self.rosters.at_mut(&auction).set_exclusive(&roster);
         port.client().release(auction, encode(sale.best));
         log_event(&OverEvent {
             auction,

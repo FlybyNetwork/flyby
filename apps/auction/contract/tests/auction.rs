@@ -190,6 +190,13 @@ impl House {
         })
     }
 
+    /// The seller called it off on Stellar.
+    fn call_off(&self) -> TransactResult {
+        self.run("operator", || {
+            FlybyAppClient::new(&who("auction")).flyby_release(ID)
+        })
+    }
+
     /// Whose bids are still sealed, of all who bid.
     fn sealed(&self) -> Vec<ContractAddress> {
         let sealed = self.run("dave", || {
@@ -697,6 +704,75 @@ fn an_auction_called_off_gives_everything_back() {
     assert_eq!((sale.best, sale.over, sale.is_off), (None, true, true));
     assert_eq!(h.balances(), [FUND; 3]);
     h.tick().assert_success();
+}
+
+/// Of whoever puts money in and whoever ends the auction, only one gets into a block.
+#[test]
+fn a_bid_in_the_same_block_as_a_call_off_leaves_no_money_behind() {
+    for (is_first, others) in [(true, 0), (true, 1), (false, 0), (false, 1)] {
+        let h = House::new();
+        for name in &BIDDERS[1..][..others] {
+            h.bid(name, 200).assert_success();
+        }
+        if is_first {
+            h.bid_in_this_block("alice", 300).assert_success();
+            assert!(!h.call_off().is_success());
+            assert!(!h.sale().over);
+        } else {
+            h.call_off().assert_success();
+            assert!(!h.bid_in_this_block("alice", 300).is_success());
+        }
+        // The session sends the other one again in a later block.
+        h.leap(2);
+        if is_first {
+            h.call_off().assert_success();
+        } else {
+            fails(h.bid_in_this_block("alice", 300), AuctionError::NotHere);
+        }
+        h.leap(3);
+        assert!(h.sale().is_off);
+        assert_eq!((h.balance("auction"), h.balances()), (0, [FUND; 3]));
+    }
+}
+
+#[test]
+fn a_call_off_in_the_middle_of_a_rush_leaves_no_money_behind() {
+    let h = House::new();
+    let mut waiting = crowd()[..FULL].to_vec();
+    let all = waiting.clone();
+    for (n, &(name, _)) in all.iter().enumerate() {
+        let credit = move || port().credit(n as u64 + 5, &XLM, &who(name), TOP * ONE);
+        h.run("operator", credit).assert_success();
+        h.leap(1);
+        let allow = || token().adjust_allowance(&who("auction"), TOP * ONE);
+        h.run(name, allow).assert_success();
+        h.leap(1);
+    }
+    let (mut block, mut taken) = (0, 0);
+    while !h.sale().over {
+        block += 1;
+        assert!(block < FULL, "it is never called off");
+        // It is sent again and again as well, and comes first only in the end.
+        if block > FULL / 2 + 5 {
+            h.call_off().assert_success();
+        }
+        let before = taken;
+        for &(name, amount) in &waiting[..3] {
+            taken += h.bid_in_this_block(name, amount).is_success() as usize;
+        }
+        assert_eq!(taken - before, (block <= FULL / 2 + 5) as usize);
+        if block > FULL / 2 && taken > before {
+            assert!(!h.call_off().is_success());
+        }
+        waiting.drain(..taken - before);
+        h.leap(1 + block as u64);
+    }
+    assert_eq!(taken, FULL / 2 + 5);
+    fails(h.bid(waiting[0].0, 1), AuctionError::NotHere);
+    assert_eq!(h.balance("auction"), 0);
+    for (name, _) in all {
+        assert_eq!(h.balance(name), TOP);
+    }
 }
 
 #[test]

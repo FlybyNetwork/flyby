@@ -64,8 +64,9 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   const balance = async (addr: typeof app) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: xlm, args: { addr } }))).value;
   const balances = () => Promise.all(people.map(({ account }) => balance(account.address)));
 
-  /** A lot with a bid of everyone, all sent in the same moment. Our program cannot read the first `unread` of them. */
-  async function crowd(id: bigint, unread = 0) {
+  /** A lot with a bid of everyone, all sent in the same moment. Our program cannot read the first `unread` of them. If the seller
+   * calls it off, that reaches the session while they come in. */
+  async function crowd(id: bigint, unread = 0, isOff = false) {
     const before = await balances();
     await (await home.open({ seller: owner.publicKey(), title: "A crowd", top: LEAST, time_ms: 60_000 })).signAndSend();
     let sale: Awaited<ReturnType<typeof saleOf.view>>["value"] | undefined;
@@ -79,6 +80,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const secrets = people.map((_, i) => ({ amount: LEAST / 2n + BigInt(i), salt: new Uint8Array(randomBytes(32)) }));
     const seals = await Promise.all(people.map(({ account }, i) => sealOf(auction, account.address, secrets[i]!)));
 
+    if (isOff) (await (await home.cancel({ id })).signAndSend()).result.unwrap();
     const from = performance.now();
     const took: number[] = [];
     const why = new Set<string>();
@@ -86,7 +88,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
       const copy = !key ? new Uint8Array() : i < unread ? new Uint8Array(96) : copyFor(key, secrets[i]!);
       const call = bid.invocation(app, gas(), { auction, seal: bytes32(seals[i]!), copy, buyer: toEngine(owner.publicKey()) });
       // A slow machine takes longer than a page waits, and then a call that got no answer may be in.
-      for (let said = ""; !/AlreadyBid/.test(said) && Date.now() < Number(sale!.ends / 1_000_000n); why.add(said)) {
+      for (let said = ""; !/AlreadyBid|NotHere/.test(said) && Date.now() < Number(sale!.ends / 1_000_000n); why.add(said)) {
         said = await run(one, call, bid, 8000).then(() => "", (e: Error) => e.message);
         if (!said) return void took.push(performance.now() - from);
       }
@@ -94,7 +96,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const all = await whole(() => everyone((page) => bidders.view({ ...at, args: { auction, page } })));
     const within = [1, 2, 3, 5].map((s) => `${took.filter((ms) => ms <= s * 1000).length} within ${s} s`).join(", ");
     t.diagnostic(`${took.length} of ${BIDDERS} heard that they are in: ${within}, the last after ${Math.round(Math.max(...took))} ms. ${all.length} are in. ${[...why].join(" | ")}`);
-    assert.deepEqual([all.length, new Set(all.map(String)).size], [BIDDERS, BIDDERS]);
+    if (!isOff) assert.deepEqual([all.length, new Set(all.map(String)).size], [BIDDERS, BIDDERS]);
     return { auction, sale, secrets, before };
   }
 
@@ -115,7 +117,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   const { auction, sale, secrets } = lot;
   // What opens them stopped just before the end, so the pages wait for it first. Each goes on as in `tend` of its Bidder.
   const [ends, closes] = [sale.ends, sale.closes].map((then) => Number(then / 1_000_000n)) as [number, number];
-  await sleep(Number(heldUntil(sale) / 1_000_000n) + 1500 - Date.now());
+  await sleep(Number(heldUntil(sale, sale.ends) / 1_000_000n) + 1500 - Date.now());
   const opened: number[] = [];
   let [tries, best] = [0, -1];
   await Promise.all(people.map(async (one, i) => {
@@ -150,5 +152,10 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   } finally {
     stop();
   }
+  const off = await crowd(2n, 0, true);
+  for (const until = Date.now() + 30_000; !(await whole(() => saleOf.view({ ...at, args: { auction: off.auction } }))).value!.is_off; await sleep(100)) {
+    assert.ok(Date.now() < until, "it was never called off");
+  }
+  assert.deepEqual([await balances(), await balance(app)], [off.before, 0n]);
   assert.deepEqual(told.filter(({ kind }) => kind === "opened").map(({ bids, unread }) => [bids, unread]), [[75, 75], [75, 25]]);
 });
