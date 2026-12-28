@@ -332,8 +332,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     },
 
     /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
-     * Throws `NotTaken` if the account has no trustline for the token. With `check: false` that is not looked up, and the tokens
-     * wait until it has one. Less than 1 XLM to an account that does not exist waits too, until it exists or is owed 1 XLM. */
+     * Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does not have that token. With
+     * `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that does not
+     * exist waits too, until it exists or this player is owed 1 XLM there. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));

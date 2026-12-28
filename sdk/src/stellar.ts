@@ -118,8 +118,9 @@ const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11:
 /** The number of the error that a contract refused the call with, if one did. */
 const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
 
-/** Whether an account has no trustline for a token, so that Stellar cannot pay it. False also if Stellar does not say within ten
- * seconds, as that must keep nobody from cashing out. */
+/** Whether an account has no trustline for a token, by the token's address on Stellar, so that it cannot be paid. False also if
+ * Stellar's first answer fails or takes over ten seconds, as that must keep nobody from cashing out. Once it said that there is
+ * none, it is asked again after five seconds, and only that there is one undoes it. So true takes 5 to 25 seconds. */
 export async function lacksTrustline(net: StellarNetwork, token: string, account: string) {
   if (!StrKey.isValidEd25519PublicKey(account) || token === Asset.native().contractId(net.passphrase)) return false;
   const look = async () => {

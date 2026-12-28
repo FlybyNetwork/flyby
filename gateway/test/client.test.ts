@@ -498,7 +498,7 @@ test("a missing trustline still counts if Stellar then fails, or takes its time 
 });
 
 test("a cash-out goes on at once if the account can be paid or the trustline lookup fails, and after ten seconds if only the memo lookup answers", async (t) => {
-  // An account that does not exist has error 6, and is made by the payment if that is large enough.
+  // 6 stands for any error but the one for a missing trustline.
   for (const says of [async () => 0, async () => 6, offline]) assert.equal((await cashOut(t, says)).seen.ended, "sent");
   const { seen, pass } = await cashOut(t, silent);
   await pass(9999);
