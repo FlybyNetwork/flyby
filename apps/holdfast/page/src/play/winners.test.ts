@@ -3,7 +3,7 @@ import { toBase58 } from "@thruputchain/client";
 import { EVERY_MS, LATE_MS, winnersOf } from "./winners.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
-const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], sought: [] as boolean[], commit: "1", tx: undefined as string | undefined, until: undefined as Promise<void> | undefined, read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
+const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], searches: [] as boolean[], commit: "1", tx: undefined as string | undefined, until: undefined as Promise<void> | undefined, read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
 vi.mock("@flyby/sdk", () => ({
   openFlyby: async () => ({ status: { network: { passphrase: stellar.passphrase, rpcUrl: "https://rpc.example" } } }),
 }));
@@ -11,7 +11,7 @@ vi.mock("../link/kept.ts", () => ({
   readKept: async (_: unknown, home: string) => {
     stellar.asked.push(home);
     const best = (await stellar.read(home)).map(({ player, score }) => ({ name: toBase58(player), wins: score }));
-    return { best, commit: stellar.commit, tx: async (isNew = false) => (stellar.sought.push(isNew), await stellar.until, stellar.tx) };
+    return { best, commit: stellar.commit, tx: async (isNew = false) => (stellar.searches.push(isNew), await stellar.until, stellar.tx) };
   },
 }));
 vi.mock("../../../../names.ts", () => ({ nameTag: (name: string) => name }));
@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("document", page);
   vi.stubGlobal("fetch", async (url: string) => Response.json({ home: url.includes("us") ? "C-US" : "C-EU", bots: [], ...(url.includes("us") ? {} : { since: "2026-12-28T12:00:00Z" }) }));
-  Object.assign(stellar, { passphrase: "Test", asked: [], sought: [], commit: "1", tx: undefined, until: undefined, read: async () => [] });
+  Object.assign(stellar, { passphrase: "Test", asked: [], searches: [], commit: "1", tx: undefined, until: undefined, read: async () => [] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -175,11 +175,8 @@ it("links no older transaction under the rows of a newer commit", async () => {
   expect(box.text).toContain(`${toBase58(key(1))} 2`);
   expect(box.links).toEqual(["https://explorer.example/C-EU"]);
   stellar.tx = "bb";
-  stellar.sought = [];
   await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(box.links).toEqual(["https://explorer.example/C-EU", "https://explorer.example/tx/bb"]);
-  // All of Stellar's past was looked through for it once, and that is enough.
-  expect(stellar.sought).toEqual([true]);
   // One of Stellar's servers that is behind answers in between.
   Object.assign(stellar, { commit: "1", tx: "aa" });
   await vi.advanceTimersByTimeAsync(EVERY_MS);
@@ -191,6 +188,22 @@ it("links no older transaction under the rows of a newer commit", async () => {
   Object.assign(stellar, { commit: "3", tx: undefined });
   await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(box.links).toEqual(["https://explorer.example/C-EU"]);
+  winners.stop();
+});
+
+it("asks in full again for a transaction after a search that failed or came late", async () => {
+  const { box, winners } = shown();
+  stellar.read = async () => [{ player: key(1), score: 1 }];
+  winners.watch(EU);
+  await settle();
+  expect(box.links).toEqual(["https://explorer.example/C-EU"]);
+  stellar.until = new Promise(() => {});
+  await vi.advanceTimersByTimeAsync(EVERY_MS + LATE_MS);
+  Object.assign(stellar, { until: undefined, tx: "aa" });
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
+  expect(stellar.searches.length).toBeGreaterThan(2);
+  expect(stellar.searches.every((isNew) => !isNew)).toBe(true);
+  expect(box.links).toEqual(["https://explorer.example/C-EU", "https://explorer.example/tx/aa"]);
   winners.stop();
 });
 

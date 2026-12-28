@@ -270,10 +270,10 @@ test("after a silence the name is brought again", async () => {
 test("the page is told what the player is called and whether they chose it, and a guest can choose too", async () => {
   playsFor(undefined);
   const { ownName, nameCard, account } = await open();
-  const told: object[] = [];
+  const told: (object | undefined)[] = [];
   ownName((own) => told.push(own));
-  // Not before the session has told names.
-  assert.deepEqual(told, []);
+  // Nothing before the session has told names.
+  assert.deepEqual(told, [undefined]);
   await pass();
   const usual = defaultName(account);
   assert.deepEqual(told.at(-1), { name: usual, isPicked: false });
@@ -282,4 +282,132 @@ test("the page is told what the player is called and whether they chose it, and 
   await submit(body.querySelector("form")!, "Ash");
   assert.deepEqual(told.at(-1), { name: "Ash", isPicked: true });
   assert.equal(gateway.of([account])[account], "Ash");
+});
+
+/** Two regions with names of their own, and a guest's page that is in one of them. */
+async function regions() {
+  playsFor(undefined);
+  localStorage.removeItem("flyby-chosen-name");
+  const at: Record<string, Record<string, string>> = { eu: {}, us: {} };
+  const refuses: Record<string, Response | undefined> = {};
+  const own = wallet(), account = accountOf(own);
+  const posts: string[] = [];
+  answers = async (url, body) => {
+    if (!body) return Response.json({ names: at[url.host], at: Date.now() });
+    posts.push(`${url.host} ${JSON.parse(body).name}`);
+    if (refuses[url.host]) return refuses[url.host]!.clone();
+    return Response.json({ name: (at[url.host]![account] = JSON.parse(body).name) });
+  };
+  const visit = async (region: string) => {
+    const names = (await import(`./names.ts?page=${++pages}`)) as typeof import("./names.ts");
+    const to = (region: string) => names.playAs({ url: `http://${region}` } as Flyby, own);
+    to(region);
+    const told: (import("./names.ts").OwnName | undefined)[] = [];
+    names.ownName((own) => told.push(own));
+    const pick = async (name: string) => {
+      names.nameCard(Object.assign(new Element(), { tag: "button" }) as never);
+      await submit(body.querySelectorAll("form").at(-1)!, name);
+    };
+    return { to, told, pick, nameOf: () => names.nameOf(account) };
+  };
+  return { at, refuses, posts, account, visit };
+}
+
+test("a guest's name goes along to the region they turn out to play in, and is there from the first moment of a later visit", async () => {
+  const { at, account, posts, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  page.told.length = 0;
+  // The page has loaded, and another region is nearer.
+  page.to("us");
+  await pass();
+  assert.equal(at.us![account], "Ash");
+  assert.deepEqual(new Set(page.told.map((own) => own?.name)), new Set(["Ash"]), "at no moment was it another one");
+  // And on to another at the door, and back.
+  page.to("eu");
+  await pass();
+  page.to("us");
+  await pass(10_000);
+  assert.deepEqual([page.nameOf(), posts], ["Ash", ["eu Ash", "us Ash"]]);
+  const later = await visit("eu");
+  assert.deepEqual(later.told, [{ name: "Ash", isPicked: true }], "before any region has answered");
+});
+
+test("a guest's name that is saved while the region changes still goes along", async () => {
+  const { at, account, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  const works = answers;
+  let save: (() => void) | undefined;
+  answers = async (url, body) => {
+    if (body && url.host === "eu") await new Promise<void>((done) => (save = done));
+    return works(url, body);
+  };
+  const picking = page.pick("Ash");
+  while (!save) await wait(5);
+  page.to("us");
+  mock.timers.tick(30);
+  while (asking > 1) await wait(5);
+  save();
+  await picking;
+  await pass();
+  assert.deepEqual([at.us![account], page.nameOf()], ["Ash", "Ash"]);
+});
+
+test("a guest hears that a region did not take their name, and is called there what the others see", async () => {
+  const { refuses, posts, account, visit, at } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  const why = "That name isn't possible here. Pick another one.";
+  refuses.us = new Response(why, { status: 422 });
+  page.to("us");
+  await pass();
+  const usual = defaultName(account);
+  assert.deepEqual([page.told.at(-1), page.nameOf()], [{ name: usual, isPicked: false, refused: { name: "Ash", why } }, usual]);
+  await pass(10_000);
+  assert.deepEqual(posts, ["eu Ash", "us Ash"], "it is not asked for over and over");
+  refuses.us = undefined;
+  await page.pick("Bell");
+  assert.deepEqual([page.told.at(-1), at.us![account]], [{ name: "Bell", isPicked: true }, "Bell"]);
+});
+
+test("after too many new names a guest's is tried again a minute later", async (t) => {
+  const { refuses, posts, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  refuses.us = new Response("Try again in an hour.", { status: 429 });
+  page.to("us");
+  await pass();
+  await pass(10_000);
+  assert.equal(posts.length, 2);
+  refuses.us = undefined;
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 60_000);
+  await pass(10_000);
+  assert.deepEqual([posts.length, page.told.at(-1)], [3, { name: "Ash", isPicked: true }]);
+});
+
+test("a region whose names do not answer calls a guest without a name nothing, and one who signs up keeps theirs", async () => {
+  const { at, account, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  assert.equal(page.told.at(-1)!.isPicked, false);
+  const works = answers;
+  answers = (url, body) => (url.host === "us" ? new Response("", { status: 503 }) : works(url, body));
+  page.to("us");
+  await pass();
+  assert.equal(page.told.at(-1), undefined);
+  answers = works;
+  page.to("eu");
+  await pass();
+  await page.pick("Ash");
+  // The account gets the guest's key, and the first region it is seen in has yet to hear of the name.
+  playsFor(address);
+  signedIn(who);
+  page.to("us");
+  await pass();
+  assert.deepEqual([whoIs()!.name, at.us![account]], ["Ash", "Ash"]);
 });

@@ -154,6 +154,9 @@ function drawn(
   vi.stubGlobal("location", at);
   vi.stubGlobal("history", {
     state: { holdfast: here },
+    replaceState: (s: { holdfast: Visit }) => {
+      here = s.holdfast;
+    },
     pushState: (s: unknown) => {
       moved.push(s);
     },
@@ -781,4 +784,6 @@ it("says at the door that a player was removed for being idle", () => {
   expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(false);
   here = { idle: true };
   expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(true);
+  // Coming back to the same entry after a later match, it is no news.
+  expect(drawn("").says(`${IDLE_REMOVED}.`)).toBe(false);
 });

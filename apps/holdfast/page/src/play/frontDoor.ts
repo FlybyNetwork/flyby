@@ -7,7 +7,7 @@ import type { SettingsStore } from "../core/settings.ts";
 import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 import { gameFilm } from "./film.ts";
-import { goIn, loadAs, visit } from "./visit.ts";
+import { goIn, loadAs, wasIdle } from "./visit.ts";
 import type { Winners } from "./winners.ts";
 
 const CSS = `
@@ -37,9 +37,10 @@ const CSS = `
 .hf-door .hf-big:disabled{background:var(--panel);border-color:var(--edge);color:var(--text);cursor:default}
 .hf-door .hf-big span{margin-top:3px;font:400 13px/1.3 var(--sans);color:var(--soft)}
 .hf-door .hf-big span:empty{display:none}
-.hf-door .hf-as{display:flex;align-items:center;min-height:36px;margin-top:8px;font-size:14px;white-space:pre}
-.hf-door .hf-as b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}
+.hf-door .hf-as{display:flex;flex-wrap:wrap;align-items:center;min-height:36px;margin-top:8px;font-size:14px;white-space:pre}
+.hf-door .hf-as b{min-width:0;max-width:180px;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--ink)}
 .hf-door .hf-as button{flex:none;min-height:36px;margin-left:4px;padding:0 8px;border:0;border-radius:3px;background:none;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.hf-door .hf-as small{flex-basis:100%;font-size:13px;white-space:normal;color:var(--live)}
 .hf-door .hf-as .hf-pick{min-height:32px;margin-left:12px;padding:0 12px;border:1px solid var(--edge);font-weight:500;text-decoration:none}
 .hf-door .hf-as .hf-pick:hover{border-color:var(--soft)}
 .hf-door .hf-load{min-height:40px;margin-top:12px}
@@ -357,7 +358,7 @@ export function frontDoor(
     el("h1", {}, "A shooter in your browser"),
     el("p", { class: "hf-lead" }, "Eight players, first to 20 kills. Every step and every shot is a call to a contract, and the winners are kept on Stellar."),
     offer,
-    ...(visit().idle ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
+    ...(wasIdle() ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
     ...(handheld ? [el("p", {}, "You need a mouse and a keyboard to play. Open it on a computer."), send] : []),
     ...(regions || !handheld
       ? [

@@ -62,6 +62,7 @@ function tab(address: string) {
       await settle();
     },
     goIn: () => page.goIn(),
+    wasIdle: () => page.wasIdle(),
     loadAs: async (next: Parameters<typeof page.loadAs>[0]) => {
       page.loadAs(next);
       await settle();
@@ -91,11 +92,14 @@ it("opens what an old address or a typed one asks for, and leaves only the regio
   expect((await opened("/?region=eu")).is, "with one region there is none to tell").toEqual(["/", "door", 1]);
 });
 
-it("keeps a typed tier and the word on being idle over a reload, and shows the credits once", async () => {
+it("keeps a typed tier over a reload, and shows the credits and the word on being idle once", async () => {
   const t = await opened("/?door&idle&preset=low&credits");
   expect([t.visit, t.credits]).toEqual([{ idle: true, preset: "low" }, true]);
   await t.reload();
   expect([t.visit, t.credits, t.is[0]]).toEqual([{ idle: true, preset: "low" }, false, "/"]);
+  expect([t.wasIdle(), t.wasIdle()]).toEqual([true, false]);
+  await t.reload();
+  expect([t.wasIdle(), t.visit]).toEqual([false, { preset: "low" }]);
   t.goIn();
   expect(t.visit).toEqual({ play: true, preset: "low" });
 });

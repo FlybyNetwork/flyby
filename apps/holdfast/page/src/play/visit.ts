@@ -34,6 +34,13 @@ export function arrive(): boolean {
   return asked.has("credits");
 }
 
+/** Whether the seat was freed for being idle. Said once, and not again when somebody comes back to this entry later. */
+export function wasIdle() {
+  const { idle, ...now } = visit();
+  if (idle) history.replaceState(kept(now), "");
+  return !!idle;
+}
+
 /** From the door into the match on this page: an entry of its own, so that Back leads to the door. */
 export function goIn() {
   const { preset } = visit();

@@ -11,7 +11,8 @@ export interface Kept {
   best: { name: string; wins: number }[];
   /** Tells the commit that brought them from every other. None if they came with no session, or with the one that has them now. */
   commit?: string;
-  /** The transaction of that commit, as far back as Stellar's server goes, or only among the last ones. It takes longer than the winners. */
+  /** The transaction of that commit, as far back as Stellar's server goes, or only among the last ones. It takes longer than the winners,
+   *  and asked for again after an error it goes on from where it was. */
   tx(isNew?: boolean): Promise<string | undefined>;
 }
 
@@ -20,6 +21,9 @@ export const BACK = 9000;
 const PER_PAGE = 1000;
 /** A winner's key and their wins, as stellar/standings/src/lib.rs reads them. */
 const WIN = 36;
+
+/** How far the last commit asked for was looked for: from `from` up to `to` it is not there. */
+let search: { commit: string; from: number; to: number; tx?: string } | undefined;
 
 /** The rows and the number of their commit come in one answer, so a win that lands meanwhile can't part them. */
 export async function readKept({ status }: Session, home: string): Promise<Kept> {
@@ -46,8 +50,9 @@ async function txOf({ network, hub, operator }: Session["status"], home: string,
     topics = [openHub(network, hub).spec.eventTopicFilter("Committed", { operator, app: home })],
     ask = { filters: [{ type: "contract" as const, contractIds: [hub], topics }], limit: PER_PAGE };
   const { oldestLedger, latestLedger } = await server.getHealth();
-  for (let startLedger = latestLedger; startLedger > oldestLedger; ) {
-    startLedger = Math.max(oldestLedger, startLedger - BACK);
+  const commit = `${hub} ${home} ${delegation} ${number}`;
+  /** Whether it is within a window that starts there, and which it is. */
+  const within = async (startLedger: number) => {
     let page: rpc.Api.GetEventsResponse | undefined;
     // Within a page, oldest first is the only order there is.
     while (!page || page.events.length === PER_PAGE) {
@@ -58,8 +63,18 @@ async function txOf({ network, hub, operator }: Session["status"], home: string,
       });
       if (found) return found.txHash;
     }
-    if (isNew) return;
+  };
+  if (isNew) return within(Math.max(oldestLedger, latestLedger - BACK));
+  if (search?.commit !== commit) search = { commit, from: latestLedger, to: latestLedger };
+  const mine = search;
+  // The server may have been behind before.
+  if (mine.from < mine.to) mine.tx ??= await within(Math.max(oldestLedger, Math.min(mine.to, latestLedger)));
+  while (!mine.tx && mine.from > oldestLedger) {
+    const from = Math.max(oldestLedger, mine.from - BACK);
+    mine.tx = await within(from);
+    mine.from = Math.min(mine.from, from);
   }
+  return mine.tx;
 }
 
 /** How often Stellar is asked for a win, and for how long. */

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { nativeToScVal } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { ASK_MS, BACK, GIVE_UP_MS, landed, readKept } from "./kept.ts";
+import { ASK_MS, BACK, GIVE_UP_MS } from "./kept.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
 type Row = [n: number, wins: number];
@@ -56,7 +56,11 @@ const read = async () => {
   return { best, tx: await tx() };
 };
 const row = (n: number, wins: number) => ({ name: toBase58(key(n)), wins });
-beforeEach(() => {
+let landed: typeof import("./kept.ts").landed, readKept: typeof import("./kept.ts").readKept;
+beforeEach(async () => {
+  // Each has a page of its own, as one remembers what it found.
+  vi.resetModules();
+  ({ landed, readKept } = await import("./kept.ts"));
   vi.useFakeTimers();
   Object.assign(stellar, { record: undefined, rows: [], events: undefined, reads: 0, asks: [], onAsk: () => {} });
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -112,12 +116,42 @@ it("finds a commit from days ago, and looks no further back than Stellar's serve
   expect(stellar.asks).toHaveLength(4);
   stellar.asks = [];
   stellar.events = [];
+  stellar.record = record(4, [1, 5]);
   expect((await read()).tx).toBe(undefined);
   expect(stellar.asks.at(-1)).toMatchObject({ startLedger: 1000 });
   expect(stellar.asks).toHaveLength(Math.ceil(49_000 / BACK));
   // Whoever waits for a new one is not kept by all the old ones.
   stellar.asks = [];
   expect(await (await readKept(flyby, "C")).tx(true)).toBe(undefined);
+  expect(stellar.asks).toHaveLength(1);
+});
+
+it("goes on with the search where an error or a late answer left it, and then asks only for what is new", async () => {
+  stellar.record = record(77, [1, 4]);
+  stellar.events = [event("old", 77, 7n, 50_000 - 3 * BACK - 1)];
+  const all = stellar.events;
+  stellar.onAsk = () => {
+    if (stellar.asks.length === 3) stellar.events = undefined;
+  };
+  expect((await read()).tx).toBe(undefined);
+  expect(stellar.asks).toHaveLength(3);
+  Object.assign(stellar, { events: all, asks: [], onAsk: () => {} });
+  expect((await read()).tx).toBe("old");
+  // What came since, the window that failed, and the one that has it.
+  const from = stellar.asks.map((ask) => (ask as { startLedger: number }).startLedger);
+  expect(from).toEqual([50_000, 50_000 - 3 * BACK, 50_000 - 4 * BACK]);
+  stellar.asks = [];
+  expect((await read()).tx).toBe("old");
+  expect(stellar.asks).toHaveLength(0);
+});
+
+it("finds a commit that the server had yet to hear of, without looking through everything again", async () => {
+  stellar.record = record(78, [1, 4]);
+  stellar.events = [];
+  expect((await read()).tx).toBe(undefined);
+  stellar.asks = [];
+  stellar.events = [event("late", 78, 7n, 50_001)];
+  expect((await read()).tx).toBe("late");
   expect(stellar.asks).toHaveLength(1);
 });
 

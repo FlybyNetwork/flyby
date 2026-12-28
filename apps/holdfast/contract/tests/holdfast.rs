@@ -70,7 +70,8 @@ impl Session {
             game().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
-                bots: vec![who("bot")],
+                // As many as the host sets: each call that reads them has to fit in its memory.
+                bots: ["bot", "b2", "b3", "b4", "b5", "b6", "b7"].map(who).into(),
             });
         })
         .assert_success();

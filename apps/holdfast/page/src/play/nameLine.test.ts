@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-const names = vi.hoisted(() => ({ tell: (_: { name: string; isPicked: boolean }) => {}, cards: 0 }));
+const names = vi.hoisted(() => ({ tell: (_?: { name: string; isPicked: boolean; refused?: { name: string; why: string } }) => {}, cards: 0 }));
 vi.mock("../../../../names.ts", () => ({
   ownName: (told: typeof names.tell) => (names.tell = told),
   nameCard: () => names.cards++,
@@ -12,7 +12,9 @@ class El extends EventTarget {
   textContent = "";
   className = "";
   setAttribute() {}
+  drawn = 0;
   replaceChildren(...kids: (El | string)[]) {
+    this.drawn++;
     this.kids = kids;
   }
   get text() {
@@ -39,5 +41,15 @@ it("says what others call the player, and opens the account's menu, or a guest's
   expect([names.cards, signIn.openName.mock.calls.length]).toEqual([1, 1]);
   names.tell({ name: "Ash", isPicked: true });
   expect(line.text).toBe("You play as [Ash][Change]");
+  // It is told at every look, and only a change is drawn, as the button would lose the focus.
+  const { drawn } = line;
+  names.tell({ name: "Ash", isPicked: true });
+  expect(line.drawn).toBe(drawn);
+  names.tell({ name: "Cold Mesh 8", isPicked: false, refused: { name: "Ash", why: "Pick another one." } });
+  expect(line.text).toContain("[Cold Mesh 8]");
+  expect(line.text).toContain("[“Ash”: Pick another one.]");
+  // Another region, of which nothing is known yet.
+  names.tell();
+  expect(line.text).toBe("");
   vi.unstubAllGlobals();
 });
