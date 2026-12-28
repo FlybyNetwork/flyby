@@ -75,7 +75,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   // Another browser of the owner's finds it on Stellar.
   for (const key of Object.keys(localStorage)) if (key.startsWith("budget-open-")) localStorage.removeItem(key);
   await me.find(owner.address);
-  assert.deepEqual([me.place?.id, me.place?.session, me.program], [0n, id, undefined]);
+  assert.deepEqual([me.place?.id, me.place?.session, me.place?.key], [0n, id, undefined]);
 
   await me.fund(id, AMOUNT);
   const over = await until("the end", async () => {
