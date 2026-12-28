@@ -227,7 +227,7 @@ test("the oracle of the version before this one is closed", async () => {
 test("a transaction found on a later run reaches the site that is built", async () => {
   heldBy(1);
   const { page, served } = await setUp({ home: { ...upToDate, worth: { ...upToDate.worth, tx: undefined } }, served: true });
-  assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
+  assert.deepEqual(page, { hub: HUB, home: HOME, worth: "worth-tx" });
   assert.deepEqual(served, page);
 });
 
@@ -358,7 +358,7 @@ test("on testnet the guard asks three other oracles, and the page hears of it", 
   assert.deepEqual(sources.map((s) => s.kind.tag), ["Flyby", "Reflector", "RedStone", "Chainlink"]);
   assert.equal(new Set(sources.map((s) => s.address)).size, 4);
   assert.equal(sources[0]!.address, HOME);
-  assert.deepEqual(page, { home: HOME, guard: contract(10), worth: "worth-tx" });
+  assert.deepEqual(page, { hub: HUB, home: HOME, guard: contract(10), worth: "worth-tx" });
   assert.doesNotMatch(said, /one source/);
   did = [];
   assert.deepEqual((await onTestnet({ home })).page, page);
@@ -368,7 +368,7 @@ test("on testnet the guard asks three other oracles, and the page hears of it", 
 test("where there is no other oracle, the page has no guard to show", async () => {
   const { page, said } = await setUp({ home: unguarded });
   assert.deepEqual(sources.map((s) => [s.kind.tag, s.address]), [["Flyby", HOME], ["Reflector", HOME], ["Reflector", HOME]]);
-  assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
+  assert.deepEqual(page, { hub: HUB, home: HOME, worth: "worth-tx" });
   assert.match(said, /one source here, ours/);
 });
 
@@ -377,7 +377,7 @@ test("when the guard refuses, the setup says which oracle is to blame", async ()
   isRefused = true;
   const { page, said } = await onTestnet({ home: unguarded });
   assert.match(said, /no price for XLM now: Flyby counted, Reflector stale, RedStone stale, Chainlink stale/);
-  assert.deepEqual(page, { home: HOME, guard: contract(10) });
+  assert.deepEqual(page, { hub: HUB, home: HOME, guard: contract(10) });
 });
 
 test("the guard does not wait for the prices to be here", async () => {
@@ -389,7 +389,7 @@ test("the guard does not wait for the prices to be here", async () => {
   assert.deepEqual(did, ["deploy guard", "deploy worth"]);
   assert.equal(now, start);
   // Not the transaction of the example before.
-  assert.deepEqual(page, { home: HOME, guard: contract(10) });
+  assert.deepEqual(page, { hub: HUB, home: HOME, guard: contract(10) });
 });
 
 test("a transaction of an earlier example is never told as one of this", async () => {
@@ -399,10 +399,10 @@ test("a transaction of an earlier example is never told as one of this", async (
     breaks = `deploy ${what}`;
     const { page, home } = await onTestnet({ home: before });
     assert.deepEqual(did, ["wake", ...done]);
-    assert.deepEqual(page, { home: HOME, ...left });
+    assert.deepEqual(page, { hub: HUB, home: HOME, ...left });
     // The next run goes on from there.
     [did, breaks] = [[], ""];
-    assert.deepEqual((await onTestnet({ home })).page, { home: HOME, guard: contract(10), worth: "worth-tx" });
+    assert.deepEqual((await onTestnet({ home })).page, { hub: HUB, home: HOME, guard: contract(10), worth: "worth-tx" });
     assert.deepEqual(did, ["wake", ...(what === "guard" ? ["deploy guard"] : []), "deploy worth"]);
   }
 });
@@ -426,7 +426,7 @@ test("a guard before goes on while a new one cannot be made", async () => {
   breaks = "deploy guard";
   const { page } = await onTestnet({ home: { ...home, guard: { home: contract(11), hash: "of another build" } } });
   // Without the example's transaction, which was with another guard.
-  assert.deepEqual(page, { home: HOME, guard: contract(11) });
+  assert.deepEqual(page, { hub: HUB, home: HOME, guard: contract(11) });
 });
 
 test("the guard is renewed before Stellar archives it, also while it refuses", async () => {

@@ -69,7 +69,7 @@ The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays fo
 - Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Ports 5172, 8787 and 8788 [have to be free](https://flyby.network/docs/local/). The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184, and one whose port is taken is left out.
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 ### Check our session
