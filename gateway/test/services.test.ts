@@ -163,10 +163,35 @@ test("the calls of many apps together are held to a total", async (t) => {
     out--;
     return {};
   };
-  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  // Those that a record came to from Stellar.
+  const apps = Array.from({ length: 100 }, (_, i) => toBase58(address(100 + i)));
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call).starting;
   await sleep(1500);
   await stop();
   assert.equal(most, 2000);
+});
+
+test("strangers' timers that never run leave places for everyone else's", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const [mine, theirs] = [address(99), (n: number) => address(100 + n)];
+  const timer = (app: ContractAddress, tag: number) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 5n, due: 0n } } } },
+  });
+  const news = [...Array.from({ length: 3200 }, (_, i) => timer(theirs(Math.floor(i / 32)), i % 32)), ...Array.from({ length: 32 }, (_, tag) => timer(mine, tag))];
+  let [out, most, ran] = [0, 0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(mine))) return ran++, {};
+    most = Math.max(most, ++out);
+    await sleep(1000);
+    out--;
+    throw new Error("The call was lost");
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [toBase58(mine)] }, news, call).starting;
+  await until(() => ran >= 32);
+  await stop();
+  assert.equal(most, 500);
 });
 
 test("a burst of random requests holds up neither timers nor another app's request", async (t) => {

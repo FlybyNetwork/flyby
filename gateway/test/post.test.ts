@@ -4,7 +4,7 @@ import { ClientRequest, createServer as createHttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { post } from "../src/post.ts";
+import { post, unhurried } from "../src/post.ts";
 
 test("a question whose connection was closed while at rest is asked once more, and one that is refused is not", async (t) => {
   const sockets: Socket[] = [];
@@ -75,4 +75,28 @@ test("a question without a limit of its own is not waited for without end", asyn
   const limits = t.mock.method(ClientRequest.prototype, "setTimeout");
   await post(`http://127.0.0.1:${(engine.address() as { port: number }).port}`, "{}");
   assert.equal(limits.mock.calls[0]?.arguments[0], 300_000);
+});
+
+test("a call of our own that does not run is asked about ever less often, and one that runs is heard of as soon as before", async () => {
+  const asked = new Map<string, number>();
+  const ask = unhurried(async (_, request) => {
+    const { params } = JSON.parse(String(request!.body));
+    asked.set(params.transactionHash, (asked.get(params.transactionHash) ?? 0) + 1);
+    return new Response();
+  });
+  const follow = async (transactionHash: string, ms: number) => {
+    const began = performance.now();
+    while (performance.now() - began < ms) {
+      await ask("http://engine", { body: JSON.stringify({ method: "getTransactionStatus", params: { transactionHash } }) });
+      await sleep(5);
+    }
+    return performance.now() - began;
+  };
+  const [, quick] = await Promise.all([follow("stuck", 3000), follow("quick", 60)]);
+  assert(asked.get("quick")! >= quick / 20, `${asked.get("quick")} times in ${quick} ms`);
+  assert(asked.get("stuck")! < 60, `${asked.get("stuck")} times in three seconds`);
+  // Whoever gives up is not kept waiting.
+  const began = performance.now();
+  await ask("http://engine", { body: JSON.stringify({ method: "getTransactionStatus", params: { transactionHash: "stuck" } }), signal: AbortSignal.timeout(20) });
+  assert(performance.now() - began < 200);
 });
