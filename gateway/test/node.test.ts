@@ -110,15 +110,18 @@ test("the last of very many records is found without holding all their names", (
       else linkSync(name(first), name(height));
     }
     writeFileSync(`${name(60_000)}.tmp..1.0`, "");
+    // The most that outlived a collection. What the process takes from the system depends too much on the machine.
     const peak = (use: string) => {
-      const code = `import { readdirSync } from "node:fs"; import { lastRecord } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))}; const before = process.memoryUsage().rss; const found = ${use}; console.log(JSON.stringify({ last: found, bytes: process.resourceUsage().maxRSS * 1024 - before }));`;
-      return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { last: string; bytes: number };
+      const code = `import { readdirSync } from "node:fs"; import { GCProfiler } from "node:v8"; import { lastRecord } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))};
+        gc(); const before = process.memoryUsage().heapUsed, profiler = new GCProfiler(); profiler.start(); const last = ${use};
+        console.log(JSON.stringify({ last, bytes: Math.max(...profiler.stop().statistics.map((s) => s.afterGC.heapStatistics.usedHeapSize)) - before }));`;
+      return JSON.parse(execFileSync(process.execPath, ["--expose-gc", "--max-semi-space-size=1", "--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { last: string; bytes: number };
     };
     const one = peak(`lastRecord(${JSON.stringify(dir)})`);
     const all = peak(`readdirSync(${JSON.stringify(outbox)}).sort().findLast((f) => f.endsWith(".outbox"))`);
     assert.equal(one.last, "committed-00000000000000059999.outbox");
     assert.equal(all.last, one.last);
-    assert.ok(one.bytes < all.bytes * 0.7, `${one.bytes} bytes, and all at once ${all.bytes}`);
+    assert.ok(one.bytes < all.bytes * 0.2, `${one.bytes} bytes, and all at once ${all.bytes}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
