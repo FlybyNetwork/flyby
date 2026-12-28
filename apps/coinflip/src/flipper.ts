@@ -1,6 +1,6 @@
 // Flips on the session, by whoever signed in.
 
-import { checkRandom, engineAddress, type Flyby, gas, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
+import { checkRandom, engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -135,7 +135,7 @@ export class Flipper extends Account {
       const seat = there.seats.find(({ player }) => same(player, this.address));
       if (seat) return { app, seat: { heads: seat.heads, stake, app } };
       if (there.flip) this.#flew = { place, flip: there.flip, at: Date.now() };
-      const landed = there.flip || sent.left ? undefined : await this.landed(sent, app);
+      const landed = there.flip ? undefined : await this.landed(sent, app);
       if (!landed && this.#flew?.place === place && Date.now() - this.#flew.at < GONE_MS) return { app, flip: this.#flew.flip };
       localStorage.removeItem(place);
       if (landed) return { app, landed };
@@ -170,7 +170,7 @@ export class Flipper extends Account {
     try {
       await this.call(...call);
     } catch (e) {
-      if (!/session tokens/.test((e as Error).message)) throw e;
+      if (!needsTokens(e)) throw e;
       await fund(this.flyby, this.address);
       // Without an answer it may have run.
       if (!(e instanceof NotTaken)) throw e;

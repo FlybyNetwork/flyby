@@ -1,7 +1,7 @@
 // One way in for every app: the button in the header, the dialog that asks who plays, and the menu of whoever is signed in.
 // Its look is in signin.css, and its colours are the app's.
 
-import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
@@ -24,10 +24,10 @@ export interface SignIn {
   /** Who plays. Opens the dialog if nobody is signed in, and rejects with `NotSignedIn` if it is closed or somebody signs in
    * elsewhere. `wanted` says what for: if the page has to start over for whoever signs in, `wanted` below has it then. */
   need(wanted?: string): Promise<SignedIn>;
-  /** Brings what `arrival` gives, or waits for it if it is on its way. `say` is told how long an empty faucet takes. Rejects if it is
-   * late, as nothing asks for it a second time by itself. */
+  /** Brings what `arrival` gives, or waits for it if it is on its way. Does nothing for one who had it. `say` is told how long an empty
+   * faucet takes. Rejects if it is late, as nothing asks for it a second time by itself. */
   money(say?: (text: string) => void): Promise<void>;
-  /** The same for a person's own press, and for nothing else: if it is late, it is asked for once more. */
+  /** For a person's own press, and for nothing else: one who had it gets it again, and if it is late, it is asked for once more. */
   moneyAgain(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
@@ -498,6 +498,11 @@ export function startSignIn(options: SignInOptions): SignIn {
     }
   }
 
+  /** Of a page's own accord, so only to one who never had it. */
+  async function firstMoney(say?: (text: string) => void) {
+    if (!(await (await options.arrival!()).isHere())) await money(false, say);
+  }
+
   /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
   async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
     const isOpen = () => asking === now;
@@ -521,7 +526,7 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : /still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : e instanceof FaucetEmpty ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();
@@ -614,5 +619,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: (say) => money(false, say), moneyAgain: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
 }

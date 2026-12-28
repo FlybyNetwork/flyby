@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { type Flyby, NoAnswer, NotTaken, randomProver, TOKEN } from "@flyby/sdk";
+import { type Flyby, NoAnswer, NoTokens, NotTaken, randomProver, TOKEN, TooFewTokens } from "@flyby/sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { landing } from "./coin.ts";
@@ -132,7 +132,7 @@ test("only a refusal says for sure that nothing happened", () => {
 
 test("whoever has run out of session tokens gets more, and the call goes again only if it was not taken", async (t) => {
   const { me } = await flipped(t);
-  for (const [why, sent] of [[new NotTaken("too few session tokens"), 2], [new NoAnswer("no session tokens"), 1]] as const) {
+  for (const [why, sent] of [[new TooFewTokens("too few"), 2], [new NoTokens("none"), 1]] as const) {
     const done: string[] = [];
     Object.assign(me, {
       wallet: { executeAndWait: async () => { done.push("call"); if (done.length === 1) throw why; return { receipt: { blockHeight: 1n } }; } },
@@ -201,6 +201,10 @@ test("a coin in the air at one that was replaced is kept until it lands there, a
   log.push({ kind: "land", event });
   assert.equal((await me.older())?.landed?.heads, true);
   assert.deepEqual([asked, localStorage.getItem(place), await me.older()], [[23, 23], null, undefined]);
+  // They asked for their stake back without hearing that somebody had come.
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN), left: true }));
+  assert.equal((await me.older())?.landed?.heads, true);
+  asked.length = 0;
   // One whose end is not found holds nothing up for long.
   localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
   log.length = 0;

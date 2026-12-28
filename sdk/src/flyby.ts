@@ -3,7 +3,7 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { blocksIn, type Client, connect, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
+import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
@@ -240,15 +240,17 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
      * the hour, and a deposit from Stellar always works. Throws
      * `NoAnswer` if nobody knows what came: look at the balance before you ask again. */
     async faucet(engine: ContractAddress, stellar?: string, tokens?: number, xlm?: number) {
-      const answer = await fetch(`${url}/faucet`, {
-        method: "POST",
-        body: JSON.stringify({ engine: toBase58(engine), stellar, tokens, xlm }),
-        signal: AbortSignal.timeout(60_000),
-      });
-      if (answer.status === 507 || answer.status === 429) throw new NotTaken(await answer.text());
-      if (answer.status === 502) throw new NoAnswer(`No answer from the faucet: ${await answer.text()}`);
-      if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
-      return ((await answer.json()) as { xlm?: boolean }).xlm === true;
+      const body = JSON.stringify({ engine: toBase58(engine), stellar, tokens, xlm });
+      const unknown = (why: string, cause?: unknown) => new NoAnswer(`No answer from the faucet: ${why}`, { cause });
+      const lost = (e: Error) => { throw unknown(e.message, e); };
+      const answer = await fetch(`${url}/faucet`, { method: "POST", body, signal: AbortSignal.timeout(60_000) }).catch(lost);
+      const { status } = answer;
+      if (answer.ok) return ((await answer.json().catch(lost)) as { xlm?: boolean }).xlm === true;
+      const text = await answer.text().catch(() => "");
+      if (status === 429) throw new FaucetEmpty(text);
+      if (status === 424 || status === 507) throw new NotTaken(text);
+      // A proxy may have given up on it, with whatever status it likes.
+      throw status >= 500 ? unknown(text || `status ${status}`) : new Error(`The faucet refused: ${text}`);
     },
 
     /** Moves tokens from a Stellar account, by its key, a wallet or a passkey, to a player on the engine. With `kept`,

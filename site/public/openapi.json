@@ -413,6 +413,16 @@
               }
             }
           },
+          "424": {
+            "description": "The session gave none of the XLM you asked for, or nothing if you asked for none. A new Stellar account may be there all the same. Ask again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many. Wait and try again",
             "content": {

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
 import { patient, together } from "./patient.ts";
 
 test("an empty faucet is asked again by itself, with a countdown and in plain words", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  const said: string[] = [], why = ["Too many faucet requests; try again later", "This account has no session tokens, which every call needs. Ask flyby.faucet for some first"];
+  const said: string[] = [], why = [new FaucetEmpty("Too many faucet requests; try again later"), new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first")];
   let isDone = false;
-  const money = patient(async () => { if (why.length) throw new Error(why.shift()); return 100; }, (text) => said.push(text)).finally(() => { isDone = true; });
+  const money = patient(async () => { if (why.length) throw why.shift(); return 100; }, (text) => said.push(text)).finally(() => { isDone = true; });
   while (!isDone) {
     await new Promise((next) => setImmediate(next));
     mock.timers.tick(1000);
@@ -20,15 +21,17 @@ test("an empty faucet is asked again by itself, with a countdown and in plain wo
 
 test("what fails for another reason is not tried again, as it may have been sent", async () => {
   let tries = 0;
-  await assert.rejects(patient(async () => { tries++; throw new Error("Stellar may have taken the call"); }, () => {}), /may have taken/);
-  assert.equal(tries, 1);
+  for (const why of [new Error("Stellar may have taken the call"), new NoAnswer("No answer from the faucet: Nobody knows whether the XLM came"), new NotTaken("The session did not take the faucet's calls, so no XLM was sent")]) {
+    await assert.rejects(patient(async () => { tries++; throw why; }, (text) => assert.fail(text)), why);
+  }
+  assert.equal(tries, 3);
 });
 
 test("once one of several things failed, a countdown beside it does not hide why, and asks no more", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const said: string[] = [];
   let asked = 0;
-  const empty = async () => { asked++; throw new Error("Too many faucet requests; try again later"); };
+  const empty = async () => { asked++; throw new FaucetEmpty("Too many faucet requests; try again later"); };
   const both = together((text) => said.push(text), async () => { await null; await null; await null; throw new Error("needs a memo"); }, (say) => patient(empty, say));
   await assert.rejects(both, /memo/);
   const before = said.length;

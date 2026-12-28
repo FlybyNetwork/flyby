@@ -52,12 +52,11 @@
       <section id="council">
         <h2>Council</h2>
         <p>
-          <a href="/docs/council/">Its members run every block again</a>, and sign only what their own engine got too. The hub wants several
-          signatures under each commit and cash-out. To commit a wrong state or pay
-          deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. It can still
-          post wrong prices, hold random values back, run the clock late and release records early on its own.
+          <a href="/docs/council/">Its members run every block again</a>, and sign only what their own engine got too. To commit a wrong state or pay
+          deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
+          still post wrong prices, hold random values back, run the clock late and release records early.
         </p>
-        <p>The public session has no council yet. If we ran all the members, they would catch bugs and break-ins, but you would still trust us.</p>
+        <p>The public session has none yet. If we ran all the members, they would catch bugs and break-ins, but you would still trust us.</p>
       </section>
 
       <section id="way-out">
@@ -68,7 +67,7 @@
           <li><b>If it doesn't</b><span>After 720 ledgers, about an hour, your contract calls <code>rollback</code> and has its last committed state.</span></li>
         </ol>
         <p>
-          You lose what happened since the last commit, so commit often. Deposited tokens can't get out this way, as they need the
+          You lose what happened since the last commit. Deposited tokens can't get out this way, as they need the
           operator's signature. The <a href="/status/">status page</a> compares what the hub holds with what the session owes.
         </p>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
@@ -84,18 +83,19 @@
         <h2>Known limits</h2>
         <dl class="terms">
           <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing. Members are fixed when the operator registers.</dd></div>
-          <div><dt>Keys can't be changed</dt><dd>An operator's keys, and its members', can't be replaced or revoked. Without a council, anyone who steals them can take every deposit. If they're lost, deposits stay in the hub.</dd></div>
+          <div><dt>Keys can't be changed</dt><dd>An operator's and its members' keys can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit. If they're lost, deposits stay in the hub.</dd></div>
           <div><dt>Late actions</dt><dd>An action that Stellar keeps refusing, first with its commit and then alone, <a href="/docs/commits/#dropped">is dropped</a>. If Stellar refuses one of several records changed together, the others still land. If a contract refuses its record back, we retry at most ten minutes apart. The record's actions wait, and are dropped if a later one runs first.</dd></div>
           <div><dt>One transaction a ledger</dt><dd>An operator's apps take turns, and newer state replaces older that's still waiting. If more than about 350 records are released at once, yours may still wait after an hour. Your contract can then take it back at its last commit.</dd></div>
-          <div><dt>Very busy apps</dt><dd>Once 200 of an app's transactions wait, records it changed together may reach Stellar apart. Once 1,000 with actions wait, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>
-          <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 4&nbsp;GB an hour in use, more with many calls, and 1&nbsp;GB a day at rest. A restart reads it all back. After two to three days at full speed that takes an hour, as long as users wait to take records back, so start a new session before then.</dd></div>
+          <div><dt>Very busy apps</dt><dd>With over 200 of an app's transactions waiting, records it changed together may reach Stellar apart. With over 1,000 that have actions, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>
+          <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 4&nbsp;GB an hour in use, more with many calls, and 1&nbsp;GB a day at rest with our patches. A restart reads it all back. After two to three days at full speed that takes an hour, long enough for users to take records back, so start a new session before then.</dd></div>
           <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger.</dd></div>
           <div><dt>The oracle's owner</dt><dd>Our server's key can replace the <a href="/docs/prices/#from-a-contract-on-stellar">price oracle</a>'s code at the same address, and so its answers, or move it to another session.</dd></div>
           <div><dt>The deposit cap is shared</dt><dd>One player can fill it and keep the others out until the operator raises it.</dd></div>
           <div><dt>Slow cash-outs</dt><dd>One goes out each ledger. <a href="/docs/reference/limits/">The longest waiting and the largest take turns</a>. There's no fee, so anyone can clog the queue.</dd></div>
           <div><dt>Slow apps</dt><dd>If an app doesn't answer for a record within nine seconds, that record and those behind it are released back to Stellar. Other apps' records don't wait.</dd></div>
           <div><dt>Long outages</dt><dd>A session that was off for more than about seven days can't start again, as Stellar no longer has the events it missed. Its records can be taken back, but deposits stay in the hub.</dd></div>
-          <div><dt>Tapline's odds</dt><dd>They kept 4% of blind taps over six quarters of real Bitcoin prices, but they can be beaten. The pool lost 7.1% of the stakes in the week of a crash. On squares half as tall as now, a pool of 40,000 with many players fell to a tenth in its worst 13 weeks, and a program that learnt from months of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. Someone who sees Binance's prices before the board got back about 130 of every 100 staked on Bitcoin's nearest squares. That was on three days in December 2026, with squares closed only one second ahead. With real money that would have to be longer. XLM's odds were tested on only ten hours of its price, and kept 15%.</dd></div>
+          <div><dt>Tapline's odds</dt><dd>They kept 4% of blind taps over six quarters of real Bitcoin prices, but they can be beaten. The pool lost 7.1% of the stakes in the week of a crash. On squares half as tall as now, a pool of 40,000 with many players fell to a tenth in its worst 13 weeks, and a program that learnt from months of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. Someone who sees Binance's prices before the board got back about 130 of every 100 staked on Bitcoin's nearest squares. That was on three days in December 2026, with squares closed one second ahead. With real money that would have to be longer. XLM's odds were tested on only ten hours of its price, and kept 15%.</dd></div>
+          <div><dt>Games in test money</dt><dd>If test dollars are late, Roulette and Tapline may give you them up to three times. If you wait at two stakes in Coin flip, the page shows only the later coin. Both are paid.</dd></div>
           <div><dt>Not built</dt><dd>Private sessions, one session across several regions, disputes.</dd></div>
         </dl>
       </section>
@@ -103,7 +103,7 @@
       <section id="kept">
         <h2>Your data</h2>
         <dl class="terms">
-          <div><dt>Your calls are public</dt><dd>Anyone can read every call and the address that made it, as on Stellar. Assume that's permanent.</dd></div>
+          <div><dt>Your calls are public</dt><dd>Anyone can read every call and the address that made it, as on Stellar. Assume they always can.</dd></div>
           <div><dt>Keys stay in your browser</dt><dd>We never get them. If you clear the browser's data you lose them, and whatever was still on the session.</dd></div>
           <div><dt>One cookie, no tracking</dt><dd>The cookie keeps you signed in across our apps on flyby.network. It holds your Stellar address, a name if your passkey has one, and how you signed in. It goes with each request to them, and we don't store it. Tapline has its own address and keeps the same in your browser's storage. The gateway keeps your internet address in memory for its limits, and never writes it down. Stellar's public servers see that address, and so do wallet makers' if you open the wallet list.</dd></div>
         </dl>
