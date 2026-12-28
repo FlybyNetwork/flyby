@@ -31,14 +31,15 @@ pub const WAIT: u64 = 5;
 /// The feed forgets a price after a week. Before that starts, a bet has no result any more: else whoever settles it
 /// would choose the moment, and with it the price that is left.
 pub const FORGOTTEN: u64 = 604_800 - 2 * WAIT;
-/// The smallest stake, 0.1 XLM: the contract pays for the storage of each one while it is open.
-pub const LEAST: i128 = 1_000_000;
+/// The smallest stake, 1 XLM: the contract pays for the storage of each one while it is open, and the session runs only so
+/// many timers for it, which should cost something to use up.
+pub const LEAST: i128 = 10_000_000;
 /// The bank puts no more than this part of what is free on one bet,
 pub const SHARE: i128 = 10;
 /// and no more than this part of all that it has on the open bets of one side, which mostly win or lose together.
 pub const SIDE: i128 = 4;
 /// Open bets of one player.
-pub const MOST_OPEN: usize = 50;
+pub const MOST_OPEN: usize = 20;
 /// So many of them fit into the 1,024 bytes that a call can return.
 pub const LISTED: usize = 10;
 /// One call ends so many bets at most, for it not to run out of gas.
@@ -322,6 +323,12 @@ impl Predict {
         false
     }
 
+    /// Sets a bet's timer, for ten seconds from now.
+    fn come_again(&self, id: u64) {
+        let tasks = self.config.get().tasks;
+        tasks.client().schedule(id, RUN_MS as u32, TICKS);
+    }
+
     /// Ends this player's bets that are over. Whatever writes the list of them does this, or players could keep the timer
     /// from it, bet by bet, until they like the price.
     fn end_due(&mut self, player: &ContractAddress) {
@@ -460,8 +467,7 @@ impl Predict {
         self.open.at_mut(&player).set_exclusive(&open);
         self.bank.decrease(amount);
         self.staked.at_mut(&up).increase(amount);
-        let tasks = self.config.get().tasks;
-        tasks.client().schedule(id, RUN_MS as u32, TICKS);
+        self.come_again(id);
         self.token()
             .transfer_from(&player, &get_current_address(), amount);
         log_event(&BetEvent { player, bet });
@@ -472,7 +478,10 @@ impl Predict {
     pub fn settle(&mut self, id: u64) {
         let bet = self.bets.at(&id).try_get().none_if_missing();
         self.finish(bet.or_throw(PredictError::NoBet));
-        self.send(id);
+        if self.send(id) {
+            // Its own timer may be lost.
+            self.come_again(id);
+        }
     }
 }
 

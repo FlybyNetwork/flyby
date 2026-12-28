@@ -1,0 +1,50 @@
+28 December 2026, Apple M1 Max, on our recording of Binance's spot and futures prices of 24 to 26 December: every change of the middle of
+the best bid and offer. The recording isn't in the project. It is a replay: nobody placed these bets.
+Assumed: the feed is 200 ms behind Binance and posts every 100 ms, and a press takes 100 ms. On the public session we measured about
+150 ms behind, over two and a half minutes on 28 December.
+
+$ node evidence/updown-edge.mjs prices.csv.gz
+Prices from 2026-12-24T00:01:00.364Z to 2026-12-26T23:58:59.724Z
+
+Watches Binance, and bets when it has moved from what the feed shows. Looks twice a second, bets at once or a second after the press
+spot, moves over 0.00%, starts 0 ms after the press: right in 59.30 of 100, 3.19 came back, gains 18.01% of a stake, 107755 bets
+spot, moves over 0.01%, starts 0 ms after the press: right in 63.27 of 100, 0.82 came back, gains 26.33% of a stake, 13185 bets
+spot, moves over 0.03%, starts 0 ms after the press: right in 60.48 of 100, 0.13 came back, gains 20.93% of a stake, 755 bets
+binfut, moves over 0.00%, starts 0 ms after the press: right in 56.20 of 100, 3.96 came back, gains 11.92% of a stake, 194233 bets
+binfut, moves over 0.01%, starts 0 ms after the press: right in 66.90 of 100, 0.66 came back, gains 33.58% of a stake, 14712 bets
+binfut, moves over 0.03%, starts 0 ms after the press: right in 66.39 of 100, 0.12 came back, gains 32.75% of a stake, 852 bets
+spot, moves over 0.00%, starts 1000 ms after the press: right in 52.74 of 100, 3.72 came back, gains 5.27% of a stake, 107755 bets
+spot, moves over 0.01%, starts 1000 ms after the press: right in 51.79 of 100, 1.95 came back, gains 3.50% of a stake, 13185 bets
+spot, moves over 0.03%, starts 1000 ms after the press: right in 44.68 of 100, 0.40 came back, gains -10.60% of a stake, 755 bets
+binfut, moves over 0.00%, starts 1000 ms after the press: right in 52.69 of 100, 4.21 came back, gains 5.16% of a stake, 194233 bets
+binfut, moves over 0.01%, starts 1000 ms after the press: right in 54.09 of 100, 1.67 came back, gains 8.05% of a stake, 14712 bets
+binfut, moves over 0.03%, starts 1000 ms after the press: right in 45.57 of 100, 0.59 came back, gains -8.80% of a stake, 852 bets
+
+Knows nothing, but chooses when the bet ends
+
+the timer, 25 ms after the end: right in 50.04 of 100, 6.45 came back, gains 0.08% of a stake, 2616377 bets
+  2026-12-24: 0.04%
+  2026-12-25: 0.02%
+  2026-12-26: 0.18%
+at the first moment if that wins, else the timer: right in 50.11 of 100, 6.41 came back, gains 0.21% of a stake, 2616377 bets
+  2026-12-24: 0.18%
+  2026-12-25: 0.17%
+  2026-12-26: 0.29%
+holds the end off for 100 ms, else the second's middle: right in 50.96 of 100, 3.94 came back, gains 1.84% of a stake, 2616377 bets
+  2026-12-24: 2.14%
+  2026-12-25: 2.08%
+  2026-12-26: 1.30%
+
+The same, with bets only in the first 100 ms of a second
+the timer, 25 ms after the end: right in 50.00 of 100, 6.49 came back, gains -0.00% of a stake, 2610207 bets
+  2026-12-24: -0.08%
+  2026-12-25: 0.05%
+  2026-12-26: 0.03%
+at the first moment if that wins, else the timer: right in 50.07 of 100, 6.45 came back, gains 0.13% of a stake, 2610207 bets
+  2026-12-24: 0.06%
+  2026-12-25: 0.19%
+  2026-12-26: 0.14%
+holds the end off for 100 ms, else the second's middle: right in 51.12 of 100, 3.71 came back, gains 2.16% of a stake, 2610207 bets
+  2026-12-24: 2.40%
+  2026-12-25: 2.53%
+  2026-12-26: 1.56%

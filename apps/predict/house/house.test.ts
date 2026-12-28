@@ -20,6 +20,10 @@ interface World {
   /** What it has on rounds of the market before, and which of those are over. */
   stakes?: Record<string, readonly [bigint, bigint]>;
   over?: string[];
+  /** The round that takes stakes there. */
+  open?: bigint;
+  /** Friendbot or the faucet gives nothing. */
+  isDry?: boolean;
   /** A round whose stake can't be read. */
   broken?: string;
 }
@@ -53,6 +57,7 @@ async function house(t: TestContext, left: object, world: World) {
     if (String(round) === world.broken) throw new Error("broken");
     return { value: world.stakes?.[String(round)] ?? [0n, 0n] };
   });
+  t.mock.method(Rounds.v0_1.market, "view", async () => ({ value: { open: world.open ?? 5n } }));
   t.mock.method(Rounds.v0_1.result, "view", async ({ args: { round } }: { args: { round: bigint } }) => ({ value: world.over?.includes(String(round)) ? {} : null }));
   t.mock.method(Rounds.v0_1.claim, "invocation", (at: Uint8Array, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${toBase58(at as ContractAddress) === BEFORE ? "before" : "now"}`));
   const flyby = {
@@ -67,7 +72,10 @@ async function house(t: TestContext, left: object, world: World) {
       assert.equal(token, XLM);
       calls.push("deposit");
     },
-    faucet: async () => calls.push("faucet"),
+    faucet: async () => {
+      calls.push("faucet");
+      if (world.isDry) throw new Error("Too many requests");
+    },
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
   const reports: { kind: string; job?: string; why?: string }[] = [];
@@ -119,6 +127,27 @@ test("what it had on rounds of the market before is collected, and nothing that 
   });
   assert.deepEqual(calls, ["claim 1 of before", "claim 4 of before"]);
   assert.deepEqual([saved.stakes, reports], [[{ app: BEFORE, round: "3" }], []]);
+});
+
+test("a round that still takes stakes is not forgotten, and one before it without a stake or a result is", async (t) => {
+  const stakes = ["4", "5"].map((round) => ({ app: BEFORE, round }));
+  const { saved } = await house(t, { stakes }, { banked: LOW, held: 0n, open: 5n });
+  assert.deepEqual(saved.stakes, [{ app: BEFORE, round: "5" }]);
+});
+
+test("after a filling that failed it asks for nothing for a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const { calls } = await house(t, { app: BEFORE }, { banked: 0n, held: 0n, isDry: true });
+  const looks = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      t.mock.timers.tick(5000);
+      for (let turns = 0; turns < 50; turns++) await new Promise(setImmediate);
+    }
+  };
+  await looks(11);
+  assert.deepEqual(calls, ["faucet"]);
+  await looks(2);
+  assert.deepEqual(calls, ["faucet", "faucet"]);
 });
 
 test("a round that can't be read keeps it from nothing else", async (t) => {

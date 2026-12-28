@@ -1,0 +1,17 @@
+28 December 2026, our public session, read from a Mac: up to 1,500 of the runs of all apps' timers, spread evenly over 90 minutes, with
+people on the pages part of the time. No load was made for it.
+
+$ node evidence/updown-late.mjs https://session.flyby.network 90
+2026-12-28T21:24:19.752Z to 2026-12-28T22:54:32.987Z
+Timers late by, with quick blocks: 1110, median 22 ms, 99 of 100 within 35, at worst 45
+  later than 50 ms: 0
+  later than 100 ms: 0
+  later than 200 ms: 0
+Timers late by, with slow blocks: 305, median 20 ms, 99 of 100 within 46, at worst 99
+  later than 50 ms: 3
+  later than 100 ms: 0
+  later than 200 ms: 0
+Prices, apart by: 52799, median 102 ms, 99 of 100 within 234, at worst 12873
+  more than 500 ms: 270
+  more than 700 ms: 175
+  more than 1000 ms: 79
