@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
@@ -598,17 +598,33 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 
 const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
 
+/** What a file holds, or nothing if it is missing or was cut short. */
+function kept(file: string) {
+  try {
+    return existsSync(file) ? load(file) : undefined;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+  }
+}
+
 /** Made anew, they would say that nobody waits for a cash-out, and that no other copy of this folder has paid any.
  * They are complete once a session has let anyone in. */
 export function checkRecords(dir: string, accounts: string[]) {
   const file = join(dir, "session.json");
-  if (!existsSync(file)) return;
-  const saved: Saved = load(file);
-  if (saved.isNew) return;
+  const saved: Saved | undefined = kept(file);
+  if (!saved) {
+    if (existsSync(file)) throw new Error(`${file} is not complete, so nobody knows which session this is. Bring back the whole folder as it was when the session last stopped. Delete nothing here`);
+    // Made only once there is a session.
+    const left = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
+    if (left) throw new Error(`${file} is missing, and ${left} says that there was a session here. A new one would forget who waits for a cash-out, so put the file back as it was last. For a new session name another folder, and keep this one`);
+    return;
+  }
+  // Set up and never at work. Older versions did not say that it is new.
+  if (saved.isNew || saved.progress.block === 0n) return;
   const numbers = join(dir, "numbers.json");
-  const known = existsSync(numbers) ? load(numbers) : {};
+  const known = kept(numbers);
   const missing = [
-    ...(accounts.every((account) => known[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
+    ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
     ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
   ];
   if (missing.length) {

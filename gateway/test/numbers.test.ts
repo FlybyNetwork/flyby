@@ -152,13 +152,16 @@ test("a session without its records of money does not start, and any other does"
   save(file, all);
   check();
   // Stopped while it was set up: nobody was let in, and not all of it is there yet.
-  save(session, { port: "P1", isNew: true });
+  save(session, { port: "P1", isNew: true, progress: { block: 0n } });
   save(file, { [owner]: 5n });
   check();
   rmSync(file);
   check();
+  // The same by an older version, which did not say that it is new.
+  save(session, { port: "P1", progress: { block: 0n } });
+  check();
   // At work, also with numbers as an older version wrote them.
-  save(session, { port: "P1" });
+  save(session, { port: "P1", progress: { block: 9n } });
   new Payments(payments).close();
   save(file, all);
   check();
@@ -175,11 +178,19 @@ test("a session without its records of money does not start, and any other does"
   new Payments(payments).close();
   save(file, { [owner]: 5n });
   await assert.rejects(start(), /numbers\.json.* not complete/);
+  writeFileSync(file, '{"G');
+  await assert.rejects(start(), /numbers\.json.* not complete.*Delete nothing here/);
   rmSync(file);
   await assert.rejects(start(), /numbers\.json.* is missing/);
   assert(!existsSync(file));
   // The payments of another session are not this one's.
   save(file, all);
-  save(session, { port: "P2" });
+  save(session, { port: "P2", progress: { block: 9n } });
   await assert.rejects(start(), /payments-P2\.db/);
+  writeFileSync(session, "");
+  await assert.rejects(start(), /session\.json is not complete.*Delete nothing here/);
+  // Without its name a session is no new one, and its numbers stay.
+  rmSync(session);
+  await assert.rejects(start(), /session\.json is missing, and payments-P1\.db says/);
+  assert(existsSync(file) && !existsSync(session));
 });

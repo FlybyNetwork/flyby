@@ -243,7 +243,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 840 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 925 | A council member: runs every block again before it signs |
+| [member.ts](gateway/src/member.ts) | 991 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has a folder for each app and the price oracle. The files beside those are shared, such as `signin.ts` and `account.ts`.

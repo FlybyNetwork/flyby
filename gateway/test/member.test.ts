@@ -17,7 +17,7 @@ import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
-import { save } from "../src/text.ts";
+import { fromText, save } from "../src/text.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -411,6 +411,54 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   await assert.rejects(key(other), /what it signed is not/);
   rmSync(join(other, "key.json"));
   assert.notEqual(await key(other), first);
+  // Nor in a folder that has begun with a key of its own.
+  const own = join(other, "key.json");
+  cpSync(own, join(root, "own.json"));
+  cpSync(join(dir, "key.json"), own);
+  for (let i = 0; i < 2; i++) await assert.rejects(key(other), /another key than this folder began with.*can't sign/);
+  // Also after a stop before its own was written.
+  rmSync(own);
+  cpSync(join(dir, "key.json"), own);
+  await assert.rejects(key(other), /another key than this folder began with/);
+  cpSync(join(root, "own.json"), own);
+  await key(other);
+  // Once its own has signed, an operator may have replaced it, and either is known from then on.
+  const seen = new Seen(join(other, "seen.db"));
+  seen.signer = seen.keys[0]!;
+  seen.close();
+  const next = Keypair.random();
+  save(own, { signer: Buffer.from(next.rawSecretKey()).toString("hex") });
+  assert.equal(await key(other), next.publicKey());
+  // A memory of a session goes with no other, whatever its key.
+  const used = new Seen(join(other, "seen.db"));
+  assert.equal(used.keys.length, 2);
+  used.add(50, { bundles: [], exits: [] });
+  used.close();
+  for (const file of [undefined, own]) {
+    if (file) rmSync(file);
+    await assert.rejects(key(other), /remembers a session, and .*session\.json.* is missing/);
+  }
+  assert(!existsSync(own));
+  // Not even before its first block, once it has joined.
+  const [a, b] = [{ hub: "H", operator: 5, port: "P1" }, { hub: "H", operator: 5, port: "P2" }];
+  const last = join(root, "three");
+  const its = await key(last);
+  save(join(last, "session.json"), a);
+  assert.equal(await key(last), its);
+  assert.equal(await key(last), its);
+  for (const other of [b, { ...a, operator: 6 }, { ...a, hub: "I" }]) {
+    save(join(last, "session.json"), other);
+    await assert.rejects(key(last), /remembers operator 5 of hub H with port P1, and .* names /);
+  }
+  rmSync(join(last, "session.json"));
+  await assert.rejects(key(last), /session\.json.* is missing/);
+  // What can't be read isn't gone.
+  const [whole, aside] = [join(dir, "seen.db"), join(root, "seen.db")];
+  cpSync(whole, aside);
+  writeFileSync(whole, "x".repeat(5000));
+  await assert.rejects(key(dir), (e: Error) => /can't be read.*give nothing up/.test(e.message) && !/can't sign any more/.test(e.message));
+  cpSync(aside, whole);
+  assert.equal(await key(dir), first);
   // The hub knows the old key, so another one would never count.
   save(join(dir, "session.json"), {});
   rmSync(join(dir, "key.json"));
@@ -440,6 +488,7 @@ test("one bad member can neither spoil the others' signatures nor pass on what i
   const message = Buffer.from("a commit");
   const forged = await loose(bad.rawSecretKey(), message);
   assert(bad.verify(message, forged), "nobody would take it");
+  let planted: unknown = forged.toString("base64");
   const asked: string[] = [];
   const all = [bad, ...good];
   const server = createServer(async (request, response) => {
@@ -447,7 +496,7 @@ test("one bad member can neither spoil the others' signatures nor pass on what i
     asked[i] = String(request.headers[ASKED_BY]);
     // The bad one is the first to answer.
     if (i) await sleep(100);
-    response.end(JSON.stringify({ signature: (i ? Buffer.from(all[i]!.sign(message)) : forged).toString("base64") }));
+    response.end(JSON.stringify({ signature: i ? Buffer.from(all[i]!.sign(message)).toString("base64") : planted }));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
@@ -457,6 +506,14 @@ test("one bad member can neither spoil the others' signatures nor pass on what i
   assert.deepEqual((await askCouncil({ threshold: 4, members }, operator, claim, message)).map((s) => s.signer), [2, 3, 4]);
   await assert.rejects(askCouncil({ threshold: 5, members }, operator, claim, message), /Only 4 of 5 signatures; .*\/0\/: signed something else/);
   assert.equal(new Set(asked).size, 4, "each is asked by name");
+  // What isn't text of the right length is not even decoded.
+  for (const odd of [{ length: 50_000_000 }, { length: 88 }, 7, [1, 2], "x", "x".repeat(10_000)]) {
+    planted = odd;
+    const began = performance.now();
+    assert.deepEqual((await askCouncil({ threshold: 4, members }, operator, claim, message)).map((s) => s.signer), [2, 3, 4]);
+    await assert.rejects(askCouncil({ threshold: 5, members }, operator, claim, message), /\/0\/: gives no signature/);
+    assert(performance.now() - began < 3000, JSON.stringify(odd).slice(0, 50));
+  }
 });
 
 test("a member signs for nothing but what its engine said, in every part", (t) => {
@@ -475,6 +532,10 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
       return false;
     }
   };
+  const began = performance.now();
+  for (const player of [{ length: 50_000_000 }, "4", 4, undefined]) assert(!takes({ out: { ...out, player } }));
+  assert.throws(() => fromText(`{"total":{"$n":"${"9".repeat(900_000)}"}}`), /Not a number of ours/);
+  assert(performance.now() - began < 2000);
   const bundle = (more: object = {}, c: object = {}, a: object = {}) => ({ bundle: { app: "A", commits: [{ ...commit, ...c }], actions: [{ ...action, ...a }], ...more } });
   assert(takes({ out }) && takes(bundle()));
   for (const wrong of [{ token: "U" }, { player: bytes(9) }, { to: "H" }, { total: 6n }]) assert(!takes({ out: { ...out, ...wrong } }), Object.keys(wrong)[0]);

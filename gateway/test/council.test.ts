@@ -378,7 +378,11 @@ test("a member killed before it compared its blocks does so when it is back", as
   const lying = { session: `${shown}lies/` };
   const first = await watch("hasty", 9666, lying);
   const height = async () => (await (await fetch(first.url)).json()).block as number;
-  await until("some blocks", async () => (await height()) > 30);
+  const tip = Number((await session.client.getChainTip()).blockHeight);
+  await until("all blocks so far", async () => (await height()) >= tip);
+  // It has seen this one, but the hub doesn't have its key.
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
+  await assert.rejects(askCouncil({ threshold: 2, members: [first] }, operator(), { out }, Buffer.alloc(1)), /The hub does not have/);
   await first.stop();
   // As a kill leaves it: its engine has made blocks whose hashes were never looked at.
   const seen = new DatabaseSync(join(root, "hasty", "seen.db"));

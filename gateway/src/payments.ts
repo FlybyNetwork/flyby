@@ -15,16 +15,17 @@ const read = (r: Row): CashOut => ({
   amount: BigInt(r.amount),
 });
 
-/** Whether a database has this table. One that is missing, empty or damaged would be made anew without a word. */
+/** Whether a database has this table. One that is missing or empty would be made anew without a word. */
 export function hasTable(file: string, table: string) {
   if (!existsSync(file)) return false;
-  const db = new DatabaseSync(file);
+  let db: DatabaseSync | undefined;
   try {
+    db = new DatabaseSync(file);
     return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-  } catch {
-    return false;
+  } catch (e) {
+    throw new Error(`${file} is there but can't be read (${e instanceof Error ? e.message : e}). It may still be whole, so give nothing up: let this user read and write the folder, look whether the disk is full or read-only, and start again`, { cause: e });
   } finally {
-    db.close();
+    db?.close();
   }
 }
 

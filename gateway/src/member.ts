@@ -105,7 +105,11 @@ class Unfit extends Error {}
 
 const digest = (value: unknown) => createHash("sha256").update(toText(value)).digest("hex");
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+const hex = (bytes: Uint8Array) => {
+  // What is asked comes as text, and `Buffer.from` would make as many bytes as any object says it has.
+  if (!(bytes instanceof Uint8Array)) throw new Error("These are not bytes");
+  return Buffer.from(bytes).toString("hex");
+};
 
 /** Longer than any answer the gateway gives. */
 const MOST_BLOCKS_BYTES = 40_000_000;
@@ -138,19 +142,43 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
   return [first];
 }
 
+/** An operator can run one chain after another, each with a port of its own. */
+const nameOf = ({ hub, operator, port }: Session) => `operator ${operator} of hub ${hub} with port ${port}`;
+
 /** The member's key and all that it signed. One is no good without the other: a key that forgot could sign a second
  * history, in which what was paid out already is paid again. */
 function remember(dir: string) {
-  const [keyFile, seenFile] = [join(dir, "key.json"), join(dir, "seen.db")];
+  const [keyFile, seenFile, sessionFile] = ["key.json", "seen.db", "session.json"].map((name) => join(dir, name)) as [string, string, string];
   const hasKey = existsSync(keyFile);
   if (hasKey && !hasTable(seenFile, "said")) {
     throw new Error(`${keyFile} is here, but what it signed is not: ${seenFile} is missing or empty. Put that back if you have it as it was last. If not, this key can't sign any more. For a new session start with an empty folder, which gets a new key`);
   }
-  if (!hasKey && existsSync(join(dir, "session.json"))) throw new Error(`${keyFile} is missing. The session knows this member by it, so put it back from a copy`);
-  // Before the key, so that a stop between the two leaves no key without it.
+  if (!hasKey && existsSync(sessionFile)) throw new Error(`${keyFile} is missing. The session knows this member by it, so put it back from a copy`);
   const seen = new Seen(seenFile);
-  if (!hasKey) save(keyFile, { signer: hex(Keypair.random().rawSecretKey()) });
-  return { seen, signer: Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) };
+  try {
+    const session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
+    if (!session && (seen.session || seen.height > 1)) {
+      throw new Error(`${seenFile} remembers a session, and ${sessionFile}, which names it, is missing. Put that back. For a new session start with an empty folder`);
+    }
+    // What was said on one session is no reason to sign it for another.
+    if (session && seen.session && seen.session !== nameOf(session)) {
+      throw new Error(`${seenFile} remembers ${seen.session}, and ${sessionFile} names ${nameOf(session)}. Put back the one that belongs here. For a new session start with an empty folder`);
+    }
+    if (session && !seen.session) seen.session = nameOf(session);
+    const signer = hasKey ? Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) : Keypair.random();
+    const [key, keys] = [signer.publicKey(), hasKey ? seen.keys : []];
+    // An operator replaces a key that signed here. Any other may have signed elsewhere, which nobody here remembers.
+    if (keys.length && !keys.includes(key) && !seen.signer) {
+      throw new Error(`${keyFile} has another key than this folder began with, which never signed here. What the other one signed elsewhere isn't known here, so it can't sign. Put the folder's own key back, or start with an empty folder. The operator can then announce the key that it gets`);
+    }
+    if (!keys.includes(key)) seen.keys = [...keys, key];
+    // After the memory, so that a stop between the two leaves no key without it, and room for no other.
+    if (!hasKey) save(keyFile, { signer: hex(signer.rawSecretKey()) });
+    return { seen, signer, session };
+  } catch (e) {
+    seen.close();
+    throw e;
+  }
 }
 
 export async function startMember(options: MemberOptions) {
@@ -179,7 +207,7 @@ export async function startMember(options: MemberOptions) {
   /** Its engine is installed or reads back its own blocks, which can take long. */
   let isStarting = false;
   const sessionFile = join(dir, "session.json");
-  let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
+  let { session } = own;
   let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
   /** A block that came out differently, until the session has given it again. */
@@ -230,10 +258,20 @@ export async function startMember(options: MemberOptions) {
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
+    if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
     return signer.sign(
       "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle),
     );
+  }
+
+  /** Only a key that the hub has signs, and a new one only in place of the one that signed here before. */
+  async function checkKey(hub: ReturnType<typeof openHub>, operator: number) {
+    const known = (await hub.operator({ operator })).result.unwrap().signers.map((key) => StrKey.encodeEd25519PublicKey(Buffer.from(key)));
+    const key = signer.publicKey();
+    if (!known.includes(key)) throw new Error(`The hub does not have ${key} among the operator's keys`);
+    if (seen.signer && known.includes(seen.signer)) throw new Error(`The hub still has ${seen.signer}, which signed here before ${key}`);
+    seen.signer = key;
   }
 
   async function follow() {
@@ -382,6 +420,7 @@ export async function startMember(options: MemberOptions) {
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
     session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
+    seen.session = nameOf(session);
     return session;
   }
 
@@ -767,6 +806,33 @@ export class Seen {
 
   get cursor() {
     return this.#note("cursor");
+  }
+
+  /** The only one that this is the memory of. A folder from before it was kept has none until its next start. */
+  get session(): string | undefined {
+    return this.#note("session");
+  }
+
+  set session(name: string) {
+    this.#write("session", name);
+  }
+
+  /** The keys that sign, or signed, with this memory. A folder from before they were kept has none. */
+  get keys(): string[] {
+    return JSON.parse(this.#note("keys") ?? "[]");
+  }
+
+  set keys(keys: string[]) {
+    this.#write("keys", JSON.stringify(keys));
+  }
+
+  /** The last of them that the hub had when it signed. */
+  get signer(): string | undefined {
+    return this.#note("signer");
+  }
+
+  set signer(key: string) {
+    this.#write("signer", key);
   }
 
   /** A digest of everything up to a block that our engine has already run. */

@@ -41,6 +41,8 @@ export async function whatIsAsked(header: unknown, key: Uint8Array, to?: string)
 }
 
 const MOST_ANSWER = 16_384;
+/** 64 bytes in base64. */
+const SIGNATURE_CHARACTERS = 88;
 /** What another party says, which may be out to harm us: never more than is worth reading. */
 export async function said(answer: Response, most = MOST_ANSWER) {
   const parts: Uint8Array[] = [];
@@ -70,8 +72,10 @@ export async function askCouncil(
       try {
         const headers = { [ASKED_BY]: askedBy(operator, body, key) };
         const answer = await fetch(new URL("sign", url), { method: "POST", headers, body, signal: until });
-        const { signature, error } = await said(answer) as { signature?: string; error?: string };
+        const { signature, error } = await said(answer) as { signature?: unknown; error?: unknown };
         if (!signature) throw new Error(String(error).slice(0, 500));
+        // `Buffer.from` would make as many bytes as any object says it has, and hold everything up meanwhile.
+        if (typeof signature !== "string" || signature.length !== SIGNATURE_CHARACTERS) throw new Error("gives no signature");
         const raw = Buffer.from(signature, "base64");
         // A looser check would pass one that Stellar refuses, and the others' with it.
         if (!(await isSigned(message, raw, StrKey.decodeEd25519PublicKey(key)))) throw new Error("signed something else");
