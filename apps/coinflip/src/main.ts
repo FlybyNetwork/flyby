@@ -174,7 +174,7 @@ async function has(on: bigint) {
     await again();
     say("");
   }
-  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM.`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or cash out: your next flip then starts with ${START} again.`);
 }
 
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */

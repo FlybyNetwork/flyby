@@ -1,0 +1,18 @@
+28 December 2026, 04:20:37 to 04:50:46 UTC: 1,809 s, blocks 18452 to 21182, 1.51 blocks a second.
+
+kept      83.9 MB an hour, 2.01 GB a day
+written  365.6 MB an hour
+
+Engine: hog-devnode 0.1.38-rc.2, our own build (SHA-256 starts 3afd37a26b23f6e8), on Stellar testnet.
+The programs of all eleven apps ran, and no page was open. /status said "resting" at every look, one each 30 seconds.
+The count starts 180 seconds after it first said so, as the last rounds of the apps run out first.
+
+Kept is what the session's own disk holds more. Written is all that went to that disk, also what was overwritten since:
+
+  df -B1 --output=used $DISK | tail -1
+  awk '{print $7*512}' /sys/block/$DEVICE/stat
+
+Both are read before and after, with seconds and the block of /status, and divided.
+
+It is one run, on a session a few hours old. Our live session ran on the same machine, on another disk.
+We did not measure the release of the engine this way.

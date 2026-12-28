@@ -204,6 +204,8 @@ pre .note { color: #7f8794; }
 .kit:not(:has(> :nth-child(3))) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 .kit > * { padding: 1.5rem 1.6rem 1.7rem; background: var(--panel); text-decoration: none; transition: background-color 0.2s; }
 .kit > a:hover { background: #131416; }
+/* The frame cuts off what lies outside a card. */
+.kit > a:focus-visible { outline-offset: -4px; border-radius: 6px; }
 .kit :is(h3, dt) { font-size: 1.02rem; font-weight: 550; }
 .kit :is(p, dd) { margin: 0.25rem 0 0; font-size: 0.94rem; color: var(--soft); }
 /* The light is on what happens now. */
