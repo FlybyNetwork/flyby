@@ -208,7 +208,7 @@ The main limits are here, and all that we know of on the [security page](https:/
   every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
   On Thruput's release, which `npm start` runs, more than three busy players behind one internet address are held back now and then. On our
-  engine [eight aren't](evidence/one-address.txt).
+  engine [eight aren't](evidence/one-address.txt), even if all of them fire without a pause.
 
 ## Repository
 

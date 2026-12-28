@@ -1,19 +1,19 @@
-28 December 2026, 07:22 to 07:28 UTC. A PC with Linux under WSL2, our engine (pub8), a session on Stellar testnet, Holdfast's host with
-its seven bots. Players, session and host on the same machine, whose load was 1 to 4. Three times:
+28 December 2026, 08:51 to 08:56 UTC. A PC with Linux under WSL2, our engine (pub8), a session on Stellar testnet, Holdfast's host with
+its seven bots. Players, session and host on the same machine, and nothing else measured or tested there meanwhile. Three times:
 
 $ node evidence/one-address.ts http://127.0.0.1:8947
 
-Eight behind one address: 250 calls and 173 KB a second taken, 0 requests refused, sign to confirmed: median 42 ms, p99 72 ms
-Two behind each of four: 250 calls and 173 KB a second taken, 0 requests refused, sign to confirmed: median 43 ms, p99 75 ms
-The same beside a fifth: 250 calls and 173 KB a second taken, 0 requests refused, sign to confirmed: median 66 ms, p99 162 ms
-  The fifth address: 416 calls a second taken, 209 requests refused
+Eight behind one address: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 45 ms, p99 107 ms
+Two behind each of four: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 42 ms, p99 84 ms
+The same beside a fifth: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 65 ms, p99 149 ms
+  The fifth address: 415 calls a second taken, 484 requests refused
 
-Eight behind one address: 248 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 79 ms, p99 252 ms
-Two behind each of four: 249 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 92 ms, p99 244 ms
-The same beside a fifth: 249 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 117 ms, p99 275 ms
-  The fifth address: 415 calls a second taken, 920 requests refused
+Eight behind one address: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 46 ms, p99 84 ms
+Two behind each of four: 287 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 67 ms, p99 232 ms
+The same beside a fifth: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 116 ms, p99 297 ms
+  The fifth address: 415 calls a second taken, 850 requests refused
 
-Eight behind one address: 249 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 91 ms, p99 231 ms
-Two behind each of four: 249 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 87 ms, p99 231 ms
-The same beside a fifth: 249 calls and 172 KB a second taken, 0 requests refused, sign to confirmed: median 119 ms, p99 252 ms
-  The fifth address: 413 calls a second taken, 436 requests refused
+Eight behind one address: 287 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 108 ms, p99 324 ms
+Two behind each of four: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 103 ms, p99 280 ms
+The same beside a fifth: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 117 ms, p99 292 ms
+  The fifth address: 415 calls a second taken, 1375 requests refused

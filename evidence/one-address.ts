@@ -1,4 +1,4 @@
-// Eight players of Holdfast, as busy as the page's own, behind one address. Then two behind each of four, alone and beside a fifth
+// Eight players of Holdfast who all run and fire without a pause, behind one address. Then two behind each of four, alone and beside a fifth
 // address that sends all it can.
 // Usage: node evidence/one-address.ts [gateway]
 // Needs a session on an engine of ours, started with --behind-proxy, and Holdfast's host beside it, which writes the game's address.
@@ -10,14 +10,12 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deploy, engineAddress, gas, openFlyby, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Match, Shooter } from "../apps/holdfast/src/game.ts";
+import { Match, Shooter, SHOT_MS } from "../apps/holdfast/src/game.ts";
 import { engineCode } from "../gateway/src/artifacts.ts";
 
 const [url = "http://127.0.0.1:8787", from, isFlood] = process.argv.slice(2);
 const SECONDS = 20;
 const STEP_MS = 40;
-/** Three of five seconds with the trigger held. */
-const SHOT_MS = 95;
 /** Newest block, asked for now and then instead of before each call of the flood. */
 let tip: string | undefined;
 
@@ -77,7 +75,6 @@ async function play() {
     }
   }, STEP_MS);
   const shots = setInterval(() => {
-    if ((ticks * STEP_MS) % 5000 >= 3000) return;
     for (const [me, seat] of seats) {
       const at = match.fighters.get(seat)?.trail.at(-1)?.at;
       if (at) time(me.fire(seat, [at], { x: 15_000, y: 0, z: 0 }, match.now() - 60, 0));
