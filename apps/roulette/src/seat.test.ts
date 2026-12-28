@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { sessionClock } from "../../clock.ts";
 import { body, dialog, Element, press, turns } from "../../pretend.page.ts";
 import { localStorage } from "../../pretend.ts";
 import { startSignIn } from "../../signin.ts";
-import { seated, tappedBefore } from "./seat.ts";
+import { roundNow, seated, takes, tappedBefore } from "./seat.ts";
+import { closes } from "./table.ts";
 
 const local = { rpcUrl: "", passphrase: "Standalone Network ; February 2017", friendbot: "" };
 const button = new Element();
@@ -12,7 +14,7 @@ const said: string[] = [];
 const say = (text: string) => void said.push(text);
 const tap = { spot: 17, chip: 5, round: 8 };
 /** Bets are open on this round. */
-const open = (round: number) => (of: number) => of === round;
+const open = (round: number) => async (of: number) => of === round;
 afterEach(() => body.replaceChildren());
 
 test("one who closes the dialog bets nothing, and leaves nothing behind", async () => {
@@ -42,7 +44,7 @@ test("a chip from before the page started over goes down in its own round only, 
     need: () => new Promise<never>((done, fail) => { arrive = () => done({} as never); close = () => fail(new Error("closed")); }),
   });
   let close = () => {};
-  const isOpen = (of: number) => of === round;
+  const isOpen = async (of: number) => of === round;
   const before = tappedBefore(page(tap), isOpen, say, pick);
   assert.deepEqual(picked, [17], "at once");
   arrive();
@@ -58,4 +60,20 @@ test("a chip from before the page started over goes down in its own round only, 
   assert.equal(await shut, undefined);
   assert.equal(await tappedBefore(page(), isOpen, say, pick), undefined);
   assert.deepEqual(said, []);
+});
+
+test("a round is told by the session's clock, also right after the page opened on a device whose own is off", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: closes(8) + 60_000 });
+  const clock = sessionClock();
+  const [isTaken, round] = [takes(clock, 8), roundNow(clock)];
+  await turns();
+  clock.heard(BigInt(closes(8) - 5000) * 1_000_000n);
+  assert.deepEqual([await isTaken, await round, await takes(clock, 9)], [true, 8, false]);
+});
+
+test("while no price comes, the device's clock has to do after a few seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: closes(8) - 5000 });
+  const isTaken = takes(sessionClock(), 8);
+  t.mock.timers.tick(3000);
+  assert.equal(await isTaken, true);
 });

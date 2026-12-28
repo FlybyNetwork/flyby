@@ -7,9 +7,16 @@ export function clockGap(known: number, seen: number) {
 /** The time on the session in milliseconds, told by the prices that arrive with it. */
 export function sessionClock() {
   let ahead = Number.NEGATIVE_INFINITY;
+  let told = () => {};
+  const first = new Promise<void>((done) => { told = done; });
   return {
+    /** Done once a price has told the time, or after three seconds without one. */
+    told: () => Promise.race([first, new Promise<void>((done) => setTimeout(done, 3000))]),
     /** A price of this moment, in the session's nanoseconds, just came in. */
-    heard(at: bigint) { ahead = clockGap(ahead, Number(at / 1_000_000n) - Date.now()); },
+    heard(at: bigint) {
+      ahead = clockGap(ahead, Number(at / 1_000_000n) - Date.now());
+      told();
+    },
     /** Until the first price our own clock has to do. */
     now: () => Date.now() + (Number.isFinite(ahead) ? ahead : 0),
   };
