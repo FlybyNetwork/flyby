@@ -27,6 +27,9 @@ let ready = false;
 let now: Awaited<ReturnType<Owner["look"]>>;
 /** Its number on the session. */
 let session: bigint | undefined;
+/** Whether Stellar has told if a budget of theirs runs that was opened elsewhere, or did not answer yet. */
+let isKnown = false;
+let isStuck = false;
 
 // What the fields say at first, until the session has answered.
 board(5n * TOKEN, 0n, Number(TOKEN));
@@ -93,10 +96,12 @@ const REFUSED = {
   BadAmount: "The budget can't take that amount. Try a smaller one.",
 };
 
+/** Whether a notice is of the budget, and goes when that is over. */
+let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
-  ...(!now || now.over ? ["open"] : []),
-  ...(ready && left() > 0 ? ["add"] : []),
+  ...((!now || now.over) && (!signIn.who || isKnown) ? ["open"] : []),
+  ...(ready && left() > 0 && !isTheirs() ? ["add"] : []),
   ...(running || (isOurs() && left() > 0 && now!.left >= PRICE) ? ["run"] : []),
   ...(left() > 0 ? ["end"] : []),
   ...(late() ? ["close"] : []),
@@ -109,13 +114,13 @@ const { on, say, draw } = buttons(() => [
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const isEmpty = open && isWaiting(now!);
   $("until").textContent = isEmpty ? "Closes in" : "Ends in";
-  $("state").textContent = !now?.over ? (isEmpty ? "Signed. Its time starts once you add the money. If none comes, it closes." : "") : `Your last budget is over. It spent ${xlm(now.spent)} XLM. ${
+  $("state").textContent = isStuck && signIn.who && !open ? "This page can't tell yet if a budget of yours is open. It keeps asking."
+    : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
+    : !now?.over ? "" : `Your last budget is over. It spent ${xlm(now.spent)} XLM. ${
     now.returned ? `The other ${xlm(now.returned)} XLM ${returned.get(session!) ? "has arrived in" : "goes back to"} your Stellar account.` : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !open || isHere();
-  // What was said of it while it ran is no longer so.
-  if (now?.over && RUNNING.includes($("notice").textContent)) $("notice").textContent = "";
   $("run").textContent = running ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs();
   $("pace").textContent = pace();
@@ -135,7 +140,8 @@ const { on, say, draw } = buttons(() => [
   $("out").hidden = balance < TOKEN;
   $("open").hidden = open;
   $("open").textContent = isAsking ? `Approve ${xlm(limit)} XLM at once, for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}` : "Open the budget";
-  $("add").hidden = $("end").hidden = !secs;
+  $("end").hidden = !secs;
+  $("add").hidden = !secs || isTheirs();
   $("close").hidden = !late();
 }, REFUSED);
 
@@ -143,6 +149,8 @@ const { on, say, draw } = buttons(() => [
 const isOurs = () => !!me.place?.key;
 /** Whether its purchases show here: another browser has a shop of its own. */
 const isHere = () => !!now && toBase58(now.to) === toBase58(till);
+/** Whether it waits for its first money, which only the browser that opened it can put in. */
+const isTheirs = () => !!now && !now.over && isWaiting(now) && toBase58(now.from) !== toBase58(me.address);
 
 /** What the program does, below its button. */
 function pace() {
@@ -150,12 +158,11 @@ function pace() {
   paidAt = paidAt.filter((at) => at > performance.now() - LEDGER_S * 1000);
   const count = `${paidAt.length} ${paidAt.length === 1 ? "payment" : "payments"} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
   if (isOurs()) return running ? `${paidAt.length ? `${count} ` : ""}It runs while this page is open.` : stopped;
-  if (!isHere()) return "";
-  return paidAt.length ? count : "Waiting for your program to pay.";
+  if (!isHere() || isWaiting(now)) return "";
+  if (paidAt.length) return count;
+  return now.left < PRICE ? "Your program has spent the budget." : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
 }
 
-const [MORE, FUNDED, STOPPED] = ["The program has more to spend now.", "The money is in. Start the program to go on.", "The program has stopped buying."];
-const RUNNING = [MORE, FUNDED, STOPPED];
 /** What they fill in before they press "open". */
 const FIELDS = ["amount", "limit", "time", "agent"];
 const value = (id: string) => $<HTMLInputElement>(id).value;
@@ -229,8 +236,12 @@ function show({ mine, approved, shops, found, session: its, stored }: Awaited<Re
   const ran = !!now && !now.over;
   [balance, ready, earned, now, session] = [mine, approved && mine >= TOKEN, shops, found, its];
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
-  // An older one may still run that another browser opened.
-  if (ran && now?.over) void lookFor();
+  if (ran && now?.over) {
+    // What was said of it while it ran is no longer so.
+    if (isOfBudget) say("");
+    // An older one may still run that another browser opened.
+    void lookFor();
+  }
   draw();
 }
 
@@ -290,10 +301,12 @@ const xlmOnStellar = tokens[0]!.stellar;
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 
 on("out", "Cashing out", async () => {
+  isOfBudget = false;
   await payable(network, await signIn.need(), xlmOnStellar, say);
   return cashOut(me, flyby, again);
 });
 on("open", "", async () => {
+  isOfBudget = true;
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   const time = Number(value("time"));
   if (perMinute < PRICE) throw new Told(`One purchase costs ${xlm(PRICE)} XLM. Set "Most at once" to that or more.`);
@@ -329,25 +342,31 @@ on("open", "", async () => {
   return agent ? "Your program can spend it now." : start(id);
 });
 on("add", "Adding to the budget", async () => {
+  isOfBudget = true;
   const amount = typed(value("amount"));
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less.`);
   await me.fund(me.place!.session, amount);
+  // Such as that the budget was spent.
+  if (!running) stopped = "";
   // What it changed is read while the next button works again.
   void again();
-  return running || !isOurs() ? MORE : FUNDED;
+  return running || !isOurs() ? "The program has more to spend now." : "The money is in. Start the program to go on.";
 });
 on("run", "", async () => {
+  isOfBudget = true;
   if (!running) return start(me.place!.session);
   stop();
-  return STOPPED;
+  return "The program has stopped buying.";
 });
 on("close", "Taking back what's left", async () => {
+  isOfBudget = true;
   await me.close(me.place!.session);
   await again();
   say("");
   return "";
 });
 on("end", "Asking Stellar to end it", async () => {
+  isOfBudget = true;
   const { session } = me.place!;
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
@@ -383,12 +402,29 @@ const { again } = flyby.watch({
   },
 });
 
-/** Reads how things stand, and if no budget runs that was opened here, looks for one that another browser opened. */
-async function lookFor() {
-  await again();
-  if (!signIn.who || (now && !now.over)) return;
-  await me.find(signIn.who.address, now && me.place!.id).catch((e) => console.warn("Could not read Stellar:", e));
-  await again();
+let looking: Promise<void> | undefined;
+/** Reads how things stand, and if no budget runs that was opened here, looks for one that another browser opened, until Stellar
+ * has said. */
+function lookFor() {
+  return (looking ??= look().finally(() => { looking = undefined; }));
+}
+async function look() {
+  isKnown = false;
+  for (;; await new Promise((done) => setTimeout(done, 2000))) {
+    try {
+      await again();
+      if (signIn.who && (!now || now.over)) {
+        await me.find(signIn.who.address);
+        await again();
+      }
+      [isKnown, isStuck] = [!!signIn.who, false];
+      return draw();
+    } catch (e) {
+      console.warn("Could not look for a budget:", e);
+      isStuck = true;
+      draw();
+    }
+  }
 }
 /** Says once Stellar has paid back the rest of the last one. */
 async function follow(id: bigint, over: NonNullable<typeof now>) {
@@ -418,6 +454,7 @@ if (wanted !== undefined) {
 }
 
 // A reload does not stop the program, as the budget's time runs on.
-await lookFor();
-const { place } = me;
-if (place?.key && !running && now && left() > 0 && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place.session);
+void lookFor().then(() => {
+  const { place } = me;
+  if (place?.key && !running && now && left() > 0 && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place.session);
+});

@@ -14,8 +14,8 @@ const { OverEvent } = budget.v0_1;
 export const START = 100;
 /** Before it asks once more whether the rest has arrived. */
 const AGAIN_MS = 1000;
-/** So many of an owner's newest budgets are looked through for one that runs. */
-const NEWEST = 5;
+/** So many of an owner's budgets are asked for at once. */
+const ABREAST = 5;
 
 /** Whether an open budget still waits for its first money. Until that comes, its end is only that of the wait. */
 export const isWaiting = ({ left, spent }: { left: bigint; spent: bigint }) => left + spent === 0n;
@@ -107,16 +107,24 @@ export class Owner extends Account {
   }
 
   /** Looks on Stellar for the last budget of whoever signed in that still runs, and keeps it as the last one here. Another
-   * browser may have opened it, which has what its program signs with. `done` is one that the session has ended already. */
-  async find(owner: string, done?: bigint, home: Pick<Home, "budgets" | "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
+   * browser may have opened it, which has what its program signs with. */
+  async find(owner: string, home: Pick<Home, "budgets" | "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const before = localStorage.getItem(this.#saved);
-    const count = Number((await home.budgets({ owner })).result);
-    const ids = Array.from({ length: Math.min(count, NEWEST) }, (_, i) => BigInt(count - 1 - i));
-    const newest = await Promise.all(ids.map(async (id) => ({ id, ...(await home.budget({ owner, id })).result.unwrap() })));
-    const one = newest.find(({ id, over, operator }) => !over && id !== done && operator === this.flyby.status.operator);
-    // Another tab may have opened one meanwhile, and has kept its key with it.
-    if (!one || localStorage.getItem(this.#saved) !== before || (this.place?.owner === owner && this.place.id === one.id)) return;
-    this.#keep(owner, { ...one, agent: Uint8Array.from(one.agent) as ContractAddress });
+    for (let count = Number((await home.budgets({ owner })).result); count > 0; count -= ABREAST) {
+      const ids = Array.from({ length: Math.min(count, ABREAST) }, (_, i) => BigInt(count - 1 - i));
+      const newest = await Promise.all(ids.map(async (id) => {
+        const one = { id, ...(await home.budget({ owner, id })).result.unwrap() };
+        // The session knows first that one is over.
+        const runs = !one.over && one.operator === this.flyby.status.operator && !(await this.look(one.session))?.over;
+        return { ...one, runs, agent: Uint8Array.from(one.agent) as ContractAddress };
+      }));
+      for (const { over, agent } of newest) if (over) localStorage.removeItem(this.#program(agent));
+      const one = newest.find(({ runs }) => runs);
+      if (!one) continue;
+      // Another tab may have opened one meanwhile.
+      if (localStorage.getItem(this.#saved) === before) this.#keep(owner, one);
+      return;
+    }
   }
 
   /** Waits until Stellar has paid the owner what was left of one that ended in the block `over_in`, however often it has to ask. */
@@ -148,9 +156,14 @@ export class Owner extends Account {
     (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 
-  /** Keeps the last budget. One that this browser gave a program to has its key. */
+  /** Keeps the last budget. One that this browser gave a program to has its key, which is never without a place: another tab may
+   * do the same at this moment. */
   #keep(owner: string, { id, session, agent }: { id: bigint; session: bigint; agent: ContractAddress }) {
-    const place = this.#program(agent), key: number[] | undefined = JSON.parse(localStorage.getItem(place) ?? "null") ?? undefined;
+    const place = this.#program(agent), waiting: number[] | null = JSON.parse(localStorage.getItem(place) ?? "null");
+    // After that, as it's there by the time it no longer waits.
+    const last = this.place, isSame = last?.owner === owner && last.session === session;
+    if (last?.key && !isSame) localStorage.setItem(this.#program(new Program(this.flyby, this.app, last.key).address), JSON.stringify([...last.key]));
+    const key = waiting ?? (isSame && last.key ? [...last.key] : undefined);
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), key, owner }));
     localStorage.removeItem(place);
   }

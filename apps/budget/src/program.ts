@@ -88,10 +88,15 @@ export class Program {
     /** Those that got money and were not looked at yet. */
     const fresh = new Set<bigint>();
     const all = new Map<bigint, Running>();
-    for (let looked = -Infinity; isOn();) {
+    for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
       if (now() - looked >= LONGEST_MS) {
         looked = now();
         try {
+          // What its calls cost runs out after a long time.
+          if (now() - readied >= MINUTE_MS) {
+            readied = now();
+            await this.ready();
+          }
           for (const id of await funded()) if (!all.has(id)) fresh.add(id);
           for (const id of fresh) {
             const budget = await look(this.#flyby, this.#app, id);

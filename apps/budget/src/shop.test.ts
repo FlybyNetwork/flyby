@@ -5,6 +5,7 @@ import { toBase58 } from "@thruputchain/client";
 import { address } from "../../pretend.ts";
 import { budget } from "./budget.ts";
 import { newest, PRICE, Shop } from "./shop.ts";
+import { since } from "./since.ts";
 
 const { PayEvent } = budget.v0_1;
 type Paid = [block: bigint, budget: bigint, order: bigint, amount?: bigint];
@@ -54,6 +55,28 @@ test("the history is read once, also by a shop that was never paid", async () =>
   await at.look();
   assert.equal(session.blocks, 1010n);
   assert.deepEqual(take(), ["1/1", "1/2"]);
+});
+
+test("what came since is read through every page, and one that fails is asked for again, not all before it", async () => {
+  const numbers = Array.from({ length: 131 }, (_, i) => i);
+  let [fails, asked] = [false, 0];
+  const getEvents = async ({ limit = 50, cursor, start }: { limit?: number; cursor?: string; start?: { order: string } }) => {
+    asked++;
+    if (limit === 1 || (!cursor && start!.order === "descending")) return { events: [], nextCursor: null, latestIndexedBlockHeight: 5n };
+    const from = Number(cursor ?? 0);
+    if (from === 100 && (fails = !fails)) throw new Error("busy");
+    // More comes while it reads.
+    return { events: numbers.slice(from, from + 50).map((event) => ({ event })), nextCursor: from + 50 < 131 ? String(from + 50) : null, latestIndexedBlockHeight: BigInt(9 + from) };
+  };
+  const starts: unknown[] = [];
+  const look = since({ getEvents: async (given: { start?: { anchor: unknown } }) => (given.start && starts.push(given.start.anchor), getEvents(given as never)) } as never, [], (event) => event as unknown as number);
+  assert.deepEqual(await look(), []);
+  asked = 0;
+  await assert.rejects(look(), /busy/);
+  assert.deepEqual(await look(), numbers);
+  assert.equal(asked, 4);
+  await assert.rejects(look(), /busy/);
+  assert.deepEqual(starts.at(-1), { kind: "atHeight", blockHeight: 9n });
 });
 
 test("what is shown keeps the price it was bought at, however often the page is opened again", () => {

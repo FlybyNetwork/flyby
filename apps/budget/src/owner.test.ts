@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
-import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction } from "@stellar/stellar-sdk";
+import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
@@ -13,6 +13,8 @@ const mine = `-${toBase58(address(2))}`;
 
 const limits = { perMinute: 5n, time: 40, to: address(6) };
 
+/** Budgets that are over on the session, by their number there. */
+let ended: bigint[] = [];
 /** An owner whose calls to Stellar are noted, and go no further. */
 function owner() {
   const { flyby } = session();
@@ -25,6 +27,8 @@ function owner() {
     asked.push({ source, args: func.invokeContract.args.map((arg) => scValToNative(arg)) });
     throw new Error("far enough");
   });
+  Object.assign(flyby, { arrived: async () => {} });
+  mock.method(Owner.prototype, "look", async (id: bigint) => ({ over: ended.includes(id) }));
   return { me: new Owner(flyby, { home, app: toBase58(address(1)) }), asked };
 }
 
@@ -83,27 +87,32 @@ test("a budget waits only until its first money, also once all of that is spent"
 const stellar = (...budgets: { over?: boolean; operator?: number; session?: bigint; agent?: Uint8Array }[]) => ({
   budgets: async () => ({ result: BigInt(budgets.length) }),
   budget: async ({ id }: { id: bigint }) => ({ result: { unwrap: () => ({ over: false, operator: 1, session: 70n + id, agent: address(7), ...budgets[Number(id)] }) } }),
-}) as unknown as NonNullable<Parameters<Owner["find"]>[2]>;
+}) as unknown as NonNullable<Parameters<Owner["find"]>[1]>;
 
 test("a budget that another browser opened is found on Stellar while it runs, and never takes the place of its own key", async () => {
   const { me } = owner();
-  await me.find(passkey, undefined, stellar());
-  await me.find(passkey, undefined, stellar({ over: true }, { over: true }));
-  await me.find(passkey, undefined, stellar({ operator: 2 }));
+  await me.find(passkey, stellar());
+  await me.find(passkey, stellar({ over: true }, { over: true }));
+  await me.find(passkey, stellar({ operator: 2 }));
   assert.equal(localStorage.getItem(place + mine), null);
   // The newest that runs, though a later one is over.
-  await me.find(passkey, undefined, stellar({}, {}, { over: true }));
+  await me.find(passkey, stellar({}, {}, { over: true }));
   assert.deepEqual(me.place, { id: 1n, session: 71n, key: undefined, owner: passkey });
   assert.equal(me.program, undefined);
   localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
-  await me.find(passkey, undefined, stellar({}, {}));
+  await me.find(passkey, stellar({}, {}));
   assert.ok(me.place!.key);
   // That one is over on the session, which Stellar doesn't know yet, and the one before runs on.
-  await me.find(passkey, 1n, stellar({}, {}));
-  assert.equal(me.place!.id, 0n);
+  ended = [71n];
+  await me.find(passkey, stellar({}, {}));
+  assert.deepEqual([me.place!.id, me.program], [0n, undefined]);
+  // However many newer ones are over.
+  await me.find(passkey, stellar({}, {}, {}, ...Array(12).fill({ over: true })));
+  assert.equal(me.place!.id, 2n);
+  ended = [];
   // Each owner counts from one.
   const another = Keypair.random().publicKey();
-  await me.find(another, undefined, stellar({}, { session: 80n }));
+  await me.find(another, stellar({}, { session: 80n }));
   assert.deepEqual([me.place!.session, me.place!.owner], [80n, another]);
 });
 
@@ -116,8 +125,60 @@ test("a budget that another tab opens while this one asks Stellar keeps its key"
     localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
     return budget(asked);
   } });
-  await me.find(passkey, undefined, home);
+  await me.find(passkey, home);
   assert.deepEqual(me.place!.key, Uint8Array.of(7));
+});
+
+/** Stellar answers a call to `open` with number 0, and says of that budget what is given. `meanwhile` runs before it says so. */
+function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uint8Array) => Promise<void>) {
+  const key = Keypair.random(), account = key.publicKey();
+  const map = (all: Record<string, xdr.ScVal>) => xdr.ScVal.scvMap(Object.keys(all).sort().map((name) => new xdr.ScMapEntry({ key: nativeToScVal(name, { type: "symbol" }), val: all[name]! })));
+  const written = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: key.xdrAccountId() }));
+  const number = nativeToScVal(0n, { type: "u64" });
+  mock.method(rpc.Server.prototype, "simulateTransaction", async ({ operations: [call] }: Transaction) => {
+    const { func } = call as Operation.InvokeHostFunction;
+    assert(func.type === "hostFunctionTypeInvokeContract");
+    const { args } = func.invokeContract;
+    let retval = number;
+    if (args.length > 2) asked.push({ args: args.map((arg) => scValToNative(arg)) });
+    else {
+      const [, agent, to, , , from] = asked.at(-1)!.args as Uint8Array[];
+      await meanwhile(agent!);
+      const bytes = (it: Uint8Array) => nativeToScVal(Buffer.from(it), { type: "bytes" });
+      retval = map({
+        agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(1, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
+        per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
+      });
+    }
+    return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder().setReadWrite([written]), result: { auth: [], retval } };
+  });
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => ({ status: "PENDING", hash: "aa" }));
+  mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: "SUCCESS", returnValue: number }));
+  return { account, done: me.open({ address: account, how: "wallet", signer: async () => key } as unknown as SignedIn, limits) };
+}
+
+test("a second tab that finds a budget before the one that opens it has kept it takes nothing from it", async () => {
+  localStorage.removeItem(place + mine);
+  const { me, asked } = owner();
+  const { me: tab } = owner();
+  let found: Uint8Array | undefined;
+  const { account, done } = opening(me, asked, async (agent) => {
+    await tab.find(account, stellar({ agent }));
+    found = tab.place!.key;
+  });
+  await done;
+  assert.ok(found, "the other tab has the key");
+  assert.deepEqual(me.place!.key, found);
+  // Another budget in its place leaves its key where it is found again.
+  const { address: agent } = me.program!;
+  await me.find(account, stellar({ agent }, {}));
+  assert.deepEqual([me.place!.id, me.program], [1n, undefined]);
+  ended = [71n];
+  await me.find(account, stellar({ agent }, {}));
+  assert.deepEqual([me.place!.id, me.place!.key], [0n, found]);
+  ended = [];
+  await me.find(account, stellar({ agent, over: true }));
+  assert.equal(localStorage.getItem(`budget-program-${toBase58(agent)}`), null);
 });
 
 test("a page that was reloaded while it opened a budget still has the key of its program", async () => {
@@ -136,7 +197,7 @@ test("a page that was reloaded while it opened a budget still has the key of its
   await assert.rejects(me.open(who, limits));
   const agent = Uint8Array.from(asked[0]!.args[1] as Uint8Array);
   const { me: again } = owner();
-  await again.find(account, undefined, stellar({ agent }));
+  await again.find(account, stellar({ agent }));
   assert.equal(again.place!.id, 0n);
   assert.ok(again.place!.key, "its key");
   assert.equal(localStorage.getItem(`budget-program-${toBase58(agent as ContractAddress)}`), null, "kept once");

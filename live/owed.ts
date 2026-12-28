@@ -108,7 +108,10 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
   },
 
   async budget(address) {
-    const ids = once((await all(address, "FundEvent", budget.v0_1.FundEvent)).map((e) => e.budget as bigint));
+    const funded = await all(address, "FundEvent", budget.v0_1.FundEvent).catch((e) => {
+      throw e.code === "contractDecodeFailed" ? new Error("This Budget contract is from before its events named the program. Read it with live/owed.ts of the commit that it was deployed from.") : e;
+    });
+    const ids = once(funded.map((e) => e.budget as bigint));
     return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => lumens(b.over ? 0n : b.left) })) };
   },
 

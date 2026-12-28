@@ -3,6 +3,7 @@
 // Usage: node apps/budget/agent.ts <the session's address> <the budgets' contract on it>. The page shows both.
 
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { xlm } from "../money.ts";
@@ -17,9 +18,8 @@ if (!gateway || !contract) {
 }
 const app = engineAddress(contract);
 const flyby = await openFlyby(gateway, { background: true });
-const { key } = load(new URL(`./data/agent-${contract}.json`, import.meta.url).pathname, () => ({ key: randomBytes(32).toString("hex") }));
+const { key } = load(join(import.meta.dirname, "data", `agent-${contract}.json`), () => ({ key: randomBytes(32).toString("hex") }));
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
-await program.ready();
 console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`);
 
 const REFUSED: Record<string, string> = { NotEnough: "The money is spent.", TooLate: "Its time is up.", NotHere: "It is over." };
