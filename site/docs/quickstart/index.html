@@ -15,7 +15,7 @@
 <ul>
 <li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer and Rust, or only Docker. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
-<li>For your own contracts: also the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> tool</a>, version 30 or newer (<code>brew install stellar-cli</code>), and <code>rustup target add wasm32v1-none</code>.</li>
+<li>For your own contracts: also <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
 </ul>
 </section>
 
@@ -60,7 +60,7 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <p>The first run installs what it needs, which takes a few minutes. When it prints <code>Ctrl-C stops everything</code>, open <code>http://localhost:5172/fly/</code> and try the counter.</p>
 <ul>
 <li>The session runs on your machine, and the Stellar contracts on testnet. A faucet pays.</li>
-<li>Don't leave it on for days. It writes some 2&nbsp;GB a day to disk, and 4&nbsp;GB an hour in use. <a href="/docs/local/#stop-and-start-again">How to clear it</a>.</li>
+<li>Don't leave it on for days. It keeps about 2&nbsp;GB a day on disk with nobody there, and far more in use. <a href="/docs/local/#stop-and-start-again">How to clear it</a>.</li>
 <li><a href="/docs/local/">Other ways to run it</a>: in Docker, with fewer apps, or on a private Stellar network.</li>
 </ul>
 </section>
