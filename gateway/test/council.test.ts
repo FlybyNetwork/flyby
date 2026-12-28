@@ -202,6 +202,27 @@ test("a member signs neither more than was cashed out nor another state", async 
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
 });
 
+test("it takes enough signatures, whoever is missing, and says what the others answered", async (t) => {
+  const seed = Keypair.random();
+  const message = Buffer.from("x");
+  const signs = { signature: Buffer.from(seed.sign(message)).toString("base64") };
+  const answers: object[] = [];
+  const stub = createServer((request, response) => response.end(JSON.stringify(answers[Number(request.url!.split("/")[1])]))).listen(9669, "127.0.0.1");
+  await once(stub, "listening");
+  t.after(() => stub.close());
+  const at = (i: number) => ({ url: `http://127.0.0.1:9669/${i}/`, key: seed.publicKey() });
+  const nobody = { url: "http://127.0.0.1:9/", key: seed.publicKey() };
+  const claim: Claim = { out: { token: "t", player: new Uint8Array(32) as any, to: user, total: 1n, amount: 1n } };
+  const ask = (...members: { url: string; key: string }[]) => askCouncil({ threshold: 3, members }, seed, claim, message);
+  answers.push(signs, signs, { error: "Not seen up to block 7" }, { state: "watching", block: 5 }, { state: "watching", block: 9 }, { state: "waiting", block: 99 });
+  assert.deepEqual((await ask(at(0), nobody, at(1))).map((s) => s.signer), [1, 3]);
+  await assert.rejects(ask(at(0), at(2)), /Only 2 of 3 signatures; .*Not seen up to block 7$/);
+  await assert.rejects(ask(at(0), nobody), /Only 2 of 3 signatures/);
+  // The second highest, of those at work.
+  assert.equal(await reachedBy({ threshold: 3, members: [at(3), nobody, at(4), at(5)] }), 5);
+  assert.equal(await reachedBy({ threshold: 3, members: [at(3), nobody, at(5)] }), undefined);
+});
+
 test("a member looks into nothing that its operator did not ask", async () => {
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };

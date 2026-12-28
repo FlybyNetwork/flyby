@@ -7,6 +7,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
 | On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A session in use makes a block about every 10 ms | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
@@ -14,6 +15,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | A lock cost 0.018 to 0.043 XLM on testnet, a commit 0.0006 to 0.0075 and a release 0.0011 to 0.0025 | [fees.txt](fees.txt), with the command | It's in the file | Single transactions of 26 to 28 December 2026, read on the 28th |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
+| From a home a turn in Outgrow came back in a step of the contract after 95 ms at the median, 198 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://engulf.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 118 ms |
 | Placing an offer took 66 ms at the median on Exchange and 4.1 s in Stellar's own order book, cancelling it 65 ms and 3.5 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
@@ -56,6 +58,25 @@ diagnostic events:
 
 A player who asks for 31 XLM with 30 left is refused on the session, by its token contract. The hub only knows
 the total of an operator's deposits. In a dry run it accepted a wrong count and a cash-out of everybody's deposits, both signed by the operator.
+
+## The council
+
+`council.ts` runs a session and its four members on one machine, so it proves nothing about independence. It takes the operator's keys
+from the session's folder to cheat with them, and needs about 7 GB of memory. We had 6, and 1 GB of it went to swap, so the engines
+can use a little more than the file says.
+
+- **Time.** A member's answer took 0.53 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.2 s after the
+  call, most of it Stellar's own ledger. That is once the members have caught up. If they start late, the first commit can take several
+  minutes on one machine: here about three and a half passed between the time in the first line and 14:17:46, when Stellar saw the owner's account.
+  The script prints it now.
+- **Pace.** That was with a block every 100 ms. With one every 10 ms the members didn't keep up on this PC, even with
+  [our engine](../README.md#our-engine), which the public session runs: they made 21 blocks a second, the session slowed down for them, and an
+  answer took 1.8 s. The command was `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts 9881 10`. We ended that run by hand once it had these numbers,
+  so [council-10ms.txt](council-10ms.txt) stops there, and we haven't seen the rest of the script finish at that speed.
+- **Memory.** About 1.2 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
+- **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
+- **The changed block.** The file says that member 4 "stops for good". It stops signing and says why. Started again, it checks every
+  block from the first. The script now says it that way, and the output is as it came.
 
 ## What to know when you read them
 
