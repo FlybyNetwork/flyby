@@ -103,12 +103,18 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     return { auction, sale, secrets, before };
   }
 
-  /** Whoever bid the most of those that were opened pays that, and everyone else has all of theirs back. */
-  async function settled({ auction, secrets, before }: Awaited<ReturnType<typeof crowd>>, best = BIDDERS - 1) {
+  const status = { ...session, hub: session.hub.options.contractId, network: net, tokens: [{ symbol: "XLM", engine: toBase58(xlm) }] };
+  const pageOf = (one: typeof people[0] | undefined) => new Bidder({ client, status, wallet: () => one } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
+  /** Whoever bid the most of those that were opened pays that, and everyone else has all of theirs back. `least` is one of those. */
+  async function settled({ auction, secrets, before }: Awaited<ReturnType<typeof crowd>>, least = BIDDERS - 1) {
     let end;
     for (const until = Date.now() + 30_000; !(end = (await whole(() => saleOf.view({ ...at, args: { auction } }))).value!).over; await sleep(100)) {
       assert.ok(Date.now() < until, "it never ended");
     }
+    // A call that got no answer can have opened its bid all the same, so the session's events say which are open. They come a moment later.
+    await sleep(1000);
+    const best = Math.max(...(await pageOf(people[0]).bids(auction)).flatMap(({ amount }) => (amount === undefined ? [] : Number(amount - LEAST / 2n))));
+    assert.ok(best >= least, `${best} is the most of those opened, but ${least} was opened too`);
     const most = secrets[best]!.amount;
     assert.deepEqual([end.best?.amount, String(end.best?.bidder)], [most, String(people[best]!.account.address)]);
     const now = await balances();
@@ -147,8 +153,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     }
     // The page of whoever bid the most waits until none of those that our program cannot read can be opened any more.
     const lot = await crowd(1n, 100);
-    const status = { ...session, hub: session.hub.options.contractId, network: net, tokens: [{ symbol: "XLM", engine: toBase58(xlm) }] };
-    const page = new Bidder({ client, status, wallet: () => people.at(-1) } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
+    const page = pageOf(people.at(-1));
     Object.assign(page, { secret: async () => lot.secrets.at(-1) });
     for (let next: bigint | undefined = 0n; next !== undefined; await sleep(50)) if (BigInt(Date.now()) * 1_000_000n >= next) next = await page.tend(lot.auction);
     await settled(lot);
