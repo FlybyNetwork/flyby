@@ -46,13 +46,12 @@ button:hover, input:hover, select:hover { border-color: var(--soft); }
 button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; }
 label { display: block; margin-top: 1rem; font-size: 0.8125rem; color: var(--soft); }
 input, select { display: block; width: 100%; margin-top: 0.35rem; padding: 0 0.9rem; font-size: 1rem; }
-input[type="number"] { font: 400 1.5rem var(--mono); min-height: 3.25rem; appearance: textfield; }
 select { appearance: none; background: var(--bg) right 0.9rem center / 0.75rem no-repeat url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%238a8f98' stroke-width='1.5'/></svg>"); }
-input::-webkit-inner-spin-button { appearance: none; }
 
 header, nav { display: flex; align-items: center; gap: 0.75rem; min-height: 3.5rem; padding: 0 1.5rem; }
 header { border-bottom: 1px solid var(--line); }
-.money { margin-left: auto; font-size: 0.8125rem; color: var(--soft); white-space: nowrap; }
+h1 { margin-right: auto; }
+.money { font-size: 0.8125rem; color: var(--soft); white-space: nowrap; }
 .money b { margin-right: 0.2rem; font-size: 1rem; }
 header :is(h1, button) { white-space: nowrap; }
 header button { padding: 0 0.9rem; }
@@ -69,21 +68,20 @@ main { flex: 1; overflow-x: clip; display: grid; grid-template-columns: minmax(0
 #seller { font-size: 0.8125rem; color: var(--soft); }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.steps { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0.5rem; margin: 1.5rem 0; font-size: 0.8125rem; color: var(--soft); }
-.steps li { padding-top: 0.6rem; background: linear-gradient(var(--running) 0 0) 0 0 / calc(var(--done, 0) * 100%) 1px no-repeat, linear-gradient(var(--edge) 0 0) 0 0 / 100% 1px no-repeat; }
-.steps li:last-child { background: none; }
-[data-phase="over"] .steps { --running: var(--soft); }
+.steps { display: grid; grid-template-columns: 1fr auto auto; gap: 0.5rem; margin: 1.5rem 0; font-size: 0.8125rem; color: var(--soft); }
+.steps li { padding: 0.6rem 1rem 0 0; background: linear-gradient(var(--running) 0 0) 0 0 / calc(var(--done, 0) * 100%) 1px no-repeat, linear-gradient(var(--edge) 0 0) 0 0 / 100% 1px no-repeat; }
+[data-phase="opening"] .steps, [data-phase="over"] .steps { --running: var(--edge); }
 .steps [aria-current] { color: var(--ink); }
 
-/* A sealed bid is a column as high as its deposit, filled with cells. When it is shown, it drops to its amount. */
+/* A sealed bid is a column as high as the top price, filled with cells. When it opens, it drops to its amount. */
 #bids { flex: 1; position: relative; display: flex; align-items: stretch; gap: clamp(0.35rem, 1.5vw, 1.5rem); min-height: 11rem; font-size: 0.8125rem; }
 /* The ground they stand on runs out of the page. */
 #bids::after { content: ""; position: absolute; inset: auto -50vw 1.75rem; border-bottom: 1px dashed var(--edge); mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent); }
 #bids:empty::before { content: "No bids"; align-self: center; font-family: "Geist Variable", system-ui, sans-serif; color: var(--soft); }
-#bids li { flex: 0 1 6.5rem; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; animation: arrive 0.4s ease-out; }
+#bids li { flex: 0 1 9rem; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; animation: arrive 0.4s ease-out; }
 #bids b { position: absolute; bottom: calc(100% + 0.15rem); color: var(--soft); font-style: normal; white-space: nowrap; transition: bottom 0.7s cubic-bezier(0.3, 0.7, 0.2, 1); }
 #bids i {
-  position: relative; flex: 0 0 calc(var(--deposit) * (100% - 3.25rem)); border: 1px solid var(--edge); border-bottom: 0; transition: border-color 0.5s;
+  position: relative; flex: 0 0 calc(100% - 3.25rem); border: 1px solid var(--edge); border-bottom: 0; transition: border-color 0.5s;
 }
 #bids i::before, #bids i::after { content: ""; position: absolute; inset: 0; transition: 0.7s cubic-bezier(0.3, 0.7, 0.2, 1); }
 #bids i::before {
@@ -99,18 +97,21 @@ main { flex: 1; overflow-x: clip; display: grid; grid-template-columns: minmax(0
 #bids .best i::after { border-color: var(--ink); box-shadow: 0 0 12px #f7f8f866; }
 #bids .mine i { border-color: var(--mine); }
 #bids .mine i::after { border-color: var(--mine); }
-#bids .mine span, #bids .mine.best b { color: var(--mine); }
+#bids .mine b { bottom: calc(var(--amount) * 100% + 0.15rem); color: var(--mine); }
+#bids .mine span { color: var(--mine); }
 #bids .mine.shown i { border-color: transparent; }
 #bids .mine.best i::after { background: linear-gradient(#5fe0b726, transparent); box-shadow: 0 0 12px #5fe0b766; }
 @keyframes arrive { from { opacity: 0; translate: 0 0.75rem; } }
 
 #terms label:first-child { margin-top: 0; }
+#amount { font: 400 1.5rem var(--mono); min-height: 3.25rem; }
 #terms p, #offer p { margin-top: 0.9rem; font-size: 0.8125rem; color: var(--soft); }
 #terms b { color: var(--ink); }
 #mine { color: var(--ink); }
 #offer { display: grid; gap: 0.75rem; }
 #offer :is(p, label) { margin-top: 0; }
-.next { width: 100%; margin-bottom: 2rem; }
+#next { width: 100%; margin-bottom: 2rem; padding-block: 0.6rem; }
+#yours:not([hidden]) + #next { margin-top: 1.25rem; }
 .row { display: grid; gap: 0.6rem; margin-top: 1.5rem; }
 #mine:empty + .row { margin-top: 1.25rem; }
 #notice { position: relative; background: var(--bg); min-height: 3em; margin-top: 1rem; overflow-wrap: anywhere; }
@@ -140,11 +141,6 @@ dt { font-size: 0.8125rem; color: var(--soft); }
 dl div + div { margin-top: 0.75rem; }
 pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-wrap; color: var(--ink); border: 1px solid var(--edge); border-radius: 6px; }
 
-@media (max-width: 52rem), (max-height: 30rem) {
-  #terms { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
-  #terms label { margin: 0; }
-  #terms p { grid-column: 1 / -1; }
-}
 @media (max-width: 52rem) and (min-height: 30rem) {
   main { display: flex; flex-direction: column; }
   .stage { flex: 1; padding: 1rem 1rem 0; }
@@ -164,9 +160,11 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
   .act > *, #terms p { margin-top: 0.5rem !important; }
   .act > :first-child { margin-top: 0 !important; }
   #notice { min-height: 0; }
+  #amount { min-height: 2.75rem; }
+  .row { margin-top: 0.75rem; }
   #clock.won + #phase { font-size: 1.0625rem; }
   #clock { font-size: 3.5rem; line-height: 1.1; }
   .steps { margin: 0.5rem 0; }
-  #bids { min-height: 6rem; }
+  #bids { min-height: 5.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

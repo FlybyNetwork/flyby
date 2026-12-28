@@ -18,6 +18,10 @@ export interface Lot {
     price: bigint;
     seller: string;
     title: string;
+    /**
+     * The most a bid can be, and what every bidder puts down.
+     */
+    top: bigint;
 }
 /**
  * Error Enum: Error
@@ -39,6 +43,9 @@ export declare const Error: {
         message: string;
     };
     5: {
+        message: string;
+    };
+    6: {
         message: string;
     };
 };
