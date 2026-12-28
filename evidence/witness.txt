@@ -140,7 +140,7 @@ Every eighth of the lines that say how far it is:
 It ended with 0, after 1,787 s. Its folder had 1.5 GB then.
 
 
-5. The same session without an end, so far
+5. Beside the same session while it ran, for about three quarters of an hour
 Commit 92d4badc. We ran it ourselves, on the same PC, at the same time as part 4. Our engine, eatmydata, 2 CPUs, its folder on the disk.
 npm run witness -- --session https://session.flyby.network --rpc https://soroban-rpc.testnet.stellar.gateway.fm --port 9871
 It caught up with the session after about 10 minutes, and then ran each block soon after it was made. A few of its lines:
@@ -154,5 +154,5 @@ It caught up with the session after about 10 minutes, and then ran each block so
 2026-12-28T21:29:17.847Z  It came to block 346,438, made at 2026-12-28 21:29:01 UTC. On Stellar 511 commits, 15 actions and 85 cash-outs match, the last in cba0965fab82032bff394c2a26aa84843d2195e46231d00ec943cc12f9ebc41d. The engine is at block 347,610, 154 a second
 2026-12-28T21:32:21.924Z  It came to block 364,127, made at 2026-12-28 21:32:11 UTC. On Stellar 531 commits, 16 actions and 90 cash-outs match, the last in cf8da34cb3601790375b670dbc2efdab2a2839a7863f285efd0179e5c70d8a5c. The engine is at block 365,103, 150 a second
 At 21:27:33 and 21:28:05 UTC we restarted the session, the second time by killing it. By its blocks it stood still for 7.9 s, before block 343,256, and for 3.6 s, before block 343,969. The witness ran on through both.
-Nothing had differed by the last line here. A few minutes later we stopped it, after about three quarters of an hour, as the PC was needed for something else.
+Nothing had differed by the last line here. A few minutes later we stopped it, as the PC was needed for something else.
 While it catches up with a running session, it can name a transaction as open whose block it hasn't run yet. A later line settles it.
