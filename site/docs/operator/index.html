@@ -2,8 +2,8 @@
 <meta name="description" content="Run a session of your own: options, disk, memory, restarts, backups and fees." />
 <article>
   <h1>Run an operator</h1>
-  <p class="lede">An operator runs a session, orders its calls and signs its commits. Anyone can be one.</p>
-  <p><code>npm start</code> deploys a hub, registers and funds your operator on testnet, and starts a session. To run the gateway alone:</p>
+  <p class="lede">Anyone can be one. <code>npm start</code> deploys a hub, registers and funds your operator on testnet, and starts a session.</p>
+  <p>To run the gateway alone:</p>
   <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --port 8787</code></pre>
   <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
   <section id="options">
@@ -35,14 +35,14 @@
     signers: Vec&lt;BytesN&lt;32>>,
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
-    <p>The hub limits how much of a token your session may hold. Set that with <code>--cap</code>, not by calling <code>set_cap</code> yourself: the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. One from before 28 December 2026 has its old limit of 1,000,000 lifted once, at its next start. Any other you set stays.</p>
-    <p>The faucet leaves half of each limit to your users' own deposits. When it stops for that, the log says so once. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token, and the log says so at the start.</p>
-    <p>Commits and the faucet's orders come from the same account on Stellar. When two meet, a commit can go out some seconds later, or up to a minute if that happens several times in a row.</p>
+    <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays.</p>
+    <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says when either happens.</p>
+    <p>Commits and the faucet's orders share an account on Stellar. When two meet, the commit goes out some seconds later, or up to a minute if that happens several times in a row.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>
     <ul>
-      <li>Every block is kept: about 2&nbsp;GB a day with nobody there, and 4&nbsp;GB an hour in use. An open page that shows the block height, like any on this site, counts as use.</li>
+      <li>Every block is kept: about 2&nbsp;GB a day with nobody there, and 4&nbsp;GB an hour in use. An open page that shows the block height counts as use, like any on this site.</li>
       <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
       <li>With under 10&nbsp;GB free the session slows down. With under 2 it takes only cash-outs, as a full disk would stop it for good.</li>
       <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
@@ -50,7 +50,7 @@
   </section>
   <section id="memory">
     <h2>Memory</h2>
-    <p>What contracts store has to fit in the engine's memory. If it doesn't, the engine stops until you give it more.</p>
+    <p>What contracts store has to fit in the engine's memory, or the engine stops until you give it more.</p>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
       <li>On Linux, the session slows down at 35% in use. From 55% it takes only cash-outs: timers and random values wait, the faucet rests, and arriving records are released again. <code>/status</code> shows the share.</li>
@@ -73,29 +73,29 @@
   <section id="backups">
     <h2>Keys and backups</h2>
     <ul>
-      <li>Copy <code>keys.json</code> from the session's folder to one safe place. It never changes. Without it nobody can commit or pay out, and anyone who has it can sign as you.</li>
-      <li>Keep the folder on a mirrored disk or the like. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
+      <li>Copy <code>keys.json</code> from the session's folder to one safe place. It never changes. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
+      <li>Keep the folder on a mirrored disk. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
     </ul>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
-    <p>Then commits and the faucet's orders no longer go to Stellar, and the gateway may refuse to start. Cash-outs go on, from an account of their own. It could be another copy of the folder, and two would pay the same cash-outs. Keep the folder: it says what each user has.</p>
+    <p>Commits and the faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>
     <ul>
       <li>If another copy runs, or ran since, stop this one and go on with that copy.</li>
       <li>If you know that none did, and someone sent a transaction with the owner's key, start once with <code>--take-over</code> and the number in the message: <code>npm start -- --take-over 1234567</code>. The number counts for that one time only.</li>
-      <li>If the account that pays cash-outs was used too, another copy may have paid some. There is no option for that. Go on with that copy.</li>
+      <li>If the account that pays cash-outs was used too, another copy may have paid some. No option helps then. Go on with that copy.</li>
     </ul>
   </section>
   <section id="fees">
     <h2>Fees and balances</h2>
     <ul>
       <li>You pay Stellar's fees, from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
-      <li>Once a minute the gateway checks that Stellar holds what the session owes. If it's short twice in a row, it logs that and pays no cash-outs until it isn't.</li>
+      <li>Once a minute the gateway checks that Stellar holds what the session owes. If it's short twice in a row, the log says so and cash-outs wait until it isn't.</li>
     </ul>
   </section>
   <section id="close">
     <h2>End a session</h2>
-    <p>Tokens left when a session stops for good stay in the hub, so give users time to cash out.</p>
+    <p>Tokens left in a session that has stopped for good stay in the hub, so give users time to cash out.</p>
     <ol>
       <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session for good. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>.</li>
       <li>Tell your users to cash out. The status page shows what Stellar still holds.</li>

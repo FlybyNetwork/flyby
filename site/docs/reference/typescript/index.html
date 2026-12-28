@@ -10,7 +10,7 @@
               <tr><td><code>status</code></td><td>The network, hub, operator number and session contracts, as they were when you connected</td></tr>
               <tr><td><code>client</code></td><td>A Thruput client for reading contracts: <code>count.view({ client, address, args })</code></td></tr>
               <tr><td><code>wallet(seed)</code></td><td>A session key from 32 bytes. It signs only on the session and holds nothing on Stellar</td></tr>
-              <tr><td><code>faucet(engine, stellar?, tokens?, xlm?)</code></td><td>Free session tokens for storage, 1,000 TESTUSD (test dollars), and a funded test account on Stellar. If your app stores little, ask for 6 tokens instead of 20, so <a href="/docs/reference/http/#faucet">more players behind one address</a> get in. <code>xlm</code> asks for 1 to 1,000 test XLM on the session at once, and the call returns whether it came</td></tr>
+              <tr><td><code>faucet(engine, stellar?, tokens?, xlm?)</code></td><td>Free session tokens for storage, 1,000 TESTUSD (test dollars), and a funded test account on Stellar. Ask for 6 tokens instead of 20 if your app stores little, and <a href="/docs/reference/http/#faucet">more players behind one address</a> get in. <code>xlm</code> asks for 1 to 1,000 test XLM on the session at once, and the call returns whether it came</td></tr>
               <tr><td><code>deposit(from, token, player, amount, kept?)</code></td><td>Moves tokens from a Stellar account to a player. <code>from</code> is a key, a wallet as <code>{ address, signTransaction }</code>, or a <code>ContractSigner</code> for a contract account, such as a passkey's. Pass <code>kept</code>, a place for the signed transaction, so a retry can't deposit twice. Clear it once the deposit is done</td></tr>
               <tr><td><code>withdraw(wallet, token, to, amount)</code></td><td>Sends a player's tokens to any Stellar address. For a token other than XLM, the address needs a trustline first</td></tr>
               <tr><td><code>paidOut(token, receipt)</code></td><td>Waits until Stellar has paid that cash-out. <code>receipt</code> comes from <code>withdraw</code></td></tr>
@@ -19,6 +19,9 @@
               <tr><td><code>dropKey(wallet, app)</code></td><td>Ends that</td></tr>
               <tr><td><code>accountOf(app, key)</code></td><td>The Stellar account a key acts for in an app right now, if any</td></tr>
               <tr><td><code>balance(token, addr, since?)</code></td><td>A player's balance on the session. Pass a call's or an event's block as <code>since</code> and the answer is never older</td></tr>
+              <tr><td><code>record(app, key)</code></td><td>What the hub holds of a locked record: its <code>delegation</code>, <code>commits</code> and last <code>state</code>. Nothing once it's released</td></tr>
+              <tr><td><code>arrived(delegation, left?)</code></td><td>Waits until a locked record is on the session. False if <code>left</code> says first that it was released</td></tr>
+              <tr><td><code>hasRoom()</code></td><td>Throws while the session is nearly full. Ask before a lock, which would come straight back</td></tr>
               <tr><td><code>watch({ contracts, read, show, take? })</code></td><td>Shows what <code>read</code> gives, now and after each event. Returns <code>again</code> and <code>stop</code></td></tr>
               <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it</td></tr>
             </tbody>
