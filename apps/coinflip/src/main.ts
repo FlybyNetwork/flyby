@@ -3,6 +3,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
+import { sayDraw } from "../../draws.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { Told, xlm } from "../../money.ts";
@@ -38,8 +39,8 @@ let sending = false;
 let own: Sent | undefined;
 /** A flip or a stake that the session no longer has and whose end is not found, and since when. */
 let gone: { id: string; at: number } | undefined;
-/** The coin in the air. The session says who has the other side. `isTimed` if this page was there when it went up. */
-let air: { heads: boolean; stake: bigint; since: number; isTimed: boolean; flip?: Flip } | undefined;
+/** The coin in the air. The session says who has the other side. `sent` is when its stake went out, if this page sent it. */
+let air: { heads: boolean; stake: bigint; since: number; sent?: number; flip?: Flip } | undefined;
 /** The last one that landed, until another stake is picked. */
 let last: Done | undefined;
 /** The same until the next one lands, also after a reload: it can be checked. */
@@ -73,7 +74,6 @@ const signIn = startSignIn({
 const { flyby, contracts } = await joined;
 const me = new Flipper(flyby, contracts);
 done = me.done;
-void me.ahead();
 
 /** Whoever waits on a side with this stake, but for this player. */
 const others = () => now?.seats.filter((one) => toBase58(one.player) !== toBase58(me.address)) ?? [];
@@ -157,14 +157,14 @@ const TITLE = document.title;
 function title() {
   if (isShared()) return "Waiting for a person: Coin flip";
   const flip = air?.flip ?? last?.flip;
-  if (!flip || !me.hasWaited(flip)) return TITLE;
+  if (!flip || !(sentFor(flip) ?? last?.sent)?.waits) return TITLE;
   return `${air ? "Somebody joined" : `You ${last!.won ? "won" : "lost"} ${xlm(flip.stake)} XLM`}: Coin flip`;
 }
 
 /** Who the last flip was against, how soon the session answered, and how many flips fit in a ledger of Stellar's. Before the
  * first one, why it is here. */
 function speed(): string[] {
-  if (!done) return ["The random number comes after your stake. On Stellar alone that's two ledgers, about 10 seconds. Here it's under one, and your browser can check it."];
+  if (!done) return ["The random number comes after your stake. On Stellar alone that's two ledgers, about 10 seconds. Here it's usually under a second once you're in, and your browser can check it."];
   const { flip, ms } = done, other = me.other(flip), rest: string[] = [];
   if (ms !== undefined) {
     rest.push(`Answered in ${(ms / 1000).toFixed(2)} s.`);
@@ -233,9 +233,10 @@ async function pays(on: bigint) {
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
 async function send(heads: boolean, stake: bigint, waits = false) {
   const [seed, before] = [randomSeed(), me.sent];
-  own = me.sent = await me.note(heads, stake, seed);
   sending = true;
   try {
+    own = me.sent = await me.note(heads, stake, seed, waits);
+    if (air) air.sent = performance.now();
     await me.flip(heads, stake, seed, waits);
   } catch (e) {
     // Without an answer it may still land.
@@ -250,7 +251,7 @@ async function toss(heads: boolean, on: bigint, isRide = false) {
   await pays(on);
   if (!isRide) row = 0;
   const was = { balance, last };
-  const mine = air = { heads, stake: on, since: performance.now(), isTimed: true } as NonNullable<typeof air>;
+  const mine = air = { heads, stake: on, since: performance.now() } as NonNullable<typeof air>;
   turn++;
   [balance, last] = [balance - on, undefined];
   coin.toss();
@@ -277,12 +278,13 @@ async function toss(heads: boolean, on: bigint, isRide = false) {
 let landing: Flip | undefined;
 /** Whether it began before that one, or before the one in the air. A slow answer can still tell of it. */
 const isOver = (flip: Flip) => [landing, air?.flip].some((newer) => newer && flip.at < newer.at) || (!!air && !air.flip && !isOwn(flip));
+/** What this browser sent for it. */
+const sentFor = (flip: Flip) => [me.sent, own].find((one) => one?.seed === me.seedIn(flip));
 /** Shows how this player's coin landed, once. */
 async function land({ flip, heads: up }: Landed) {
   if (landing && idOf(landing) === idOf(flip)) return;
   const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
-  const sent = [me.sent, own].find(isIts);
-  me.after({ flip, heads: up }, sent);
+  const sent = sentFor(flip);
   if (isOver(flip)) {
     if (isIts(me.sent)) me.sent = undefined;
     if (up === null) say("An earlier coin never landed, and its stake is back.");
@@ -291,7 +293,7 @@ async function land({ flip, heads: up }: Landed) {
   landing = flip;
   const mine = me.side(flip);
   const landedAt = performance.now(), since = air?.since ?? landedAt;
-  const ms = air?.isTimed ? landedAt - since : undefined;
+  const ms = air?.sent === undefined || !isOwn(flip) ? undefined : landedAt - air.sent;
   if (up === null) {
     done = me.done = undefined;
     air = seat = undefined;
@@ -302,7 +304,7 @@ async function land({ flip, heads: up }: Landed) {
   } else {
     const won = up === mine;
     if (!air) coin.toss();
-    air ??= { heads: mine, stake: flip.stake, since: performance.now(), isTimed: false };
+    air ??= { heads: mine, stake: flip.stake, since: performance.now() };
     air.flip = flip;
     seat = undefined;
     draw();
@@ -463,7 +465,6 @@ function miss(lost: Sent | Flip) {
   const isOver = !!air || !sent || sent.left || Date.now() - sent.since > 2 * LOST_MS;
   if (!isOver || Date.now() - gone.at < GONE_MS) return;
   if (sent && sent.seed === me.sent?.seed) me.sent = undefined;
-  void me.ahead();
   gone = undefined;
   if (air) {
     coin.drop(air.heads);
@@ -480,7 +481,7 @@ function up(flip: Flip) {
   if ((landing && idOf(flip) === idOf(landing)) || isOver(flip)) return;
   if (!air) {
     // Somebody came for one who waited, or the page was opened just now. This page can't tell when it went up.
-    air = { heads: me.side(flip), stake: flip.stake, since: performance.now(), isTimed: false };
+    air = { heads: me.side(flip), stake: flip.stake, since: performance.now() };
     [seat, last] = [undefined, undefined];
     turn++;
     side(heads = air.heads);
@@ -498,14 +499,6 @@ setInterval(() => {
   if (behind && Date.now() - began(behind.flip) > LOST_MS + 1000) me.giveBack(behind.flip, behind.app).catch(console.warn);
 }, 2000);
 
-/** What a right number proves, by whether its request is the one that this browser knew of before. */
-const RIGHT = {
-  same: "This flip checks out. The seed, the operator's key and your count of flips could give no other number. Your browser worked it out just now.",
-  theirs: "The number fits the seeds and the operator's key. It also depends on how often the other player has flipped, and only the session tells that. So your browser can't rule out another number.",
-  unread: "The number fits the seed and the operator's key. It also depends on how often you've flipped, and your browser couldn't read that before this flip. So it can't rule out another number.",
-  other: "The number fits the seed and the operator's key, but the session gave this flip another count than your browser expected. If you didn't also play in another tab or on another device, the operator may have picked the number.",
-} as const;
-
 /** This opening of the proof. What was asked for in an earlier one says nothing any more. */
 let shown: object | undefined;
 $("proof").addEventListener("beforetoggle", async (e) => {
@@ -522,7 +515,7 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   $("stellar").textContent = "Looking";
   try {
     if (!one.sent) throw new Told("This page didn't send this flip, so it can't check it.");
-    const { value, seed, key, asked, answered, isRight, slot } = await me.proof(one, one.sent);
+    const { value, seed, key, asked, answered, is } = await me.proof(one, one.sent);
     if (!isShown()) return;
     if (one !== done) return tell("You have flipped again. Open the proof of the new flip.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
@@ -530,10 +523,9 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     $("whose").textContent = one.flip.rival ? "Both browsers' seeds, as one" : "Your browser's seed";
     $("seed").textContent = seed;
     $("key").textContent = key;
-    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after the coin went up`}`;
-    if (isRight && one.flip.rival) $("operator").textContent = "The operator learns the number first. It could have told whoever joined second how the coin would land.";
-    if (isRight) tell(RIGHT[slot], slot === "same" ? "right" : "part");
-    else tell("This flip does not check out. The seed and the operator's key do not give this number.", "wrong");
+    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after your stake was sent`}`;
+    if (is === "shared") $("operator").textContent = "The operator learns the number first. It could have told whoever joined second how the coin would land.";
+    tell(...sayDraw(is, "This flip", "flips"));
     void compare(one, value, isShown);
   } catch (why) {
     console.warn(why);
