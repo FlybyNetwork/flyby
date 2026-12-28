@@ -13,7 +13,7 @@ export type Asset = {
  */
 export declare const Error: {
     /**
-     * One of the oracles does not have the asset.
+     * One of the oracles does not have the asset, or no price above zero for it.
      */
     1: {
         message: string;

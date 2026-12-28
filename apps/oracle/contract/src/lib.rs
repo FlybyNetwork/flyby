@@ -143,11 +143,14 @@ impl Asset {
         let since = quote.since.max(at.saturating_sub(REACH_S - 1));
         let range = feed.client().range(since, (at - since + 1) as u32);
         let (low, high) = range.map_or((price, price), |r| (r.low, r.high));
-        let kept =
-            |p: &&Price| p.price > 0 && p.at / 60 < at / 60 && p.at / 60 + PAST as u64 >= at / 60;
         let mut past = [Price::default(); PAST];
         let known = core::iter::once(&self.last).chain(&self.past);
-        for (slot, price) in past.iter_mut().zip(known.filter(kept)) {
+        let earlier = known.filter(|p| p.price > 0 && p.at / 60 < at / 60);
+        // The newest stays however old, for a ledger that is not in the last price's minute yet.
+        let kept = earlier
+            .enumerate()
+            .filter(|(i, p)| *i == 0 || p.at / 60 + PAST as u64 >= at / 60);
+        for (slot, (_, price)) in past.iter_mut().zip(kept) {
             *slot = *price;
         }
         let last = Price { price, at };

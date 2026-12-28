@@ -471,3 +471,18 @@ fn a_minute_longer_ago_than_ten_is_dropped() {
     let now = s.tick().unwrap();
     assert_eq!(past(&now), [(BTC + 1, second)]);
 }
+
+#[test]
+fn the_minute_before_the_last_one_stays_however_long_ago() {
+    let s = Session::new();
+    let first = s.post(BTC, XLM);
+    s.tick().unwrap();
+    s.pass(60_000 * 60);
+    let second = s.post(BTC + BTC / 100, XLM);
+    let now = s.tick().unwrap();
+    assert_eq!(past(&now), [(BTC, first)]);
+    s.pass(60_000);
+    s.post(BTC, XLM);
+    let now = s.tick().unwrap();
+    assert_eq!(past(&now), [(BTC + BTC / 100, second)]);
+}

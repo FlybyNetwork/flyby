@@ -23,6 +23,9 @@ let sessions: Record<string, number> = {};
 let savedAt = 0;
 /** What happens as time goes by. */
 let later = () => {};
+/** Which of the requests for the last ledger fail, by their number. */
+let fails = (_request: number) => false;
+let asked = 0;
 
 const flyby = {
   status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HUB, operator: 1, port: toBase58(address(4)), tasks: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(6)) }] },
@@ -44,7 +47,10 @@ const does = (what: string, result: unknown = undefined, then = () => {}) => asy
 class Stellar {
   static deploy = does("deploy", { options: { contractId: HOME } });
   close = async () => does("close", ledger + 720, () => (record!.rollback_from = ledger + 720))();
-  rollback = does("rollback", undefined, () => (record = undefined));
+  rollback = does("rollback", undefined, () => {
+    if (!record) throw new Error("NotDelegated");
+    record = undefined;
+  });
   upgrade = does("upgrade");
   open = async ({ operator, engine_app }: { operator: number; engine_app: Buffer }) =>
     does("open", { unwrap: () => 1n }, () => (record = { operator, engine_app, delegation: 1n }))();
@@ -66,7 +72,10 @@ mock.module("@flyby/sdk", { namedExports: {
   ...sdk,
   openFlyby: async () => flyby,
   openHub: () => hub,
-  openRpc: () => ({ getLatestLedger: async () => ({ sequence: ledger }) }),
+  openRpc: () => ({ getLatestLedger: async () => {
+    if (fails(++asked)) throw new Error("Too many requests");
+    return { sequence: ledger };
+  } }),
   uploadCode: async () => new Uint8Array(32),
   friendbot: async () => {},
   lasting: async () => {},
@@ -117,6 +126,7 @@ beforeEach(() => {
   ledger = Math.floor(now / 5000);
   savedAt = 0;
   [did, sessions, record, later] = [[], {}, undefined, () => {}];
+  [asked, fails] = [0, () => false];
 });
 
 test("a newer session that runs keeps the prices", async () => {
@@ -217,7 +227,8 @@ test("a build with another record leaves the oracle as it is", async () => {
   heldBy(1);
   const { said, page, home } = await setUp({ home: { ...upToDate, bytes: 184, hash: "of another build" }, here: { ...running, hash: "of another build" } });
   assert.match(said, /stay where they are: its record has 184 bytes, and this version keeps 200\. For a new oracle.*move /);
-  assert.deepEqual(did, []);
+  // It may have run out of storage, and goes on as it is.
+  assert.deepEqual(did, ["wake"]);
   assert.equal(home.hash, "of another build");
   assert.equal(page.home, HOME);
 });
@@ -253,4 +264,53 @@ test("a price from the future does not say that a session runs", async () => {
   savedAt = now / 1000 + 3600;
   await setUp();
   assert.deepEqual(did, ["close"]);
+});
+
+test("one request that fails does not end the wait", async () => {
+  heldBy(0);
+  sessions["http://session-0"] = 0;
+  savedAt = now / 1000 - 5;
+  const start = now;
+  fails = (request) => request === 100;
+  later = () => {
+    if (now - start > 200_000 && !record?.operator) record = undefined;
+  };
+  await setUp();
+  assert(asked > 100);
+  assert.deepEqual(did, ["close", "open"]);
+});
+
+test("requests that all fail end it, soon after the wait", async () => {
+  heldBy(1);
+  record!.rollback_from = ledger + 500;
+  fails = () => true;
+  const start = now;
+  await assert.rejects(setUp(), /Too many requests/);
+  assert(now - start >= 300_000 && now - start < 320_000);
+});
+
+test("prices that are released just before they are taken back are opened", async () => {
+  heldBy(1);
+  record!.rollback_from = ledger;
+  // After the look at the record, and before the rollback.
+  fails = () => {
+    record = undefined;
+    return false;
+  };
+  await setUp();
+  assert.deepEqual(did, ["rollback", "open"]);
+});
+
+test("an oracle whose file was moved away is closed", async () => {
+  heldBy(1);
+  const { here, home } = await setUp({ home: {}, here: { ...running, stellar: "33".repeat(32), madeFor: contract(5) } });
+  assert.deepEqual(did.slice(0, 2), ["close", "deploy"]);
+  assert.deepEqual([here.stellar, here.madeFor], [home.stellar, HOME]);
+});
+
+test("a new oracle takes as many feeds as its contract does", async () => {
+  const { feeds } = flyby.status;
+  flyby.status.feeds = ["A", "B", "C", "D", "E"].map((name) => ({ name: `${name}/USD`, engine: feeds[0]!.engine }));
+  const { home } = await setUp({ home: {}, here: {} }).finally(() => (flyby.status.feeds = feeds));
+  assert.equal(home.assets.length, Number(rust("contract").match(/MOST: usize = (\d+);/)?.[1]));
 });

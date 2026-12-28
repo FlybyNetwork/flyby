@@ -122,3 +122,14 @@ fn refuses_when_either_is_old_or_missing() {
     w.age(100 * OURS, 0, 100 * THEIRS, SECOND_OLDEST + 1);
     assert_eq!(w.worth(1), Err(Error::TooOld));
 }
+
+#[test]
+fn refuses_a_price_of_zero_or_less() {
+    let w = world();
+    for wrong in [0, -1] {
+        for (ours, theirs) in [(wrong, 1), (1, wrong), (wrong, wrong)] {
+            w.tell(ours * OURS, theirs * THEIRS);
+            assert_eq!(w.worth(1), Err(Error::NoPrice));
+        }
+    }
+}

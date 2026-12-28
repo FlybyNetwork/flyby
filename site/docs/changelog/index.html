@@ -6,7 +6,7 @@
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <ul>
-<li>The <a href="/docs/prices/#from-a-contract-on-stellar">price oracle on Stellar</a> has a new address, and keeps it when a new session starts on the same hub. A <code>timestamp</code> is now the start of the price's minute, so up to 59 seconds older. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
+<li>The <a href="/docs/prices/#from-a-contract-on-stellar">price oracle on Stellar</a> has a new address, and keeps it when a new session starts on the same hub. It follows the first four dollar prices of the session it was first deployed with. A <code>timestamp</code> is now the start of the price's minute, so up to 59 seconds older. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
 <li><a data-app="coinflip">Coin flip</a>: double or nothing in test XLM, against a person or our computer.</li>
 </ul>

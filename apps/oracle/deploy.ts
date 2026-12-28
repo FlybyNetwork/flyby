@@ -69,6 +69,8 @@ const LATELY_S = 600;
 /** How far a session's clock can be ahead of this one. */
 const LEEWAY_S = 60;
 const LEDGER_S = 5;
+/** How long requests may go on failing once the wait is over. */
+const FAILING_MS = 10_000;
 
 const seed = () => randomBytes(32).toString("hex");
 const hashOf = (contract: Uint8Array) => createHash("sha256").update(contract).digest("hex");
@@ -89,12 +91,14 @@ if (!here.funded) {
   here.funded = true;
   save(hereFile, here);
 }
-// The oracle of an earlier version was made for one session, and would go on saving there.
+// The oracle this session had before would go on saving: one of an earlier version, which was made for one session,
+// or one whose file was moved away.
 const old = here as Here & { home?: string };
-if (old.stellar && old.home) {
-  const key = Keypair.fromRawEd25519Seed(Buffer.from(old.stellar, "hex"));
-  const isOpen = (await openHub(network, hub, key).record({ app: old.home, key: Buffer.from("prices") })).result;
-  if (isOpen) await (await new StellarOracle({ ...clientOptions(network, key), contractId: old.home }).close()).signAndSend();
+const before = old.home ?? (here.stellar !== saved.stellar ? here.madeFor : undefined);
+if (here.stellar && before) {
+  const key = Keypair.fromRawEd25519Seed(Buffer.from(here.stellar, "hex"));
+  const open = (await openHub(network, hub, key).record({ app: before, key: Buffer.from("prices") })).result;
+  if (open && !open.rollback_from) await (await new StellarOracle({ ...clientOptions(network, key), contractId: before }).close()).signAndSend();
   delete old.home;
   save(hereFile, here);
 }
@@ -120,7 +124,7 @@ const record = async () => (await onHub.record({ app: home, key: Buffer.from("pr
 
 /** Why this session cannot have the prices, if it cannot. */
 function unfit() {
-  const anew = `For a new oracle, at a new address, move ${homeFile} away`;
+  const anew = `For a new oracle, at a new address, move ${homeFile} away. The session that runs this one closes it at its next setup`;
   const bytes = saved.assets!.length * BYTES;
   if (saved.bytes !== bytes) return `its record has ${saved.bytes} bytes, and this version keeps ${bytes}. ${anew}`;
   const missing = saved.assets!.map((name) => `${name}/USD`).filter((name) => !feeds.some((feed) => feed.name === name));
@@ -163,28 +167,44 @@ async function runs(other: number) {
 async function bringHome(from: { rollback_from?: number | null }, wait: number) {
   const ready = from.rollback_from ?? (await (await oracle.close()).signAndSend()).result;
   for (const end = Date.now() + wait; ; await sleep(1000)) {
-    if (!(await record())) return 0;
-    const { sequence } = await openRpc(network).getLatestLedger();
-    if (sequence >= ready) {
-      void (await (await oracle.rollback()).signAndSend()).result;
-      return 0;
+    try {
+      if (!(await record())) return 0;
+      const { sequence } = await openRpc(network).getLatestLedger();
+      if (sequence >= ready) {
+        void (await (await oracle.rollback()).signAndSend()).result;
+        return 0;
+      }
+      if (Date.now() >= end) return ready - sequence;
+    } catch (e) {
+      // One of hundreds of requests, or the session released the prices just before they were taken back.
+      if (Date.now() >= end + FAILING_MS) throw e;
     }
-    if (Date.now() >= end) return ready - sequence;
   }
+}
+
+/** Pays for more storage, and has the prices saved again if they stopped, for want of it, say. */
+async function wakeUp(app: ReturnType<typeof engineAddress>, delegation: bigint) {
+  await topUp(flyby, app);
+  const { wake } = Oracle.v0_1;
+  // Not here yet is fine too.
+  await run(wallet, wake.invocation(app, gas(), { delegation }), wake).catch(console.warn);
 }
 
 /** Whether the prices are on this session in the end. */
 async function takeOver() {
+  const now = await record();
+  // One that was asked for is about to leave, and has to be opened again.
+  const isAt = (app: Uint8Array) => now?.operator === operator && Buffer.from(now.engine_app).equals(Buffer.from(app)) && !now.rollback_from;
   const why = unfit();
   if (why) {
     console.log(`Oracle: the prices stay where they are: ${why}.`);
-    return false;
+    const app = here.app && engineAddress(here.app);
+    if (!app || !isAt(app)) return false;
+    await wakeUp(app, now!.delegation);
+    return true;
   }
   const app = await onSession();
-  await topUp(flyby, app);
-  const now = await record();
-  // One that was asked for is about to leave, and has to be opened again.
-  const isHere = now?.operator === operator && Buffer.from(now.engine_app).equals(Buffer.from(app)) && !now.rollback_from;
+  const isHere = isAt(app);
   if (now && !isHere) {
     const itRuns = await runs(now.operator);
     // Two sessions that both run this would take them from each other for ever.
@@ -210,11 +230,9 @@ async function takeOver() {
     saved.hash = hashOf(wasm);
     save(homeFile, saved);
   }
-  if (isHere) {
-    // Ran out of storage while it was off, say. Not here yet is fine too.
-    const { wake } = Oracle.v0_1;
-    await run(wallet, wake.invocation(app, gas(), { delegation: now.delegation }), wake).catch(console.warn);
-  } else {
+  if (isHere) await wakeUp(app, now!.delegation);
+  else {
+    await topUp(flyby, app);
     (await (await oracle.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result.unwrap();
   }
   return true;

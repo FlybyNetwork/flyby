@@ -231,6 +231,21 @@ fn ten_minutes_are_kept() {
 }
 
 #[test]
+fn after_a_long_silence_there_is_a_price_before_the_ledger_is_in_the_new_minute() {
+    let w = world();
+    let session = w.open();
+    let btc = [100, 9600, 100, 100, 9600, 90, 6000];
+    assert!(w.commit(session, 1, &w.record(&btc, &btc), false));
+    let asset = Asset::Other(symbol_short!("BTC"));
+    w.at(9598);
+    assert_eq!(w.last("BTC"), Some((90, 6000)));
+    assert_eq!(w.oracle.prices(&asset, &10), None);
+    w.at(9600);
+    assert_eq!(w.last("BTC"), Some((100, 9600)));
+    assert_eq!(w.oracle.prices(&asset, &10).unwrap().len(), 1);
+}
+
+#[test]
 fn a_silent_session_leaves_the_last_price_and_its_time() {
     let w = world();
     let session = w.open();

@@ -34,7 +34,7 @@ pub trait Oracle {
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// One of the oracles does not have the asset.
+    /// One of the oracles does not have the asset, or no price above zero for it.
     NoPrice = 1,
     TooOld = 2,
     /// The two are over 10% apart.
@@ -97,6 +97,9 @@ fn read(env: &Env, oracle: Key, asset: &Asset, oldest: u64) -> Result<(i128, i12
     let oracle: Address = env.storage().instance().get(&oracle).unwrap();
     let oracle = OracleClient::new(env, &oracle);
     let last = oracle.lastprice(asset).ok_or(Error::NoPrice)?;
+    if last.price <= 0 {
+        return Err(Error::NoPrice);
+    }
     if last.timestamp.abs_diff(env.ledger().timestamp()) > oldest {
         return Err(Error::TooOld);
     }

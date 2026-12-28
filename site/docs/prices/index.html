@@ -80,6 +80,9 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
     let oracle: Address = env.storage().instance().get(&amp;oracle).unwrap();
     let oracle = OracleClient::new(env, &amp;oracle);
     let last = oracle.lastprice(asset).ok_or(Error::NoPrice)?;
+    if last.price &lt;= 0 {
+        return Err(Error::NoPrice);
+    }
     if last.timestamp.abs_diff(env.ledger().timestamp()) > oldest {
         return Err(Error::TooOld);
     }
