@@ -10,8 +10,9 @@ import { Told, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
+import { isSure } from "../../why.ts";
 import { startCoin } from "./coin.ts";
-import { began, type Done, type Flip, Flipper, GONE_MS, idOf, isSure, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
+import { began, type Done, type Flip, Flipper, GONE_MS, idOf, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
 import { startSounds } from "./sounds.ts";
 import { fromLink, linkTo } from "./stakes.ts";
 
@@ -451,7 +452,7 @@ const { again } = flyby.watch({
     return { found, all, held: money, approved, before, done, seat: seats[0] ?? old?.seat, old, lost: done ? undefined : ask };
   },
   show: ({ found, all, held, approved, before, done, seat: mine, old, lost }) => {
-    const wasReady = ready;
+    const could = ready && !!now?.is_open;
     [now, count, ready] = [found, all, approved && held >= TOKEN];
     if (before === turn) {
       seat = mine;
@@ -461,7 +462,7 @@ const { again } = flyby.watch({
     if (found.flip) up(found.flip);
     follow(old);
     if (done) void land(done);
-    if (ready && !air && !sending) me.refresh(!wasReady);
+    if (ready && now?.is_open && !air && !sending) me.refresh(!could);
     if (lost) miss(lost);
     else gone = undefined;
     draw();
