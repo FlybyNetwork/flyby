@@ -36,6 +36,13 @@ test("two budgets may use the same order number, and each payment is answered on
   assert.deepEqual(take(), []);
 });
 
+test("a shop that starts again answers only the newest few, as it kept the price of no others", async () => {
+  const payments = Array.from({ length: 30 }, (_, i): Paid => [BigInt(i), 1n, BigInt(i)]);
+  const { shop: at, take } = shop(payments);
+  await at.look(8);
+  assert.deepEqual(take(), payments.slice(-8).map(([, budget, order]) => `${budget}/${order}`));
+});
+
 test("the history is read once, also by a shop that was never paid", async () => {
   const payments: Paid[] = [];
   const { session, shop: at, take } = shop(payments);

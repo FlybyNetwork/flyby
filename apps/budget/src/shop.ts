@@ -5,7 +5,7 @@ import { budget } from "./budget.ts";
 
 const { PayEvent } = budget.v0_1;
 /** What it asks for one look at the price. */
-export const PRICE = TOKEN / 20n;
+export const PRICE = TOKEN / 100n;
 
 export interface Payment {
   budget: bigint;
@@ -44,7 +44,8 @@ export class Shop {
       const now = await this.#client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
       // A new shop has no payments to find, however far back it looks.
       const found = await past(this.#client, filters, paid, (seen) => seen.length >= few, 20);
-      found.reverse().forEach(this.#add);
+      // Those before them were answered when they were new, and nobody has kept at what price.
+      found.slice(0, few).reverse().forEach(this.#add);
       this.#read = now.latestIndexedBlockHeight;
       return;
     }

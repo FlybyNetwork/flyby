@@ -6,30 +6,36 @@ export interface Client {
      * Ends a budget early. The rest of the money comes back as if its time were up.
      */
     end(args: {
+        owner: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * Lets `agent` spend on the session for `time` seconds, and returns the budget's
-     * number. The money is added there.
+     * Lets `agent` pay `to` on the session for `time` seconds, and returns the number that
+     * the budget has among its owner's. The money is added there.
      */
     open(args: {
         owner: string | Address;
         agent: Uint8Array;
+        to: Uint8Array;
         per_minute: bigint;
         time: bigint;
         from: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     budget(args: {
+        owner: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Budget, Error>>>;
     /**
-     * How many budgets there have been. The next one gets this number.
+     * How many budgets an owner has had. The next one gets this number.
      */
-    budgets(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
+    budgets(args: {
+        owner: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
      * Ends a budget whose session did not answer `end`. This brings back no money.
      */
     rollback(args: {
+        owner: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**

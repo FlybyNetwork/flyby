@@ -37,7 +37,7 @@ export namespace budget {
 
   export namespace v0_1 {
 
-    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "agent": __gh_protocol.ContractAddress; "per_minute": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "full_at": bigint; "over": boolean; }
+    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "agent": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress; "per_minute": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "full_at": bigint; "over": boolean; }
 
     export type BudgetError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n;
 
@@ -45,12 +45,13 @@ export namespace budget {
 
     export interface FundEvent extends __gh_client_contract.DecodedContractEvent<
       "FundEvent",
-      { "budget": bigint },
+      { "budget": bigint; "agent": __gh_protocol.ContractAddress },
       { "amount": bigint }
     > {}
 
     export interface FundEventFilter {
       "budget"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+      "agent"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
     }
 
     export interface OverEvent extends __gh_client_contract.DecodedContractEvent<
@@ -113,7 +114,6 @@ export namespace Budgets {
 
     export interface PayArgs {
       id: bigint;
-      to: __gh_protocol.ContractAddress;
       amount: bigint;
       order: bigint;
     }
@@ -213,7 +213,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("pay"),
           args: [
             { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
             { name: __gh_s("order"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
@@ -276,6 +275,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("owner"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("per_minute"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("ends"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -344,6 +344,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("86620e8354f5c4c7c16ebfed0148d20c817fd04641b6805889335069ff5c9b36")),
       topics: [
         { name: __gh_s("budget"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
       ],
       fields: [
         { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
@@ -514,19 +515,14 @@ export const Budgets = {
           type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
         },
         {
-          abiName: "to",
-          publicName: "to",
-          type: spec.interfaces[0]!.methods[4]!.args[1]!.ty,
-        },
-        {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[0]!.methods[4]!.args[2]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[1]!.ty,
         },
         {
           abiName: "order",
           publicName: "order",
-          type: spec.interfaces[0]!.methods[4]!.args[3]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[2]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[4]!.return_type,
@@ -671,6 +667,11 @@ export const budget = {
           name: "budget",
           type: spec.events[0]!.topics[0]!.ty,
           representation: "u64",
+        },
+        {
+          name: "agent",
+          type: spec.events[0]!.topics[1]!.ty,
+          representation: "address",
         },
       ],
       fields: [

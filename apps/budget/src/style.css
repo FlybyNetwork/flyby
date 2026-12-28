@@ -56,6 +56,7 @@ main > .terms { padding-right: 1.75rem; }
 .fields { display: grid; gap: 0.75rem; }
 label { display: grid; gap: 0.3rem; font-size: 0.8125rem; }
 input, select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; font: 450 1.0625rem var(--mono); color: var(--ink); background: #08090a; border: 1px solid var(--edge-line); border-radius: 8px; }
+.wide input { font-size: 0.8125rem; }
 select { padding: 0 0.5rem; font: 450 0.9375rem var(--sign-font); }
 dl { display: grid; gap: 0.75rem; }
 dl div { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
@@ -88,8 +89,8 @@ main > .shop { padding-left: 1.75rem; overflow: hidden; }
 
 article { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 2.5rem 3.5rem; padding: 4rem var(--edge); border-top: 1px solid var(--line); }
 article h2 { margin-bottom: 0.5rem; font-size: 1rem; }
-ul { display: grid; gap: 0.5rem; padding-left: 1.1rem; }
-article p + p, pre { margin-top: 0.75rem; }
+ul, article ol { display: grid; gap: 0.5rem; padding-left: 1.1rem; }
+article p + p, article ol, article ol + p, pre { margin-top: 0.75rem; }
 pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; border: 1px solid var(--line); border-radius: 8px; }
 footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
 
@@ -98,13 +99,17 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   main > section, main > :is(.terms, .works, .shop) { padding: 1.25rem 0; border: 0; }
   .works::before, .works::after { display: none; }
   .top { order: -2; }
+  /* What is left, and the way to end it, before the purchases. */
+  main:has(.live:not([hidden])) .terms { order: -1; }
   .top h2 { font-size: 1.1875rem; }
   .works, main:has(.live:not([hidden])) .shop { order: -1; }
   /* While it spends, the newest purchases are right below. */
   main:has(.live:not([hidden])) #orders { max-height: 7.5rem; overflow: hidden; }
   main:has(.live:not([hidden])) .shop .small { display: none; }
   #board { flex: none; max-height: 40dvh; }
+  main:has(.live:not([hidden])) #board { max-height: 28dvh; }
   .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
   dl { grid-template-columns: repeat(3, 1fr); }
   dl div { display: block; }
   #said { order: 1; }

@@ -11,6 +11,8 @@ const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrK
 const place = `budget-open-${home}-1`;
 const mine = `-${toBase58(address(2))}`;
 
+const limits = { perMinute: 5n, time: 40, to: address(6) };
+
 /** An owner whose calls to Stellar are noted, and go no further. */
 function owner() {
   const { flyby } = session();
@@ -30,15 +32,18 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   const { me, asked } = owner();
   const sender = Keypair.random();
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: sender }) } as unknown as SignedIn;
-  await assert.rejects(me.open(who, 5n, 40), /far enough/);
+  await assert.rejects(me.open(who, limits), /far enough/);
   const [{ source, args }] = asked as [(typeof asked)[0]];
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
-  assert.deepEqual(args.slice(2, 4), [5n, 40n]);
-  assert.deepEqual(Uint8Array.from(args[4] as Uint8Array), Uint8Array.from(me.address), "only this player's money starts it");
+  assert.deepEqual(args.slice(3, 5), [5n, 40n]);
+  const bytes = (i: number) => Uint8Array.from(args[i] as Uint8Array);
+  assert.deepEqual([bytes(2), bytes(5)], [address(6), address(2)], "it pays only the shop, and only this player's money starts it");
   // Stellar was not asked to open that one, so the program that is ready stays.
-  await assert.rejects(me.open(who, 5n, 40), /far enough/);
+  await assert.rejects(me.open(who, limits), /far enough/);
   assert.deepEqual(asked[1]!.args[1], args[1]);
+  await assert.rejects(me.open(who, { ...limits, agent: address(5) }), /far enough/);
+  assert.deepEqual(Uint8Array.from(asked[2]!.args[1] as Uint8Array), address(5), "a program that runs elsewhere signs with its own key");
 });
 
 test("each player has a budget and a shop of their own, and what is from before there was a sign-in goes on", async () => {
@@ -53,7 +58,7 @@ test("each player has a budget and a shop of their own, and what is from before 
   await assert.rejects(me.end(who), /far enough/);
   localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", key: [7], owner: account }));
   await assert.rejects(me.end(who), /far enough/);
-  assert.deepEqual(asked.map(({ args }) => args), [[1n], [3n]]);
+  assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);
   assert.deepEqual([place, "budget-key-shop"].map((key) => localStorage.getItem(key)), [null, null]);
@@ -85,4 +90,22 @@ test("what went into the last one is kept apart for each session, which all coun
 
 test("a budget waits only until its first money, also once all of that is spent", () => {
   assert.deepEqual([[0n, 0n], [5n, 0n], [0n, 5n]].map(([left, spent]) => isWaiting({ left: left!, spent: spent! })), [true, false, false]);
+});
+
+test("a budget that another browser opened is found on Stellar while it runs, and never takes the place of its own key", async () => {
+  const { me } = owner();
+  const on = (count: bigint, budget: object) => ({
+    budgets: async () => ({ result: count }),
+    budget: async ({ id }: { id: bigint }) => ({ result: { unwrap: () => ({ over: false, operator: 1, session: 70n + id, ...budget }) } }),
+  }) as unknown as NonNullable<Parameters<Owner["find"]>[1]>;
+  await me.find(passkey, on(0n, {}));
+  await me.find(passkey, on(2n, { over: true }));
+  await me.find(passkey, on(2n, { operator: 2 }));
+  assert.equal(localStorage.getItem(place + mine), null);
+  await me.find(passkey, on(2n, {}));
+  assert.deepEqual(me.place, { id: 1n, session: 71n, key: undefined, owner: passkey });
+  assert.equal(me.program, undefined);
+  localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
+  await me.find(passkey, on(2n, {}));
+  assert.ok(me.place!.key);
 });

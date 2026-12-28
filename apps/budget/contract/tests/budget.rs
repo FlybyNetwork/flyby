@@ -106,10 +106,22 @@ impl World {
         per_minute: i128,
         time_ms: u64,
     ) -> TransactResult {
+        self.receive_for("shop", arrival, app, per_minute, time_ms)
+    }
+
+    fn receive_for(
+        &self,
+        to: &'static str,
+        arrival: u64,
+        app: StellarAddress,
+        per_minute: i128,
+        time_ms: u64,
+    ) -> TransactResult {
         self.run("operator", move || {
             let data = [
                 who("owner").as_slice(),
                 who("agent").as_slice(),
+                who(to).as_slice(),
                 &per_minute.to_be_bytes(),
                 &(time_ms / 1000).to_be_bytes(),
                 OWNER.to_stellar().as_slice(),
@@ -125,7 +137,7 @@ impl World {
     }
 
     fn pay(&self, amount: i128) -> TransactResult {
-        self.run("agent", move || budgets().pay(ID, &who("shop"), amount, 1))
+        self.run("agent", move || budgets().pay(ID, amount, 1))
     }
 
     fn tick(&self) -> TransactResult {
@@ -192,16 +204,40 @@ fn what_is_not_spent_goes_back_to_the_owner() {
 fn only_the_program_spends_and_only_from_its_budget() {
     let w = World::new();
     for name in ["owner", "operator", "shop"] {
-        let pay = w.run(name, || budgets().pay(ID, &who("shop"), 1, 1));
+        let pay = w.run(name, || budgets().pay(ID, 1, 1));
         fails(pay, BudgetError::NotAllowed);
     }
-    let elsewhere = w.run("agent", || budgets().pay(ID + 1, &who("shop"), 1, 1));
+    let elsewhere = w.run("agent", || budgets().pay(ID + 1, 1, 1));
     fails(elsewhere, BudgetError::NotHere);
-    let itself = w.run("agent", || budgets().pay(ID, &who("budgets"), 1, 1));
-    fails(itself, BudgetError::NotAllowed);
     fails(w.pay(0), BudgetError::BadAmount);
     fails(w.pay(-5), BudgetError::BadAmount);
     assert_eq!(w.balance("budgets"), 1000);
+}
+
+#[test]
+fn each_budget_pays_only_whom_its_owner_named() {
+    let w = World::new();
+    let next = ID + 1;
+    w.receive_for("another", next, HOME, PER_MINUTE, ENDS)
+        .assert_success();
+    w.at(3);
+    let fund = w.run("owner", move || budgets().fund(next, 100));
+    fund.assert_success();
+    // A program finds its budget by its own key.
+    let told = fund.filter_events::<FundEvent>(&who("budgets"));
+    assert_eq!(told[0].topic(1).unwrap().as_ref()[24..], next.to_be_bytes());
+    assert_eq!(
+        told[0].topic(2).unwrap().as_ref(),
+        who("agent").into_inner()
+    );
+    w.at(4);
+    w.pay(7).assert_success();
+    w.at(5);
+    w.run("agent", move || budgets().pay(next, 5, 1))
+        .assert_success();
+    w.at(6);
+    let paid = ["shop", "another", "budgets"].map(|name| w.balance(name));
+    assert_eq!(paid, [7, 5, 1088]);
 }
 
 #[test]
@@ -370,7 +406,7 @@ fn one_budget_never_pays_for_another() {
     let w = World::new();
     w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
     w.at(3);
-    let pay = w.run("agent", || budgets().pay(ID + 1, &who("shop"), 1, 1));
+    let pay = w.run("agent", || budgets().pay(ID + 1, 1, 1));
     fails(pay, BudgetError::NotEnough);
 }
 
@@ -383,6 +419,9 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.receive(next, HOME, 0, time), BudgetError::BadTerms);
     fails(w.receive(next, HOME, MOST + 1, time), BudgetError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), BudgetError::BadTerms);
+    // What it paid here would belong to no budget.
+    let itself = w.receive_for("budgets", next, HOME, 1, time);
+    fails(itself, BudgetError::BadTerms);
     for amount in [0, -1, MOST, MOST + 1] {
         fails(w.fund(amount), BudgetError::BadAmount);
     }

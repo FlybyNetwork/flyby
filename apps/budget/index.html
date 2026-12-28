@@ -28,7 +28,7 @@
     <main>
       <div class="top">
         <h2>Give a program a spending limit</h2>
-        <p class="plan">It buys by itself, within the limits you set here.</p>
+        <p class="plan">It buys by itself, within the limits you set here. On Stellar each purchase would take a ledger, about five seconds, and a fee.</p>
       </div>
       <section class="terms">
         <dl class="live" hidden>
@@ -46,6 +46,9 @@
               <option value="3600">1 hour</option>
             </select>
           </label>
+          <label class="plan wide"><span>Address of your own program (<a href="#own">how</a>)</span>
+            <input id="agent" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Empty: this page runs one" />
+          </label>
         </div>
         <div class="row">
           <button id="open" class="solid" disabled>Open the budget</button>
@@ -54,6 +57,8 @@
           <button id="close" disabled hidden>Take back what's left</button>
         </div>
         <p id="state" class="small"></p>
+        <p id="there" class="small" hidden>You opened it in another browser. Its purchases show there.</p>
+        <p id="links" class="small" hidden>On Stellar: <a id="contract" target="_blank" rel="noopener">the budgets</a> and <a id="yours" target="_blank" rel="noopener">your account</a></p>
         <p class="small plan">"Most at once" refills over a minute.</p>
       </section>
 
@@ -69,7 +74,7 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The program buys bitcoin's price from a shop, for 0.05 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p class="small">The program buys bitcoin's price from a shop, for 0.01 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
         <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
@@ -88,20 +93,34 @@
       </section>
       <section>
         <h2>A stolen key</h2>
-        <p>The program gets a new key for each budget. Whoever steals it can spend what the limits allow, and nothing after the end.</p>
+        <p>The program can pay only this page's shop: that's in what you sign. Whoever steals its key can pay the shop within the limits, and nobody else. This page makes a new key for each budget.</p>
+      </section>
+      <section id="own">
+        <h2>Your own program</h2>
+        <p>Your program can spend the budget from any computer, with a key that this page never sees.</p>
+        <ol>
+          <li>In a copy of the repository, run <pre tabindex="0"><code id="command">node apps/budget/agent.ts</code></pre></li>
+          <li>Paste the address it prints next to the limits, and open the budget.</li>
+          <li>It finds the budget by itself and starts to buy.</li>
+        </ol>
+        <p>To have it do something else, change <code>agent.ts</code>.</p>
+      </section>
+      <section>
+        <h2>Session or Stellar</h2>
+        <p>A Stellar smart account can have a spending limit too. The money then stays in your own account, which is better for a few payments a minute.</p>
+        <p>On a session a program can pay many times between two ledgers. For that, the operator holds the money until the budget ends.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
         <ul>
           <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
-          <li>The program could pay anyone. The limits only cap how much.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
         </ul>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>The program and the shop both run in this page, each with its own key. The program pays with an order number, and the shop answers once that number is paid. No account or API key is involved.</p>
+        <p>The shop runs in this page, and so does the program unless you run your own. Each has its own key. The program pays with an order number, and the shop answers once that number is paid. No account or API key is involved.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/budget/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- myapp --from budget</code></pre>
       </section>

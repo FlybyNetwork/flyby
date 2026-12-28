@@ -2,14 +2,17 @@
 <meta name="description" content="How the budget template works: a program with its own key, a spending limit, an end time, and the rest sent back to its owner on Stellar." />
 <article>
   <h1>A budget for a program</h1>
-  <p class="lede">Give a program its own key, a spending limit and an end time. What's left goes back to you on Stellar.</p>
+  <p class="lede">Give a program its own key, one address it can pay, a spending limit and an end time. What's left goes back to you on Stellar.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/budget</code></pre>
-  <p>On the page, a small program keeps buying bitcoin's price from a shop, for 0.05 test XLM each. You could use it for an agent or a subscription.</p>
+  <p>On the page, a small program keeps buying bitcoin's price from a shop, for 0.01 test XLM each, many times between two Stellar ledgers. You could use it for an agent or a subscription.</p>
+  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. Here the operator holds it until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session.</p>
+    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. The amount isn't in the record: it's what you put in on the session.</p>
+    <p>Each owner's budgets count from 0, so <code>budgets(owner)</code> and <code>budget(owner, id)</code> find the last one from any browser.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(from.clone());
 data.append(&amp;Bytes::from(agent.clone()));
+data.append(&amp;Bytes::from(to.clone()));
 data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;time.to_be_bytes());
 data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
@@ -22,7 +25,7 @@ ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <ul>
       <li>The limit is the most it can spend at once, and refills over a minute. At the start or after a pause, up to twice the limit can go within a minute.</li>
-      <li>A stolen key can spend only what the limit allows, until the end time.</li>
+      <li>It can pay only <code>to</code>, which the owner signs with the limits. A stolen key can pay nobody else.</li>
       <li>The page makes a new key for each budget.</li>
     </ul>
   </section>
@@ -34,13 +37,15 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   <section id="program">
     <h2>Program and shop</h2>
     <p>The program, <code>apps/budget/src/program.ts</code>, holds only its own key and runs in Node or in a page. Each payment carries an order number.</p>
-    <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, to, amount, order }), pay);</code></pre>
+    <p>To run one outside the page, start <code>agent.ts</code> with the line that the page shows. It prints its address, which goes next to the limits, and finds its budget by <code>FundEvent</code>'s <code>agent</code>. Its key stays in <code>apps/budget/data</code>.</p>
+    <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);</code></pre>
     <p>The shop, <code>apps/budget/src/shop.ts</code>, reads the payment events and delivers what's paid, even if it was cut off at the time. Payers pick their own numbers, so it goes by budget and number together.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>The program can pay anyone. To allow only certain shops, send their addresses with the limits and check them in <code>pay</code>.</li>
+      <li>A budget pays one address. For several shops, open one for each, or send a list with the limits and check it in <code>pay</code>.</li>
+      <li>A program in the page runs only while that's open. A reload starts it again.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
