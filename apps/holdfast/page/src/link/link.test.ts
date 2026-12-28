@@ -842,18 +842,46 @@ it("a player who was just hit is let go as soon as the contract allows it, and n
   const other = await open(),
     then = performance.now() - from;
   other.link.close();
-  expect((await gone())! - then).toBe(1000);
-  // Silence is no hit.
-  expect(soon).toBe(0);
+  expect((await gone())! - then).toBe(5000);
+  // One question is enough for a line that is silent.
   expect(asked).toHaveLength(last);
-  // Hit again and again, they go in the end.
-  me.leave = async () => {
-    throw new Error("TooSoon");
-  };
-  const third = await open(),
-    since = performance.now() - from;
-  third.link.close();
-  expect((await gone())! - since).toBeLessThan(6500);
+});
+
+/** Leaves with a contract that answers as `asks` says, given the time since the press. */
+async function leaving(asks: (ms: number) => Promise<void>) {
+  const { open, me } = await rig(),
+    { link } = await open(),
+    from = performance.now(),
+    told: boolean[] = [];
+  me.leave = () => asks(performance.now() - from);
+  link.close();
+  let at: number | undefined;
+  void net.leave!((isHit) => told.push(isHit)).then(() => (at = performance.now() - from));
+  await vi.advanceTimersByTimeAsync(20_000);
+  return { at, told };
+}
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const refuse = (why: string, name = "Error") => Promise.reject(Object.assign(new Error(why), { name }));
+
+it("whoever is hit again at three seconds stays until the contract lets them go", async () => {
+  const { at, told } = await leaving((ms) => (ms < 8000 ? refuse("TooSoon") : Promise.resolve()));
+  expect(at).toBeGreaterThanOrEqual(8000);
+  expect(at).toBeLessThan(8500);
+  expect(new Set(told)).toEqual(new Set([true]));
+});
+
+it("goes on asking after an answer that came late, or was lost", async () => {
+  // The first says after three seconds that it is too soon.
+  const late = await leaving((ms) => (ms < 6000 ? wait(3000).then(() => refuse("TooSoon")) : Promise.resolve()));
+  expect(late.at).toBeGreaterThanOrEqual(6000);
+  expect([late.told[0], late.told.includes(true)]).toEqual([false, true]);
+  let asked = 0;
+  const lost = await leaving(() => (++asked < 3 ? refuse("No answer to the call", "NoAnswer") : Promise.resolve()));
+  expect([asked, lost.at! < 1000]).toEqual([3, true]);
+});
+
+it("goes at once if the contract says no for good, as when the seat is somebody else's", async () => {
+  expect((await leaving(() => refuse("NotAllowed"))).at).toBe(0);
 });
 
 it("a page that stays open gives up the seat of a player who was just hit, unless it gets in again", async () => {

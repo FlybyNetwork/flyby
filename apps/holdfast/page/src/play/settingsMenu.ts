@@ -1310,7 +1310,7 @@ export function settingsMenu(
   ];
 
   let leaving = false,
-    gone = false,
+    gone: "hit" | "silent" | undefined,
     credits = false,
     moving: RegionList | null = null;
   const stay = () => {
@@ -1393,7 +1393,7 @@ export function settingsMenu(
     if (page === "pause") {
       const panel = h("div", credits ? "panel pause cred" : "panel pause");
       if (gone) {
-        panel.append(h("h2", "", "Leaving…"), h("p", "", "You were hit just now, so your soldier has to stay a few seconds longer."));
+        panel.append(h("h2", "", "Leaving…"), h("p", "", gone === "hit" ? "You were hit just now, so your soldier has to stay a few seconds longer." : "The session hasn't answered yet. This can take a few seconds."));
         el.replaceChildren(panel);
         return;
       }
@@ -1755,9 +1755,12 @@ export function settingsMenu(
       show("pause");
       openCredits();
     },
-    /** Says that the player is on the way out, until the page goes. */
-    leaving() {
-      gone = true;
+    /** Says that the player is on the way out, until the page goes, and what for: a hit, or an answer. */
+    leaving(isHit: boolean) {
+      const why = isHit ? "hit" : "silent";
+      // Whoever was hit waits for that, also while an answer is late.
+      if (gone === "hit" || gone === why) return;
+      gone = why;
       show("pause");
     },
     /** Escape, or the mouse let go by the browser: opens the menu; on the settings page goes back; on the menu, resumes. */

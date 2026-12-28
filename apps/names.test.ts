@@ -476,3 +476,17 @@ test("a name that was changed in another app does not come back after logging ou
   await pass();
   assert.deepEqual([whoIs()!.name, at.us![account]], [undefined, usual]);
 });
+
+test("the button of a guest's card opens one card, and is what closes it", async () => {
+  const { visit } = await regions();
+  await visit("eu");
+  const names = await import("./names.ts?page=" + pages) as typeof import("./names.ts");
+  const by = Object.assign(new Element(), { tag: "button" }) as unknown as HTMLButtonElement;
+  const before = body.querySelectorAll("form").length;
+  names.nameCard(by);
+  const card = by.popoverTargetElement;
+  assert.ok(card);
+  // The browser closes it after this.
+  names.nameCard(by);
+  assert.deepEqual([by.popoverTargetElement === card, body.querySelectorAll("form").length], [true, before + 1]);
+});
