@@ -36,9 +36,10 @@ const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const hears = new Map<string, (e: object) => void>();
 let beat = () => {}, draw = () => {};
-const calm = { matches: false };
+/** The page is opened by somebody who wants no motion. */
+const calm = { matches: true };
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
-const page = { hidden: false, getElementById: part, querySelector: () => null, createElement: () => new Part() };
+const page = { hidden: false, getElementById: part, querySelector: (): object | null => null, createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
@@ -54,6 +55,7 @@ const [ME, BOB] = ["me", "bob"];
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
 let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
+let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
@@ -64,7 +66,7 @@ mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, 
   }
   override follow = () => () => {};
   override isStopped = () => isStopped;
-  override quiet = () => 0;
+  override quiet = () => quiet;
 } } });
 mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   name = ME;
@@ -130,6 +132,17 @@ const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
 
 await import("./main.ts");
 await settled();
+
+test("whoever wants no motion sees the moment before the catch at once", async () => {
+  draw();
+  const pieces = JSON.stringify(drawn.pieces), of = (seat: number) => drawn.pieces.filter((p) => p.seat === seat);
+  assert.equal(of(0).length, 2, "the biggest has split");
+  assert.ok(of(6).length && Math.min(...of(0).map((p) => Math.hypot(p.at.x - of(6)[0]!.at.x, p.at.y - of(6)[0]!.at.y) - p.radius - of(6)[0]!.radius)) < 400);
+  await new Promise((done) => setTimeout(done, 120));
+  draw();
+  assert.equal(JSON.stringify(drawn.pieces), pieces);
+  calm.matches = false;
+});
 
 test("whoever was eaten or paid while the page had no connection is told, and can play again", async () => {
   await reconnect([]);
@@ -363,15 +376,39 @@ test("while nobody is in, the page says that what it shows is an example", async
   await reconnect([]);
   draw();
   assert.equal(part("nobody").hidden, false);
+  // At rest a session is heard less often, but one that is not heard at all may have somebody by now.
+  for (const [ms, isLost] of [[2900, false], [6000, true]] as const) {
+    quiet = ms;
+    draw();
+    assert.deepEqual([part("nobody").hidden, part("phase").textContent], [isLost, isLost ? "No connection. Trying again" : "Example"]);
+  }
+  quiet = 0;
   await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
   draw();
   assert.equal(part("nobody").hidden, true);
   await reconnect([]);
 });
 
+test("a name card that is open does not stay on the arena", async (t) => {
+  let hidden = 0;
+  t.mock.method(page, "querySelector", () => ({ hidePopover: () => void hidden++ }));
+  await reconnect([]);
+  await press();
+  assert.equal(hidden, 0);
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.ok(part("panel").hidden);
+  assert.equal(hidden, 1);
+  out("left");
+  await settled();
+});
+
 test("for whoever wants no motion the example stands still", async () => {
   const at = () => JSON.stringify(drawn.pieces);
   const later = () => new Promise((done) => setTimeout(done, 120));
+  await reconnect([]);
+  calm.matches = false;
   draw();
   const before = at();
   await later();

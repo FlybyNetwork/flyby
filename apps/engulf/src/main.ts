@@ -119,6 +119,8 @@ async function begin(of: number) {
   result = undefined;
   sight.begin(of, life.call, life.wish);
   painter.cut();
+  // The name of somebody in the list, whose card would lie on the arena.
+  document.querySelector<HTMLElement>("[popover]:popover-open")?.hidePopover();
   play("in");
   canvas.focus({ preventScroll: true });
   want({}, true);
@@ -558,12 +560,14 @@ function frame() {
 }
 
 function clock() {
-  const { round } = game, left = round.ends - game.now(), isLost = game.isRead && !isExample && isQuiet();
+  const { round } = game, left = round.ends - game.now();
+  // A session at rest is heard every 1.5 s only.
+  const isLost = game.isRead && (isExample ? game.quiet() > 5000 : isQuiet());
   // Only a step tells the session's time.
   const isRunning = game.isRead && !isExample && round.ends > 0 && game.frames.length > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
-  $("nobody").hidden = !isExample || !game.isRead || !isOpen || !!newer;
+  $("nobody").hidden = !isExample || !game.isRead || isLost || !isOpen || !!newer;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
   put("phase", trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : isStuck ? "Stopped" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);

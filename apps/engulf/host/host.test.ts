@@ -6,9 +6,12 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import * as room from "../../room.ts";
 import * as made from "../src/engulf.ts";
 import * as real from "../src/game.ts";
+import * as minds from "../src/minds.ts";
+import { STILL } from "../src/rules.ts";
 
 /** What the session is told, by the name of the call, and what it answers. */
 const calls: string[] = [];
@@ -20,7 +23,11 @@ mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, ref
 } } });
 mock.module("../src/engulf.ts", { namedExports: { ...made, Engulf: { v0_1: Object.assign(v0_1, { books: { view: async () => ({ value: { arena: 0n, dots: 0n } }) } }) } } });
 mock.module("../../room.ts", { namedExports: { ...room, openRoom: async () => ({ app: "1".repeat(32), home: "C1" }), closeRoom: async () => calls.push("close") } });
-mock.module("../src/game.ts", { namedExports: { ...real, Cell: class extends real.Cell {
+/** Whom the bots leave alone, as of their last look. */
+let spared: ReadonlySet<number> | undefined;
+mock.module("../src/minds.ts", { namedExports: { ...minds, think: (_seat: number, sight: minds.Sight) => ((spared = sight.spared), STILL) } });
+mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ life: 1, call: 0, wish: STILL }), Cell: class extends real.Cell {
+  override steer = async () => ({}) as never;
   override enter = async () => { calls.push("enter"); return {} as never; };
 }, Game: class extends real.Game {
   constructor() {
@@ -124,6 +131,20 @@ test("a bot without the stake stays out until it has it", async () => {
     at.has = 25;
     await at.after(9000);
     assert.ok(calls.includes("enter"));
+  }, ["22".repeat(32)]);
+});
+
+test("the bots leave each newcomer alone for 90 seconds", async () => {
+  await withPurse(480, undefined, async (at) => {
+    game.sitters[1] = { name: toBase58(new Uint8Array(32).fill(0x22) as ContractAddress), life: 1, isIn: true };
+    game.frames.push({ time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
+    await at.after(88_000);
+    assert.ok(spared!.has(0));
+    await at.after(4000);
+    assert.ok(!spared!.has(0));
+    game.sitters[0] = { name: "ann", life: 2, isIn: true };
+    await at.after(1000);
+    assert.ok(spared!.has(0), "each life is new");
   }, ["22".repeat(32)]);
 });
 
