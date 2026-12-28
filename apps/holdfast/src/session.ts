@@ -1,15 +1,12 @@
 // A player's way into the arena from their browser: a key of their own, a seat, and a life.
 
 import { engineAddress, NoAnswer, NotTaken, openFlyby, pickRegion, refusal } from "@flyby/sdk";
-import { playerKeys } from "../../account.ts";
 import { whenMoved } from "../../moved.ts";
 import { type Arena, keep, wanted, willed } from "./arenas.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
+import { key } from "./key.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-/** Kept in the browser, with the account of whoever signed in: it can do nothing but play. */
-const key = () => Uint8Array.from(JSON.parse(playerKeys("holdfast-test-key", () => JSON.stringify([...crypto.getRandomValues(new Uint8Array(32))]))));
 
 let release: (() => void) | undefined;
 let freed: Promise<unknown> | undefined;

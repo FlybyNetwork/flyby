@@ -7,7 +7,7 @@ import { toBase58 } from "@thruputchain/client";
 import { defaultName } from "./default-name.ts";
 import { signedIn, whoIs } from "./who.ts";
 
-type Wallet = ReturnType<Flyby["wallet"]>;
+type Wallet = Pick<ReturnType<Flyby["wallet"]>, "account">;
 
 /** A name that somebody changes is on every page after this long. */
 const LOOK_MS = 10_000;
@@ -43,7 +43,7 @@ const called = (account: string) => known.get(account) ?? ((account === mine?.ac
 const tags = () => document.querySelectorAll<HTMLElement>("[data-player]");
 
 /** Tells where the names are, and which key plays: it signs the player's own. */
-export function playAs({ url }: Flyby, wallet: Wallet) {
+export function playAs({ url }: Pick<Flyby, "url">, wallet: Wallet) {
   if (typeof document === "undefined") return;
   if (mine && mine.url !== url) {
     // Another region has names of its own.
