@@ -94,32 +94,24 @@ export function shortOf(buy: boolean, wanted: number, cost: number, has?: Has, f
 export const worth = (has: Has, offers: Offer[], price: number) =>
   offers.reduce((sum, o) => sum + o.lots * (o.buy ? o.price : price), has.dollars + has.lots * price);
 
-/** Follows how much more or less a player has than they put in, in the dollar's smallest unit. While a deposit or a cash-out is
- * on its way nothing is kept, so a page that closes in the middle of it knows no change afterwards rather than a wrong one. */
-export function startPutIn(place: () => string | undefined, storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> = () => localStorage) {
-  const change = (now: number) => {
-    const at = place();
-    const kept = at === undefined ? null : storage().getItem(at);
-    return kept === null || !Number.isFinite(now) ? undefined : now - Number(kept);
-  };
+/** Compares what a player has with what they had once money last came or went. Only the tab that moved it says so, as another
+ * one may still show what was there before. */
+export function startSince(place: () => string | undefined, storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> = () => localStorage) {
   return {
-    change,
-    /** They put in more, in dollars. While what `begin` returned is still to be called, that one tells of it. */
-    add(worth: number) {
+    change(now: number) {
       const at = place();
       const kept = at === undefined ? null : storage().getItem(at);
-      if (at === undefined || kept === null) return;
-      if (Number.isFinite(worth)) storage().setItem(at, String(Number(kept) + worth));
-      else storage().removeItem(at);
+      return !Number(kept) || !Number.isFinite(now) ? undefined : now - Number(kept);
     },
-    /** Call it with what the player has, and what it returns with what they have once the money has moved: that is no change.
-     * `unknown` is the change of one of whom nothing is kept, and without it that stays so. */
-    begin(now: number, unknown?: number) {
-      const [at, before] = [place(), change(now) ?? unknown];
+    /** With nothing left it notes that, which the other tabs hear of too, and nothing is compared. */
+    begin(now: number) {
+      const at = place();
+      if (at !== undefined) storage().setItem(at, String(now));
+    },
+    /** Before money moves: a page that closes in the middle of it compares nothing afterwards. */
+    forget() {
+      const at = place();
       if (at !== undefined) storage().removeItem(at);
-      return (then: number) => {
-        if (at !== undefined && before !== undefined && Number.isFinite(then)) storage().setItem(at, String(then - before));
-      };
     },
   };
 }

@@ -1,6 +1,6 @@
 import { type ContractSigner, engineAddress, type Flyby, gas, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { type rpc, scValToNative } from "@stellar/stellar-sdk";
+import { scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, inTurn, TooLittle } from "../../account.ts";
 import type { Arrival } from "../../arrival.ts";
@@ -49,8 +49,8 @@ export class Trader extends Account {
     this.dollar = dollar;
   }
 
-  /** Where this browser keeps what the player put in: for this exchange only, as another one starts from nothing. */
-  get putInAt() {
+  /** Where this browser keeps what they had when money last came or went: for this exchange only, as another one starts from nothing. */
+  get sinceAt() {
     return `exchange-put-in-${toBase58(this.app)}-${toBase58(this.address)}`;
   }
 
@@ -79,7 +79,7 @@ export class Trader extends Account {
     return {
       ...given,
       isHere: async () => {
-        if (!(this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
+        if (!(this.isComing || this.isMoreComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
         this.had();
         return true;
       },
@@ -99,7 +99,8 @@ export class Trader extends Account {
   /** Not among the deposits that `balance` forgets once there is money: there may be some already. */
   private get more() {
     const { hub, operator } = this.flyby.status;
-    const place = `exchange-more-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
+    // Another amount is another deposit.
+    const place = `exchange-more-${START}-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
     return {
       place,
       get: () => localStorage.getItem(place),
@@ -136,13 +137,14 @@ export class Trader extends Account {
   /** Waits until the session has the deposit that Stellar has in this transaction. */
   private async arrives(hash: string) {
     const { network, port } = this.flyby.status;
-    const { returnValue } = (await openRpc(network).getTransaction(hash)) as rpc.Api.GetSuccessfulTransactionResponse;
-    // The hub numbers what comes to a session, and the session takes it in that order.
-    const arrival = scValToNative(returnValue!) as bigint;
     const call = { client: this.flyby.client, address: engineAddress(port), args: undefined };
+    let arrival: bigint | undefined;
     for (const end = Date.now() + 90_000; ; await new Promise((done) => setTimeout(done, 300))) {
+      // The hub numbers what comes to a session, and the session takes it in that order. A server that is behind does not know it yet.
+      const found = arrival === undefined ? await openRpc(network).getTransaction(hash) : undefined;
+      if (found?.status === "SUCCESS") arrival = scValToNative(found.returnValue!) as bigint;
       const { value, stateBlockHeight } = await FlybyPort.v0_1.nextArrival.view(call);
-      if (value > arrival) return this.changed(stateBlockHeight);
+      if (arrival !== undefined && value > arrival) return this.changed(stateBlockHeight);
       if (Date.now() > end) throw new Error("The deposit has not arrived");
     }
   }

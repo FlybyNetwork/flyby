@@ -1,5 +1,5 @@
 // Keeps a record of our market on Stellar: makes the contract it is from, lends it to the market, and asks the market
-// to save itself there. Anyone else may ask too, and no order waits for any of this.
+// to save itself there. Anyone else may ask too.
 
 import { readFileSync } from "node:fs";
 import { clientOptions, type Flyby, gas, run, uploadCode } from "@flyby/sdk";
@@ -59,7 +59,7 @@ export interface SaverOptions {
 
 export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, report }: SaverOptions) {
   const { kept, save } = Exchange.v0_1;
-  let renewed = 0;
+  let renewAt = 0;
   let had = hadIt;
   /** Looks in a row that failed, and times in a row that the record was lent and did not come. */
   let [failed, lent] = [0, 0];
@@ -78,9 +78,10 @@ export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, ca
     if (!had) came();
     [had, lent] = [true, 0];
     if (isDue(value, Date.now() / 1000, isAlone?.())) await run(wallet, save.invocation(app, gas()), save);
-    if (Date.now() < renewed + RENEW_MS) return LOOK_MS;
-    renewed = Date.now();
+    if (Date.now() < renewAt) return LOOK_MS;
+    renewAt = Date.now() + DEAR_MS;
     await stellar.renew();
+    renewAt = Date.now() + RENEW_MS;
     return LOOK_MS;
   };
   const failing = (e: unknown) => report({ kind: "retrying", job: "save to Stellar", why: e instanceof Error ? e.message : String(e) });

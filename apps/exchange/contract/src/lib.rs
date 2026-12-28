@@ -7,8 +7,9 @@
 //! quote token's smallest unit per lot, so no trade ever rounds.
 //!
 //! Stellar gets a record of the market when somebody calls `save`, once a minute
-//! at most. No order waits for that or pays for it, and the market goes on
-//! without it. Its Stellar half is `apps/exchange/stellar`.
+//! at most. No order pays for that, but the first save after a trade takes a
+//! block for itself, and an order sent for that block goes into the next one.
+//! The market goes on without a record. Its Stellar half is `apps/exchange/stellar`.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;

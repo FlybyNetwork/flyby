@@ -15,7 +15,7 @@ import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
-import { changeOf, count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, startPutIn, worth, xlmOf } from "./amount.ts";
+import { changeOf, count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, startSince, worth, xlmOf } from "./amount.ts";
 import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, stillCosts, type Trade, withNew } from "./book.ts";
 import { add, type Candle, candlesOf, earlier, finder, inParallel, joined, type Point, type Range } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
@@ -83,15 +83,13 @@ const signIn = startSignIn({
       ...given,
       bring: async (...how) => {
         arriving = true;
-        const settle = putIn.begin(all(), 0);
+        since.forget();
         try {
           await given.bring(...how);
         } finally {
           arriving = false;
         }
-        await look();
-        settle(all());
-        showWorth();
+        await moneyMoved();
       },
     };
   },
@@ -594,6 +592,7 @@ async function look() {
   // Whoever made the guess reads again.
   if (guess.isOld(mark)) return;
   money = { xlm, dollars };
+  if (due === "look") due = "price";
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
   });
@@ -605,11 +604,23 @@ async function look() {
     void bring(true);
   }
   isLooked = true;
-  if (ready && !isAdding && !isMoreResumed && player.isMoreComing) {
+  if (!settingUp && !arriving && !isMoreResumed && player.isMoreComing) {
     isMoreResumed = true;
     void addMore(true);
   }
+  showWorth();
   showCards();
+}
+
+/** What the comparison still needs to begin anew. */
+let due: "look" | "price" | undefined;
+
+/** To call once money came or went. What was asked before is too old. */
+function moneyMoved() {
+  due = "look";
+  guess.begin();
+  guess.end();
+  return look().catch(() => void showMine());
 }
 const showMine = keeping(look);
 /** The block the last price came in, and how many of them there were in a second. */
@@ -683,12 +694,16 @@ function amountIn(id: string, amount: bigint) {
 /** What the player has in all at the price now, in the dollar's smallest unit. */
 const all = () => worth({ lots: Number(money.xlm) / LOT, dollars: Number(money.dollars) }, staying(), prices.at(-1)?.price ?? NaN);
 /** Only this browser knows it. */
-const putIn = startPutIn(() => trader?.putInAt);
+const since = startSince(() => trader?.sinceAt);
 function showWorth() {
   const now = all();
   put("all", Number.isFinite(now) ? `$${dollarsOf(now)}` : "–");
-  const change = isAdding ? undefined : putIn.change(now);
-  put("change", change === undefined ? "" : `${changeOf(change)} since you started`);
+  if (due === "price" && Number.isFinite(now)) {
+    due = undefined;
+    since.begin(now);
+  }
+  const change = isAdding || due || trader?.isMoreComing ? undefined : since.change(now);
+  put("change", change === undefined ? "" : `${changeOf(change)} since your last deposit or cash-out`);
 }
 
 /** Shows `money` and `mine`. */
@@ -781,7 +796,8 @@ async function bring(isResuming = false) {
   const began = performance.now();
   $("spent").textContent = "";
   const counting = setInterval(() => ($("spent").textContent = `${Math.round((performance.now() - began) / 1000)} s`), 1000);
-  const settle = putIn.begin(all(), 0);
+  since.forget();
+  let isDone = false;
   at(0);
   showCards();
   const flyby = await session;
@@ -792,6 +808,7 @@ async function bring(isResuming = false) {
     for (;;) {
       try {
         await (isResuming ? trader.finish(who, at, sent) : trader.bring(who, at, sent));
+        isDone = true;
         break;
       } catch (e) {
         if (!isFaucetEmpty(e)) throw e;
@@ -804,21 +821,19 @@ async function bring(isResuming = false) {
     }
   } catch (e) {
     console.error(e);
-    if (e instanceof WalletError) settle(all());
     if (!(isResuming && (e instanceof WalletError || e instanceof TooLittle))) say("Not finished", whyNot(e));
   }
   clearInterval(counting);
   settingUp = false;
   able(button, true);
-  await look().catch(() => void showMine());
+  // One without an answer may still come, and would look like a gain.
+  await (isDone ? moneyMoved() : look().catch(() => void showMine()));
   if (!ready) {
     // It was hidden meanwhile, and lost the keyboard its place.
     if (!isResuming && document.activeElement === document.body) button.focus({ preventScroll: true });
     return;
   }
   if (document.activeElement === button || document.activeElement === document.body) $("send").focus({ preventScroll: true });
-  settle(all());
-  showWorth();
   goOn();
 }
 /** A further deposit has left Stellar or is about to, and is not in the balance yet. */
@@ -847,11 +862,7 @@ async function addMore(isResuming = false) {
     const isMine = await trader.bringMore(who, (hash) => {
       line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
       go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
-    }, async () => {
-      await look().catch(console.warn);
-      // What they put in is no gain.
-      putIn.add(START * LOTS_PER_XLM * (prices.at(-1)?.price ?? NaN));
-    }, isResuming);
+    }, moneyMoved, isResuming);
     if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
     if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
   } catch (e) {
@@ -859,6 +870,8 @@ async function addMore(isResuming = false) {
     if (!(isResuming && e instanceof WalletError)) go("Not finished", whyNot(e));
   }
   isAdding = false;
+  // It ended without a word: another tab saw it through, or nobody was asked.
+  if ($("head").textContent === HEAD) isIdle = true;
   able(button, true);
   showCards();
   showWorth();
@@ -867,13 +880,18 @@ $("more").onclick = () => {
   if ($("more").ariaDisabled !== "true") void addMore();
 };
 $("deposit").onclick = () => {
-  if ($("deposit").ariaDisabled !== "true") void bring();
+  if ($("deposit").ariaDisabled === "true") return;
+  void (trader?.isMoreComing ? addMore() : bring());
 };
 // The keyboard scrolls the list, which has no bar to scroll it back.
 $("trades").addEventListener("focusout", (e) => {
   if (!$("trades").contains(e.relatedTarget as Node | null)) $("trades").scrollTop = 0;
 });
 signIn.onChange(() => void showMine());
+// Money came or went in another tab.
+addEventListener("storage", (e) => {
+  if (e.key && e.key === trader?.sinceAt) void showMine();
+});
 showCards();
 
 // What Stellar has of the market
@@ -918,7 +936,7 @@ function showSaved() {
   const market = kept?.market;
   const at = $("saved").childNodes[1];
   if (!market || !at) return;
-  const text = agoOf(Date.now() / 1000 - Number(market.at));
+  const text = agoOf(engineNow() / 1000 - Number(market.at));
   if (at.textContent !== text) at.textContent = text;
 }
 
@@ -1077,12 +1095,11 @@ async function open() {
     if (buttons.some((b) => b.ariaDisabled === "true") || (isXlm ? money.xlm : money.dollars) <= 0n) return;
     for (const b of buttons) able(b, false);
     let isSending = false;
-    let settle: ReturnType<typeof putIn.begin> | undefined;
+    let isKnown = false;
     try {
       const who = await signIn.need();
       await payable(status.network, who, status.tokens.find((t) => t.symbol === symbol)!.stellar, (text) => say("Cashing out", `${text}.`));
       isSending = true;
-      settle = putIn.begin(all());
       const account = onTestnet(flyby) ? pageOf(who.address) : undefined;
       const paid = () => {
         if (line) line.textContent = `${sum} back on Stellar`;
@@ -1091,20 +1108,21 @@ async function open() {
       let line: Node | undefined;
       let sent = 0n;
       guess.begin();
+      since.forget();
       try {
         sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
         money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
       } finally {
         guess.end();
       }
+      isKnown = true;
       const sum = `${count(units(sent), 2)} ${symbol}`;
       line = log(`${sum} on its way back to Stellar`, account);
       say("Cashing out", `${sum} is on its way to ${brief(who.address)} on Stellar.`);
-      settle(all());
       drawMine();
     } catch (e) {
       console.error(e);
-      if (refusal(e) || e instanceof NotTaken) settle?.(all());
+      isKnown = isSending && (!!refusal(e) || e instanceof NotTaken);
       say(
         "Not cashed out",
         e instanceof NotTaken || e instanceof WalletError ? whyNot(e) : !isSending
@@ -1115,7 +1133,7 @@ async function open() {
       );
     } finally {
       for (const b of buttons) able(b, true);
-      void showMine();
+      void (isKnown ? moneyMoved() : showMine());
     }
   };
   $("cash").onclick = () => void cashOut("XLM");

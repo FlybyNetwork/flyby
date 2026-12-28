@@ -33,7 +33,7 @@ test("after a trade the market is saved within about a minute, and in ten withou
 });
 
 /** Runs a saver on a clock of its own. */
-function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean } = {}) {
+function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean; renews?: () => boolean } = {}) {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 1) });
   const asked = { opened: 0, renewed: 0, came: 0 };
   const said: string[] = [];
@@ -44,7 +44,10 @@ function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => bool
     stellar: {
       isClosing: async () => more.isClosing?.() ?? false,
       open: async () => void asked.opened++,
-      renew: async () => void asked.renewed++,
+      renew: async () => {
+        asked.renewed++;
+        if (more.renews?.() === false) throw new Error("no answer");
+      },
     },
   });
   t.after(() => {
@@ -133,4 +136,15 @@ test("a session that sends the record back is not lent it again and again, and a
   refuses = false;
   await wait(3600);
   assert(saves > 0);
+});
+
+test("a renewal that failed is tried again in an hour, and one that worked in a week", async (t) => {
+  let works = false;
+  const { asked, wait } = start(t, () => true, { renews: () => works });
+  market = { tally, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
+  await wait(3500);
+  assert.equal(asked.renewed, 1);
+  works = true;
+  await wait(8000);
+  assert.equal(asked.renewed, 2);
 });

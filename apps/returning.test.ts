@@ -3,16 +3,25 @@ import { register } from "node:module";
 import { mock, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
+import * as trust from "./trust.ts";
+import { fromFeed } from "./exchange/src/market.ts";
 import { Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
 
 let window = new EventTarget();
+/** What the page does each second or so. */
+let ticks: (() => void)[] = [];
+/** The page's elements by their names, which keep what they are told. */
+let elements = new Map<string, Record<string, unknown>>();
+const element = (id: string) => elements.get(id) ?? elements.set(id, anything()).get(id)!;
 Object.assign(globalThis, {
-  document: anything({ hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() } }), sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {},
+  document: anything({ getElementById: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() } }), sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {},
   window: globalThis, location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
-  matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: () => 0,
+  matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: (work: () => void) => ticks.push(work),
   addEventListener: (...given: Parameters<EventTarget["addEventListener"]>) => window.addEventListener(...given),
   fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)) }) }),
 });
@@ -21,6 +30,8 @@ const XLM = toBase58(address(8)), app = toBase58(address(1));
 /** What came of each time that the faucet was asked. */
 let gifts: number[] = [];
 let made: ReturnType<typeof session>;
+/** What the page follows the session with. */
+let follows: { take(events: object[]): void; connected(): void };
 function begin() {
   made = session();
   gifts = [];
@@ -34,7 +45,7 @@ function begin() {
     },
     // The page finds nothing there: not yet, or no more.
     watch: () => ({ again: async () => {} }),
-    follow() {},
+    follow: (page: typeof follows) => void (follows = page),
   });
 }
 /** Apart from the others, which end with each test. */
@@ -50,18 +61,22 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
   return url.includes("/exchange/src/main.ts") ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
 }`)}`);
 modules.method(Trader.prototype, "orders", async () => ({ asks: [], bids: [] }));
+modules.module("./trust.ts", { namedExports: { ...trust, payable: async () => {} } });
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => made.flyby } });
 modules.module("./join.ts", { namedExports: { join: async () => ({ flyby: made.flyby, contracts: { app, home: "home" } }) } });
 
 /** Opens an app's page as somebody who has signed in before, and does no more there than to move the pointer. */
 async function open(name: string, visit: number) {
   window = new EventTarget();
+  [elements, ticks] = [new Map(), []];
   await import(`./${name}/src/main.ts?visit=${visit}`);
   await wait(50);
   window.dispatchEvent(new Event("pointermove"));
   await wait(150);
 }
 
+/** What the browser kept of each app. */
+const kept = new Map<string, object>();
 for (const name of ["auction", "budget", "coinflip", "exchange", "predict", "stream"]) {
   test(`${name}: whoever had their first money gets no more by opening the page again`, async () => {
     localStorage.setItem("flyby-signed-in", JSON.stringify({ address: Keypair.random().publicKey(), how: "wallet", id: "xbull" }));
@@ -72,5 +87,80 @@ for (const name of ["auction", "budget", "coinflip", "exchange", "predict", "str
     await open(name, 2);
     await open(name, 3);
     assert.equal(gifts.length, 1);
+    kept.set(name, { ...localStorage });
   });
 }
+
+/** Opens the exchange, with XLM at ten cents. */
+async function trade(visit: number) {
+  await open("exchange", visit);
+  follows.connected();
+  follows.take([{ block: 1n, isPrice: true }]);
+  await wait(100);
+  for (const tick of ticks) tick();
+}
+const shown = () => ["xlm", "dollars", "change"].map((id) => element(id).textContent);
+const press = (id: string) => (element(id).onclick as () => void)();
+const place = (start: string) => Object.keys(localStorage).find((key) => key.startsWith(start))!;
+const LEVEL = "+$0.00 since your last deposit or cash-out";
+
+test("exchange: what a tab shows while money comes and goes, here and in another tab", async (t) => {
+  // Whoever opened it above, as a page's keys are of one player only.
+  Object.assign(localStorage, kept.get("exchange"));
+  begin();
+  const price = BigInt(Math.round(10_000 / fromFeed(1)));
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", ((e: { isPrice?: boolean }) => e.isPrice && { fields: { at: BigInt(Date.now()) * 1_000_000n, price } }) as never);
+  t.mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) }));
+  Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => ({ value: 6n, stateBlockHeight: 1n }) });
+  Object.assign(made.flyby, { paidOut: async () => {}, record: async () => {} });
+
+  made.balances[XLM] = 1000n * sdk.TOKEN;
+  await trade(11);
+  assert.deepEqual(shown(), ["1,000.00", "0.00", ""]);
+
+  // Another tab brought more, and compares with the 200 dollars that are here now.
+  made.balances[XLM]! += 1000n * sdk.TOKEN;
+  const key = new Trader(made.flyby, address(1)).sinceAt;
+  localStorage.setItem(key, String(200n * sdk.TOKEN));
+  window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+  await wait(50);
+  assert.deepEqual(shown(), ["2,000.00", "0.00", LEVEL]);
+
+  // A deposit lands while a cash-out is on its way.
+  const { deposit, withdraw } = made.flyby;
+  let lands = () => {};
+  made.flyby.deposit = async (...given) => {
+    given[4]!.set("signed");
+    await new Promise<void>((done) => (lands = done));
+    return deposit(...given);
+  };
+  made.flyby.withdraw = async (...given) => {
+    const sent = await withdraw(...given);
+    lands();
+    await wait(400);
+    return sent;
+  };
+  press("more");
+  await wait(200);
+  assert.equal(localStorage.getItem(place("exchange-more-")), "signed");
+  press("cash");
+  await wait(1200);
+  assert.deepEqual(shown(), ["1,000.00", "0.00", LEVEL]);
+  assert.equal(place("exchange-more-"), undefined);
+
+  // The page closes on a signed deposit, and everything else was cashed out.
+  made.flyby.deposit = async (...given) => {
+    given[4]!.set("signed");
+    throw new Error("The page is gone");
+  };
+  press("more");
+  await wait(200);
+  made.balances[XLM] = 0n;
+  Object.assign(made.flyby, { deposit, withdraw });
+  const before = made.asked.deposits.length;
+  await trade(12);
+  await wait(500);
+  for (const tick of ticks) tick();
+  assert.deepEqual([shown(), made.asked.deposits.length - before, gifts.length], [["1,000.00", "0.00", LEVEL], 1, 0]);
+  assert.equal(place("exchange-more-"), undefined);
+});

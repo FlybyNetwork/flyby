@@ -28,7 +28,7 @@ function signedIn(flyby: Flyby) {
 }
 
 beforeEach(() => {
-  mock.method(rpc.Server.prototype, "getTransaction", async () => ({ returnValue: nativeToScVal(5n, { type: "u64" }) }));
+  mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) }));
   Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => ({ value: 6n, stateBlockHeight: 1n }) });
 });
 
@@ -144,6 +144,12 @@ test("a further deposit is done once the session has it, and one that is late is
   next = 6n;
   assert.equal(await trader.bringMore(who, none, once), true);
   assert.deepEqual([count, trader.isMoreComing, asked.deposits.length], [1, false, 2]);
+  t.mock.restoreAll();
+  // One server of Stellar may not know yet what another one said.
+  let asks = 0;
+  mock.method(rpc.Server.prototype, "getTransaction", async () => (asks++ ? { status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) } : { status: "NOT_FOUND" }));
+  assert.equal(await trader.bringMore(who, none, once), true);
+  assert.deepEqual([count, asks], [2, 2]);
 });
 
 test("a further deposit comes on top of what they have, and a reload in between makes no second one", async () => {

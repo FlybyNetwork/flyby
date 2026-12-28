@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeOf, farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startPutIn, worth } from "./amount.ts";
+import { changeOf, farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startSince, worth } from "./amount.ts";
 import { meet, type Offer } from "./book.ts";
 import { LEAST } from "./market.ts";
 import { START } from "./trader.ts";
@@ -93,20 +93,18 @@ test("what offers hold still counts as the player's", () => {
 test("a change counts from what was put in, and is not known after a page closed while money moved", () => {
   const kept = new Map<string, string>();
   const storage = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
-  const put = startPutIn(() => "place", storage);
-  assert.equal(put.change(100), undefined);
-  put.begin(100)(90);
-  assert.equal(put.change(90), undefined, "nothing is known of what was there before");
-  put.begin(0, 0)(1000);
-  assert.deepEqual([put.change(1000), put.change(1010)], [0, 10]);
-  put.begin(1010)(410);
-  assert.equal(put.change(410), 10, "cashing out neither wins nor loses");
-  put.begin(410, 0)(2410);
-  assert.equal(put.change(2415), 15, "nor does another deposit");
-  put.begin(2415, 0);
-  assert.equal(put.change(3000), undefined);
-  put.begin(3000, 0)(Number.NaN);
-  assert.equal(put.change(3000), undefined, "no price, so no change");
+  const since = startSince(() => "place", storage);
+  assert.equal(since.change(100), undefined);
+  since.begin(100);
+  assert.deepEqual([since.change(100), since.change(110), since.change(90)], [0, 10, -10]);
+  since.begin(1000);
+  assert.equal(since.change(1010), 10, "it begins anew");
+  assert.equal(since.change(Number.NaN), undefined, "no price, so no change");
+  since.begin(0);
+  assert.equal(since.change(500), undefined, "there was nothing");
+  since.begin(500);
+  since.forget();
+  assert.equal(since.change(500), undefined);
   assert.deepEqual([12_300_000, -4_000, 0, -12_300_000].map(changeOf), ["+$1.23", "+$0.00", "+$0.00", "−$1.23"]);
 });
 
@@ -114,22 +112,4 @@ test("a limit price far through the market says so, and one beside it does not",
   assert.match(farOf(true, 10_300, 10_000), /2% above the best offer/);
   assert.match(farOf(false, 9_700, 10_000), /2% below the best offer/);
   for (const quiet of [farOf(true, 10_200, 10_000), farOf(true, 5_000, 10_000), farOf(false, 20_000, 10_000), farOf(true, 10_300)]) assert.equal(quiet, "");
-});
-
-test("what is put in later is no gain, and a cash-out that is under way keeps its word", () => {
-  const kept = new Map<string, string>();
-  const storage = { getItem: (at: string) => kept.get(at) ?? null, setItem: (at: string, to: string) => void kept.set(at, to), removeItem: (at: string) => void kept.delete(at) };
-  const putIn = startPutIn(() => "me", () => storage);
-  putIn.add(50);
-  assert.equal(putIn.change(100), undefined, "of one of whom nothing is known, nothing is told");
-  putIn.begin(0, 0)(100);
-  putIn.add(50);
-  assert.equal(putIn.change(160), 10);
-  const settle = putIn.begin(160);
-  putIn.add(50);
-  // 100 left, and the 50 that are still to come are told with what there is.
-  settle(60 + 50);
-  assert.equal(putIn.change(60 + 50), 10);
-  putIn.add(NaN);
-  assert.equal(putIn.change(110), undefined);
 });

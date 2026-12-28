@@ -70,10 +70,10 @@
       <section id="record" hidden>
         <h2>The record on Stellar</h2>
         <div>
-          <p>The market saves itself on Stellar about once a minute while people trade, and every ten minutes when somebody is there but nobody trades. With nobody there it waits. No order waits for that. Another contract on Stellar can call <code>market()</code> and gets:</p>
+          <p>The market saves itself on Stellar about once a minute while people trade, and every ten minutes when somebody is there but nobody trades. With nobody there it waits. After trades a save takes a block for itself, so an order may go in one block later. Another contract on Stellar can call <code>market()</code> and gets:</p>
           <ul class="facts">
             <li>The last price and when that was, the best offers and the number of trades so far.</li>
-            <li>The highest price, the lowest and the volume, and since when they are counted. That is the save before, or a later one that never reached Stellar because the next was faster.</li>
+            <li>The highest price, the lowest and the volume, and since when they are counted. Read that time too: a save without trades doesn't move it, and a save that the next one overtook never reaches Stellar.</li>
             <li>The XLM and TESTUSD that the market holds, and what its open offers would take back.</li>
           </ul>
           <p>Stellar has the operator's word for all this, and no proof. Don't settle anything by the last price either: one person with two accounts can set it with a small trade.</p>
