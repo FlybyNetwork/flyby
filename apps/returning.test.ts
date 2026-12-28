@@ -257,7 +257,10 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   Object.assign(element("log"), { prepend: () => void lines++ });
   made.flyby.deposit = async (...given) => (given[4]!.set("signed"), "hash");
   let isHere = false;
-  t.mock.method(Trader.prototype, "arrives" as never, (async () => { if (!isHere) throw new Error("The deposit has not arrived"); }) as never);
+  Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => {
+    if (!isHere) throw new Error("The deposit has not arrived");
+    return { value: 6n, stateBlockHeight: 1n };
+  } });
   press("more");
   await wait(100);
   assert.deepEqual([lines, isKept()], [1, true]);
