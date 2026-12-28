@@ -100,7 +100,7 @@ test("a stream that another browser opened is found on Stellar, if it still runs
   assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey });
   localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "2", session: "5", payer: Keypair.random().publicKey() }));
   await me.find(passkey, home);
-  assert.equal(me.place!.session, 6n, "another payer's has the same number");
+  assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey }, "another payer's has the same number");
 });
 
 test("money counts as with the worker only once Stellar has paid the call that sent it", async (t) => {
