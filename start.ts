@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringUp, tell, untilReady, waysOf } from "./apps/bring.ts";
+import { bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -101,32 +101,26 @@ const start = (name: string, cwd: string, args: string[], ready: string, again =
     children.push(child);
     return child;
   },
+  // A session that cannot open says why, and would say the same again.
+  tries: name === "flyby" ? 1 : undefined,
   ready, again, old, isStopping: () => stopping, stop: () => void stop(1),
 });
 
 /** Once all is up, a part that fails stops nothing. */
 let up = false;
-/** Runs a part that finishes by itself. If it fails, everything stops, unless it is `live`, `aside` or all is up: then it is tried again. */
-function finish(name: string, cwd: string, args: string[], aside = false) {
-  return new Promise<void>((done) => {
-    const run = () => {
-      const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
-      children.push(child);
-      const hangs = setTimeout(() => child.kill("SIGKILL"), 900_000);
-      child.once("exit", async (code) => {
-        clearTimeout(hangs);
-        if (!stopping) children.splice(children.indexOf(child), 1);
-        if (code === 0) return done();
-        if (stopping) return;
-        console.error(`${name} failed (${code})`);
-        if (!live && !up && !aside) return void stop(1);
-        await sleep(30_000);
-        if (!stopping) run();
-      });
-    };
-    run();
-  });
-}
+/** Runs a part that finishes by itself. If it fails a few times, everything stops, unless it is `live`, `aside` or all is up. */
+const finish = (name: string, cwd: string, args: string[], aside = false) => untilDone(name, {
+  spawn: () => {
+    const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
+    children.push(child);
+    const hangs = setTimeout(() => child.kill("SIGKILL"), 900_000);
+    return child.once("exit", () => {
+      clearTimeout(hangs);
+      if (!stopping) children.splice(children.indexOf(child), 1);
+    });
+  },
+  again: () => live || up || aside, isStopping: () => stopping, stop: () => void stop(1),
+});
 
 const isFree = (port: number) => new Promise<boolean>((done) => {
   const probe = createServer().once("error", (e: NodeJS.ErrnoException) => done(e.code !== "EADDRINUSE")).listen(port, host, () => probe.close(() => done(true)));
@@ -272,7 +266,9 @@ const parts = {
     page: (old) => page(name, `apps/${name}`, port, old), say, network,
   })])) as Record<keyof typeof templates, () => Promise<void>>),
 };
-await Promise.all(wanted.map((name) => parts[name as keyof typeof parts]()));
+// A local network's friendbot pays from ten accounts, and hangs when more ask at once. Each app asks it, by itself or through the session.
+const inTurn = few(network === "local" ? 5 : Infinity);
+await Promise.all(wanted.map((name) => inTurn(parts[name as keyof typeof parts])));
 say(live ? "Live: the pages are in dist/" : `
 ${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
 Gateway   http://127.0.0.1:8787

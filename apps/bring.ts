@@ -8,6 +8,26 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** An app with older contracts is waited for so long. */
 const PATIENCE_MS = 60_000;
+/** A part that fails while all is coming up is tried this many times. */
+const TRIES = 3;
+const PAUSE_MS = 5000;
+
+/** Does a few things at a time, in the order they were asked for. */
+export function few(most: number) {
+  const waiting: (() => void)[] = [];
+  let busy = 0;
+  return async <T>(work: () => Promise<T>) => {
+    if (busy < most) busy++;
+    else await new Promise<void>((next) => waiting.push(next));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else busy--;
+    }
+  };
+}
 
 export interface Part {
   spawn: () => ChildProcess;
@@ -18,6 +38,9 @@ export interface Part {
   /** Whether its contracts are older than this code. Some only say so themselves. */
   old?: boolean;
   patience?: number;
+  /** How often it may stop before it was ready, until that stops everything. */
+  tries?: number;
+  pause?: number;
   isStopping: () => boolean;
   /** Stops everything. */
   stop: () => void;
@@ -28,30 +51,52 @@ export interface Part {
  * this code may not work with them: if it stops, or never gets ready, everything else goes on.
  * Gives whether they are older.
  */
-export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, isStopping, stop }: Part) {
+export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, tries = TRIES, pause = PAUSE_MS, isStopping, stop }: Part) {
   return new Promise<boolean>((done) => {
     const isOld = () => {
       old = true;
       setTimeout(() => done(true), patience).unref();
     };
     if (old) isOld();
+    let isReady = false;
     const run = () => {
       const child = spawn();
       // Its last lines come before this, and after its exit.
       child.once("close", async (code) => {
         if (isStopping()) return;
-        console.error(`${name} stopped (${code})`);
+        const more = !again && !old && !isReady && --tries > 0;
+        console.error(`${name} stopped (${code})${more ? ". Trying again" : ""}`);
         if (old) done(true);
-        if (!again) return old ? undefined : stop();
-        await sleep(5000);
+        if (!again && !more) return old ? undefined : stop();
+        await sleep(pause);
         if (!isStopping()) run();
       });
       createInterface(child.stdout!).on("line", (line) => {
         console.log(`${name}: ${line}`);
         if (!old && line.includes('"kind":"old contract"')) isOld();
-        if (line.includes(ready)) done(old);
+        if (!line.includes(ready)) return;
+        isReady = true;
+        done(old);
       });
     };
+    run();
+  });
+}
+
+/** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything, or without end if it is `again`. */
+export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, isStopping, stop }: Pick<Part, "spawn" | "pause" | "isStopping" | "stop"> & { again: () => boolean }) {
+  return new Promise<void>((done) => {
+    let failed = 0;
+    const run = () => spawn().once("exit", async (code) => {
+      if (code === 0) return done();
+      if (isStopping()) return;
+      const isLast = ++failed >= TRIES;
+      const ends = isLast && !again();
+      console.error(`${name} failed (${code})${ends ? "" : ". Trying again"}`);
+      if (ends) return stop();
+      await sleep(isLast ? 6 * pause : pause);
+      if (!isStopping()) run();
+    });
     run();
   });
 }

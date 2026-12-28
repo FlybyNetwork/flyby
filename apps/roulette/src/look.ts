@@ -76,14 +76,14 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     if (is === "other" || is === "unproven") {
       verdict.className = "wrong";
       verdict.textContent = is === "other"
-        ? `Stellar and the session do not agree on round ${count(proven.round)}: its request and proof do not give the hash that Stellar holds.`
-        : `The proof of round ${count(proven.round)} does not hold: it does not show that the ball had to land on ${proven.number}.`;
+        ? `Stellar and the session don't agree on round ${count(proven.round)}: its request and proof don't give the hash that Stellar holds.`
+        : `The proof of round ${count(proven.round)} doesn't hold: it doesn't show that the ball had to land on ${proven.number}.`;
       limits.textContent = "";
     }
     return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest)]
-      : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof does not hold: ", code(proven.digest)]
+      : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof doesn't hold: ", code(proven.digest)]
       : is === "other" ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
-      : ["It holds the hash of the newest round only, and that is another one by now."];
+      : ["Stellar holds the hash of the newest round only, and a newer round has ended since."];
   }
 
   /** A round gets to Stellar some seconds after its ball rests. */
@@ -100,7 +100,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (isOurs()) text.textContent = "Not there yet. Open it again in a moment.";
     } catch (e) {
       console.warn("Could not read Stellar:", e);
-      if (isOurs()) text.textContent = "Stellar did not answer. Open it again in a moment.";
+      if (isOurs()) text.textContent = "Stellar didn't answer. Open it again in a moment.";
     }
   }
 
@@ -128,20 +128,20 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       verdict.className = isRight ? "right" : "wrong";
       verdict.textContent = isRight
         ? `Checked in this browser: with the operator's key, this round could only land on ${it}, whatever was bet.`
-        : `Checked in this browser, and it does not hold: the proof does not show that this round had to land on ${it}.`;
+        : `Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${it}.`;
       limits.textContent = isRight ? "The operator could work the number out before bets closed, but not change it." : "";
       fact("Asked", `${clock(end + asked.after, "ms")}, ${count(asked.after)} ms after bets closed, in block ${count(asked.block)}`);
       fact("Answered", `${clock(end + answered.after, "ms")}, ${count(answered.after - asked.after)} ms later, in block ${count(answered.block)}`);
       fact("Follows from", "The operator's key, the table's address and the round. No bet has a part in it.");
       fact("Value", code(value), `Its first 8 bytes as a number, divided by 37, leave ${it}`);
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
-      copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser did not allow it"));
+      copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser didn't allow it"));
       fact("Proof", copy);
       // The newest one that is out. Stellar holds it until the ball that runs now gets there.
       if (i === (isOut(latest.round) ? 0 : 1)) await onStellar(proven, isOurs);
     } catch (e) {
       console.warn("Could not read the round:", e);
-      if (isOurs()) verdict.textContent = "The session did not answer. Open it again in a moment.";
+      if (isOurs()) verdict.textContent = "The session isn't answering. Open it again in a moment.";
     }
   }
 
@@ -167,7 +167,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (isOurs()) text.replaceChildren(...(proven ? compare(proven, kept) : ["The session has no request and proof of it to compare."]));
     } catch (e) {
       console.warn("Could not read Stellar:", e);
-      if (isOurs()) verdict.textContent = "Stellar did not answer. Open it again in a moment.";
+      if (isOurs()) verdict.textContent = "Stellar didn't answer. Open it again in a moment.";
     }
   }
   $("look-close").onclick = close;
