@@ -35,7 +35,7 @@ const WARM = 30n;
 const UNKNOWN = 0.005;
 /** More than it will ever trade, so that it need not be asked again. */
 const ENOUGH = 1n << 100n;
-const { config, place, orders } = Exchange.v0_1;
+const { config, depth, place, orders } = Exchange.v0_1;
 const { TradeEvent } = exchange.v0_1;
 
 interface Saved {
@@ -59,10 +59,13 @@ export interface MakerOptions {
   settings: Settings;
   /** What it brings from the test network's faucets, in units of each token. */
   stock: { base: bigint; quote: bigint };
+  /** Watches whether nobody is there to trade. It then offers nothing, unless somebody else has an order in the book,
+   * for which it keeps the session awake. */
+  watch?: (open: () => boolean) => { rests: () => boolean; stop: () => void };
   report: (event: Record<string, unknown>) => void;
 }
 
-export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, report }: MakerOptions) {
+export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, watch, report }: MakerOptions) {
   const { client, status } = flyby;
   const saved: Saved = load(file, () => {
     const seed = () => randomBytes(32).toString("hex");
@@ -208,6 +211,13 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   let restocked = 0;
   let steady = { price: 0, from: 0 };
   let moved: number | undefined;
+  /** Whether somebody else had an order in the book when it last looked, which it does once nobody is there. */
+  let others = false;
+  const rest = watch?.(() => others);
+  const onOffer = async () => {
+    const { value } = await depth.view({ client, address: app, args: undefined });
+    return [...value.bids, ...value.asks].reduce((sum, level) => sum + Number(level.lots), 0);
+  };
   let state = "";
   /** Says each change once, not each round. */
   const now = (next: string, more: object = {}) => {
@@ -229,6 +239,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;
     steady = { price, from: jumped ? Date.now() + HOLDS_MS : steady.from };
     if (Date.now() < steady.from) return wait("the price jumped");
+    // A deposit on its way is seen through first.
+    if (rest?.rests() && !others && !saved.deposit) {
+      await wait("asleep");
+      others = (await onOffer()) > 0;
+      if (!others) return;
+    }
     const held = await holdings();
     if (!held) {
       // Whoever trades with it all the time must not hold its offers at an old price.
@@ -237,6 +253,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     missed = 0;
     const { open, funds } = held;
+    if (others) others = (await onOffer()) > open.reduce((sum, o) => sum + (o.until * 1000 > Date.now() ? o.lots : 0), 0);
     const date = new Date().toISOString().slice(0, 10);
     if (saved.day?.date !== date) {
       // Its offers can trade while it is away, so a new day has what the last one did not count. After
@@ -313,6 +330,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     me,
     stop: async () => {
       stopping = true;
+      rest?.stop();
       await work;
       await put([]);
     },

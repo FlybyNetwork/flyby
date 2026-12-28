@@ -352,8 +352,9 @@ export async function startServer(options: ServerOptions) {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         if (url.searchParams.has("shown")) pace.shown();
+        if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(pace.resting() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
         if (!background) await pace.called();

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { GAP_MS, HEARTBEAT_MS, startPace } from "../src/pace.ts";
+import { GAP_MS, HEARTBEAT_MS, REST_MS, startPace } from "../src/pace.ts";
 
 async function engine(t: TestContext) {
   const said = { mode: "", minGapMilliseconds: 0, heartbeatMilliseconds: 0 };
@@ -28,8 +28,8 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   const { url, becomes } = await engine(t);
   const pace = startPace(url, 10, failed, 50, undefined, true);
   t.after(pace.stop);
-  await becomes(GAP_MS, 500);
-  assert.equal(pace.blockMs(), 500);
+  await becomes(GAP_MS, 1500);
+  assert.equal(pace.blockMs(), REST_MS);
   // A page that shows the height is someone, for as long as it goes on asking.
   pace.shown();
   await becomes(GAP_MS, 9);
@@ -42,8 +42,8 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   await becomes(500, 500);
   pace.spare(false);
   await sleep(3000);
-  await becomes(GAP_MS, 500);
-  assert.equal(pace.blockMs(), 500);
+  await becomes(GAP_MS, 1500);
+  assert.equal(pace.blockMs(), REST_MS);
 });
 
 test("after a pause the steady blocks are back with the first who comes", async (t) => {
@@ -120,12 +120,64 @@ test("a council that keeps up has the steady blocks, and one that is behind is w
   const calling = setInterval(() => void pace.called(), 50);
   await becomes(GAP_MS, 9);
   clearInterval(calling);
-  await becomes(GAP_MS, 500);
+  await becomes(GAP_MS, 1500);
   behind = 5000;
   for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) await sleep(50);
-  waits(500);
+  waits(1500);
   behind = 0;
+  await becomes(GAP_MS, 1500);
+});
+
+test("it does not rest while somebody waits for a payout, or says that something is open", async (t) => {
+  const { url, becomes } = await engine(t);
+  let owes = true;
+  const pace = startPace(url, 10, failed, 50, undefined, true, undefined, () => owes);
+  t.after(pace.stop);
   await becomes(GAP_MS, 500);
+  assert.equal(pace.resting(), false);
+  owes = false;
+  await becomes(GAP_MS, 1500);
+  assert.equal(pace.resting(), true);
+  pace.held();
+  await becomes(GAP_MS, 500);
+  assert.equal(pace.resting(), false);
+  await sleep(5000);
+  await becomes(GAP_MS, 1500);
+});
+
+test("all who come after a rest go on once the price of now is in, and one that never gets there holds nobody up for long", async (t) => {
+  const { url, said, becomes } = await engine(t);
+  const pace = startPace(url, 10, failed, 50, undefined, true);
+  t.after(pace.stop);
+  let posts = 0;
+  let isIn = false;
+  const forget = pace.onWake(async () => {
+    posts++;
+    await sleep(150);
+    isIn = true;
+  });
+  await becomes(GAP_MS, 1500);
+  assert.equal(posts, 0);
+  const after = async () => (await pace.called(), isIn);
+  assert.deepEqual(await Promise.all([after(), sleep(50).then(after)]), [true, true]);
+  assert.equal(posts, 1);
+  assert.equal(said.heartbeatMilliseconds, 9);
+  // Both are gone at once, and it rests again.
+  await becomes(GAP_MS, 1500);
+  forget();
+  pace.onWake(() => new Promise(() => {}));
+  const from = Date.now();
+  await pace.called();
+  const took = Date.now() - from;
+  assert.ok(posts === 1 && took >= 450 && took < 1000, `${took} ms`);
+});
+
+test("an engine that makes blocks by the clock never rests, as calls would wait for the next", async (t) => {
+  const { url } = await engine(t);
+  const pace = startPace(url, 10, failed, 1);
+  t.after(pace.stop);
+  await sleep(1500);
+  assert.deepEqual([pace.blockMs(), pace.resting()], [500, false]);
 });
 
 test("pages that go on asking of a silent engine do not make a caller wait longer", async (t) => {

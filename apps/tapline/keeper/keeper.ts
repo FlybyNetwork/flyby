@@ -57,6 +57,8 @@ export interface KeeperOptions {
   pair: Pair;
   /** Opens no more columns, and only ends what is open: for a market that another one replaces. */
   ending?: boolean;
+  /** Whether nobody is there to tap. It then opens no columns. */
+  isAlone?: () => boolean;
   report: (event: Record<string, unknown>) => void;
 }
 
@@ -227,7 +229,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     // Opening is refused as sales are over; this leaves time to spare.
     const first = rules ? 1 + Math.ceil(Number(rules.lead) / COLUMN) : Infinity;
     for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
-      if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
+      if (columns.has(column) || !isSold(column) || Date.now() < resting || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);

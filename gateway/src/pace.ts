@@ -2,6 +2,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** Slow enough to keep little history, fast enough that prices stay fresh. */
 const IDLE_MS = 500;
+/** An engine that answers a call at once rests at a price a second, which is as slow as they may come: the feed starts
+ * over after three seconds without one, and Tapline sells nothing for a minute after that. */
+export const REST_MS = 1000;
+/** Longer than from one price to the next, or an empty block would come between any two. */
+const REST_HEARTBEAT_MS = 1500;
+/** How long it stays up for whoever says that something of theirs is open. */
+const OPEN_MS = 5000;
+/** The first call after a rest waits no longer than this for the prices of now. */
+const WAKE_MS = 500;
 /** How long a call, or starting to follow events, counts as someone being there.
  * Longer than most timers run, but a page left open must not fill the disk. */
 const LINGER_MS = 300_000;
@@ -24,7 +33,8 @@ export type Pace = ReturnType<typeof startPace>;
 /** Runs the engine at full speed while someone uses it and slowly otherwise:
  * every block is history kept on disk, even an empty one. `behind` says how many blocks
  * the council has yet to run, without which nothing can go out to Stellar. An engine that makes
- * its blocks `onDemand` answers as fast while it rests, and `sent` says how many calls it was given so far. */
+ * its blocks `onDemand` answers as fast while it rests, and `sent` says how many calls it was given so far.
+ * It does not rest while `owes` says that somebody waits for a payout or a deposit. */
 export function startPace(
   node: string,
   fastMs: number,
@@ -33,12 +43,18 @@ export function startPace(
   behind?: () => Promise<number | undefined>,
   onDemand = false,
   sent = () => 0,
+  owes = () => false,
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
   // By a clock that nobody sets.
   let until = performance.now() + lingerMs;
   let here = performance.now() + HERE_MS;
+  /** Until when somebody has something open. */
+  let open = 0;
+  let resting = false;
+  const wakers = new Set<() => Promise<unknown>>();
+  let waking: Promise<unknown> | undefined;
   let sparing = false;
   let busy = false;
   let counted = { calls: sent(), at: performance.now() };
@@ -60,7 +76,7 @@ export function startPace(
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
     // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
     const steady = ms === fastMs && performance.now() < here && !sparing && !busy && keepsUp;
-    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : Math.max(ms, HEARTBEAT_MS) };
+    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : ms === REST_MS ? REST_HEARTBEAT_MS : Math.max(ms, HEARTBEAT_MS) };
   }
 
   function set(ms: number) {
@@ -91,6 +107,17 @@ export function startPace(
     return alone && onDemand;
   }
 
+  /** Whoever comes while it wakes waits for the same prices. */
+  function wake() {
+    if (!resting) return waking;
+    resting = false;
+    const all = Promise.all([...wakers].map((waker) => waker().catch(onError)));
+    const mine = Promise.race([all, sleep(WAKE_MS, undefined, { ref: false })]).then(() => {
+      if (waking === mine) waking = undefined;
+    });
+    return (waking = mine);
+  }
+
   /** Those who ask meanwhile share the answer, or a silent engine would keep the last of them waiting for all. */
   const hurry = () => (speedUp ??= set(quickMs).finally(() => (speedUp = undefined)));
 
@@ -113,25 +140,44 @@ export function startPace(
     while (!stop.signal.aborted) {
       await wait();
       count();
-      await set(performance.now() < until && !sparing ? quickMs : idleMs);
+      const now = performance.now();
+      const isAlone = now >= until;
+      resting = onDemand && isAlone && now >= open && !owes();
+      await set(!isAlone && !sparing ? quickMs : resting ? Math.max(REST_MS, fastMs) : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
 
   return {
     blockMs: () => blockMs,
+    /** Whether nobody is there, and nobody has anything open or waits for anything. */
+    resting: () => resting,
+    /** Has `waker` post the price of now before the first call after a rest goes on. */
+    onWake: (waker: () => Promise<unknown>) => {
+      wakers.add(waker);
+      return () => {
+        wakers.delete(waker);
+      };
+    },
+    /** Somebody has something open, so it may slow down but not rest. */
+    held() {
+      open = performance.now() + OPEN_MS;
+    },
     /** Someone made a call or began to follow events. */
     async called() {
       const first = arrives();
       until = Math.max(until, performance.now() + lingerMs);
-      if (sparing || (blockMs === quickMs && !unsure && !first)) return;
-      const faster = hurry();
+      const woken = wake();
+      const isFast = sparing || (blockMs === quickMs && !unsure && !first);
+      const faster = isFast ? undefined : hurry();
       if (!onDemand) await faster;
+      await woken;
     },
     /** A page shows the height to someone. */
     shown() {
       const first = arrives();
       until = Math.max(until, here);
+      void wake();
       if (!sparing && (blockMs !== quickMs || first)) void hurry();
     },
     /** Whether to run slowly even with someone there. */

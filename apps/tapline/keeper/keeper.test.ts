@@ -578,3 +578,35 @@ test("a market is made on its own pair's feed, with that pair's row and margin",
   const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, lead: PAIRS.xlm.lead, leastStake: 1n };
   assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });
+
+test("with nobody there no column is opened, but a bet is still settled, and the first who comes has columns within a second", async (t) => {
+  // Ten past the hour, as no column is opened just after one.
+  const clock = Date.now;
+  const ahead = 600_000 - (clock() % 3_600_000);
+  t.mock.method(Date, "now", () => clock() + ahead);
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  let connected = () => {};
+  const flyby = {
+    status: { feeds: [{ name: PAIRS.btc.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => Promise.reject(new Error("no")) }),
+    client: { getEvents: async () => ({ events: [event("TapEvent", 3, BigInt(Math.floor(Date.now() / 5000) - 10))], nextCursor: null }) },
+    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+  } as unknown as Flyby;
+  let alone = true;
+  const tried: string[] = [];
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, isAlone: () => alone, report: ({ job }) => tried.push(String(job)) });
+  t.after(keeper.stop);
+  connected();
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.ok(tried.some((job) => job.startsWith("settle")), "the bet is seen to");
+  // This is what keeps the session awake.
+  assert.equal(keeper.openTaps(), 1);
+  assert.ok(!tried.some((job) => job.startsWith("open")));
+  alone = false;
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.ok(tried.some((job) => job.startsWith("open")));
+});

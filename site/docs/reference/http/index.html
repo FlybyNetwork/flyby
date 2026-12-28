@@ -5,7 +5,7 @@
 <p class="lede">Use these seven endpoints to write a client in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there. It keeps blocks coming for five more seconds.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
+<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there. It keeps blocks coming for five more seconds. A program that has something open for someone, such as a bet, can ask for <code>/status?open</code>. The session then slows down when nobody is there, but does not rest.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
   "operator": 1,
@@ -26,6 +26,7 @@
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: Stellar holds less than the session owes, so nobody is paid.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
+<li><code>"resting": true</code>: nobody is there, so it posts prices once a second. The first call brings it back, after fresh prices.</li>
 <li><code>"full": true</code>: the session is so short of room that it takes only cash-outs.</li>
 </ul>
 </section>

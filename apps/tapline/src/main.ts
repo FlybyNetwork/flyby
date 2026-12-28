@@ -473,6 +473,7 @@ const DOWN = "The game is not running right now";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
+const WAKING_MS = 5000;
 const LATE = "Short break: the price is late. Your squares stay.";
 const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
@@ -625,6 +626,7 @@ async function open() {
     },
   });
 
+  let noneSince: number | undefined;
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
@@ -640,7 +642,9 @@ async function open() {
     const next = firstOnSale(engineNow(), closing());
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
-    return "No square is open right now";
+    // With nobody there the keeper opens none, and does within a moment of the first who comes.
+    noneSince ??= performance.now();
+    return performance.now() - noneSince < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
   };
 
   let asking = false;
@@ -671,7 +675,9 @@ async function open() {
       const { value } = await Tapline.v0_1.board.view({ client, address: app, args });
       showTrip(performance.now() - from);
       board = { column, row, pays: value.map(Number) };
-      closed(prices.length && board.pays.some(Boolean) ? "" : await whyClosed());
+      const isOpen = !!prices.length && board.pays.some(Boolean);
+      if (isOpen) noneSince = undefined;
+      closed(isOpen ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;
     } catch (e) {

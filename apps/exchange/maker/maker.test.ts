@@ -3,6 +3,7 @@ import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import type { Flyby } from "@flyby/sdk";
+import type { MakerOptions } from "./maker.ts";
 import { LOT } from "../src/market.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
 
@@ -60,6 +61,8 @@ function trade(buy: boolean, price: bigint, lots: bigint) {
   const event = { topics: { maker: ME, taker: new Uint8Array(32) }, fields: { buy, price, lots } };
   trades.push({ blockHeight: ++height, event });
 }
+/** What others have in the book. */
+let theirs: { price: bigint; lots: bigint }[] = [];
 /** How long the list of trades takes. */
 let reading = 0;
 /** One trade a page. */
@@ -79,6 +82,7 @@ mock.module("../src/exchange.ts", {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
         config: { view: async () => ({ value: book }) },
+        depth: { view: async () => ({ value: { bids: [...side(true), ...theirs], asks: side(false) } }) },
         orders: {
           view: async () => {
             looked();
@@ -112,10 +116,10 @@ const flyby = {
 
 const book = { base: sdk.engineAddress(XLM), quote: sdk.engineAddress(DOLLAR), lot: BigInt(LOT), least: 100n };
 
-async function start(t: TestContext, more: object = {}, app?: string) {
+async function start(t: TestContext, more: object = {}, app?: string, watch?: MakerOptions["watch"]) {
   const said: string[] = [];
   const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
-    file: "", app, settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
+    file: "", app, settings: DEFAULTS, stock: STOCK, watch, report: (e) => said.push((e as { kind: string }).kind),
   });
   t.after(maker.stop);
   return { said, stop: maker.stop };
@@ -274,4 +278,38 @@ test("it does not quote on a book in other lots", async (t) => {
   book.lot *= 2n;
   t.after(() => (book.lot /= 2n));
   await assert.rejects(start(t, {}, XLM), /in other lots/);
+});
+
+test("with nobody there it takes its offers away, and has them back within a second of the first who comes", async (t) => {
+  afresh();
+  let rests = false;
+  let open_!: () => boolean;
+  const { said } = await start(t, {}, undefined, (open) => ((open_ = open), { rests: () => rests, stop: () => {} }));
+  await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
+  rests = true;
+  await until("sleep", () => !open.length && said.at(-1) === "asleep");
+  const before = puts;
+  await sleep(1000);
+  assert.equal(puts, before, "it sends nothing while it sleeps");
+  assert.equal(open_(), false);
+  rests = false;
+  const from = Date.now();
+  await until("offers again", () => open.length > 0);
+  assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
+test("it stays, and keeps the session awake, for as long as somebody else has an order in the book", async (t) => {
+  afresh();
+  theirs = [{ price: 1n, lots: 5n }];
+  t.after(() => (theirs = []));
+  let isOpen = () => false;
+  // As the session does: it rests unless it is told that something is open.
+  const { said } = await start(t, {}, undefined, (open) => ((isOpen = open), { rests: () => !open(), stop: () => {} }));
+  await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
+  const naps = said.filter((s) => s === "asleep").length;
+  await sleep(1500);
+  assert(isOpen() && open.length > 0);
+  assert.equal(said.filter((s) => s === "asleep").length, naps, "it does not doze off in between");
+  theirs = [];
+  await until("sleep", () => !open.length && said.at(-1) === "asleep" && !isOpen());
 });

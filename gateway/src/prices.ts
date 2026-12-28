@@ -1,4 +1,5 @@
-import type { ContractAddress } from "@thruputchain/client";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ContractAddress, Invocation } from "@thruputchain/client";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { gas, type Wallet } from "@flyby/sdk";
 import type { Pace } from "./pace.ts";
@@ -14,6 +15,13 @@ export const EACH_SECOND_MS = 400;
 export const SILENT_MS = 500;
 /** After this long without a word, the connection itself is taken for dead. */
 const DEAD_MS = 10_000;
+
+/** At rest a price comes this long after each second began, so that no second goes without one. */
+const INTO_SECOND_MS = 100;
+/** Prices due at the same moment are this little apart. */
+const JOIN_MS = 5;
+const WOKEN_MS = 50;
+const PUSH_GAS = 50_000_000n;
 
 const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
 
@@ -81,12 +89,35 @@ export function binance(symbol: string): PriceSource {
   };
 }
 
-/** Posts the source's price to the feed, at most once a block and once in `leastMs`. */
+/** Sends what is asked for at the same moment as one call, which makes one block, and says when it is in. */
+export function together(wallet: Pick<Wallet, "execute" | "executeCallsAndWait">) {
+  let waiting: Invocation[] = [];
+  let sent: Promise<void> | undefined;
+  const send = async () => {
+    await sleep(JOIN_MS);
+    const all = waiting;
+    [waiting, sent] = [[], undefined];
+    try {
+      await wallet.executeCallsAndWait({ calls: all.map((invocation) => ({ invocation, method: FlybyFeed.v0_1.push })), gasLimit: gas(PUSH_GAS * BigInt(all.length)) });
+    } catch (e) {
+      if (all.length === 1) throw e;
+      // One that is refused takes the others with it.
+      await Promise.all(all.map((invocation) => wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })));
+    }
+  };
+  return (invocation: Invocation) => {
+    waiting.push(invocation);
+    return (sent ??= send());
+  };
+}
+
+/** Posts the source's price to the feed, at most once a block and once in `leastMs`. `join` sends the prices of a
+ * session at rest, and the first one after it. */
 export function postPrices(
-  wallet: Wallet,
+  wallet: Pick<Wallet, "execute"> & { join?: ReturnType<typeof together> },
   feed: ContractAddress,
   source: PriceSource,
-  pace: Pick<Pace, "blockMs">,
+  pace: Pick<Pace, "blockMs"> & Partial<Pick<Pace, "resting" | "onWake">>,
   onError: (error: unknown) => void,
   repeatMs = REPEAT_MS,
   leastMs = 0,
@@ -94,27 +125,30 @@ export function postPrices(
   let posted = 0n;
   let at = 0;
   let timer: NodeJS.Timeout;
-  const post = () => {
-    timer = setTimeout(post, Math.max(leastMs, pace.blockMs()));
+  const post = async (wakes = false) => {
+    clearTimeout(timer);
+    const rests = !!pace.resting?.();
     const now = source.latest();
+    // Just woken, it is told to be quick, but is not yet.
+    const next = wakes ? Math.max(leastMs, WOKEN_MS) : !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
+    timer = setTimeout(post, next);
     if (!now) return;
     // A price that a busy engine held up is worth nothing. But resting blocks are far apart,
     // and a slow source stands by its last price: that one is good until it is posted again.
     const again = repeatMs > REPEAT_MS ? repeatMs : 0;
     const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE));
-    if (price === posted && Date.now() - at < repeatMs) return;
+    if (!wakes && price === posted && Date.now() - at < repeatMs) return;
     posted = price;
     at = Date.now();
-    // Not awaited: the next block's price must not wait for this one's receipt.
-    wallet
-      .execute({
-        invocation: FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) }),
-        gasLimit: gas(50_000_000n),
-        expiryBlocks: 100n,
-      })
-      .catch(onError);
+    const invocation = FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) });
+    // Only who wakes the session waits for it: the next block's price must not wait for this one's receipt.
+    await (wallet.join && (rests || wakes) ? wallet.join(invocation) : wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })).catch(onError);
   };
-  post();
-  return () => clearTimeout(timer);
+  void post();
+  const forget = pace.onWake?.(() => post(true));
+  return () => {
+    clearTimeout(timer);
+    forget?.();
+  };
 }

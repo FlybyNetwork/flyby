@@ -14,7 +14,7 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
+import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -130,7 +130,7 @@ const behind = signers && signers.threshold > 1
       return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
     }
   : undefined;
-const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent);
+const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, () => !!session.cashOuts().waiting || !!session.link().waiting);
 parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
@@ -147,10 +147,11 @@ const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_
 parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
+const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
-  parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
+  parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
   // A price that the contract refuses is no error to who posts it.
   let taken = true;
   const read = async () => {
