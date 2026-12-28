@@ -1,4 +1,4 @@
-import { NoAnswer, NotTaken, refusal } from "@flyby/sdk";
+import { FaucetEmpty, needsTokens, NoAnswer, NotTaken, refusal } from "@flyby/sdk";
 import { crowdedOut } from "./closing.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
@@ -7,7 +7,6 @@ const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
   [/Too many cash-outs/, "Many people are cashing out, so nothing was sent. Try again in half a minute."],
-  [/Too many faucet|faucet is still empty/, "The test faucet is empty. Try again in a few minutes."],
   [/run out of room/, "The session is nearly full and only lets money out for now. Nothing was sent."],
   [/no more deposits/, "The session is about to end and takes no more deposits. Cash out what you have."],
   [/Another session/, "A new session has started. Reload the page to join it."],
@@ -34,7 +33,8 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}) {
   if (e instanceof WalletError) return ALONE;
   if (Object.hasOwn(refused, text)) return refused[text]!;
   if (refusal(e)) return "The session refused that, so nothing changed. Reload the page and try again.";
-  if (/session tokens/.test(text)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
+  if (e instanceof FaucetEmpty) return "The test faucet is empty. Try again in a few minutes.";
+  if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";
   if (isOff) return "You're offline. It may still have gone through, so connect and look before you try again.";

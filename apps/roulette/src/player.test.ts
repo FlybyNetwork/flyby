@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { NoAnswer, NotTaken } from "@flyby/sdk";
+import { NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sessionClock } from "../../clock.ts";
 import { address, localStorage, session } from "../../pretend.ts";
@@ -145,7 +145,7 @@ test("an account that cannot pay for calls is topped up before its next bet, onc
   const { player, asked, called, balances, failing } = playing([], {});
   balances[toBase58(address(9))] = 1000n * DOLLAR;
   await player.ready();
-  failing(new NotTaken("This account has too few session tokens for this: most calls need 5 at hand"));
+  failing(new TooFewTokens("This account has too few session tokens for this: most calls need 5 at hand"));
   await assert.rejects(player.bet(3, 17, DOLLAR));
   assert.equal(asked.funded.length, 0);
   failing();
@@ -253,7 +253,7 @@ test("an Undo that never got to the table can be pressed again for the same chip
   const { player, called, failing } = playing([], {});
   await player.bet(3, 17, DOLLAR);
   await player.bet(3, RED, 2n * DOLLAR);
-  for (const why of [new NotTaken("Too many calls from your network"), new NoAnswer("This account has no session tokens"), new Error("Closed")]) {
+  for (const why of [new NotTaken("Too many calls from your network"), new NoTokens("This account has no session tokens"), new Error("Closed")]) {
     failing(why);
     await assert.rejects(player.undo(3), why);
     assert.deepEqual(chips(player, 3), [RED, 2n], why.message);
