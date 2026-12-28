@@ -3,10 +3,10 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NAME, REPOSITORY } from "./src/project.ts";
+import { FILE, fileOf, NAME, REPOSITORY, SDK } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -65,6 +65,24 @@ export const contents = (packed: Buffer) => execFileSync("tar", ["-xzOf", "-"], 
 export const revOf = (packed: Buffer) => contents(packed).match(/, rev = "(\w+)"/)?.[1] ?? "";
 /** Whether a packed file is what this checkout makes, whatever commit it names. */
 export const isOurs = (packed: Buffer) => contents(pack(revOf(packed))) === contents(packed);
+
+/** Puts a packed file in `folder`, as the newest and under its commit's name. If `site` has that one already, it's the very same bytes again, as lock files go by them. */
+export async function release(file: Buffer, folder: string, site = SDK) {
+  const name = fileOf(revOf(file));
+  const stays = join(folder, name);
+  const url = site.replace(FILE, name);
+  const served = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  if (!served.ok && served.status !== 404) throw new Error(`${url} answers ${served.status}, so nobody knows whether it is there already`);
+  const before = [...(served.ok ? [Buffer.from(await served.arrayBuffer())] : []), ...(existsSync(stays) ? [readFileSync(stays)] : [])];
+  if (before.some((one) => contents(one) !== contents(file))) throw new Error(`${name} is there with other contents, and projects may use it`);
+  mkdirSync(folder, { recursive: true });
+  for (const path of [stays, join(folder, FILE)]) {
+    // Whole or not at all.
+    writeFileSync(`${path}.new`, before[0] ?? file);
+    renameSync(`${path}.new`, path);
+  }
+  return `${stays} and ${FILE} are made${served.ok ? ", and are what the site has" : ""}`;
+}
 
 /** What a packed file is made of, with the crates it leads to. */
 const PARTS = ["engine", "stellar", "sdk", "contracts/build.sh", "contracts/sources.sh", "gateway/src/version.ts", "new.ts", "package.json", "tsconfig.json", "LICENSE", "apps/starter"];

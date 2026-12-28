@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
+import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cratesOf, isOurs, pack, publicCommit, revOf } from "../../sdk/pack.ts";
-import { whyNotCalled } from "../../sdk/src/project.ts";
+import { cratesOf, isOurs, pack, publicCommit, release, revOf } from "../../sdk/pack.ts";
+import { FILE, fileOf, whyNotCalled } from "../../sdk/src/project.ts";
+import { createServer as createVite } from "vite";
 import { snippets } from "./snippets.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -106,7 +110,8 @@ test("in a project the app's own client is where the SDK's are", () => {
   cpSync(template, project, { recursive: true });
   cpSync(sdk, join(project, "node_modules/@flyby/sdk"), { recursive: true });
   const command = join(project, "node_modules/@flyby/sdk/dist/create.js");
-  const link = () => spawnSync(process.execPath, [command, "link"], { cwd: project, encoding: "utf8" });
+  // As the app's scripts do, from its folder.
+  const link = () => spawnSync(process.execPath, [command, "link"], { cwd: existsSync(join(project, "apps")) ? join(project, "apps/yourapp") : project, encoding: "utf8" });
   const quiet = { status: 0, stderr: "" };
   const look = ({ status, stderr }: { status: number | null; stderr: string }) => ({ status, stderr });
   assert.deepEqual(look(link()), quiet);
@@ -118,6 +123,34 @@ test("in a project the app's own client is where the SDK's are", () => {
   assert.match(readFileSync(join(project, "node_modules/@flyby/sdk/dist/bindings/stellar/yourapp/index.js"), "utf8"), /own/);
   rmSync(join(project, "apps"), { recursive: true });
   assert.deepEqual(look(link()), quiet, "in an image that has no apps yet");
+});
+
+test("a project in any folder serves its page, and not its own data", async () => {
+  const project = join(at, "data/a (b) [c] {d,e} +f! *");
+  const app = join(project, "apps/yourapp");
+  cpSync(template, project, { recursive: true });
+  mkdirSync(join(app, "data/dev"), { recursive: true });
+  writeFileSync(join(app, "data/dev/app.json"), "{}");
+  const vite = await createVite({ root: app, configFile: join(app, "vite.config.ts"), logLevel: "silent", server: { port: 0, host: "127.0.0.1" }, optimizeDeps: { noDiscovery: true } });
+  try {
+    await vite.listen();
+    const url = `http://127.0.0.1:${(vite.httpServer!.address() as AddressInfo).port}`;
+    const status = async (path: string) => (await fetch(url + path, { headers: { accept: "*/*" } })).status;
+    const by = (path: string) => `/@fs${encodeURI(join(project, path))}`;
+    for (const path of ["/", "/src/style.css", by("apps/buttons.ts")]) assert.equal(await status(path), 200, path);
+    for (const path of ["/data/dev/app.json", "/data/dev/app.json?raw", by("apps/yourapp/data/dev/app.json")]) assert.equal(await status(path), 403, path);
+  } finally {
+    await vite.close();
+  }
+});
+
+test("an app that has the name of a client of the SDK's is told so", () => {
+  const project = join(at, "clash");
+  cpSync(sdk, join(project, "node_modules/@flyby/sdk"), { recursive: true });
+  mkdirSync(join(project, "apps/dice/stellar"), { recursive: true });
+  const { status, stderr } = spawnSync(process.execPath, [join(project, "node_modules/@flyby/sdk/dist/create.js"), "link"], { cwd: project, encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /apps\/dice .* another name/);
 });
 
 test("no project is made inside another one, and nothing of it is left there", () => {
@@ -142,6 +175,34 @@ test("a packed file is told from another checkout's, whatever commit it names", 
   assert.notEqual(cratesOf(crates), about.crates);
   const other = gunzipSync(packed).toString("latin1").replace("export async function openFlyby", "export async function openFlybe");
   assert(!isOurs(gzipSync(Buffer.from(other, "latin1"))));
+});
+
+test("a released file keeps its bytes, and other contents never take its place", async () => {
+  let answer: [status: number, body?: Buffer] = [404];
+  const server = createServer((_, res) => void res.writeHead(answer[0]).end(answer[1])).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${FILE}`;
+  const made = (folder: string) => [fileOf(REV), FILE].map((file) => readFileSync(join(at, folder, file)));
+  const again = gzipSync(gunzipSync(packed), { level: 1 });
+  const other = gzipSync(Buffer.from(gunzipSync(packed).toString("latin1").replace("openFlyby", "openFlybe"), "latin1"));
+  assert(!again.equals(packed));
+  try {
+    await release(packed, join(at, "first"), site);
+    assert.deepEqual(made("first"), [packed, packed]);
+    await release(again, join(at, "first"), site);
+    assert.deepEqual(made("first"), [packed, packed], "from the folder");
+    await assert.rejects(release(other, join(at, "first"), site), /other contents/);
+    assert.deepEqual(made("first"), [packed, packed]);
+    answer = [200, again];
+    await release(packed, join(at, "second"), site);
+    assert.deepEqual(made("second"), [again, again], "from the site");
+    await assert.rejects(release(other, join(at, "third"), site), /other contents/);
+    answer = [502];
+    await assert.rejects(release(packed, join(at, "third"), site), /answers 502/);
+    assert(!existsSync(join(at, "third")));
+  } finally {
+    server.close();
+  }
 });
 
 test("a commit counts only if anybody can get it and it has all that the file is made of, whatever its number", () => {

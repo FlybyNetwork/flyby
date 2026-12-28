@@ -32,6 +32,7 @@ npm run dev</code></pre>
 <ul>
 <li>With npm 12, first run <code>npm config set --location=project allow-remote=root</code>, or it refuses to install from an address.</li>
 <li>The same line gets a newer SDK later. Once there is one, a fresh <code>npm install</code> or <code>npm ci</code> with your old lock file fails, and that line helps there too.</li>
+<li>To stay on a version, install it from its own address, which never changes. It's under <code>dependencies</code> in <code>node_modules/@flyby/sdk/template/package.json</code>.</li>
 <li><code>npm audit</code> warns about the <code>axios</code> that Stellar's SDK asks for. If you have none of your own, <code>npm pkg set overrides.axios=1.23.0</code> and another <code>npm install</code> replace it.</li>
 <li>In a workspace, set both in its root folder. npm ignores them elsewhere.</li>
 </ul>
@@ -56,9 +57,10 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <li>The crates change with the session. In your own <code>Cargo.toml</code>, add <code>rev = "…"</code> with a commit, so that yours don't change by themselves. A project made with <code>npx</code> has that.</li>
 </ul>
 <h3 id="newer">Get a newer version</h3>
-<p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy <code>src</code>, <code>contract</code> and <code>stellar</code> of your app into it.</p>
+<p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>.</p>
 <ul>
-<li>Then build the contracts and run it. They are deployed anew, and what users left in the old ones stays there.</li>
+<li>Then build the contracts and run it. If they come out different, they are deployed anew, and what users left in the old ones stays there.</li>
+<li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npx flyby link</code>. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and an older project doesn't work there. The <a href="/docs/changelog/">changelog</a> says when that happens, and when Thruput's or Stellar's own SDK asks for changes in your code.</li>
 </ul>
 <p>The rest of this page is for a copy of the repository.</p>

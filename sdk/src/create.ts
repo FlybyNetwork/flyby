@@ -86,12 +86,15 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 
 /** Puts each app's own client on Stellar beside the SDK's, where the same import finds it as in our repository. A new SDK comes without. */
 function link() {
+  // An app's scripts run in the app's folder.
+  process.chdir(join(import.meta.dirname, "../../../.."));
   // An image for a server may have only the lists of packages at first.
   if (!existsSync("apps")) return;
   for (const name of readdirSync("apps")) {
     const path = join(CLIENTS, name);
     const there = lstatSync(path, { throwIfNoEntry: false });
-    if (!existsSync(join("apps", name, "stellar")) || (there && !there.isSymbolicLink())) continue;
+    if (!existsSync(join("apps", name, "stellar"))) continue;
+    if (there && !there.isSymbolicLink()) fail(`apps/${name} needs another name, also in its contracts: the SDK has a contract called ${name}, and the app would get that one's client`);
     // rmSync fails on a link to a folder in some versions of Node 24 and 25.
     if (there) unlinkSync(path);
     symlinkSync(relative(CLIENTS, join("apps", name, "src/bindings")), path);

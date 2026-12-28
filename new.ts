@@ -122,6 +122,8 @@ function own(out: string) {
     ['default: "http://127.0.0.1:8787"', `default: loadEnv("development", process.cwd(), "VITE_").VITE_GATEWAY ?? "${SESSION}"`],
     ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"],
   );
+  // An install can leave the app's own client out: without scripts, or before the app's folder is there.
+  change("package.json", ['"dev": "', '"dev": "flyby link && '], ['"build": "', '"build": "flyby link && ']);
   // Also in a build, which would look for a session on each visitor's computer.
   change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -129,7 +131,7 @@ function own(out: string) {
     setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
     contracts: "sh contracts/build.sh",
     dev: `npm run dev -w @flyby/${name}`,
-    check: "tsc",
+    check: "flyby link && tsc",
     postinstall: "flyby link",
   };
   writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);

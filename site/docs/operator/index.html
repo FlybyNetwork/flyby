@@ -118,6 +118,7 @@ process.exit();</code></pre>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
+      <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>
     </ul>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
     <p>Commits and the faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>

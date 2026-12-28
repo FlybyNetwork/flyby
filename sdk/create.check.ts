@@ -5,7 +5,7 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -64,11 +64,24 @@ try {
   await run("garden/stellar", "cargo", "test", "-q");
   await run("garden", "npm", "run", "build", "-w", "@flyby/garden");
 
-  // On another computer, once the newest is another file. The project's own stays.
+  // To a newer version as the quickstart says, with what the tutorial changed.
+  const said = readFileSync(join(root, "site/docs/quickstart/index.html"), "utf8").match(/copy all of <code>apps\/garden<\/code> into it except <code>(.+?)<\/code> and <code>(.+?)<\/code>/);
+  if (!said) throw new Error("The quickstart no longer says what to copy");
+  mkdirSync(join(at, "newer"));
+  await run("newer", "npx", "--allow-remote=root", "--yes", url, "garden", url);
+  const app = join(at, "newer/garden/apps/garden");
+  cpSync(join(at, "garden/apps/garden"), app, { recursive: true, filter: (path) => !said.slice(1).includes(basename(path)) });
+  const page = readFileSync(join(app, "index.html"), "utf8");
+  for (const [, id] of readFileSync(join(app, "src/main.ts"), "utf8").matchAll(/(?:\$|\bon)\("(\w+)"/g)) if (!page.includes(`id="${id}"`)) throw new Error(`The newer project's page has no ${id}`);
+  await run("newer/garden", "npm", "run", "check");
+  await run("newer/garden", "npm", "run", "build", "-w", "@flyby/garden");
+
+  // On another computer, once the newest is another file. The project's own stays. An image gets the lists first and the rest later.
   files.delete(FILE);
-  for (const file of ["package.json", "package-lock.json", ".npmrc"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file));
-  cpSync(join(at, "garden/apps"), join(at, "elsewhere/apps"), { recursive: true, filter: (path) => basename(path) !== "node_modules" });
+  for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json", "apps/second/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file));
   await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
+  cpSync(join(at, "garden/apps"), join(at, "elsewhere/apps"), { recursive: true, filter: (path) => basename(path) !== "node_modules" });
+  await run("elsewhere", "npm", "run", "build", "-w", "@flyby/garden");
 
   // It deploys to where its page goes.
   writeFileSync(join(at, "garden/apps/garden/.env"), "VITE_GATEWAY=http://127.0.0.1:65500\n");

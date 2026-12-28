@@ -2,7 +2,7 @@
 // VITE_FLYBY=https://… VITE_TAPLINE=… VITE_GATEWAY=… and so on for each app node live/check.ts
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { moves } from "./moves.ts";
 
@@ -53,9 +53,16 @@ const { skills } = JSON.parse(await asked("/.well-known/agent-skills/index.json"
 assert.equal(skills[0]!.digest, `sha256:${createHash("sha256").update(guide).digest("hex")}`);
 console.log("ok, agents find the guide");
 
-// sdk/release.ts makes it by hand, so a new build could go on with the last one's.
+// Projects name each file that sdk/release.ts ever made, and it leaves them in site/data.
+const kept = new URL("../site/data/", import.meta.url);
+const released = existsSync(kept) ? readdirSync(kept).filter((name) => /^flyby-sdk-\w+\.tgz$/.test(name)) : [];
+for (const name of released) {
+  const served = Buffer.from(await (await get(`${VITE_FLYBY}/${name}`)).arrayBuffer());
+  assert(served.equals(readFileSync(new URL(name, kept))), `${name} is not the one in site/data`);
+}
+// It's made by hand, so a new build could go on with the last one's.
 const file = await fetch(`${VITE_FLYBY}/flyby-sdk.tgz`, { signal: AbortSignal.timeout(20_000) });
-if (file.status === 404) console.log("no", "SDK to install yet: node sdk/release.ts makes it");
+if (file.status === 404 && !released.length) console.log("no", "SDK to install, and none in site/data here: node sdk/release.ts makes it");
 else if (!existsSync(new URL("../sdk/pack.ts", import.meta.url))) console.log("no", "comparison of the SDK to install, outside the repository");
 else {
   assert.equal(file.status, 200, file.url);
@@ -65,7 +72,7 @@ else {
   assert(isOurs(newest), "The SDK to install is another build's. Make it again with node sdk/release.ts, and put both files in the server's site/data and dist/site");
   const stays = `${VITE_FLYBY}/${fileOf(revOf(newest))}`;
   assert(newest.equals(Buffer.from(await (await get(stays)).arrayBuffer())), `${stays} differs from the newest`);
-  console.log("ok", file.url);
+  console.log("ok", file.url, `and ${released.length} that stay`);
 }
 
 type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };

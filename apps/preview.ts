@@ -1,8 +1,10 @@
-import { defineConfig, loadEnv } from "vite";
+import { join } from "node:path";
+import { defineConfig, loadEnv, normalizePath } from "vite";
 import { CELL, named } from "./cell.ts";
 
-/** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. */
-export const server = { fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/data/**", "**/keys.json"] } };
+const root = normalizePath(join(import.meta.dirname, ".."));
+/** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. One above it, such as a disk's, is fine. */
+export const server = { fs: { allow: [root], deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", `${root.replace(/[\\$^*+?()[\]{}|!@]/g, "\\$&")}/**/data/**`, "**/keys.json"] } };
 
 /** A page carries code and fonts of others, whose licences have to go along. */
 export const license = { fileName: "licenses.txt" };
