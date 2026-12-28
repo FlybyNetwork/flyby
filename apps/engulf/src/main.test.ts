@@ -55,10 +55,10 @@ const [ME, BOB] = ["me", "bob"];
 let on: real.Watcher, game: real.Game;
 let kept: Kept | undefined, ended: (real.Gone & Held & { eater?: string }) | undefined;
 let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopped = false;
-let quiet = 0;
+let quiet = 0, haveCome = async () => true;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
-mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
+mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, botsCame: () => haveCome(), Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
     on = watcher;
@@ -138,6 +138,7 @@ test("whoever wants no motion sees the moment before the catch at once", async (
   const pieces = JSON.stringify(drawn.pieces), of = (seat: number) => drawn.pieces.filter((p) => p.seat === seat);
   assert.equal(of(0).length, 2, "the biggest has split");
   assert.ok(of(6).length && Math.min(...of(0).map((p) => Math.hypot(p.at.x - of(6)[0]!.at.x, p.at.y - of(6)[0]!.at.y) - p.radius - of(6)[0]!.radius)) < 400);
+  assert.deepEqual(drawn.swallowed, [], "what is eaten would lie there for ever");
   await new Promise((done) => setTimeout(done, 120));
   draw();
   assert.equal(JSON.stringify(drawn.pieces), pieces);
@@ -370,6 +371,12 @@ test("the table leaves our bots out, and its names can still change when they ar
   assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
   assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
   assert.equal(part("best").hidden, false);
+  for (const [rows, isHidden] of [[[{ name: "robot", worth: STAKE }], false], [[], true]] as const) {
+    standing = [...rows];
+    on.round!({ ...game.round, isOver: true });
+    await settled();
+    assert.deepEqual([part("standings").children.length, part("best").hidden], [0, isHidden], "the link to the contract stays while that has any");
+  }
 });
 
 test("while nobody is in, the page says that what it shows is an example", async () => {
@@ -380,18 +387,33 @@ test("while nobody is in, the page says that what it shows is an example", async
   for (const [ms, isLost] of [[2900, false], [6000, true]] as const) {
     quiet = ms;
     draw();
-    assert.deepEqual([part("nobody").hidden, part("phase").textContent], [isLost, isLost ? "No connection. Trying again" : "Example"]);
+    assert.deepEqual([part("nobody").hidden, part("phase").textContent], [isLost, isLost ? "Example. No connection. Trying again" : "Example"]);
   }
   quiet = 0;
+  game.isRead = false;
+  draw();
+  assert.deepEqual([part("nobody").hidden, part("phase").textContent], [true, "Example. Connecting"]);
+  game.isRead = true;
   await reconnect([[3, { name: BOB, life: 1, isIn: true }]]);
   draw();
   assert.equal(part("nobody").hidden, true);
   await reconnect([]);
 });
 
-test("a name card that is open does not stay on the arena", async (t) => {
+test("that bots join is said only if they lately did", async () => {
+  await reconnect([]);
+  for (const [came, says] of [[true, "Nobody is in right now. This is an example; bots join when you do."], [false, "Nobody is in right now. This is an example."]] as const) {
+    haveCome = async () => came;
+    on.round!({ ...game.round, isOver: true });
+    await settled();
+    draw();
+    assert.equal(part("nobody").textContent, says);
+  }
+});
+
+test("a name card that is open does not stay on the arena, but the account's menu does", async (t) => {
   let hidden = 0;
-  t.mock.method(page, "querySelector", () => ({ hidePopover: () => void hidden++ }));
+  t.mock.method(page, "querySelector", (of: string) => (assert.equal(of, ".sign-card"), { hidePopover: () => void hidden++ }));
   await reconnect([]);
   await press();
   assert.equal(hidden, 0);

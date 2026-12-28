@@ -33,10 +33,19 @@ test("our bots leave a newcomer alone for as long as the page says", () => {
   for (const mind of [NEW, GOOD]) assert.deepEqual(Array.from({ length: 10 }, (_, i) => i + 1).filter((seed) => isEaten(seed, mind)), []);
 });
 
+test("nor do they split near them, whom a half could reach", () => {
+  const cell = (seat: number, x: number, worth: number) => ({ id: seat * PIECES, at: { x: x * 16, y: 0 }, worth });
+  const splits = (x: number) => think(0, { pieces: [cell(0, 0, 3 * STAKE), cell(1, 220, STAKE), cell(2, x, STAKE)], viruses: [], dots: [], side: ARENA, spared: new Set([2]) }, STILL, { ...TEMPERS.bold!, sways: 0 }).splits;
+  assert.deepEqual([splits(-1200), splits(-700)], [1, 0]);
+});
+
 test("nor do they shoot a hexagon at them", () => {
   const cell = (seat: number, x: number, worth: number) => ({ id: seat * PIECES, at: { x, y: 0 }, worth });
   const [small, big] = [1.2 * STAKE, 5 * STAKE], v = radius(small) + 2 * VIRUS;
   const sight = { pieces: [cell(0, 0, small), cell(1, v + radius(big) + VIRUS, big)], viruses: [{ at: { x: v, y: 0 } }], dots: [], side: ARENA };
   const shoots = (spared?: Set<number>) => think(0, { ...sight, spared }, STILL, { ...TEMPERS.bold!, fear: 0 }).shots;
   assert.deepEqual([shoots(), shoots(new Set([1]))], [1, 0]);
+  // Nor beside it, when it goes round one that stands there.
+  const beside = { ...sight, pieces: [...sight.pieces, { ...cell(2, 0, small / 2), at: { x: 2 * radius(small), y: radius(small) } }], spared: new Set([2]) };
+  assert.equal(think(0, beside, STILL, { ...TEMPERS.bold!, fear: 0, sways: 0 }).shots, 0);
 });

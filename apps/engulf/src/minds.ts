@@ -136,9 +136,11 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   const out = Math.hypot(middle.x, middle.y);
   if (out + r > sight.side * 0.92) pull(middle, { x: 0, y: 0 }, isAfraid ? 3 : 1.5);
   if (!x && !y) [x, y] = [-middle.x || 1, -middle.y];
-  let angle = Math.atan2(y, x) + (random() - 0.5) * 2 * temper.sways;
+  const wanted = Math.atan2(y, x) + (random() - 0.5) * 2 * temper.sways;
   // The next look is up to 1.3 times as far off, and its call takes a moment.
-  if (spared.length) angle = around(mine, spared, angle, 1.3 * temper.looks + 150, sight.side);
+  const angle = spared.length ? around(mine, spared, wanted, 1.3 * temper.looks + 150, sight.side) : wanted;
+  // Those would go the other way too.
+  if (angle !== wanted) [splits, shots] = [last.splits, last.shots];
   const reach = Math.min(FAR, ARENA / 2);
   return { aim: { x: Math.round(Math.cos(angle) * reach), y: Math.round(Math.sin(angle) * reach) }, splits, shots, leaves: all > (temper.content ?? Infinity) * STAKE };
 }

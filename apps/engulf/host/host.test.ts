@@ -145,6 +145,12 @@ test("the bots leave each newcomer alone for 90 seconds", async () => {
     game.sitters[0] = { name: "ann", life: 2, isIn: true };
     await at.after(1000);
     assert.ok(spared!.has(0), "each life is new");
+    await at.after(92_000);
+    assert.ok(!spared!.has(0));
+    // Lives are counted by seat, so another one can give them the same number.
+    [game.sitters[0], game.sitters[2]] = [undefined, { name: "ann", life: 2, isIn: true }];
+    await at.after(1000);
+    assert.ok(spared!.has(2), "also in another seat");
   }, ["22".repeat(32)]);
 });
 

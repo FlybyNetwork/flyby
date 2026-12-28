@@ -10,7 +10,7 @@ import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { CAUGHT_MS, Example } from "./example.ts";
-import { best, Game, gain, type Gone, money } from "./game.ts";
+import { best, botsCame, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
 import { letter, Minimap, Painter } from "./painter.ts";
 import { Player, START } from "./player.ts";
@@ -120,7 +120,7 @@ async function begin(of: number) {
   sight.begin(of, life.call, life.wish);
   painter.cut();
   // The name of somebody in the list, whose card would lie on the arena.
-  document.querySelector<HTMLElement>("[popover]:popover-open")?.hidePopover();
+  document.querySelector<HTMLElement>(".sign-card")?.hidePopover();
   play("in");
   canvas.focus({ preventScroll: true });
   want({}, true);
@@ -471,12 +471,14 @@ function ranking(now: number) {
   $("ranking").replaceChildren(...top.map(({ n, name, worth }) => row(letter(n), name, money(worth))));
 }
 
+let isBotted = false;
 async function standings() {
   const { flyby, contracts } = await joined;
-  const all = (await best(flyby, engineAddress(contracts.app)).catch(() => undefined))?.filter(({ name }) => !contracts.bots.includes(name));
+  void botsCame(flyby, engineAddress(contracts.app), contracts.bots).then((came) => (isBotted = came), console.warn);
+  const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
   $("best").hidden = !all.length;
-  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
+  $("standings").replaceChildren(...all.filter(({ name }) => !contracts.bots.includes(name)).map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
 /** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
@@ -525,6 +527,8 @@ function frame() {
       exampleSight.step({ ...step, time: exampleAt }, 0);
     }
     scene = exampleSight.scene(exampleNow, 0, 0);
+    // In a picture that would never be over.
+    if (calm.matches) scene.swallowed = [];
   } else {
     reach = game.round.isOver ? ARENA : side(game.round.ends - game.now());
     scene = sight.scene(now, game.now() - now, game.late, reach);
@@ -569,7 +573,10 @@ function clock() {
   $("left").hidden = isExample;
   $("nobody").hidden = !isExample || !game.isRead || isLost || !isOpen || !!newer;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
-  put("phase", trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : isStuck ? "Stopped" : isExample ? "Example" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
+  // An empty arena begins a whole round with whoever comes, so there is always time for them.
+  put("nobody", `Nobody is in right now. This is an example${isBotted ? "; bots join when you do" : ""}.`);
+  const line = trouble || (!game.isRead ? "Connecting" : isLost ? "No connection. Trying again" : "");
+  put("phase", isExample ? ["Example", line].filter(Boolean).join(". ") : line || (isStuck ? "Stopped" : round.isOver ? "Next round" : left < 30_000 ? "The arena draws in" : `Round ${round.number}`));
   $("clock").classList.toggle("ends", isRunning && !round.isOver && left < 30_000);
   if (!isPlaying() && !isEntering && isRunning && !round.isOver && left < SHUT_MS && seat() < 0 && !$("why").classList.contains("bad")) why("This round is nearly over. You start in the next one.");
   else if ($("why").textContent!.startsWith("This round") && (round.isOver || left > SHUT_MS)) why();

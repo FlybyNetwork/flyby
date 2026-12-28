@@ -2,7 +2,8 @@
 
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { decodeEvent, Engulf } from "./engulf.ts";
+import { past } from "../../past.ts";
+import { decodeEvent, Engulf, engulf } from "./engulf.ts";
 import type { Held, Kept } from "./life.ts";
 import { type Dot, DOTS, type Piece, seatOf, SEATS, type Spot, STAKE, STOPPED_MS, type Wish } from "./rules.ts";
 
@@ -233,6 +234,13 @@ export async function keptOf(flyby: Flyby, app: ContractAddress, seat: number): 
   if (!value) return;
   const { aim, leaves } = value;
   return { life: Number(value.life), call: Number(value.call), wish: { aim: { x: Number(aim.x), y: Number(aim.y) }, splits: Number(value.splits), shots: Number(value.shots), leaves } };
+}
+
+/** Whether one of `bots` is among the last eight who sat down: nothing else tells that whoever sends them is still there. */
+export async function botsCame(flyby: Flyby, app: ContractAddress, bots: string[]) {
+  const { SeatEvent } = engulf.v0_1;
+  const last = await past(flyby.client, [SeatEvent.filter({ addresses: [app] })], (e) => SeatEvent.decode(e)?.fields.player, (seen) => seen.length >= 8, 6);
+  return last.slice(0, 8).some((player) => bots.includes(toBase58(player)));
 }
 
 /** How a player's last life ended. */

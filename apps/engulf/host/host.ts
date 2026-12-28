@@ -8,7 +8,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { closeRoom, openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
-import { calls, Cell, Game, keptOf, methods } from "../src/game.ts";
+import { calls, Cell, Game, keptOf, methods, type Sitter } from "../src/game.ts";
 import { Life } from "../src/life.ts";
 import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
@@ -165,6 +165,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const game = new Game();
   /** When each person's life began. */
   const came = new Map<string, number>();
+  /** Lives are counted by seat. */
+  const lifeOf = ({ name, life }: Sitter, seat: number) => `${seat} ${name} ${life}`;
   let personAt = Number.NEGATIVE_INFINITY;
   const turn = () => {
     // Whoever falls silent is paid, and in a session with no room left nothing would come of it.
@@ -174,9 +176,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     if (people) personAt = Date.now();
     if (people && !game.round.isOver && left > 60_000) void fill(game.round.number);
     const now = Date.now();
-    for (const s of game.sitters) if (s && !names.includes(s.name) && s.isIn && !came.has(`${s.name} ${s.life}`)) came.set(`${s.name} ${s.life}`, now);
+    for (const [i, s] of game.sitters.entries()) if (s && !names.includes(s.name) && s.isIn && !came.has(lifeOf(s, i))) came.set(lifeOf(s, i), now);
     for (const [life, since] of came) if (now - since > 600_000) came.delete(life);
-    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(`${s.name} ${s.life}`) ?? 0) < SPARED_MS ? [i] : [])));
+    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(lifeOf(s, i)) ?? 0) < SPARED_MS ? [i] : [])));
     const safe = new Set([...(game.frames.at(-1)?.players ?? [])].flatMap(([seat, p]) => (p.safe ? [seat] : [])));
     const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
     const frame = game.frames.at(-1);
