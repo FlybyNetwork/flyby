@@ -235,7 +235,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
   // Nothing else is said until it is done, which looks like a hang.
-  if (last >= 0n) console.warn(`The engine first reads back its ${last + 1n} blocks. The stock one takes 5 to 7 seconds for each 40,000, and several times as long on a busy machine`);
+  if (last >= 0n) console.warn(`The engine first reads back its ${last + 1n} blocks. After a long session that can take many minutes`);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,
@@ -261,7 +261,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
         : ["--block-driver", "manual", "--rpc-batch-concurrency", "1"]),
       // All that contracts store at the moment has to fit, or it stops until it is given more.
       ...["--ramdb-bytes", ENGINE_MEMORY],
-      // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
+      // A restart reads the chain's whole history back, which can take many minutes.
       ...["--startup-timeout-secs", "86400"],
     ],
     {

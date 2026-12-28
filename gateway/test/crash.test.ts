@@ -194,8 +194,11 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
         assert(Date.now() < end, `No refill:\n${log}`);
         if ((await inFaucet(flyby)) < 4500n * TOKEN) continue;
         const who = flyby.wallet(randomBytes(32)).account.address;
-        await flyby.faucet(who, undefined, 1, 1000);
-        handed += await held(flyby, who);
+        const came = await flyby.faucet(who, undefined, 1, 1000);
+        const due = came ? 1000n * TOKEN : 0n;
+        // The engine can tell of it a moment later.
+        await until("what the faucet said it gave", async () => (await held(flyby, who)) === due);
+        handed += due;
       }
       const due = await FlybyPort.v0_1.nextArrival.view({ client: flyby.client, address: engineAddress(flyby.status.port) });
       caught = due.value <= now.last;

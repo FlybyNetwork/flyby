@@ -361,6 +361,12 @@
                     "minimum": 1,
                     "maximum": 20,
                     "description": "How many tokens for storage, 20 if left out. Fewer count for less of the hourly limit: 6 or fewer as six twentieths of a request"
+                  },
+                  "xlm": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "How much test XLM to get on the session at once, none if left out. An address gets 10,000 an hour. If the faucet has none left, or the address had its share, all else still comes"
                   }
                 }
               }
@@ -373,9 +379,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "required": ["xlm"],
+                  "properties": {
+                    "xlm": {
+                      "type": "boolean",
+                      "description": "Whether the XLM you asked for came"
+                    }
+                  }
                 },
-                "example": {}
+                "example": { "xlm": true }
               }
             }
           },
