@@ -149,6 +149,7 @@ const { on, say, draw } = buttons(() => {
   $("phase").textContent = told();
   $("mine").textContent = mine();
   // Stellar has it some seconds after the session.
+  $("record").textContent = `Lot ${open.id} in the contract on Stellar`;
   $("record").hidden = !record || !open.over || !["over", "elsewhere"].includes(now!);
   document.body.dataset.phase = now;
   for (const step of document.querySelectorAll<HTMLElement>(".steps li")) {
@@ -299,6 +300,7 @@ function list() {
 function choose(id: bigint, isTyping = false) {
   if (id !== chosen) [seen, looked, next, missed] = [NOTHING, false, undefined, undefined];
   chosen = id;
+  clearWrong();
   selling = isTyping;
   history.replaceState(null, "", `#${id}`);
   list();
@@ -401,21 +403,35 @@ function miss(amount: bigint | undefined, title: string, hasRoom = true) {
   again().catch(console.warn);
   return hasRoom ? `Bidding on ${title} closed before your bid was in.` : `${title} has as many bids as it can take.`;
 }
+/** What the page says is wrong with what was typed, until that changes. */
+let wrong = "";
+function checked<T>(typed: () => T) {
+  try {
+    return typed();
+  } catch (e) {
+    wrong = whyNot(e);
+    throw e;
+  }
+}
+function clearWrong() {
+  if (wrong && $("notice").textContent === wrong) say("");
+  wrong = "";
+}
 /** What was typed as a bid on a lot, if it can be one. */
-function bidOn({ top }: Pick<Lot, "top">) {
+const bidOn = ({ top }: Pick<Lot, "top">) => checked(() => {
   const amount = amountIn("amount");
   if (amount > top) throw new Told(`Bids here go up to ${xlm(top)} XLM.`);
   return amount;
-}
+});
 /** What was typed to sell, if it can be sold. */
-function offer() {
+const offer = () => checked(() => {
   const [title, length] = [value("what").trim(), Number(value("time"))];
   if (!title) throw new Told("Say what it is first.");
   if (new TextEncoder().encode(title).length > 80) throw new Told("That name is too long.");
   const top = amountIn("price");
   if (top < LEAST) throw new Told("The top price has to be 1 XLM or more.");
   return { title, top, length };
-}
+});
 /** Says what is wrong with what was typed. */
 function isRight(id: string) {
   try {
@@ -585,6 +601,7 @@ part(".back").onclick = () => {
   draw();
   part(".offer").focus();
 };
+for (const id of FORM) $(id).addEventListener("input", clearWrong);
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);
