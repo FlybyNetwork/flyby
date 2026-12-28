@@ -108,7 +108,7 @@
 #sign .sign-skip:hover { color: var(--sign-ink); }
 #sign-menu .sign-name { padding: 8px 10px 14px; }
 
-:is(#sign-menu, .sign-card) { position: fixed; inset: auto; width: min(288px, 100vw - 32px); margin: 0; padding: 6px; border-radius: min(var(--sign-radius), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.28); }
+:is(#sign-menu, .sign-card) { position: fixed; inset: auto; width: min(288px, 100vw - 32px); height: auto; translate: none; margin: 0; padding: 6px; border-radius: min(var(--sign-radius), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.28); }
 :is(#sign-menu, .sign-card):popover-open { animation: sign-in 0.12s ease-out; }
 :is(#sign-menu, .sign-card) > b { display: block; padding: 8px 10px 0; font: 500 14px/20px var(--sign-font); }
 :is(#sign-menu, .sign-card) p { padding: 8px 10px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
