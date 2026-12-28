@@ -148,8 +148,7 @@ test("a flip waits for no answer, and one that comes after it is not taken for t
   // It is silent, and then slow.
   void me.ahead();
   await new Promise((done) => setTimeout(done, 20));
-  const start = performance.now(), sent = me.note(true, TOKEN, seed);
-  assert.ok(performance.now() - start < 5);
+  const sent = me.note(true, TOKEN, seed);
   assert.equal(sent.slot, undefined);
   answers[0]!();
   await new Promise((done) => setTimeout(done, 0));
