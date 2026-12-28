@@ -238,10 +238,16 @@ if (!asked.length) {
 }
 
 const money = (amount: bigint) => (Number(amount) / 1e7).toLocaleString("en", { minimumFractionDigits: 7 });
-let short = 0;
+let [short, unread] = [0, 0];
 for (const [name, app] of asked) {
   assert(kinds[name], `There is no ${name} that holds money`);
-  const { rows, looked, live } = await check(name, engineAddress(app));
+  // One that is laid out in another way than this code expects must not keep the others from being checked.
+  const found = await check(name, engineAddress(app)).catch((e) => {
+    unread++;
+    console.log("UNREAD", name, app.slice(0, 8), e.code === "contractDecodeFailed" ? "is from other code than this. Run live/owed.ts from the commit it was deployed from" : e.message);
+  });
+  if (!found) continue;
+  const { rows, looked, live } = found;
   for (const { symbol, held, owes, gift, more, why } of rows) {
     if (!held && !owes) continue;
     if (more < 0n) short++;
@@ -250,6 +256,6 @@ for (const [name, app] of asked) {
   }
   console.log("  ", `${looked} looked at, ${live} open`);
 }
-if (short) throw new Error(`${short} hold less than they owe`);
+if (short || unread) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`].filter(Boolean).join(", "));
 console.log("Every contract holds what it owes");
 process.exit(0);
