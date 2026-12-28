@@ -108,6 +108,19 @@ fn a_last_commit_that_cannot_be_read_does_not_keep_the_next_session_out() {
 }
 
 #[test]
+fn an_empty_last_commit_does_not_wipe_the_standings() {
+    let w = world();
+    let room = w.open();
+    assert!(w.commit(room, 1, &w.won(4), true));
+    let room = w.open();
+    assert!(w.commit(room, 1, &Bytes::new(&w.chain), false));
+    let ready = w.game.close();
+    w.chain.ledger().set_sequence_number(ready);
+    w.game.rollback();
+    assert_eq!(w.score(), [4]);
+}
+
+#[test]
 fn a_release_that_cannot_be_read_is_refused() {
     let w = world();
     let room = w.open();

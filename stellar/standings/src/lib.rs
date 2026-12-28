@@ -74,8 +74,8 @@ impl Standings {
     pub fn rollback(env: Env) {
         only_host(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &room(&env));
-        // A session can commit anything. If it is no standings, those it was lent stay, as no session takes others.
-        if decode(&env, &state).is_ok() {
+        // A session can commit anything. If it is no standings, or none, those it was lent stay.
+        if decode(&env, &state).is_ok_and(|winners| !winners.is_empty()) {
             env.storage().instance().set(&Key::Standings, &state);
         }
     }
