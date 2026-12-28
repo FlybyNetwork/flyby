@@ -59,7 +59,7 @@ const MAX_WATCHED_EACH = 50;
 const MAX_BLOCK_READS = 32;
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
-const MAX_HELD_EACH = 32;
+const MAX_HELD_EACH = 64;
 /** Other questions to the engine at once from one place. */
 const MAX_ASKED_EACH = 100;
 /** Bytes of calls from one place, all of which stay on the disk: a second, and at once. */
@@ -166,7 +166,7 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 }, here } = options;
+  const { client, pace, limits = { callsPerSecond: 400, faucetPerHour: 30 }, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
@@ -549,7 +549,8 @@ export async function startServer(options: ServerOptions) {
     if (!transactionHash) return text;
     // It was sent, so nothing that goes wrong from here on may say otherwise.
     try {
-      calls(who, 2, true);
+      // An engine that tells of its blocks is hardly asked for them.
+      if (!news.isOn()) calls(who, 2, true);
       const whole = (receipt: unknown) => JSON.stringify({ ...said, result: { ...said.result, receipt } });
       const told = news.isOn() && (await news.receipt(transactionHash, RESEND_MS));
       if (told) return whole(told);

@@ -24,7 +24,10 @@ import { type Block, dock, passes, type Point, struck } from "./solid.ts";
 
 const START = [-61, -41, -120] as const;
 
-vi.mock("./chip.ts", () => ({ net: {}, ruled() {}, say() {} }));
+const said = vi.hoisted(() => [] as unknown[][]);
+vi.mock("./chip.ts", () => ({ net: {}, ruled() {}, say: (...what: unknown[]) => void said.push(what) }));
+const wins = vi.hoisted(() => ({ own: 0 }));
+vi.mock("./firstWin.ts", () => ({ wonRound: () => wins.own++ }));
 // Who plays here is called by letters that are no address.
 vi.mock("../../../../names.ts", () => ({ nameOf: (address: string) => address }));
 const at = (x: number, y = 0, z = 0): Point => ({ x, y, z });
@@ -859,6 +862,21 @@ it("the end screen names the winner that the contract named, whoever is still th
   expect(await shows([9, 9], undefined, 1)).toBe("Nobody won|");
   // Whoever comes in between two rounds has not heard.
   expect(await shows([9, 5], 0, undefined, false)).toBe("Final scores|");
+});
+
+it("a win is told with the way to the winners on Stellar, and one's own is noted", async () => {
+  const { open, field, fighters, told } = await rig();
+  Object.assign(field, { winners: "https://explorer.example/C" });
+  const { link } = await open();
+  Object.assign(wins, { own: 0 });
+  said.length = 0;
+  told().round(fighters.get(1)!.name);
+  expect([said[0]![1], wins.own]).toEqual([{ href: "https://explorer.example/C", text: "See it on Stellar" }, 0]);
+  told().round(fighters.get(0)!.name);
+  expect(wins.own).toBe(1);
+  told().round(undefined);
+  expect([said.length, wins.own]).toEqual([2, 1]);
+  link.close();
 });
 
 it("one who got in again after a shot round a corner goes on from where they fired", async () => {

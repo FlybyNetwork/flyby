@@ -2,6 +2,7 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
+import { wonRound } from "./firstWin.ts";
 import { called } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
@@ -80,6 +81,8 @@ export interface Told {
 export interface Field {
   /** The arena's, if the page knows more than one. */
   readonly region?: string;
+  /** The page at an explorer of the contract on Stellar that keeps the wins. */
+  readonly winners?: string;
   now(): number;
   /** For how long the session has not shown that it goes on, in milliseconds. It does so twice a second or more. */
   quiet?(): number;
@@ -488,7 +491,11 @@ export class ContractLink implements Link {
       spawned: (n) => this.#spawned(n),
       round: (winner) => {
         this.#won = this.#score(winner);
-        if (winner) say(`${called(winner)} wins the round. The win goes to Stellar.`);
+        if (winner) {
+          const { winners } = this.field;
+          say(`${called(winner)} wins the round. The win goes to Stellar.`, winners ? { href: winners, text: "See it on Stellar" } : undefined);
+        }
+        if (winner === this.me.name) wonRound();
         this.#state();
       },
       seats: () => this.#seats(),

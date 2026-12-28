@@ -3,7 +3,8 @@ let chip: HTMLElement | undefined;
 let shown = "";
 let gone: ReturnType<typeof setTimeout> | undefined;
 const READ_MS = 10_000;
-export function say(text: string) {
+/** `link` can be pressed once the pointer is free, and stays as long as it is. */
+export function say(text: string, link?: { href: string; text: string }) {
   if (!chip) {
     chip = document.createElement("div");
     chip.setAttribute("role", "status");
@@ -12,9 +13,19 @@ export function say(text: string) {
     document.body.append(chip);
   }
   if (text !== shown) chip.textContent = shown = text;
+  chip.querySelector("a")?.remove();
+  if (link) {
+    const a = Object.assign(document.createElement("a"), { href: link.href, textContent: link.text, target: "_blank", rel: "noopener" });
+    a.style.cssText = "margin-left:8px;color:inherit;pointer-events:auto";
+    chip.append(a);
+  }
   chip.hidden = false;
   clearTimeout(gone);
-  gone = setTimeout(() => (chip!.hidden = true), READ_MS);
+  const hide = () => {
+    if (link && !document.pointerLockElement) gone = setTimeout(hide, 1000);
+    else chip!.hidden = true;
+  };
+  gone = setTimeout(hide, READ_MS);
 }
 
 /** What the way to the session takes: a question and its answer, and a shot until the contract's word on it is here; and who

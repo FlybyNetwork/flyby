@@ -75,7 +75,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball. This one is on a later session's hub, [`CALE2O77…4LDP`](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), of the same code |
 | Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. This one is on the same hub as Roulette's |
 | Overgrow | [191a7f43…](https://testnet.steexp.com/tx/191a7f439dfeeb9ad00371026668cb7f60573aa2f30d1fb0949c82675e19bd5d) | The table of winners is committed after a round |
-| Holdfast | [a95a39c6…](https://testnet.steexp.com/tx/a95a39c65031d1076c26eeb126457447e201170609674a5d5afe0e7e01af771d) | The same for the shooter |
+| Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The same for the shooter in Europe (28 December), also on Roulette's hub |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
@@ -189,8 +189,7 @@ These are the main limits. The [security page](https://flyby.network/security/) 
 - Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
   every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
-- Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than
-  two players behind one internet address, they're held back now and then.
+- Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 
 ## Repository
 
@@ -199,6 +198,9 @@ These are the main limits. The [security page](https://flyby.network/security/) 
 - `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.
 - `apps/`: [our apps](https://flyby.network/apps/), the templates and the price oracle.
+- `apps/holdfast/`: `contract/` decides every step, shot and round, and `host/` starts the arena and its computer players.
+  `page/` is the game in the browser, and `page/rules/` how it moves and shoots before the contract has answered. Run it with
+  `npm start -- --apps holdfast`.
 - `site/`: flyby.network and its docs.
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.

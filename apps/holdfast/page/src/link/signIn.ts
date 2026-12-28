@@ -21,8 +21,8 @@ export function signing(button: HTMLElement = document.createElement("button")):
     network: async () => (await fetch(`${gateway()}/status`).then((r) => r.json())).network,
     button,
   });
-  // Not before: a key that is in use cannot be changed for the one of whoever signs in.
-  if (signIn.who) named();
+  // After it, as the sign-in may have handed the key to an account.
+  named();
   signIn.onChange((who) => { if (who) named(); });
   return signIn;
 }

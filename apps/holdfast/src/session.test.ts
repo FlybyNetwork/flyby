@@ -10,6 +10,7 @@ const soonest = (then: () => void) => setTimeout(then, 5);
 /** What the test's session does: who is there, and how it answers. */
 let match!: Room;
 let opens: (...how: unknown[]) => Promise<unknown>;
+const session = (passphrase = "Test") => ({ status: { network: { passphrase } } });
 let join: (seat: number) => void;
 let joined: number[];
 let spawned: number;
@@ -87,7 +88,7 @@ Object.defineProperty(navigator, "locks", {
   },
 });
 const { localStorage } = await import("../../pretend.ts");
-Object.assign(globalThis, { fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
+Object.assign(globalThis, { fetch: async () => ({ json: async () => ({ app: "app", home: "winners", bots: [] }) }) });
 const plain = fetch;
 
 const { claim } = await import("../../account.ts");
@@ -99,12 +100,22 @@ beforeEach(() => {
   stop?.();
   if (match) fill();
   [stop, joined, spawned] = [undefined, [], 0];
-  opens = async () => ({});
+  opens = async () => session();
   join = (seat) => someone(seat, "me", { alive: false });
   spawn = () => {};
   fund = () => {};
   end = () => {};
   isRead = true;
+});
+
+test("a player hears which contract keeps the wins, where an explorer knows the network", async () => {
+  const seated = await enter("gateway", {});
+  assert.equal(seated.home, "winners");
+  seated.stop();
+  opens = async () => session("Standalone");
+  const other = await enter("gateway", {});
+  ({ stop } = other);
+  assert.equal(other.home, undefined);
 });
 
 test("a player sits down in the free seat and stands up", async () => {
@@ -118,7 +129,7 @@ test("a session opened ahead is the one that is entered, and one that failed is 
   fund = () => void funded++;
   opens = async () => {
     if (++opened === 1) throw new Error("Nobody answers.");
-    return {};
+    return session();
   };
   ready("gateway");
   await new Promise((done) => setTimeout(done, 20));
@@ -136,7 +147,7 @@ test("whoever goes in while the session cannot be opened ahead has it opened aga
   let opened = 0;
   opens = async () => {
     if (++opened === 1) throw new Error("Nobody answers.");
-    return {};
+    return session();
   };
   ready("gateway");
   await play();
@@ -206,7 +217,7 @@ test("a page whose first try fails can try again", async () => {
     throw new Error("Nobody answers.");
   };
   await assert.rejects(play(), /Nobody answers/);
-  opens = async () => ({});
+  opens = async () => session();
   await play();
   assert.ok(me()?.alive);
 });
@@ -414,7 +425,7 @@ function browse(t: TestContext, search: string, up: string[], near?: string) {
 test("a link to a region opens the arena there, by what that region's own page says of it", async (t) => {
   const { asked, location } = browse(t, "?play&region=us", ["eu", "us"]);
   const how: unknown[] = [];
-  opens = async (...args) => void how.push(...args);
+  opens = async (...args) => (how.push(...args), session());
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
   assert.equal(seated.region, "us");
@@ -444,7 +455,7 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
   };
   await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
   assert.equal(kept.get("holdfast-region"), undefined);
-  opens = async () => ({});
+  opens = async () => session();
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
@@ -457,7 +468,7 @@ test("whoever picked a region or was invited to it is not taken to another when 
   };
   await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
   await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
-  opens = async () => ({});
+  opens = async () => session();
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
   assert.deepEqual([seated.region, location.search], ["eu", "?region=eu"]);

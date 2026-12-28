@@ -17,6 +17,7 @@ import {
 } from "./frontDoor.ts";
 import type { Arena, Look } from "../../../src/arenas.ts";
 import { DEFAULT_BINDS, SettingsStore } from "../core/settings.ts";
+import { wonRound } from "../link/firstWin.ts";
 
 // The settings page itself needs a real page: here it only notes the store it was opened on.
 const menuStores = vi.hoisted(() => [] as unknown[]);
@@ -43,6 +44,10 @@ vi.mock("./arenaView.ts", () => ({
     watch: (arena?: { name: string }) => shown.watched.push(arena?.name),
     stop: () => shown.stopped++,
   }),
+}));
+const best = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped: 0 }));
+vi.mock("./winners.ts", () => ({
+  winnersOf: () => ({ watch: (arena?: { name: string }) => best.watched.push(arena?.name), stop: () => best.stopped++ }),
 }));
 const looped = vi.hoisted(() => ({ started: 0, stopped: 0 }));
 vi.mock("../audio/music.ts", () => ({
@@ -80,6 +85,7 @@ class Node_ {
   constructor(readonly tag: string) {}
   classList = { add() {}, toggle() {} };
   setAttribute(k: string, v: string) {
+    if (k === "hidden") this.hidden = true;
     this.attrs[k] = v;
   }
   append(...k: (Node_ | string)[]) {
@@ -608,54 +614,67 @@ describe("Settings and the rest of the door", () => {
 
 describe("who plays", () => {
   /** A sign-in that says who it is once told, as `who`. */
-  const signIn = (who?: object, wanted?: string) => {
-    const s = { who, asked: [] as string[], wanted: () => wanted, ...Promise.withResolvers<object>() };
-    return Object.assign(s, {
-      need: (w: string) => {
-        s.asked.push(w);
-        return s.promise.then((now) => (s.who = now));
-      },
-    });
+  const signIn = (who?: object) => {
+    const told: ((who: object | undefined) => void)[] = [];
+    return { who, asked: 0, told, onChange: (tell: (typeof told)[0]) => void told.push(tell), async need() { this.asked++; } };
   };
-  const at = async (s: ReturnType<typeof signIn>) => {
+  const at = async (s: ReturnType<typeof signIn>, kept: Record<string, string> = {}) => {
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v) });
     const d = drawn("?door", up, noStore, [], async () => s);
     d.door.hold();
     d.door.ready();
     await settle();
-    return d;
+    return { ...d, offer: d.form.all("p").find((p) => p.attrs.class === "hf-keep")! };
   };
-  it("is asked at Play, which then goes on by itself", async () => {
+  const isOffered = ({ offer }: { offer: Node_ }) => offer.kids.length > 0 && !offer.hidden;
+
+  it("goes in at Play without an account", async () => {
     const s = signIn(),
       d = await at(s);
     expect(d.press()).toBe(undefined);
-    await settle();
-    expect([s.asked, d.moved]).toEqual([["play"], []]);
-    s.resolve({});
-    await settle();
-    expect(d.moved).toEqual(["?play&online=flyby"]);
+    expect([s.asked, d.moved, isOffered(d)]).toEqual([0, ["?play&online=flyby"], false]);
   });
-  it("is not asked again once they signed in", async () => {
-    const s = signIn({}),
-      d = await at(s);
-    d.press();
-    expect([s.asked, d.moved.length]).toEqual([[], 1]);
-  });
-  it("stays at the door if the question is closed", async () => {
+  it("is offered an account once, after a first win", async () => {
+    const kept = {};
+    await at(signIn(), kept);
+    wonRound();
     const s = signIn(),
-      d = await at(s);
-    d.press();
-    s.reject(new Error("closed"));
-    await settle();
-    expect([d.moved, d.state()]).toEqual([[], [false, ""]]);
+      d = await at(s, kept);
+    expect(isOffered(d)).toBe(true);
+    d.offer.all("button")[0].on.click({});
+    expect(s.asked).toBe(1);
+    s.told.forEach((tell) => tell({}));
+    expect(isOffered(d)).toBe(false);
+    wonRound();
+    expect(isOffered(await at(signIn(), kept))).toBe(false);
   });
-  it("goes in when the page started over with the keys of whoever signed in", async () => {
-    const d = drawn("?door", up, noStore, [], async () => signIn({}, "play"));
-    d.door.hold();
-    await settle();
-    expect([d.moved, d.state()]).toEqual([[], [true, "You go in when it has loaded"]]);
-    d.door.ready();
-    await settle();
-    expect(d.moved.length).toBe(1);
+  it("is offered none with an account", async () => {
+    const kept = {};
+    await at(signIn({}), kept);
+    wonRound();
+    expect(isOffered(await at(signIn({}), kept))).toBe(false);
+  });
+});
+
+describe("the winners", () => {
+  it("are read once the game has loaded, or cannot be, and until play begins", async () => {
+    for (const how of ["ready", "fail"] as const) {
+      Object.assign(best, { watched: [], stopped: 0 });
+      const d = drawn("?door", up);
+      d.door.hold();
+      await settle();
+      expect(best.watched).toEqual([]);
+      d.door[how]("No WebGPU");
+      await vi.waitFor(() => expect(best.watched).toEqual([""]));
+      d.door.close();
+      expect(best.stopped).toBe(1);
+    }
+  });
+  it("are read at once on a phone, which loads no game", async () => {
+    pointer.fine = false;
+    best.watched = [];
+    drawn("", up);
+    await vi.waitFor(() => expect(best.watched).toEqual([""]));
   });
 });
 

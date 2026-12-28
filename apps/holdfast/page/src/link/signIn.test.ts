@@ -11,7 +11,7 @@ vi.mock("../../../../signin.ts", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("the menu sets the name before there is a match, once somebody is signed in, and a match in another region has it", async () => {
+it("the menu sets the name before there is a match, and a match in another region has it", async () => {
   const kept = new Map<string, string>();
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
   const made: { type?: string; value?: string }[] = [];
@@ -34,7 +34,7 @@ it("the menu sets the name before there is a match, once somebody is signed in, 
   const { signing } = await import("./signIn.ts");
   const { nameField, nameOf, playAs } = await import("../../../../names.ts");
   signing();
-  expect(kept.size, "no key is in use yet").toBe(0);
+  expect(kept.has("holdfast-test-key"), "one without an account plays with a key too").toBe(true);
   who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet", id: "xbull" };
   kept.set("flyby-signed-in", JSON.stringify(who));
   tell(who);

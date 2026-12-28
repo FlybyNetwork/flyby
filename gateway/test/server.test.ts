@@ -1174,6 +1174,10 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     engine.close();
   });
   t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749" }));
+  // Each lets one address do five things a second, and ten at once.
+  const limits = { callsPerSecond: 5, faucetPerHour: 1 };
+  t.after(await startServer({ ...options, port: 9753, node: "http://127.0.0.1:9749", limits }));
+  t.after(await startServer({ ...options, port: 9754, limits }));
   const near = await openFlyby("http://127.0.0.1:9748");
   const player = near.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
@@ -1192,6 +1196,26 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.equal(new Set(made.map(({ hash }) => hash)).size, 40);
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
+
+  // A call counts as one there, and as three where the engine has to be asked how each went.
+  let refused = 0;
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (at: string, init?: RequestInit) => {
+    const isCall = String(init?.body).includes('"sendTransaction"') && /:975[34]/.test(at);
+    const answer = await real(at, isCall ? { ...init, headers: { ...Object.fromEntries(new Headers(init!.headers)), "x-forwarded-for": "8.8.8.8" } } : init);
+    if (isCall && answer.status === 429) refused++;
+    return answer;
+  });
+  const refusedAt = async (port: number) => {
+    const before = refused;
+    const one = (await openFlyby(`http://127.0.0.1:${port}`)).wallet(randomBytes(32));
+    await fund(operator, one.account.address, 100n * TOKEN);
+    // Not the feed's keeper, which costs a call all the same.
+    for (let i = 0; i < 9; i++) await run(one, push(feed, BigInt(i)), FlybyFeed.v0_1.push).catch(() => {});
+    return refused - before;
+  };
+  assert.equal(await refusedAt(9753), 0);
+  assert((await refusedAt(9754)) > 0);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {

@@ -1,3 +1,4 @@
+import { pageOf } from "../../../../signin.ts";
 import { ARENAS, titleOf, willed } from "../../../src/arenas.ts";
 import { enter, ready } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
@@ -30,7 +31,7 @@ const KEPT_OUT: Record<string, string> = {
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
   signing();
-  const { match, player, seat, bots, region, unhear } = await enter(session(), {
+  const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),
     round: (winner) => told?.round(winner),
@@ -50,6 +51,7 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   bots.forEach((b) => machines.add(b));
   const field = {
     region,
+    winners: home && pageOf(home),
     now: () => match.now(),
     quiet: () => match.quiet(),
     get round() {
