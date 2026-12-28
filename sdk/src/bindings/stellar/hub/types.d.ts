@@ -215,6 +215,44 @@ export interface RolledBackEvent {
     };
 }
 /**
+ * The last change of an operator's signers.
+ */
+export interface SignerChange {
+    /**
+     * The ledger from which they can take over. Nothing once they have.
+     */
+    from: number | null;
+    /**
+     * Counts the operator's changes, so that none is signed for twice.
+     */
+    number: bigint;
+    signers: Array<Uint8Array>;
+    threshold: number;
+}
+/**
+ * Event: SignersChanged
+ */
+export interface SignersChangedEvent {
+    name: "SignersChanged";
+    data: {
+        operator: number;
+        number?: bigint;
+    };
+}
+/**
+ * Event: SignersChanging
+ */
+export interface SignersChangingEvent {
+    name: "SignersChanging";
+    data: {
+        operator: number;
+        number?: bigint;
+        signers?: Array<Uint8Array>;
+        threshold?: number;
+        from?: number;
+    };
+}
+/**
  * Event: OperatorRegistered
  */
 export interface OperatorRegisteredEvent {
@@ -264,4 +302,4 @@ export interface Record {
      */
     state: Uint8Array;
 }
-export type ContractEvent = ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;
+export type ContractEvent = ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | SignersChangedEvent | SignersChangingEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;

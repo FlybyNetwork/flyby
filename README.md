@@ -161,13 +161,13 @@ New in 2026:
 
 From before:
 
-- **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
+- **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L549) in the same transaction. If that call fails, the
   commit stands ([test](stellar/hub/src/test.rs#L312)).
 - **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186)
   gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it,
   and ours can be the third. [An example](stellar/worth/src/lib.rs#L61) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L180) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
-- **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
+- **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L771) at every save.
 
 ## On testnet
 
@@ -310,11 +310,11 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine can't run a Soroban contract, as it
   [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/): [contracts on a session](contracts/engine) are RISC-V programs, and
-  [those on Stellar](contracts/stellar) are Wasm. So an app has one of each, and [the hub](stellar/hub/src/lib.rs#L310) and
+  [those on Stellar](contracts/stellar) are Wasm. So an app has one of each, and [the hub](stellar/hub/src/lib.rs#L429) and
   [the port](engine/port/src/lib.rs#L137) carry the record between them.
 - **The lock.** On Solana the account gets another owner for that time. A Soroban contract's storage
   [can't change owner](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub
-  keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L406).
+  keeps the locked copy, and [your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives the record back](stellar/hub/src/lib.rs#L525).
 
 ## Trust
 
@@ -325,8 +325,10 @@ The main limits are here, and more are on the [security page](https://flyby.netw
   wrongly, but never more of a token than was deposited with it. It can't touch another operator's records or tokens.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
   (`npm start -- --council 2`). It only helps if different people run it. Members have no stakes. The public session has none yet.
-- **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
-  If keys or the session's disk are lost, deposits stay in the hub.
+- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys), and the new ones count about a
+  day after it says so on Stellar. That takes the owner's account and as many of the present keys as a payment does, so it helps a
+  council whose other keys are safe. Without a council, whoever steals the operator's key can still take every deposit.
+  If the operator's key or the session's disk is lost, deposits stay in the hub. Hubs from before 28 December 2026 keep their keys for good.
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
   and the auction's records can't leave.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,

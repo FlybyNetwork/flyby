@@ -113,11 +113,33 @@ process.exit();</code></pre>
   <section id="backups">
     <h2>Keys and backups</h2>
     <ul>
-      <li>Copy <code>keys.json</code> from the session's folder to one safe place. It never changes. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
+      <li>Copy <code>keys.json</code> from the session's folder to one safe place. It only changes if you <a href="#new-keys">replace your key</a>. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
       <li>Keep the folder on a mirrored disk. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
     </ul>
+    <h3 id="new-keys">Replace a key</h3>
+    <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it.</p>
+    <p>There's no command for it, and the gateway doesn't notice a change by itself. By hand:</p>
+    <ol>
+      <li>Make the new key, 32 random bytes as 64 hex digits, away from the old one. A council member makes its own and tells you only its address, <code>G…</code>.</li>
+      <li>Announce the whole new list on the hub, your own key first. The present signers all sign the same message. Let another account send it, as here, or the gateway takes it for <a href="#take-over">another copy of the session</a>:
+        <pre data-src="gateway/test/stellar.test.ts"><code>const hub = openHub(net, contractId, payer!);
+const last = (await hub.signer_change({ operator })).result;
+const change = { number: (last?.number ?? 0n) + 1n, signers: [next.rawPublicKey()], threshold: 1 };
+const signatures = [{ signer: 0, signature: signer!.sign(signersMessage(hub, "change", operator, change)) }];
+const call = await hub.change_signers({ operator, ...change, signatures });
+const { signAuthEntry } = contract.basicNodeSigner(owner!, net.passphrase);
+await call.signAuthEntries({ address: owner!.publicKey(), signAuthEntry });
+const from = (await call.signAndSend()).result.unwrap();</code></pre>
+        <code>signersMessage</code> is in <code>gateway/src/stellar.ts</code>.</li>
+      <li>Wait for the ledger it returns, about a day later. Until then the session goes on with the old keys. Apps can ask for their records back in that time, and users can cash out.</li>
+      <li>Stop the gateway, and every member whose key or whose operator's key changes. With an old key the gateway's commits would be refused, and actions lost.</li>
+      <li>Let as many of the new signers as the new threshold sign <code>signersMessage(hub, "accept", operator, change)</code>, and send <code>accept_signers</code> from any account. The old keys stay until this lands, so a wrong new key locks nothing up. To call it off instead, announce the present list again.</li>
+      <li>Put your new key in <code>keys.json</code> as <code>signer</code>. In the gateway's <code>session.json</code>, <code>council</code> has the members in the hub's order and the threshold. A member with a new key puts it in its <code>key.json</code>. If yours changed, every member removes <code>signer</code> from its <code>session.json</code>, and asks the hub again.</li>
+      <li>Start them again. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
+    </ol>
+    <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays cash-outs and the engine's key.</p>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
     <p>Commits and the faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>
     <ul>

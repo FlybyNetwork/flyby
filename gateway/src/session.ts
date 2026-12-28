@@ -169,10 +169,10 @@ export async function startSession(options: SessionOptions) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
     if (options.council && !saved.council) {
-      throw new Error(`${dir} was opened without a council, which the hub cannot change; use another folder`);
+      throw new Error(`${dir} was opened without a council; use another folder`);
     }
     if (options.council && !isCouncil(saved.council!, options.council)) {
-      throw new Error(`${dir} was opened with another council or threshold, which the hub cannot change. If a member moved, change its url in session.json`);
+      throw new Error(`${dir} was opened with another council or threshold. If a member moved, change its url in session.json`);
     }
     if (saved.code && saved.code !== sessionCode()) {
       options.onError(new Error("This session's own contracts were made from other code than is here, and stay as they are. If calls to them fail, go back to that code"));

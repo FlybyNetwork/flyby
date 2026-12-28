@@ -38,12 +38,13 @@
     <ul>
       <li>A member watches one session for good. For a new one, empty its folder. <code>key.json</code> may stay.</li>
       <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed and could sign another history.</li>
-      <li>The keys and threshold can't change. Read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
+      <li>The operator can <a href="/docs/operator/#new-keys">replace keys</a>, if as many sign as for a payment. With up to three members that's all of them, so a member's lost key can't be replaced. Sign that only for an operator you've talked to: whoever stole its key can ask too.</li>
+      <li>Read the keys and the threshold on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again, and the hub can't replace it. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>
+    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again. A new one in its place would lack the same. If enough others are left, the operator can <a href="/docs/operator/#new-keys">go on without it</a>. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>

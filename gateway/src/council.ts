@@ -131,7 +131,7 @@ export async function meetCouncil(urls: string[], threshold: number): Promise<Co
     }
   }));
   for (const { url, hub } of members) {
-    // It would never sign for this one, and the hub keeps its signers for good.
+    // It would never sign for this one.
     if (hub) throw new Error(`The council member at ${url} watches another session. Start it with an empty folder; it may keep its key.json`);
   }
   return { threshold, members: members.map(({ url, key }) => ({ url, key })) };
