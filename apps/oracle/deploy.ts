@@ -253,11 +253,14 @@ async function readOnce() {
   // A new oracle has its first price after a few ledgers.
   for (let tries = 20; ; tries--) {
     const asked = await example.worth({ asset: { tag: "Other", values: ["XLM"] }, amount: 1000n * TOKEN });
-    if (asked.result.isErr() && tries > 1) {
-      await sleep(3000);
-      continue;
+    if (asked.result.isErr()) {
+      if (tries > 1) {
+        await sleep(3000);
+        continue;
+      }
+      console.log(`Oracle: its example has read no price yet. The next run tries again. The contract said: ${asked.result.unwrapErr().message}`);
+      return;
     }
-    asked.result.unwrap();
     // It changes nothing, so it would not be sent unless forced.
     const sent = await asked.signAndSend({ force: true });
     console.log(`Oracle: 1,000 XLM are worth ${Number(sent.result.unwrap()) / Number(TOKEN)} dollars to ${saved.worth.home}`);
