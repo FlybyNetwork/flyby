@@ -1,6 +1,8 @@
 # What every region serves: its session, and Holdfast.
 # With ONLY_FROM set to addresses, nobody else gets an answer.
 {
+	# The door before all else: Caddy would answer a stranger with a redirect first.
+	order abort first
 	# No log of visits: any error about one may name the visitor's address. What is left is about certificates.
 	log {
 		exclude http
