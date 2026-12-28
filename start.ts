@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringUp, tell, untilReady, waysOf } from "./apps/bring.ts";
+import { bringFirst, bringUp, tell, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -253,6 +253,8 @@ function letOut(file: string, old: boolean) {
   }
 }
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
+let auctionRuns = () => {};
+const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
   site: () => Promise.all([setUpSite(), keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
@@ -268,11 +270,14 @@ const parts = {
     setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: ["auction", "predict", "roulette", "coinflip"].includes(name)
-      ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old) : undefined,
+      ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
     page: (old) => page(name, `apps/${name}`, port, old), say, network,
   })])) as Record<keyof typeof templates, () => Promise<void>>),
 };
-await Promise.all(wanted.map((name) => parts[name as keyof typeof parts]()));
+const bring = (names: string[]) => names.map((name) => parts[name as keyof typeof parts]);
+// Bids on a lot that ended can be opened for 15 seconds, and beside all others its program took 12 to start on a small server.
+if (wanted.includes("auction")) await bringFirst(parts.auction, auctionUp, bring(wanted.filter((name) => name !== "auction")));
+else await Promise.all(bring(wanted).map((one) => one()));
 say(live ? "Live: the pages are in dist/" : `
 ${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
 Gateway   http://127.0.0.1:8787

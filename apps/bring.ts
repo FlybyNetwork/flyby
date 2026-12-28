@@ -91,3 +91,10 @@ export async function bringUp(name: string, { setUp, isOld, program, page, say, 
   await program?.(old);
   await page(old);
 }
+
+/** Brings up all, but one before the others: they wait until `up` says that its program runs, and no longer than `most`. */
+export async function bringFirst(first: () => Promise<unknown>, up: Promise<unknown>, others: (() => Promise<unknown>)[], most = 5000) {
+  const all = first();
+  await Promise.race([up, all, sleep(most, undefined, { ref: false })]);
+  await Promise.all([all, ...others.map((other) => other())]);
+}
