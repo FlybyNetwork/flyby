@@ -189,8 +189,8 @@ main:has(> #included) > #agents::before { top: 0; background: none; mask: linear
 
 /* Code */
 figure.code { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 1rem; }
-.code figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.15rem 0.3rem 0.15rem 1rem; color: var(--soft); font: 0.8rem var(--mono); border-bottom: 1px solid var(--line); }
-.code button { min-height: 2.2rem; border: 0; padding: 0 0.7rem; background: none; color: var(--soft); font-size: 0.85rem; }
+.code figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.15rem 0.3rem 0.15rem 1rem; color: var(--soft); font: 0.8rem var(--mono); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.code button { flex: none; min-height: 2.2rem; border: 0; padding: 0 0.7rem; background: none; color: var(--soft); font-size: 0.85rem; }
 .code button:hover:not(:disabled) { background: var(--raised); color: var(--ink); }
 pre { padding: 1rem; overflow-x: auto; font: 0.84rem / 1.7 var(--mono); tab-size: 4; color: var(--ink); scrollbar-color: var(--edge-line) transparent; }
 pre code { font-size: inherit; }
