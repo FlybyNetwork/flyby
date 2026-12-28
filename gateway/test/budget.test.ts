@@ -21,7 +21,7 @@ import { PRICE } from "../../apps/budget/src/shop.ts";
 
 const net = NETWORKS.local;
 const root = join(import.meta.dirname, "../..");
-const URL = "http://127.0.0.1:9687";
+const URL = "http://127.0.0.1:9690";
 const [AMOUNT, LIMIT, TIME] = [TOKEN, TOKEN / 10n, 20];
 
 async function until<T>(what: string, read: () => Promise<T | undefined | false>, seconds = 60) {
@@ -34,7 +34,7 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
 
 test("a program outside the page spends the budget it was given, and Stellar pays the owner the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9687"], { stdio: ["ignore", "ignore", "inherit"] });
+  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9690"], { stdio: ["ignore", "ignore", "inherit"] });
   const gone = new Promise((done) => gateway.once("exit", done));
   t.after(async () => {
     gateway.kill();
