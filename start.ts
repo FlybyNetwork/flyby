@@ -7,13 +7,14 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { installEngine } from "./gateway/src/install.ts";
+import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
@@ -185,12 +186,6 @@ const finish = (name: string, cwd: string, args: string[], aside = false) => orL
 
 const isFreeAt = (port: number, at: string) => new Promise<boolean>((done) => {
   const probe = createServer().once("error", (e: NodeJS.ErrnoException) => done(e.code !== "EADDRINUSE")).listen(port, at, () => probe.close(() => done(true)));
-});
-/** Whether anything answers there. A visitor's browser would open that. */
-const isAnswered = (port: number, at: string) => new Promise<boolean>((done) => {
-  const visit = connect({ port, host: at, timeout: 2000 });
-  const end = (is: boolean) => (visit.destroy(), done(is));
-  visit.once("connect", () => end(true)).once("error", () => end(false)).once("timeout", () => end(false));
 });
 /** Apps whose port is taken, which are left out. */
 const taken: string[] = [];

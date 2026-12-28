@@ -17,7 +17,7 @@
   </section>
   <section id="start-one">
     <h2>Setup</h2>
-    <p>Each member runs this on its own machine. It makes a key and waits for the session:</p>
+    <p>Each member runs this on its own machine, which needs Node and Rust, and <code>npm ci</code> once before. It makes a key, installs the engine if it's missing, and waits for the session:</p>
     <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
   --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
     <p>The operator names them, but not itself, when it first opens the session:</p>

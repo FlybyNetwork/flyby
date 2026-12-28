@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
+import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
@@ -232,15 +233,17 @@ function watchBlocks(url: string, stuckMs: number, stuck: () => void) {
 }
 
 /** Ends an engine that a kill left in the folder, and throws if somebody else has the port. */
-export async function clearPort(dir: string, port: number) {
+export async function clearPort(dir: string, port: number, signal?: AbortSignal) {
   await stopLeftover(join(dir, "chain"));
-  if (await answers(`http://127.0.0.1:${port}`)) throw new Error(`Port ${port} is taken`);
+  const isTaken = await isAnswered(port, "127.0.0.1", signal);
+  signal?.throwIfAborted();
+  if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
 async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
-  await clearPort(dir, port);
+  await clearPort(dir, port, signal);
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
@@ -374,15 +377,6 @@ async function indexedTo(url: string) {
     return (await connect(url).then((c) => c.getEvents({ filters, start, limit: 1 }))).latestIndexedBlockHeight;
   } catch {
     return -1n;
-  }
-}
-
-async function answers(url: string) {
-  try {
-    await fetch(url, { method: "POST", body: "{}" });
-    return true;
-  } catch {
-    return false;
   }
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -756,7 +756,8 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   const old = join(root, "old");
   mkdirSync(old);
   writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (none)'\n", { mode: 0o755 });
-  const other = createServer((_, response) => void response.end());
+  // Not every program answers.
+  const other = createSocketServer(() => {});
   await new Promise<void>((done) => other.listen(9771, "127.0.0.1", done));
   t.after(() => other.close());
   lagMs = 0;
