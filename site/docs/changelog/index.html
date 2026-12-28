@@ -5,6 +5,12 @@
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
+<h3>Affects your code</h3>
+<ul>
+<li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates, <code>open</code> on Stellar and the record it makes have <code>time</code>, the seconds it runs from the first money on, instead of <code>ends</code>, a Unix time. It's 258,600 at most.</li>
+<li><code>open</code> there also takes <code>from</code>, the session account that adds the first money. It has ten minutes, and until then nobody else can add any. Copies keep the old rules.</li>
+</ul>
+<h3>New</h3>
 <ul>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM.</li>
@@ -23,7 +29,7 @@
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
-<li>A session in use makes a block every 10 ms, even when no call comes in.</li>
+<li>A session in use aims for a block every 10 ms, even when no call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>

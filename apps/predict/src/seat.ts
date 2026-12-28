@@ -9,6 +9,14 @@ export interface Pressed {
   amount: string;
 }
 
+/** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
+export const ROUND_MS = 30_000;
+export const CLOSED_MS = 4_000;
+/** Whether this is the round to bet on, and still takes stakes. */
+export const stands = (round: bigint, now: number) => round === BigInt(Math.floor(now / ROUND_MS)) && ROUND_MS - (now % ROUND_MS) > CLOSED_MS;
+/** Leaves a bet on a round that closed meanwhile to one more press. */
+export const carry = (name: string, up: boolean) => `Bets on ${name} have closed. Press ${up ? "Up" : "Down"} to bet on the next round.`;
+
 /** Whether whoever pressed can stake now. Has them sign in first, and only then looks at what they have, and has `bring` get
  * test money if it is not enough. */
 export async function seated(

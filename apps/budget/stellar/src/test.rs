@@ -5,6 +5,7 @@ use soroban_sdk::testutils::{Address as _, Ledger as _};
 struct World {
     chain: Env,
     hub: TestHub,
+    from: BytesN<32>,
     budgets: BudgetsClient<'static>,
     owner: Address,
     agent: BytesN<32>,
@@ -21,6 +22,7 @@ fn world() -> World {
     World {
         owner: Address::generate(&chain),
         agent: BytesN::from_array(&chain, &[3; 32]),
+        from: BytesN::from_array(&chain, &[5; 32]),
         chain,
         hub,
         budgets,
@@ -29,7 +31,8 @@ fn world() -> World {
 
 impl World {
     fn open(&self) -> u64 {
-        self.budgets.open(&self.owner, &self.agent, &500, &60)
+        self.budgets
+            .open(&self.owner, &self.agent, &500, &60, &self.from)
     }
 
     fn finish(&self, id: u64, spent: i128) -> bool {
@@ -61,7 +64,10 @@ fn only_the_owner_opens_and_ends_a_budget() {
     assert_eq!(w.chain.auths()[0].0, w.owner);
     w.chain.set_auths(&[]);
     assert!(w.budgets.try_end(&id).is_err());
-    assert!(w.budgets.try_open(&w.owner, &w.agent, &500, &60).is_err());
+    assert!(w
+        .budgets
+        .try_open(&w.owner, &w.agent, &500, &60, &w.from)
+        .is_err());
 }
 
 #[test]
@@ -81,14 +87,16 @@ fn a_silent_session_cannot_keep_a_budget_open() {
 fn limits_have_to_make_sense() {
     let w = world();
     let open = |per_minute: i128, time: u64| {
-        let opened = w.budgets.try_open(&w.owner, &w.agent, &per_minute, &time);
+        let opened = w
+            .budgets
+            .try_open(&w.owner, &w.agent, &per_minute, &time, &w.from);
         opened.err().map(|e| e.unwrap())
     };
     assert_eq!(open(0, 60), Some(Error::BadLimit));
     assert_eq!(open(MOST + 1, 60), Some(Error::BadLimit));
     assert_eq!(open(1, 0), Some(Error::BadTime));
     assert_eq!(open(1, u64::MAX), Some(Error::BadTime));
-    // Longer than three days could outlast the session.
-    assert_eq!(open(1, 259_201), Some(Error::BadTime));
+    // Longer than three days could outlast the session, and ten minutes of those are for the first money.
+    assert_eq!(open(1, 258_601), Some(Error::BadTime));
     assert_eq!(open(MOST, LONGEST), None);
 }

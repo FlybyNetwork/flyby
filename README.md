@@ -18,7 +18,7 @@ You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`
 npm start        # then open http://localhost:5172 and send the counter up
 ```
 
-This starts a session on Stellar testnet, the site and eleven apps. A faucet pays for everything, and most apps ask you
+This starts a session on Stellar testnet, the site and eleven apps. A faucet pays for everything, and the apps ask you
 to sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
 
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
@@ -77,11 +77,10 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 
 ### Speed
 
-With our engine and all our apps running:
+With our engine, beside the nine apps we had on 26 and 27 December:
 
 - A call from the same server was signed, run and confirmed in 15 ms at the median.
-- A tap on Tapline, from a home 47 ms away there and back, took 76 ms at the median and 158 ms at worst. The page
-  showed a time for 33 of 40 taps.
+- A tap on Tapline from a home took 76 ms at the median and 158 ms at worst. The page showed a time for 33 of 40 taps.
 
 On a fresh session, for players on the same server (medians, with the 95th percentile in brackets):
 
@@ -96,14 +95,10 @@ The timings with our engine are from before its patch 21 in `fast-engine/hogd`. 
 
 ## How it works
 
-```
- Stellar                    gateway                   session (fast blocks)  
-┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
-│ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
-│              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
-└──────────────┘  signed    └─────────┘  commits      └──────────────┘
-                  commits
-```
+<picture>
+  <source media="(max-width: 500px)" srcset="site/public/how-it-works-tall.svg" />
+  <img src="site/public/how-it-works.svg" width="1000" alt="Your contract on Stellar locks a record in the hub, the gateway carries it to a session contract that aims for 10 ms blocks, and signed commits come back to the hub. Deposits and cash-outs cross the hub, services answer the session contract, and a council can sign too." />
+</picture>
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
@@ -138,7 +133,7 @@ These are the main limits. The [security page](https://flyby.network/security/) 
   Stellar doesn't check its work, and there are no fraud proofs. A bad one could commit a wrong state or pay deposits out
   wrongly. It can't touch another operator's records or tokens, or pay out more of a token than was deposited with it.
 - **[A council](https://flyby.network/docs/council/)** runs every block again, and the hub then takes nothing the operator signs alone
-  (`npm start -- --council 2`). It only helps if different people run it, and we run all of ours. Members have no stakes. If
+  (`npm start -- --council 2`). It only helps if different people run it, and the public session has none yet. Members have no stakes. If
   they fall behind, the session waits.
 - **Keys** can't be replaced or revoked. Without a council, whoever steals the operator's can take every deposit.
   If keys or the session's disk are lost, deposits stay in the hub.
@@ -189,7 +184,7 @@ npm test                       # needs `npm start -- --network local` once, with
 npm run check:templates        # makes, builds and tests an app from every template
 ```
 
-`gateway/test/crash.test.ts` kills the gateway five times and counts every token after. In `gateway/test/council.test.ts` the
+`gateway/test/crash.test.ts` kills the gateway five times during play and counts every token after. In `gateway/test/council.test.ts` the
 operator lies. CI doesn't prove that a built contract came from its source, but [you can check](evidence/).
 
 ## Versions

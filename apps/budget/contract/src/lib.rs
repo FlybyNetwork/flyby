@@ -18,6 +18,11 @@ const SECOND: u64 = 1000 * MS;
 const MINUTE: u64 = 60 * SECOND;
 /// The soonest a timer can call.
 const SOON_MS: u64 = 50;
+/// How long one waits for its first money. Its time starts with that, so waiting takes
+/// nothing off it.
+pub const WAIT: u64 = 600 * SECOND;
+/// The longest that one is here in all, as an operator replaces sessions now and then.
+const LONGEST: u64 = 3 * 86_400 * SECOND;
 /// Small enough that no sum here can overflow.
 pub const MOST: i128 = 1 << 50;
 
@@ -59,8 +64,12 @@ pub struct Budget {
     pub agent: ContractAddress,
     /// The most it can spend at once. That much comes back over a minute.
     pub per_minute: i128,
-    /// Counted from the first money, as that is when it can be spent.
+    /// Before the first money, until when it waits for that.
     pub ends: TimePoint,
+    /// How long it runs from the first money on, in nanoseconds.
+    pub time: u64,
+    /// Who puts the first money in, or anyone could start its time.
+    pub from: ContractAddress,
     pub left: i128,
     pub spent: i128,
     /// When it can spend `per_minute` at once again.
@@ -154,15 +163,15 @@ impl Budgets {
         self.budgets.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds to a budget. Anyone may, but what is left goes to its owner.
+    /// Adds to a budget. Anyone may once `from` did, but what is left goes to its owner.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut budget = self.running(id);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0 && amount <= MOST, BudgetError::BadAmount);
         if budget.left + budget.spent == 0 {
-            // Nothing was paid yet, so `full_at` is when it came here.
-            budget.ends = self.timer(id, *budget.ends - *budget.full_at);
+            ensure(get_caller() == budget.from, BudgetError::NotAllowed);
+            budget.ends = self.timer(id, budget.time);
             budget.full_at = now;
         }
         budget.left += amount;
@@ -227,20 +236,28 @@ impl FlybyApp for Budgets {
         let config = self.config.get();
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
-        // The program's key, its limit, the last second in Unix time, and the owner.
+        // Who puts the first money in, the program's key, its limit, the seconds it runs, and the
+        // owner.
         let terms = data.as_slice().split_first_chunk::<32>();
-        let (agent, rest) = terms.or_throw(BudgetError::BadTerms);
+        let (from, rest) = terms.or_throw(BudgetError::BadTerms);
+        let (agent, rest) = rest
+            .split_first_chunk::<32>()
+            .or_throw(BudgetError::BadTerms);
         let (per_minute, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let (time, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let per_minute = i128::from_be_bytes(*per_minute);
         ensure(per_minute > 0 && per_minute <= MOST, BudgetError::BadTerms);
         let time = u64::from_be_bytes(*time).checked_mul(SECOND);
-        let ends = self.timer(delegation, time.or_throw(BudgetError::BadTerms));
+        let time = time.or_throw(BudgetError::BadTerms);
+        ensure(time <= LONGEST - WAIT, BudgetError::BadTerms);
+        let ends = self.timer(delegation, WAIT);
         self.budgets.at_mut(&delegation).set_exclusive(&Budget {
             owner: StellarAddress::from_stellar(owner).or_throw(BudgetError::BadTerms),
             agent: ContractAddress::from(*agent),
             per_minute,
             ends,
+            time,
+            from: ContractAddress::from(*from),
             left: 0,
             spent: 0,
             full_at: get_block_timepoint(),

@@ -49,7 +49,7 @@ export namespace stream {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "over": boolean; }
+    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "over": boolean; }
 
     export type StreamError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n;
 
@@ -303,6 +303,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("per_second"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("ends"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("left"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("owed"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },

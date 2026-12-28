@@ -5,6 +5,7 @@ import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
@@ -23,8 +24,11 @@ export interface SignIn {
   /** Who plays. Opens the dialog if nobody is signed in, and rejects with `NotSignedIn` if it is closed or somebody signs in
    * elsewhere. `wanted` says what for: if the page has to start over for whoever signs in, `wanted` below has it then. */
   need(wanted?: string): Promise<SignedIn>;
-  /** Brings what `arrival` gives, or waits for it if it is on its way. `say` is told how long an empty faucet takes. */
+  /** Brings what `arrival` gives, or waits for it if it is on its way. `say` is told how long an empty faucet takes. Rejects if it is
+   * late, as nothing asks for it a second time by itself. */
   money(say?: (text: string) => void): Promise<void>;
+  /** The same for a person's own press, and for nothing else: if it is late, it is asked for once more. */
+  moneyAgain(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
   /** Told when somebody has signed in, and again when their first money has come. */
@@ -117,6 +121,8 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
   let isBusy = false;
+  /** Somebody is in, and what comes next takes the place of the ways to sign in. */
+  let isIn = false;
   let net: StellarNetwork | undefined;
   // One passkey serves all apps there, so it is not named after one of them.
   const maker = site() === "flyby.network" ? "Flyby" : name;
@@ -135,7 +141,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     return { how, button, about, what };
   });
   const list = el("div", { className: "sign-list", role: "list", ariaLabel: "Wallets" });
-  const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => show(first, ways[0]!.button) });
+  const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => { if (!isIn) show(first, ways[0]!.button); } });
   const first = el("div", { className: "sign-view" },
     el("h2", { id: "sign-title" }, "Sign up or log in to get started"), ...(line ? [el("p", { className: "sign-line" }, line)] : []),
     el("div", { className: "sign-ways" }, ...ways.map(({ button }) => button)));
@@ -204,7 +210,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }
 
   async function attempt(way: Way, sign: (until: AbortSignal) => Promise<Who>) {
-    if (isBusy) return;
+    if (isBusy || isIn) return;
     const until = begin();
     const from = document.activeElement;
     say("");
@@ -214,7 +220,10 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
-      if (!why) return;
+      if (!why) {
+        isIn = true;
+        return;
+      }
     } catch (e) {
       if (until.aborted) return;
       console.warn(e);
@@ -226,7 +235,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }
 
   async function openList() {
-    if (isBusy) return;
+    if (isBusy || isIn) return;
     show(second, back);
     const until = asked.signal;
     list.replaceChildren(el("p", {}, "Looking for your wallets"));
@@ -300,11 +309,13 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
       views.append(view);
       show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
     },
-    /** Says what is wrong. Done once they want it tried again, or the browser is online again. */
-    trouble: (text: string) => new Promise<void>((again) => {
+    /** Says what is wrong. Done once they want it tried again, the browser is online again, or this is closed: true for the first. */
+    trouble: (text: string) => new Promise<boolean>((again) => {
       say(text);
-      fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again() }, "Try again"));
-      addEventListener("online", () => again(), { once: true });
+      fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again(true) }, "Try again"));
+      const { signal } = asked;
+      addEventListener("online", () => again(false), { signal });
+      signal.addEventListener("abort", () => again(false));
     }),
   };
 }
@@ -444,31 +455,44 @@ export function startSignIn(options: SignInOptions): SignIn {
   let coming: Promise<void> | undefined;
   let reached: [place: number, places: Places] | undefined;
   const onlookers = new Set<Onlooker>();
+  /** Stands beside the balance while money is late. */
+  let late: ReturnType<typeof small> | undefined;
   /** Brings the money, once however many ask. */
-  function bring() {
+  function bring(isPressed: boolean) {
     return (coming ??= (async () => {
       const arrival = await options.arrival!();
+      late?.remove();
+      late = undefined;
       const sign = small(arrival);
+      const say = (text: string) => { for (const one of onlookers) one.say(text); };
       onlookers.add(sign);
       reached = undefined;
       try {
-        await patient(() => arrival.bring((...now) => {
-          reached = now;
-          for (const one of onlookers) one.reach(...now);
-        }), (text) => { for (const one of onlookers) one.say(text); });
+        await patient(() => {
+          // What it tries again by itself nobody pressed.
+          const isAsked = isPressed;
+          isPressed = false;
+          return arrival.bring((...now) => {
+            reached = now;
+            for (const one of onlookers) one.reach(...now);
+          }, say, isAsked);
+        }, say);
+      } catch (e) {
+        if (e instanceof Told) (late = sign).late(e.message);
+        throw e;
       } finally {
         onlookers.delete(sign);
-        sign.remove();
+        if (late !== sign) sign.remove();
       }
       for (const tell of told) tell(who);
     })().finally(() => { coming = undefined; }));
   }
-  async function money(say: (text: string) => void = () => {}, reach: Onlooker["reach"] = () => {}) {
+  async function money(isPressed: boolean, say: (text: string) => void = () => {}, reach: Onlooker["reach"] = () => {}) {
     const one = { say, reach };
     onlookers.add(one);
     try {
       if (coming && reached) reach(...reached);
-      await bring();
+      await bring(isPressed);
     } finally {
       onlookers.delete(one);
     }
@@ -487,9 +511,9 @@ export function startSignIn(options: SignInOptions): SignIn {
       const dialog = (now.dialog ??= ask(options, here, closed));
       const { view, reach, land, stop } = scene(arrival, "Your test money");
       dialog.put(view);
-      for (let isBack = false; !isBack && isOpen(); ) {
+      for (let isBack = false, isPressed = false; !isBack && isOpen(); ) {
         try {
-          await money(dialog.say, (...at) => {
+          await money(isPressed, dialog.say, (...at) => {
             dialog.say("");
             reach(...at);
           });
@@ -497,7 +521,7 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : /still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();
@@ -519,7 +543,12 @@ export function startSignIn(options: SignInOptions): SignIn {
       if (document.hidden || signal.aborted) return;
       mine.abort();
       try {
-        if (!(await (await options.arrival!()).isHere())) await bring();
+        if (await (await options.arrival!()).isHere()) {
+          late?.remove();
+          late = undefined;
+        } else if (!late) await bring(false);
+        // It may still come, so this looks again.
+        if (late) setTimeout(greet, 5000);
       } catch (e) {
         console.warn(e);
         setTimeout(greet, 5000);
@@ -585,5 +614,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: (say) => money(say), wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: (say) => money(false, say), moneyAgain: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
 }
