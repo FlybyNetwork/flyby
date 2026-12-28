@@ -1,6 +1,7 @@
 #!/bin/sh
 # Says how many days a session's disk lasts at its pace of the last day: sh live/room.sh <gateway> <file for what it saw>
 # Run it every ten minutes, by cron for example. It prints one line: "ok", "soon" or "now" first, and why.
+# What is used and then freed still counts as used, so big files that came and went can warn too early for up to a day.
 set -eu
 # At 10 GB a session slows down, and at 35% of its memory too. At 55% it takes only cash-outs: gateway/src/space.ts.
 SLOW_GB=10 SOON_DAYS=10 NOW_DAYS=5 NOW_GB=30 SOON_MEMORY=0.3 NOW_MEMORY=0.5
