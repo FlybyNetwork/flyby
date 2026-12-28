@@ -19,6 +19,7 @@ interface Played {
   /** Of all the money, what the biggest had, every second. */
   shares: number[];
   leaderEaten: number;
+  eaten: number;
   first?: number;
 }
 
@@ -28,7 +29,7 @@ function play(players: Player[], seed: number): Played {
   const wishes: Wish[] = Array.from({ length: SEATS }, () => STILL), looks = Array<number>(SEATS).fill(0);
   const got = players.map(() => 0), put = players.map(() => 0), lives = players.map(() => 0), backAt = players.map((p) => p.comes ?? 0);
   const leaders: Played["leaders"] = [], shares: number[] = [];
-  let leaderEaten = 0;
+  let leaderEaten = 0, eaten = 0;
   for (let now = 0; now < ROUND_MS; now += BEAT_MS) {
     const left = ROUND_MS - now, reach = side(left), worths = arena.worths();
     for (const [n, p] of players.entries()) {
@@ -55,6 +56,7 @@ function play(players: Player[], seed: number): Played {
     }
     const top = worths.indexOf(Math.max(...worths));
     for (const out of arena.step(wishes, BEAT_MS, reach)) {
+      if (out.why === "eaten") eaten++;
       if (out.why !== "eaten") got[out.seat]! += out.worth;
       else if (out.seat === top) leaderEaten++;
       backAt[out.seat] = now + 2500;
@@ -65,7 +67,7 @@ function play(players: Player[], seed: number): Played {
     shares.push(most / arena.money());
   }
   for (const out of arena.finish()) got[out.seat]! += out.worth;
-  return { got, put, lives, leaders, shares, leaderEaten };
+  return { got, put, lives, leaders, shares, leaderEaten, eaten };
 }
 
 const percent = (part: number, all: number) => `${Math.round((100 * part) / all)}%`;
@@ -74,7 +76,7 @@ const many = (players: () => Player[]) => Array.from({ length: N }, (_, i) => pl
 const mixed = (n: number): Player[] => Array.from({ length: n }, (_, i) => ({ mind: [GOOD, TEMPERS.shy!, TEMPERS.bold!, CARELESS, TEMPERS.calm!, CARELESS, TEMPERS.bold!, "random" as const][i % 8]!, again: true }));
 const best = (all: number[]) => all.indexOf(Math.max(...all));
 /** The seconds in one go that somebody had more than `share` of all the money. */
-const longest = (shares: number[], share: number) => shares.reduce(([now, most], s) => (s > share ? [now + 1, Math.max(most!, now! + 1)] : [0, most!]), [0, 0])[1]!;
+const longest = (shares: number[], share: number) => shares.reduce(([now, most], s) => (s > share ? [now! + 1, Math.max(most!, now! + 1)] : [0, most!]), [0, 0])[1]!;
 
 const questions: Record<string, () => string> = {
   skill: () => {
@@ -89,7 +91,7 @@ const questions: Record<string, () => string> = {
     const changes = all.map(({ leaders }) => leaders.filter((l, i) => i > 10 && l !== leaders[i - 1]).length);
     const last = all.map(({ leaders }) => leaders.at(-1) !== leaders.at(-31));
     const over = all.map(({ shares }) => longest(shares, 0.6));
-    return `${n} of mixed skill: the lead changes ${median(changes)} times, at least twice in ${percent(changes.filter((c) => c >= 2).length, N)}, in the last 30 s in ${percent(last.filter(Boolean).length, N)}; more than 60% for 20 s in ${percent(over.filter((s) => s > 20).length, N)}; the leader is eaten ${(all.reduce((sum, r) => sum + r.leaderEaten, 0) / N).toFixed(1)} times a round; the biggest has ${percent(all.reduce((sum, r) => sum + r.shares.reduce((a, b) => a + b, 0) / r.shares.length, 0), N)} on average`;
+    return `${n} of mixed skill: the lead changes ${median(changes)} times, at least twice in ${percent(changes.filter((c) => c >= 2).length, N)}, in the last 30 s in ${percent(last.filter(Boolean).length, N)}; more than 60% for 20 s in ${percent(over.filter((s) => s > 20).length, N)}; ${(all.reduce((sum, r) => sum + r.eaten, 0) / N).toFixed(1)} are eaten a round, the leader ${(all.reduce((sum, r) => sum + r.leaderEaten, 0) / N).toFixed(1)} times; the biggest has ${percent(all.reduce((sum, r) => sum + r.shares.reduce((a, b) => a + b, 0) / r.shares.length, 0), N)} on average`;
   }).join("\n"),
   late: () => [["halfway", 90_000], ["after a minute", MINUTE], ["at once", 0]].map(([name, comes]) => {
     const all = many(() => [{ mind: GOOD, comes: comes as number }, ...mixed(8).slice(1)]);

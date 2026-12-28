@@ -11,7 +11,7 @@ pub const SEATS: usize = 16;
 pub const PIECES: usize = 8;
 pub const STAKE: u64 = 50_000_000;
 /// Of each stake, what is scattered as dots.
-pub const SCATTER: u64 = STAKE / 10;
+pub const SCATTER: u64 = STAKE / 5;
 
 /// From the middle of the arena, a hexagon, to each of its sides.
 pub const ARENA: i32 = 1500 * 16;
@@ -54,13 +54,13 @@ const THROW: i32 = 500 * 16;
 
 /// Room for dots, and how many the arena fills up to from what lies in its pool.
 pub const DOTS: usize = 192;
-pub const STREWN: usize = 130;
-pub const DOT: u64 = STAKE / 100;
+pub const STREWN: usize = 150;
+pub const DOT: u64 = STAKE / 250;
 
 /// A piece with more than this many stakes leaks a share of what is above, twice a second.
 pub const LEAK_FROM: u64 = 2 * STAKE;
 pub const LEAK_MS: u32 = 500;
-pub const LEAK: u64 = 60;
+pub const LEAK: u64 = 20;
 
 #[contract_type]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

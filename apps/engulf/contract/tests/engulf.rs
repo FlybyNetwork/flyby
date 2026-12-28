@@ -272,7 +272,7 @@ fn face(s: &Session, mine: u64, theirs: u64) {
             arena.pool += core::mem::take(dot).worth as u64 * (n < DOTS) as u64;
         }
         arena.viruses.clear();
-        arena.pool += arena.pieces.iter().map(|p| p.worth).sum::<u64>() - mine - theirs;
+        arena.pool = arena.pool + arena.pieces.iter().map(|p| p.worth).sum::<u64>() - mine - theirs;
         arena.pieces.clear();
         for (id, worth, x) in [(0, mine, 0), (PIECES as u32, theirs, 5 * 16)] {
             arena.pieces.push(Piece { id, at: Spot { x, y: 0 }, worth, ..Piece::default() });

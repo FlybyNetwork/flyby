@@ -13,6 +13,7 @@ apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
 apps/exchange/public/market.json
 apps/overgrow/public/game.json
+apps/engulf/public/game.json
 apps/holdfast/public/game.json
 apps/holdfast/game/
 apps/*/public/app.json

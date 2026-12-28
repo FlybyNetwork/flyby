@@ -6,7 +6,7 @@
 export const SEATS = 16;
 export const PIECES = 8;
 export const STAKE = 50_000_000;
-export const SCATTER = STAKE / 10;
+export const SCATTER = STAKE / 5;
 export const ARENA = 1500 * 16;
 export const RADIUS = 48 * 16;
 export const SPEED = 340 * 16;
@@ -29,11 +29,11 @@ export const MOST_VIRUSES = 14;
 export const HITS = 5;
 export const THROW = 500 * 16;
 export const DOTS = 192;
-export const STREWN = 130;
-export const DOT = STAKE / 100;
+export const STREWN = 150;
+export const DOT = STAKE / 250;
 export const LEAK_FROM = 2 * STAKE;
 export const LEAK_MS = 500;
-export const LEAK = 60;
+export const LEAK = 20;
 
 export const BEAT_MS = 50;
 export const ROUND_MS = 180_000;
@@ -153,6 +153,41 @@ export function push(pieces: Piece[], side: number) {
   }
 }
 
+const count = (pieces: readonly Piece[], seat: number) => pieces.filter((p) => seatOf(p) === seat).length;
+
+/** `worth` of a piece flies off as one of its own. Changes the list, as the next two do. */
+function part(pieces: Piece[], n: number, worth: number, way: Spot) {
+  const piece = pieces[n]!, first = seatOf(piece) * PIECES;
+  let id = first;
+  while (id < first + PIECES && pieces.some((p) => p.id === id)) id++;
+  if (id === first + PIECES) id = first;
+  const apart = APART_MS + Math.min(50_000, int((piece.worth * 1000) / STAKE));
+  pieces[n] = { ...piece, worth: piece.worth - worth, apart };
+  pieces.push({ id, at: piece.at, worth, lunge: way, lunges: LUNGE_MS, apart });
+}
+
+export function split(pieces: Piece[], of: number, target: Spot) {
+  let has = count(pieces, of);
+  for (let n = 0, all = pieces.length; n < all; n++) {
+    const piece = pieces[n]!;
+    if (seatOf(piece) !== of || piece.worth < 2 * LEAST || has >= PIECES) continue;
+    part(pieces, n, int(piece.worth / 2), along(between(piece.at, target), LUNGE + radius(piece.worth)));
+    has++;
+  }
+}
+
+/** Gives the shots, `room` of them at most. */
+export function shoot(pieces: Piece[], of: number, target: Spot, room: number): Shot[] {
+  const shots: Shot[] = [];
+  for (const [n, piece] of pieces.entries()) {
+    if (seatOf(piece) !== of || piece.worth < LEAST + SHOT || shots.length >= room) continue;
+    const way = between(piece.at, target);
+    pieces[n] = { ...piece, worth: piece.worth - SHOT };
+    shots.push({ from: plus(piece.at, along(way, radius(piece.worth))), way: along(way, FLIGHT), worth: SHOT, left: FLIGHT_MS });
+  }
+  return shots;
+}
+
 const MASK = (1n << 64n) - 1n;
 
 export class Arena {
@@ -217,9 +252,9 @@ export class Arena {
 
   enter(seat: number, side: number, stake = STAKE) {
     const at = this.#apart(int((side * 7) / 8));
-    this.pool += stake / 10;
+    this.pool += stake / 5;
     this.lives[seat] = { splits: 0, shots: 0, safe: SAFE_MS };
-    this.pieces.push({ id: seat * PIECES, at, worth: stake - stake / 10, lunge: NOWHERE, lunges: 0, apart: 0 });
+    this.pieces.push({ id: seat * PIECES, at, worth: stake - stake / 5, lunge: NOWHERE, lunges: 0, apart: 0 });
   }
 
   #set(n: number, dot: Dot) {
@@ -233,46 +268,13 @@ export class Arena {
     else this.#set(n, { at, worth });
   }
 
-  #count(seat: number) {
-    return this.pieces.filter((p) => seatOf(p) === seat).length;
-  }
-
-  #part(n: number, worth: number, way: Spot) {
-    const piece = this.pieces[n]!, first = seatOf(piece) * PIECES;
-    let id = first;
-    while (id < first + PIECES && this.pieces.some((p) => p.id === id)) id++;
-    if (id === first + PIECES) id = first;
-    const apart = APART_MS + Math.min(50_000, int((piece.worth * 1000) / STAKE));
-    this.pieces[n] = { ...piece, worth: piece.worth - worth, apart };
-    this.pieces.push({ id, at: piece.at, worth, lunge: way, lunges: LUNGE_MS, apart });
-  }
-
-  #split(of: number, target: Spot) {
-    let count = this.#count(of);
-    for (let n = 0, all = this.pieces.length; n < all; n++) {
-      const piece = this.pieces[n]!;
-      if (seatOf(piece) !== of || piece.worth < 2 * LEAST || count >= PIECES) continue;
-      this.#part(n, int(piece.worth / 2), along(between(piece.at, target), LUNGE + radius(piece.worth)));
-      count++;
-    }
-  }
-
-  #shoot(of: number, target: Spot) {
-    for (const [n, piece] of this.pieces.entries()) {
-      if (seatOf(piece) !== of || piece.worth < LEAST + SHOT || this.shots.length >= SHOTS) continue;
-      const way = between(piece.at, target);
-      this.pieces[n] = { ...piece, worth: piece.worth - SHOT };
-      this.shots.push({ from: plus(piece.at, along(way, radius(piece.worth))), way: along(way, FLIGHT), worth: SHOT, left: FLIGHT_MS });
-    }
-  }
-
   /** Lets `ms` go by. `wishes` are by seat, and `side` is how far the arena reaches now. */
   step(wishes: readonly Wish[], ms: number, side: number): Out[] {
     const middle = middles(this.pieces), targets = middle.map((at, n) => plus(at, wishes[n]!.aim));
     for (let n = 0; n < SEATS; n++) {
       const wish = wishes[n]!, life = this.lives[n]!;
-      if (life.splits < wish.splits) this.#split(n, targets[n]!);
-      if (life.shots < wish.shots) this.#shoot(n, targets[n]!);
+      if (life.splits < wish.splits) split(this.pieces, n, targets[n]!);
+      if (life.shots < wish.shots) this.shots.push(...shoot(this.pieces, n, targets[n]!, SHOTS - this.shots.length));
       const leaving = wish.leaves ? (life.leaving === undefined ? 0 : life.leaving + ms) : undefined;
       this.lives[n] = { splits: wish.splits, shots: wish.shots, safe: Math.max(0, life.safe - ms), leaving };
     }
@@ -341,10 +343,10 @@ export class Arena {
       if (v < 0) continue;
       const virus = this.viruses[v]!, last = this.viruses.pop()!;
       if (v < this.viruses.length) this.viruses[v] = last;
-      const more = PIECES - this.#count(seatOf(piece));
+      const more = PIECES - count(this.pieces, seatOf(piece));
       for (let i = 0; i < more; i++) {
         const [x, y] = ROUND[(int((i * 8) / more) + n) % 8]!, far = LUNGE + r;
-        this.#part(n, int(int(piece.worth / 2) / more), { x: int((x * far) / 1024), y: int((y * far) / 1024) });
+        part(this.pieces, n, int(int(piece.worth / 2) / more), { x: int((x * far) / 1024), y: int((y * far) / 1024) });
       }
       this.#drop(virus.at, virus.worth);
     }
