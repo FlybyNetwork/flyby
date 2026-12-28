@@ -10,6 +10,7 @@ import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
+import { noticeOn } from "./taps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
@@ -27,6 +28,7 @@ const WALLET_LOOK = {
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const notice = noticeOn($("notice"));
 let trip: Trip | undefined;
 /** For watching: a page left open must not keep the session at full speed. */
 let quiet: Flyby;
@@ -72,17 +74,17 @@ function show() {
 async function step(waiting: string, work: () => Promise<void>, failed: (e: unknown) => void) {
   if (busy) return;
   busy = true;
-  $("notice").textContent = waiting;
+  notice.begin(waiting);
   show();
   const start = performance.now();
   const clock = setInterval(() => ($("waited").textContent = `${Math.floor((performance.now() - start) / 1000)} s`), 1000);
   try {
     await work();
-    $("notice").textContent = "";
+    notice.say("");
   } catch (e) {
     console.error(e);
     failed(e);
-    $("notice").textContent = whyNot(e);
+    notice.say(whyNot(e));
   } finally {
     clearInterval(clock);
     $("waited").textContent = "";
@@ -108,15 +110,12 @@ async function watchCount(flying: Trip) {
   }
 }
 
-async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
+function play(work: () => Promise<unknown>, done: (ms: number) => void) {
   const start = performance.now();
-  try {
-    await work();
-    done(performance.now() - start);
-  } catch (e) {
+  return notice.tap(() => work().then(() => done(performance.now() - start)), (e) => {
     console.error(e);
-    $("notice").textContent = e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
-  }
+    return e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
+  });
 }
 
 function added(ms: number) {
@@ -128,13 +127,12 @@ function added(ms: number) {
 }
 
 async function choose() {
-  $("notice").textContent = "";
+  notice.begin("");
   try {
     return await connectWallet(WALLET_LOOK);
   } catch (e) {
     console.warn(e);
-    $("notice").textContent =
-      e instanceof WalletError ? "No wallet connected." : "The wallet list didn't load. Try again.";
+    notice.say(e instanceof WalletError ? "No wallet connected." : "The wallet list didn't load. Try again.");
   }
 }
 
@@ -205,6 +203,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (!trip) {
         $("log").replaceChildren();
         [onStellar, onSessionNow, adds, calls] = [again ? -1n : 0n, 0n, [], 0];
+        notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
         spare = undefined;
         show();
@@ -214,7 +213,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (where === "up" || where === "home") return;
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
-      $("notice").textContent = "Locking it on Stellar, so that only Flyby can change it. This takes 5 to 10 seconds";
+      notice.say("Locking it on Stellar, so that only Flyby can change it. This takes 5 to 10 seconds");
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       await flyby.hasRoom();
@@ -257,6 +256,7 @@ function bringHome(flying: Trip) {
     "Sending the total back to Stellar. This takes 5 to 10 seconds",
     async () => {
       $("aboard").inert = true;
+      notice.forget();
       hero.settle();
       landed(await flying.bringHome(), start);
     },
@@ -272,6 +272,7 @@ function bringHome(flying: Trip) {
 function landed(count: bigint, start?: number) {
   onStellar = count;
   forget(trip!);
+  notice.forget();
   hero.land(String(count));
   log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
@@ -307,7 +308,7 @@ async function landLate(flying: Trip, start?: number) {
     const count = await flying.there().catch(() => undefined);
     if (count === undefined || busy || trip !== flying) continue;
     landed(count, start);
-    $("notice").textContent = "";
+    notice.begin("");
     show();
   }
 }
@@ -370,7 +371,7 @@ async function start() {
   $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   show();
-  $("notice").textContent = "";
+  notice.say("");
   if (leftBehind(contracts)) log("The session that held your last counter has ended", "");
   const flying = earlier(flyby, contracts);
   if (flying) void pickUp(flying, contracts);
@@ -407,7 +408,7 @@ function tellLedger() {
 const connect = () =>
   start().catch((e) => {
     console.error(e);
-    $("notice").textContent = e.message === NO_COUNTER ? NO_COUNTER : `${outOfReach(e instanceof NotTaken)}.${e instanceof NotTaken ? "" : " Trying again."}`;
+    notice.say(e.message === NO_COUNTER ? NO_COUNTER : `${outOfReach(e instanceof NotTaken)}.${e instanceof NotTaken ? "" : " Trying again."}`);
     setTimeout(connect, 3000);
   });
 void connect();

@@ -101,10 +101,16 @@ for (const { name, gateway, site } of JSON.parse(process.env.VITE_HOLDFAST_REGIO
 }
 assert(codes.size < 2, `The regions run different contracts: ${[...codes.values()].join(", ")}. Update the ones that stayed behind`);
 
-await moves(VITE_GATEWAY!, "Tapline's keeper", VITE_TAPLINE!);
+/** After a refusal Tapline's keeper opens nothing on purpose. */
+const refused = async (app: string) => {
+  const [{ engineAddress, openFlyby }, { isRefused }] = await Promise.all([import("@flyby/sdk"), import("../apps/tapline/src/totals.ts")]);
+  const flyby = await openFlyby(VITE_GATEWAY!, { background: true });
+  return (await isRefused(flyby, engineAddress(app))) ? "Stellar refused this board's latest totals, so it opens no squares until later ones are accepted" : undefined;
+};
+await moves(VITE_GATEWAY!, "Tapline's keeper", VITE_TAPLINE!, undefined, undefined, refused);
 // A session that is older than this board goes on without it.
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
-else await moves(VITE_GATEWAY!, "Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
+else await moves(VITE_GATEWAY!, "Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json", undefined, refused);
 await moves(VITE_GATEWAY!, "the exchange's market maker", process.env.VITE_EXCHANGE!);
 // Those of this code may not play at a table that was kept from before it.
 if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");

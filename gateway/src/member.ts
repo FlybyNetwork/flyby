@@ -119,7 +119,7 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
 export async function startMember(options: MemberOptions) {
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const letGo = holdFolder(dir);
+  const letGo = holdFolder(dir, "council member");
   const stop = new AbortController();
   const { signal } = stop;
   const keyFile = join(dir, "key.json");

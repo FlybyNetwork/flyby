@@ -119,7 +119,7 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
 }
 
 /** The ledger that a cursor of Stellar's is in. */
-const sequenceOf = (cursor: string) => Number(BigInt(cursor.split("-")[0]!) >> 32n);
+export const sequenceOf = (cursor: string) => Number(BigInt(cursor.split("-")[0]!) >> 32n);
 
 /** `height` is a row's in the feed's units. */
 export async function check(

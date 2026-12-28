@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
+import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { load, sameCode } from "../../saved.ts";
 import { leave, startHouse } from "./house.ts";
@@ -47,11 +48,8 @@ mkdirSync(page, { recursive: true });
 writeFileSync(new URL("house.json", page), JSON.stringify({ app, seller: stop.seller, bots: stop.bots }));
 log({ kind: "ready", app, seller: stop.seller, bots: stop.bots, buyers: stop.buyers });
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    stop();
-    rest.stop();
-    await opener.leave();
-    process.exit(0);
-  });
-}
+endAfter(() => {
+  stop();
+  rest.stop();
+  return opener.leave();
+}, "pages may still count on it to open the bids");

@@ -304,6 +304,7 @@ kbd { font-size: 0.78rem; border: 1px solid var(--line); border-radius: 2px; pad
 .search mark { background: none; color: var(--hot); font-weight: 600; }
 .manual h1 { font-size: clamp(1.9rem, 3vw, 2.5rem); }
 .manual section { margin-top: 3.2rem; scroll-margin-top: 6rem; }
+.manual tr[id] { scroll-margin-top: 6rem; }
 .manual article h2 { font-size: clamp(1.25rem, 1.8vw, 1.5rem); }
 .manual h3 { margin-top: 1.9rem; }
 .manual article p, .manual article ul:not(.ways), .manual article ol { margin-top: 0.9rem; }

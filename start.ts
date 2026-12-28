@@ -203,6 +203,9 @@ async function build(name: string, cwd: string) {
   if (existsSync(served)) renameSync(served, old);
   renameSync(made, served);
   rmSync(old, { recursive: true, force: true });
+  // What an app wrote down meanwhile went to the pages that were up until now.
+  const from = join(root, cwd, "public");
+  for (const file of readdirSync(from)) if (file.endsWith(".json")) tell(served, join(from, file));
 }
 /** A page is made for the contracts in this code. While older ones are in use, the page that is up stays. */
 async function page(name: string, cwd: string, port: string, old: boolean) {
@@ -255,11 +258,11 @@ const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 const parts = {
   site: () => Promise.all([setUpSite(), keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
-  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000"] : [])], '"kind":"ready"', live)
+  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   engulf: () => start("engulf", "apps/engulf", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/engulf/public/game.json", old), page("engulf", "apps/engulf", ports.engulf, old))),
-  exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
+  exchange: () => start("exchange", "apps/exchange", [...node, "maker/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
