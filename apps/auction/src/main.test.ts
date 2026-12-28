@@ -22,8 +22,10 @@ class Part {
   style = { setProperty() {} };
   classList = { toggle() {}, add() {}, remove() {} };
   press?: (e: object) => Promise<void>;
+  type?: Part["press"];
   addEventListener(kind: string, heard: Part["press"]) {
     if (kind === "click") this.press = heard;
+    if (kind === "input") this.type = heard;
   }
   checkVisibility = () => true;
   append(...inside: unknown[]) {
@@ -435,7 +437,19 @@ test("what was typed wrong is said before anybody has to sign in", async () => {
   part("#what").value = "";
   assert.equal(await click("sell"), "Say what it is first.");
   assert.deepEqual(asked, []);
-  part("#amount").value = "9";
+  /** Types something, and gives what the page says then. */
+  const type = (id: string, value: string) => {
+    part(`#${id}`).value = value;
+    part(`#${id}`).type!({});
+    return part("#notice").textContent;
+  };
+  assert.equal(type("what", "A jar"), "");
+  part("#amount").value = "abc";
+  assert.equal(await click("bid"), "Enter an amount above zero.");
+  // It is about the bid, so it goes with it, and nothing else does.
+  assert.equal(type("amount", "9"), "");
+  part("#notice").textContent = "Sealing your bid";
+  assert.equal(type("amount", "9.3"), "Sealing your bid");
   await click("bid");
   assert.deepEqual(asked.splice(0), ["to sign in"]);
   signIn.who = {};
@@ -447,7 +461,7 @@ test("a finished lot links to its contract on Stellar, once Stellar has the resu
   assert.deepEqual([part("#record").hidden, part("#record").href, part("#contract").href], [true, "see CHOME", "see CHOME"]);
   lots[0]!.over = true;
   await again();
-  assert.equal(part("#record").hidden, false);
+  assert.deepEqual([part("#record").hidden, part("#record").textContent], [false, "Lot 1 in the contract on Stellar"]);
   lots[0]!.over = false;
   sales["11"] = open();
   await again();
