@@ -40,7 +40,7 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   if (await hasLine(net, address, asset)) return;
   await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
   const sign = async () => {
-    const plain = new TransactionBuilder(await server.getAccount(address), { fee: "100000", networkPassphrase: net.passphrase })
+    const plain = new TransactionBuilder(await server.getAccount(address), { fee: "1000000", networkPassphrase: net.passphrase })
       .addOperation(Operation.changeTrust({ asset }))
       // A person has to read and approve it.
       .setTimeout(300 + (await lateBy(server)))

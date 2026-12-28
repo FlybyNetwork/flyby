@@ -1,5 +1,5 @@
-import { Address, Asset, contract, hash, Keypair, nativeToScVal, Operation, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { type ContractSigner, friendbot, lateBy, openRpc, readOptions, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { Address, contract, hash, Keypair, nativeToScVal, Operation, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { type ContractSigner, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { SmartAccountKit } from "smart-account-kit";
 import { WalletError } from "./wallet.ts";
 import { site, type Who } from "./who.ts";
@@ -214,21 +214,17 @@ async function open(net: StellarNetwork, name: string, { address, id, key }: Who
     });
     localStorage.removeItem(place);
   };
-  const fund = async () => {
-    const { balanceEntry } = await server.getSACBalance(address, Asset.native(), net.passphrase);
-    if (BigInt(balanceEntry?.amount ?? 0) < ENOUGH) await friendbot(net, address);
-  };
   async function deployment({ func, auth }: { func: string; auth: string[] }): Promise<Transaction> {
     const operation = Operation.invokeHostFunction({
       func: xdr.HostFunction.fromXdr(func, "base64"),
       auth: auth.map((entry) => xdr.SorobanAuthorizationEntry.fromXdr(entry, "base64")),
     });
-    const plain = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: "100000", networkPassphrase: net.passphrase });
+    const plain = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: "1000000", networkPassphrase: net.passphrase });
     const tx = await server.prepareTransaction(plain.addOperation(operation).setTimeout(60 + (await lateBy(server))).build());
     tx.sign(payer);
     return tx;
   }
-  await Promise.all([make(), fund(), paid]);
+  await Promise.all([make(), refill(net, address, ENOUGH), paid]);
   localStorage.removeItem(unmade(address));
   return {
     address,

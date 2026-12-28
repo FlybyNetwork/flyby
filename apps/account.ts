@@ -14,6 +14,8 @@ export type How = "test" | "wallet" | "passkey";
 /** Beside its own reserve, an account pays the fee of its deposit. */
 const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
+/** What an account that holds this many other things needs to deposit `sum`. */
+export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
 /** What the faucet gave, or may have given, is waited for this long, however often the page is opened again. */
@@ -22,9 +24,10 @@ export const COMES_MS = 120_000;
 const SLOW_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
-/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
-const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
-  if (navigator.locks) return navigator.locks.request(name, work);
+/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. With `ifFree` it does
+ * nothing if another tab is at it. */
+export const inTurn = (name: string, work: () => Promise<void>, ifFree = false): Promise<void> => {
+  if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => { if (lock) await work(); });
   const mine = last.then(work);
   last = mine.catch(() => {});
   return mine;
@@ -325,10 +328,10 @@ export class Account {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
         const { balance, numSubEntries } = await stellar.getAccountEntry(account);
-        if (balance < start + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
+        if (balance < toDeposit(start, numSubEntries)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
-      if (!wallet && exists && !kept.get()) await refill(network, account, start + FEES + RESERVE * 2n);
+      if (!wallet && exists && !kept.get()) await refill(network, account, toDeposit(start));
       let end = Number.POSITIVE_INFINITY;
       let arrived = false;
       // The wallet may answer late, and other money may arrive first and end what is kept.
