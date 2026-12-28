@@ -31,6 +31,7 @@ export class Element extends EventTarget {
   focus() {}
   showModal() { this.open = true; }
   hidePopover() {}
+  showPopover() { for (const on of ["onbeforetoggle", "ontoggle"]) (this[on] as (e: object) => void)({ newState: "open" }); }
   close() {
     if (!this.open) return;
     this.open = false;
@@ -54,6 +55,7 @@ export const document = ({
   body, documentElement: { clientWidth: 0 }, activeElement: null, hidden: false, createElement: (tag: string) => Object.assign(new Element(), { tag }), addEventListener,
 });
 Object.assign(globalThis, {
+  innerWidth: 0,
   document,
   sessionStorage: new Store(),
   window: { PublicKeyCredential: {}, setTimeout: setTimeout.bind(globalThis) },

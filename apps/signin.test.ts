@@ -5,7 +5,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
-import type { Who } from "./who.ts";
+import { signedIn, type Who } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
@@ -21,12 +21,8 @@ class NoAccount extends Error {}
 const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
-/** The offer of a name, if one is made here. */
-let offers: ((done: () => void) => Element | undefined) | undefined;
-const names = await import("./names.ts");
-modules.module("./names.ts", { namedExports: { ...names, offerName: (done: () => void) => offers?.(done) } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, _name: unknown, who: Who) => void behind.push(who.address), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -59,7 +55,6 @@ const look = async (event = "storage") => {
 beforeEach(() => {
   page.reloads = prompts = 0;
   behind = [];
-  offers = undefined;
   asksMemo = false;
   makes = async () => PASSKEY;
   picks = async () => address;
@@ -71,25 +66,17 @@ afterEach(() => {
   sessionStorage.removeItem("app-arriving");
 });
 
-test("a name is offered once they are signed in, and what they wanted goes on however that ends", async () => {
-  let isDone = () => {};
-  offers = (done) => {
-    isDone = done;
-    return Object.assign(new Element(), { tag: "div", className: "sign-view" });
-  };
-  for (const [account, ends] of [[address, () => isDone()], [another, () => dialog()!.close()]] as const) {
-    makes = async () => wallet(account);
-    const { signIn } = await open();
-    let answer: unknown;
-    void signIn.need().then((who) => { answer = who.address; });
-    await press("Create New Passkey Wallet");
-    assert.deepEqual([signIn.who!.address, answer], [account, undefined]);
-    ends();
-    await turns();
-    assert.deepEqual([answer, dialog()], [account, undefined]);
-    signIn.out();
-    leave();
-  }
+test("the menu stays open when a keyboard takes some of the height, and closes with another width", async () => {
+  signedIn(PASSKEY);
+  await open();
+  let closed = 0;
+  Object.assign(body.all.findLast(({ id }) => id === "sign-menu")!, { hidePopover: () => closed++ });
+  tell("resize");
+  assert.equal(closed, 0);
+  Object.assign(globalThis, { innerWidth: 390 });
+  tell("resize");
+  Object.assign(globalThis, { innerWidth: 0 });
+  assert.equal(closed, 1);
 });
 
 test("once somebody is in, the dialog does not go back to the ways to sign in, and nobody signs in twice", async () => {
@@ -474,13 +461,14 @@ test("each visit writes anew who is signed in, and has a passkey's account made 
   Object.defineProperty(document, "cookie", { configurable: true, get: () => value, set: (text: string) => void written.push(text) });
   Object.assign(globalThis, { location: shared });
   try {
-    const { signIn, button } = await open();
+    const { signIn, button } = await open(undefined, undefined, { name: "This page" });
     assert.equal(signIn.who?.address, PASSKEY.address);
     assert.equal(written.length, 1);
     assert(written[0]!.startsWith(`${value}; `) && written[0]!.includes("Max-Age=31536000"));
     assert.equal(button.popoverTargetElement, body.children.find(({ id }) => id === "sign-menu"));
     await new Promise((done) => setTimeout(done, 5));
-    assert.deepEqual(behind, [PASSKEY.address]);
+    // A page of a test before may still call.
+    assert.deepEqual(behind.filter((one) => one.startsWith("This page")), [`This page: ${PASSKEY.address}`]);
   } finally {
     Object.assign(globalThis, { location: own });
     delete (document as { cookie?: string }).cookie;
@@ -533,39 +521,8 @@ test("the dialog shows the money come, and closes and goes on only once it is th
   assert.deepEqual([isIn, it.asked, dialog()], [true, 1, undefined]);
 });
 
-test("the name is asked for after the money, and what they wanted goes on however that ends", async () => {
+test("what they wanted goes on once the money is there", async () => {
   slowly();
-  for (const [account, ends] of [[address, (skip: () => void) => skip()], [another, () => dialog()!.close()]] as const) {
-    const { it, open } = money();
-    let skip: (() => void) | undefined;
-    offers = (done) => {
-      // They get a usual name by themselves meanwhile, and nobody who has one is asked.
-      if (it.asked) return undefined;
-      skip = done;
-      return Object.assign(new Element(), { tag: "div", className: "sign-view" });
-    };
-    makes = async () => wallet(account);
-    const { signIn } = await open();
-    let answer: unknown;
-    void signIn.need().then((who) => { answer = who.address; });
-    await press("Create New Passkey Wallet");
-    await pass(5);
-    assert.deepEqual([says(/Your test money/), answer], [true, undefined]);
-    it.come();
-    await pass(3);
-    assert.ok(skip && dialog());
-    assert.equal(answer, undefined);
-    ends(skip);
-    await turns();
-    assert.deepEqual([answer, dialog(), it.asked], [account, undefined, 1]);
-    signIn.out();
-    leave();
-  }
-});
-
-test("an app that shows no names asks for none, and goes on once the money is there", async () => {
-  slowly();
-  offers = () => assert.fail("no name is asked for");
   const { it, open } = money();
   const { signIn } = await open({ names: false });
   let isIn = false;

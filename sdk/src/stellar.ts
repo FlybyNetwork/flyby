@@ -116,7 +116,7 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
 
 /** The number of the error that a contract refused the call with, if one did. */
-const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+export const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
 
 /** Whether an account has no trustline for a token, by the token's address on Stellar, so that it cannot be paid. False also if
  * Stellar's first answer fails or takes over ten seconds, as that must keep nobody from cashing out. Once it said that there is
