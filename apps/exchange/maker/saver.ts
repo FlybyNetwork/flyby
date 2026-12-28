@@ -54,10 +54,12 @@ export interface SaverOptions {
   /** Notes that it has it. */
   came: () => void;
   isAlone?: () => boolean;
+  /** Whether a deposit of its owner is signed and not through yet. Anything sent before it would take its number. */
+  isPaying?: () => boolean;
   report: (event: Record<string, unknown>) => void;
 }
 
-export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, report }: SaverOptions) {
+export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, isPaying, report }: SaverOptions) {
   const { kept, save } = Exchange.v0_1;
   // Not at once: its owner may have a deposit from before a restart to send, and a renewal would take that one's number.
   let renewAt = Date.now() + DEAR_MS;
@@ -72,6 +74,7 @@ export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, ca
       // One that Stellar has lent already is on its way here, or on its way back.
       if (await flyby.record(home, RECORD)) return Math.min(LOOK_MS * 2 ** lent, AGAIN_MS);
       await flyby.hasRoom();
+      if (isPaying?.()) return LOOK_MS;
       const wait = Math.min(LOOK_MS * 2 ** ++lent, DEAR_MS);
       await stellar.open().then(() => report({ kind: "lent", home }), (e) => failing(e));
       return wait;

@@ -17,8 +17,8 @@ import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
-import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, stillCosts, type Trade, withNew } from "./book.ts";
-import { add, type Candle, candlesOf, earlier, finder, inParallel, joined, type Point, type Range } from "./candles.ts";
+import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, type Trade, withNew } from "./book.ts";
+import { type Candle, earlier, finder, followed, inParallel, joined, type Point, type Range } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
 import { Exchange, exchange } from "./exchange.ts";
@@ -75,8 +75,6 @@ let isBringing = false;
 const isComing = () => isBringing || !!trader?.isComing;
 /** The head of what is said of it, which goes once it is here. */
 const DEPOSITING = "Depositing";
-/** What was pressed by somebody who could not trade yet. */
-let wanted: NewOrder | undefined;
 
 let opened: (flyby: Flyby) => void;
 const session = new Promise<Flyby>((done) => (opened = done));
@@ -146,7 +144,7 @@ const candles = new Map(Object.values(EVERY).map((length) => [length, [] as Cand
 /** Lengths of which the candles from before this page were read, or are being read. */
 const isRead = new Set<number>();
 let reading = 0;
-let read: ((every: number, many: number) => Promise<Candle[]>) | undefined;
+let read: ((every: number, many: number) => ReturnType<typeof earlier>) | undefined;
 
 const percent = (by: number) => `${by < 0 ? "−" : "+"}${Math.abs(by * 100).toFixed(2)}%`;
 const chart = new Chart($<HTMLCanvasElement>("chart"), (candle, isByKeys) => {
@@ -171,19 +169,21 @@ const depth = new Depth($<HTMLCanvasElement>("depth"), (reading, isByKeys) => {
 
 /** Reads the candles from before the page was opened, once for each length. */
 async function readHistory() {
-  const wanted = EVERY[every];
-  if (!read || isRead.has(wanted)) return;
+  const [wanted, from] = [EVERY[every], read];
+  if (!from || isRead.has(wanted)) return;
   isRead.add(wanted);
   reading++;
-  try {
-    // The latest ones first, as all of them take some seconds.
-    for (const many of [16, SHOWN]) {
-      candles.set(wanted, joined(candles.get(wanted)!, await read(wanted, many)));
-      showPrice();
-    }
-  } catch (e) {
-    console.warn(e);
-    isRead.delete(wanted);
+  // The latest ones first, as all of them take some seconds. What fails is asked for again, until the page connects anew.
+  for (let many = 16, pause = 1000; read === from; many = SHOWN) {
+    const { candles: found, failed } = await from(wanted, many);
+    if (read !== from) break;
+    candles.set(wanted, joined(candles.get(wanted)!, found));
+    showPrice();
+    if (failed) {
+      console.warn("Could not read all older prices, trying once more:", failed);
+      await new Promise((done) => setTimeout(done, pause));
+      pause = Math.min(2 * pause, 30_000);
+    } else if (many === SHOWN) break;
   }
   reading--;
   chart.wake();
@@ -191,7 +191,7 @@ async function readHistory() {
 function showPrice() {
   const last = prices.at(-1);
   if (!last) return;
-  for (const [length, those] of candles) candles.set(length, joined(those, candlesOf(prices, length)).slice(-2 * SHOWN));
+  for (const [length, those] of candles) candles.set(length, followed(those, prices, length).slice(-2 * SHOWN));
   put("last", priceOf(last.price));
   // Only over the time for which there are prices.
   const hour = candles.get(EVERY["1m"])!.filter((c) => c.from > last.at - 3_600_000);
@@ -296,7 +296,7 @@ let buy = true;
 let kind: "Market" | "Limit" = "Market";
 const typedPrice = $<HTMLInputElement>("price");
 const typedAmount = $<HTMLInputElement>("amount");
-choices($("side"), ["Buy", "Sell"], "Buy", String, (one) => {
+const markSide = choices($("side"), ["Buy", "Sell"], "Buy", String, (one) => {
   buy = one === "Buy";
   showForm();
 });
@@ -333,13 +333,15 @@ for (const field of [typedPrice, typedAmount]) {
 /** What the player can trade with, once they can. */
 const has = () => (ready ? { lots: Math.floor(Number(money.xlm) / LOT), dollars: Number(money.dollars) } : undefined);
 
+const typed = (lots: number) => (lots / LOTS_PER_XLM).toFixed(lots % LOTS_PER_XLM ? 2 : 0);
+
 /** A part of what they have, or before they have anything a few usual amounts. */
 const parts = [[0.25, 10], [0.5, 100], [1, 500]].map(([part, xlm]) => {
   const button = Object.assign(document.createElement("button"), { type: "button" });
   button.onclick = () => {
     const own = has();
     const lots = own ? partOf(own, part!, buy, kind === "Limit" ? readPrice(typedPrice.value).value : undefined, asks, mine) : xlm! * LOTS_PER_XLM;
-    typedAmount.value = (lots / LOTS_PER_XLM).toFixed(lots % LOTS_PER_XLM ? 2 : 0);
+    typedAmount.value = typed(lots);
     showForm();
   };
   return { button, part: part!, xlm: xlm! };
@@ -425,25 +427,25 @@ function moved(lots: number, dollars: number) {
   return () => by(-1n);
 }
 
-/** Places an order for whoever is ready to trade. Anybody else signs in first and gets test money, and then it goes in if
- * the price still stands. */
+/** Places an order for whoever is ready to trade. Anybody else signs in or gets test money first, and then presses again. */
 async function press(order: NewOrder, cost?: number) {
-  wanted = undefined;
-  if (signIn.who && ready) return place(order, cost);
+  const isIn = !!signIn.who;
   try {
-    if (!signIn.who) await signIn.need(JSON.stringify(order));
-    if (!isLooked || !isComing()) await look();
+    if (!isIn) await signIn.need(JSON.stringify(order));
+    if (!ready && (!isLooked || !isComing())) await look();
   } catch (e) {
     if (!(e instanceof NotSignedIn)) say("No answer", "The exchange isn't answering, so nothing was sent. Try again in a moment.");
     return;
   }
-  await supply(order, signIn.moneyAgain);
+  if (isIn && ready) return place(order, cost);
+  await supply(signIn.moneyAgain);
 }
 
-/** Has them get test money if they have none to trade with, and goes on with the last order that they pressed meanwhile. */
-async function supply(order: NewOrder, money: typeof signIn.money) {
+const sayReady = () => say("Ready to trade", $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
+
+/** Has them get test money if they have none to trade with. */
+async function supply(money: typeof signIn.money) {
   if (!ready && (settingUp || isComing())) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
-  wanted = order;
   if (!ready) {
     say("One moment", "Your test XLM is on its way.");
     try {
@@ -454,39 +456,29 @@ async function supply(order: NewOrder, money: typeof signIn.money) {
       return say("Not finished", whyNot(e));
     }
   }
-  if (ready && wanted === order) return goOn();
+  if (ready) return sayReady();
   // Whoever had their first money gets more only by a press here.
-  if (!ready && !settingUp) {
-    wanted = undefined;
-    say("Not sent", `Press again if you still want it. If you have no test XLM left, you get ${START.toLocaleString("en")} first.`);
-  }
+  if (!settingUp) say("Not sent", `Press again if you still want it. If you have no test XLM left, you get ${START.toLocaleString("en")} first.`);
 }
 
-/** Goes on with what was pressed before the page started over for whoever signed in. */
+/** Puts back into the form what was pressed before the page started over for whoever signed in. */
 async function pressedBefore() {
   const text = signIn.wanted();
   if (text === undefined) return;
-  // They may be watching their first money come, or close that.
-  if (!(await signIn.need().then(() => true, () => false))) return;
-  const order: NewOrder = (wanted = JSON.parse(text));
-  // Without the price and the book there is no telling whether it still stands.
-  for (const end = Date.now() + 10_000; !isLooked || !prices.length || !(bids.length || asks.length);) {
-    if (Date.now() > end) return void (wanted = undefined);
-    await new Promise((done) => setTimeout(done, 100));
+  const order: NewOrder = JSON.parse(text);
+  buy = order.buy;
+  markSide(buy ? "Buy" : "Sell");
+  typedAmount.value = typed(order.lots);
+  if (order.rest) name(order.price);
+  showForm();
+  try {
+    // They may be watching their first money come, or close that.
+    await signIn.need();
+    await look();
+  } catch {
+    return;
   }
-  if (wanted === order && !settingUp) await supply(order, signIn.money);
-}
-
-/** Goes on with what was pressed before the player could trade. */
-function goOn() {
-  const order = wanted;
-  // `pressedBefore` waits for both.
-  if (order && !(prices.length && isBookRead)) return;
-  wanted = undefined;
-  if (!order) return say("Ready to trade", "The exchange can take what you trade now.");
-  const cost = stillCosts(order, prices.at(-1)!.price, order.buy ? asks : bids, mine);
-  if (cost === undefined) return say("Ready to trade", "The price moved past yours, so nothing was traded. Press again if you still want it.");
-  void place(order, cost);
+  if (!settingUp) await supply(signIn.money);
 }
 
 /** `cost` is what the order trades for at the prices on screen. */
@@ -651,7 +643,6 @@ function showCards() {
   $("from").textContent = brief(who.address);
   $("signs").textContent = `${who.how === "wallet" ? "Your wallet" : "Your device"} asks you to approve exactly this, once.`;
   action = `Deposit ${START.toLocaleString("en")} test XLM`;
-  $("then").textContent = wanted ? `Then your order goes in if the price still stands: ${said(wanted)}.` : "";
   if (isPrepared) $("deposit").textContent = action;
   else void prepare();
 }
@@ -774,7 +765,7 @@ function explorer(flyby: Flyby, kind: string, id: string) {
   if (onTestnet(flyby)) return `https://testnet.steexp.com/${kind}/${id}`;
 }
 
-/** Lets the exchange take what they trade, if the page closed before that, and goes on with what they had pressed. */
+/** Lets the exchange take what they trade, if the page closed before that. */
 async function finish() {
   const { who } = signIn, player = trader;
   if (settingUp || !who || !player) return;
@@ -788,7 +779,7 @@ async function finish() {
   });
   settingUp = false;
   await look().catch(() => void showMine());
-  if (ready) goOn();
+  if (ready) sayReady();
 }
 
 /** Brings more from Stellar, and lets them trade meanwhile. If a deposit is on its way, from this tab or any other, it goes on
@@ -825,12 +816,11 @@ async function bring() {
     guess.begin();
     guess.end();
     await look().catch(() => void showMine());
-    if (ready && wanted) goOn();
-    else if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
+    if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
   } catch (e) {
     console.warn(e);
     // One that is still kept may come, and the next look goes on with it.
-    if (!player.isComing && (isNew || !(e instanceof WalletError))) go("Not finished", whyNot(e));
+    if (!player.isComing) go("Not finished", whyNot(e));
   }
   isBringing = false;
   // Another tab saw it through.
@@ -979,8 +969,8 @@ async function open() {
     const latest = (await page({ kind: "atEnd" })).reverse();
     if (!prices.length) prices.push(...latest);
     if (latest.length) ahead = Math.max(ahead, latest.at(-1)!.at - Date.now());
-    const find = finder((block) => page({ kind: "atHeight", blockHeight: BigInt(block) }, 80), latest);
-    read = async (every, many) => (every > 5000 ? earlier({ find, range }, every, many, engineNow()) : []);
+    const find = finder((block) => page(block < Infinity ? { kind: "atHeight", blockHeight: BigInt(block) } : { kind: "atEnd" }, 80), latest);
+    read = async (every, many) => (every > 5000 ? earlier({ find, range }, every, many, engineNow()) : { candles: [] });
     isRead.clear();
     showNow();
     showPrice();

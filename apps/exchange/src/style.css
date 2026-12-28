@@ -183,8 +183,6 @@ input { flex: 1; min-width: 0; height: 100%; padding: 0 0.6rem; font-size: 1rem;
 #bring { display: grid; gap: 0.7rem; }
 #bring h2 { font-size: 1.125rem; letter-spacing: -0.02em; color: var(--ink); }
 #from { white-space: nowrap; font-family: var(--mono); color: var(--ink); }
-#then { color: var(--ink); }
-#then:empty { display: none; }
 @keyframes waits { to { opacity: 0.35; } }
 
 #offers li { display: grid; grid-template-columns: 2.2rem 1fr 1fr auto; align-items: center; min-height: 2.25rem; font-size: 0.75rem; color: var(--text); white-space: nowrap; }

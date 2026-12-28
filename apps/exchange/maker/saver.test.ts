@@ -33,7 +33,7 @@ test("after a trade the market is saved within about a minute, and in ten withou
 });
 
 /** Runs a saver on a clock of its own. */
-function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean; renews?: () => boolean } = {}) {
+function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean; renews?: () => boolean; isPaying?: () => boolean } = {}) {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 1) });
   const asked = { opened: 0, renewed: 0, came: 0 };
   const said: string[] = [];
@@ -99,6 +99,17 @@ test("a record that was here before, or that a session about to end would get, i
   closing = false;
   await wait(125);
   assert(asked.opened > 0);
+});
+
+test("a record is lent only once its owner's deposit from before a restart is through", async (t) => {
+  market = { tally, record: undefined as never };
+  let isPaying = true;
+  const { asked, wait } = start(t, () => false, { isPaying: () => isPaying });
+  await wait(300);
+  assert.equal(asked.opened, 0);
+  isPaying = false;
+  await wait(6);
+  assert.equal(asked.opened, 1);
 });
 
 test("a session that did not answer for an hour gets its save within two minutes of its answer", async (t) => {

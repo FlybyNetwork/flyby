@@ -10,7 +10,7 @@ import { toBase58 } from "@thruputchain/client";
 import * as trust from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { fromFeed } from "./exchange/src/market.ts";
-import { Trader } from "./exchange/src/trader.ts";
+import { type NewOrder, Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
 
 let window = new EventTarget();
@@ -103,6 +103,7 @@ async function trade(visit: number) {
 const shown = () => ["xlm", "dollars", "all"].map((id) => element(id).textContent);
 const press = (id: string) => (element(id).onclick as () => void)();
 const place = (start: string) => Object.keys(localStorage).find((key) => key.startsWith(start))!;
+const submit = () => (element("ticket").onsubmit as (e: object) => void)({ preventDefault() {} });
 /** The two buttons for more. */
 const off = () => element("more").ariaDisabled === "true" && element("bring").hidden;
 const ONE = ["1,000.00", "0.00", "$100.00"];
@@ -117,6 +118,11 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => ({ value: 6n, stateBlockHeight: 1n }) });
   Object.assign(made.flyby, { paidOut: async () => {}, record: async () => {} });
 
+  const orders: NewOrder[] = [];
+  t.mock.method(Trader.prototype, "place", async (order: NewOrder) => {
+    orders.push(order);
+    return { order: 1n, traded: 0n, quote: 0n, open: BigInt(order.lots), block: 1n };
+  });
   const { deposit, withdraw } = made.flyby;
   const isKept = () => place("exchange-more-") !== undefined;
   let lands = () => {};
@@ -196,12 +202,43 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   assert.deepEqual([shown()[0], off()], ["0.00", true]);
   press("higher");
   element("amount").value = "10";
-  (element("ticket").onsubmit as (e: object) => void)({ preventDefault() {} });
+  submit();
   await wait(100);
   assert.equal(element("notice").textContent, "Your deposit isn't here yet. Press again once it is.");
   lands();
   await wait(200);
   assert.deepEqual([shown(), isKept(), made.asked.deposits.length - before, gifts.length], [ONE, false, 1, 0]);
+  assert.deepEqual([orders.length, element("head").textContent], [0, "Deposited"]);
+
+  // They log out on one, press Sell, and log in again. The page starts over with that in its form, and sends it only if pressed.
+  press("more");
+  await wait(100);
+  made.balances[XLM] = 0n;
+  sessionStorage.setItem("exchange-wanted", JSON.stringify({ at: Date.now(), wanted: JSON.stringify({ buy: false, price: 11_000, lots: 1250, rest: true }) }));
+  await trade(14);
+  assert.deepEqual([element("amount").value, element("send").textContent, element("notice").textContent], ["12.50", "Sell 12.50 XLM at 0.11000", "Your deposit isn't here yet. Press again once it is."]);
+  lands();
+  await wait(200);
+  assert.deepEqual([shown()[0], orders.length, element("head").textContent], ["1,000.00", 0, "Deposited"]);
+  submit();
+  await wait(100);
+  assert.deepEqual(orders.map(({ buy, lots }) => [buy, lots]), [[false, 1250]]);
+
+  // One that was approved and never sent, and that Stellar takes no more.
+  made.flyby.deposit = async (...given) => {
+    given[4]!.set("signed");
+    throw new Error("the page is gone");
+  };
+  press("more");
+  await wait(100);
+  made.flyby.deposit = async (from, _token, _to, _amount, kept) => {
+    kept!.set();
+    await (from as sdk.StellarSigner).signTransaction("", {});
+    throw new Error("nobody is asked again");
+  };
+  await trade(15);
+  assert.deepEqual([off(), element("head").textContent, element("notice").textContent], [false, "Not finished", "The deposit you approved wasn't sent in time, so nothing was taken. Press Deposit to try again."]);
+  made.flyby.deposit = held;
 
   // The same for one who has dollars left, and can trade with those meanwhile.
   press("more");

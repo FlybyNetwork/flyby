@@ -71,7 +71,7 @@ test("a deposit that was approved before the page closed is finished by the next
   const { deposit } = flyby;
   flyby.deposit = async (...args) => {
     assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
-    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), WalletError);
+    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), /nothing was taken/);
     return deposit(...args);
   };
   // There is money here by now, so a look at the balance must not forget it.
@@ -156,7 +156,20 @@ test("a wallet with too little for a further deposit is filled up first", async 
   };
   await trader.bring(who, { prepare: async () => void did.push("made"), asks: () => did.push("asked") }, async (_net, account, below) => void did.push([account, below]));
   // One that has enough needs nothing from Friendbot, which may have nothing.
-  assert.deepEqual(did, ["made", [first, 1010n * TOKEN], "asked"]);
+  assert.deepEqual(did, ["made", [first, 1002n * TOKEN], "asked"]);
+});
+
+test("a wallet that holds many things is filled up to more, and a passkey's account like any other", async () => {
+  const { flyby } = session({ balance: 1012n * TOKEN, numSubEntries: 30 });
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  const below: bigint[] = [];
+  const fill = async (_net: unknown, _account: string, least?: bigint) => void below.push(least!);
+  await trader.bring(who, ready, fill);
+  const passkey = { address: first, payer: Keypair.random(), approve: async () => {} };
+  await trader.bring({ ...who, how: "passkey", signer: async () => passkey }, ready, fill);
+  await trader.bring({ ...who, how: "passkey", signer: async () => passkey }, ready, fill);
+  assert.deepEqual(below, [1017n * TOKEN, 1002n * TOKEN, 1002n * TOKEN]);
 });
 
 test("each coin leaves by itself, and only to the account that signed in", async () => {

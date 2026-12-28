@@ -2,8 +2,9 @@ import { type ContractSigner, engineAddress, type Flyby, gas, openRpc, refill, r
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, inTurn } from "../../account.ts";
+import { Account, inTurn, toDeposit } from "../../account.ts";
 import type { Arrival } from "../../arrival.ts";
+import { Told } from "../../money.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund } from "../../storage.ts";
 import { WalletError } from "../../wallet.ts";
@@ -17,7 +18,7 @@ const after = (first: () => Promise<void>, signer: StellarSigner | ContractSigne
   ? { ...signer, approve: (tx) => first().then(() => signer.approve(tx)) }
   : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
-const silent = (signer: StellarSigner | ContractSigner) => after(() => Promise.reject(new WalletError("Nobody was there to approve it")), signer);
+const silent = (signer: StellarSigner | ContractSigner, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
 
 /** What `bring` tells, and what it needs for a new deposit. */
 export interface Steps {
@@ -120,10 +121,13 @@ export class Trader extends Account {
       if (prepare) {
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
         await prepare();
-        // It is test money, so nobody has to go and find some. An account has to keep a few XLM.
-        if (!("payer" in signer)) await fill(network, who.address, BigInt(START + 10) * TOKEN);
+        // It is test money, so nobody has to go and find some.
+        const holds = "payer" in signer ? 0 : (await openRpc(network).getAccountEntry(who.address)).numSubEntries;
+        await fill(network, who.address, toDeposit(BigInt(START) * TOKEN, holds));
       }
-      const hash = await this.flyby.deposit(prepare ? after(async () => asks?.(), signer) : silent(signer), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
+      // It is only signed anew once Stellar can't take the one that is kept any more.
+      const late = new Told("The deposit you approved wasn't sent in time, so nothing was taken. Press Deposit to try again.");
+      const hash = await this.flyby.deposit(prepare ? after(async () => asks?.(), signer) : silent(signer, late), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
       sent?.(hash);
       await this.arrives(hash);
       // It is kept until their balance shows it, too.

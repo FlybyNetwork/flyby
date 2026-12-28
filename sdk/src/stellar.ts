@@ -1,4 +1,4 @@
-import { Address, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { FaucetEmpty, NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -347,9 +347,14 @@ export async function friendbot(net: StellarNetwork, address: string) {
 }
 
 /** Tops up a test account that is low from a new one, which signs by itself: a
- * payment signed by the account would clash with whatever else it is sending. */
+ * payment signed by the account would clash with whatever else it is sending. Friendbot pays a contract account itself, each time. */
 export async function refill(net: StellarNetwork, address: string, below = 1000n * 10_000_000n) {
   const server = openRpc(net);
+  if (StrKey.isValidContract(address)) {
+    const { balanceEntry } = await server.getSACBalance(address, Asset.native(), net.passphrase);
+    if (BigInt(balanceEntry?.amount ?? 0) < below) await friendbot(net, address);
+    return;
+  }
   if ((await server.getAccountEntry(address)).balance >= below) return;
   const spare = Keypair.random();
   await friendbot(net, spare.publicKey());
