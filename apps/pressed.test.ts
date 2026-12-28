@@ -85,5 +85,5 @@ test("a gift that is late is asked for again on a person's press only, and on ev
     }
   }
   assert.deepEqual(unasked.sort(), ["auction", "coinflip", "exchange"]);
-  assert.deepEqual(pages.sort(), ["auction", "budget", "coinflip", "engulf", "exchange", "predict", "stream"]);
+  assert.deepEqual(pages.sort(), ["auction", "budget", "coinflip", "exchange", "outgrow", "predict", "stream"]);
 });

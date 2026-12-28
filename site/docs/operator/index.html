@@ -82,6 +82,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
       <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. Bids that were never opened there <a href="#old-auction">get their money back by hand</a>.</li>
+      <li id="outgrow">%CELL% was <code>engulf</code> before 28 December 2026. After the update it starts with new contracts and new keys, and neither its page nor <code>live/owed.ts</code> reads the old ones. So have everyone cash out before, and keep the old data. Then use <code>outgrow</code> after <code>--apps</code>, <code>VITE_OUTGROW</code> instead of <code>VITE_ENGULF</code>, and the folder <code>apps/outgrow/data</code> and volume <code>outgrow</code>, which start empty. The page answers with a 404 until the first start has built it.</li>
     </ul>
   </section>
   <section id="old-auction">

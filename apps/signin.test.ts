@@ -19,6 +19,8 @@ class WalletError extends Error {}
 class NoAccount extends Error {}
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
+const pressBeside = mock.fn();
+modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 modules.module("./passkey.ts", { namedExports: {
@@ -68,7 +70,9 @@ afterEach(() => {
 
 test("the menu stays open when a keyboard takes some of the height, and closes with another width", async () => {
   signedIn(PASSKEY);
+  pressBeside.mock.resetCalls();
   await open();
+  assert.equal(pressBeside.mock.callCount(), 1, "a press beside it does nothing else");
   let closed = 0;
   Object.assign(body.all.findLast(({ id }) => id === "sign-menu")!, { hidePopover: () => closed++ });
   tell("resize");

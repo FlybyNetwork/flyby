@@ -174,3 +174,4 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #said { flex-wrap: nowrap; min-height: 3.75rem; }
   #said > div { flex: 1; }
 }
+@media (max-width: 30rem) { header { gap: 0.5rem; } }

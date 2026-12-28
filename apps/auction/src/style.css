@@ -146,7 +146,7 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
   main { display: flex; flex-direction: column; }
   .stage { flex: 1; padding: 1rem 1rem 0; }
   .act { padding: 1rem; border: 0; }
-  header { gap: 0.6rem; padding: 0 0.75rem; }
+  header { gap: 0.5rem; padding: 0 0.75rem; }
   header button { padding: 0 0.7rem; }
   .money { text-align: right; line-height: 1.2; }
   .money b { display: block; margin: 0; }

@@ -32,6 +32,8 @@ const folder = () => {
   return { kept: join(root, "data"), page: join(root, "public"), served: join(root, "dist") };
 };
 const pay = (block: number, budget = 1, amount = PRICE, order = block * 10): Payment => ({ budget: BigInt(budget), order: BigInt(order), amount, block: BigInt(block) });
+/** Under another name, as some tests have a `settled` of their own. */
+const paidOrMissed = settled;
 const none = { find: async () => {}, standing: async () => [] };
 const seconds = (sold: Sold | undefined) => sold?.bought.map(({ second }) => second);
 
@@ -248,6 +250,14 @@ test("it answers as it hears of a payment, one look at a time, and gives signs o
   t.mock.timers.tick(5000);
   await settled();
   assert.equal(signs.length, 3);
+  // The clock is set back by an hour.
+  const { now } = Date;
+  t.mock.method(Date, "now", () => now() - 3_600_000);
+  for (const count of [4, 4, 5]) {
+    t.mock.timers.tick(5000);
+    await settled();
+    assert.equal(signs.length, count);
+  }
   stop();
 });
 
@@ -292,18 +302,20 @@ test("a copy keeps its file's date, and a page that is being swapped is not made
 });
 
 /** A session with these events, each `[block, budget, order]`, or only a block for one of another app. A page is what is ours among the
- * next 1,000 of all. `lag` is how far its events are behind. */
+ * next 1,000 of all. `lag` is how far its events are behind, `blocks` how far it is at least. */
 function session(t: { mock: typeof import("node:test").mock }, all: number[][]) {
-  const it = { lag: 0, to: address(2), over: new Set<bigint>(), pages: 0 };
+  const it = { lag: 0, blocks: 1, to: address(2), over: new Set<bigint>(), pages: 0 };
   t.mock.method(budget.v0_1.PayEvent, "decode", ([, id, order]: number[]) => ({ topics: { budget: BigInt(id!) }, fields: { order: BigInt(order!), amount: PRICE } }));
   t.mock.method(budget.v0_1.PayEvent, "filter", () => "pay");
   t.mock.method(budget.v0_1.FundEvent, "decode", ([, id]: number[]) => ({ topics: { budget: BigInt(id!) } }));
   t.mock.method(budget.v0_1.FundEvent, "filter", () => "fund");
-  const tip = () => BigInt(all.at(-1)?.[0] ?? 1);
+  const tip = () => BigInt(Math.max(all.at(-1)?.[0] ?? 1, it.blocks));
   t.mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) =>
     ({ value: { to: it.to, over: it.over.has(id), spent: BigInt(all.filter(([, one]) => one === Number(id)).length) * PRICE }, stateBlockHeight: tip() }));
   const getEvents = async ({ filters, limit, cursor, start }: { filters: string[]; limit: number; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } } }) => {
     const latestIndexedBlockHeight = tip() - BigInt(it.lag && it.lag--);
+    // Another block comes before the next question.
+    if (filters[0] === "fund") it.blocks = Number(tip()) + 1;
     // The first payment of each budget stands for its money.
     if (filters[0] === "fund") return { events: [...new Map(all.filter(([, id]) => id).reverse().map((one) => [one[1], one])).values()].reverse().map((event) => ({ event, blockHeight: BigInt(event[0]!) })), nextCursor: null, latestIndexedBlockHeight };
     if (limit > 1) it.pages++;
@@ -316,6 +328,7 @@ function session(t: { mock: typeof import("node:test").mock }, all: number[][]) 
   };
   const flyby = { client: { getEvents }, status: { blockMs: 100 } } as unknown as Flyby;
   return Object.assign(it, {
+    tip,
     look: (files: Files) => payments(flyby.client, address(1), address(2), 1000, { after: files.answered < 0n ? undefined : files.answered, blocks: lifeOf(flyby.status) }),
     budgets: () => standing(flyby, address(1), address(2)),
   });
@@ -349,20 +362,20 @@ for (const [others, more, hasNote, answered] of [
     const buyer = new Buyer(async (id) => files.read(id), async () => ({ app, address: "shop", at: clock }), async () => 15n * PRICE, (text) => said.push(text));
     buyer.found(1n, "shop", 0n);
     for (let i = 6; i <= 15; i++) {
-      all.push([i, 1, i]);
+      all.push([100 + i, 1, i]);
       buyer.paying(1n, BigInt(i));
       buyer.sent(1n, BigInt(i), true);
     }
     await buyer.look();
     assert.equal(buyer.may(1n), false);
-    for (let i = 0; i < others; i++) all.push([20 + i]);
-    for (let i = 0; i < more; i++) all.push([20 + i, 2, i]);
+    for (let i = 0; i < others; i++) all.push([200 + i]);
+    for (let i = 0; i < more; i++) all.push([200 + i, 2, i]);
     if (!hasNote) rmSync(join(at.kept, `shop-answered-${app}.json`));
     await start();
     const sold = files.read(1n)!, missed = 15 - answered;
     assert.deepEqual([sold.count, settled(sold), sold.missed], [answered, 15n * PRICE, missed ? String(BigInt(missed) * PRICE) : undefined]);
     assert.equal(settled(files.read(2n)), BigInt(more) * PRICE);
-    assert.equal(files.answered, BigInt(all.at(-1)![0]!) - 1n);
+    assert.ok(files.answered >= BigInt(all.at(-1)![0]!) - 1n && files.answered < its.tip());
     clock += 10_000;
     said.length = 0;
     await buyer.look();
@@ -424,8 +437,13 @@ test("only open budgets that pay this shop are settled, and only once the sessio
   const its = session(t, [[1, 1, 1], [2, 2, 1], [3, 3, 1]]), budgets = its.budgets();
   await budgets.find();
   its.over.add(2n);
+  // The block that they were read at can still get payments, so it asks until there is a later one.
+  let block = its.tip();
+  await budgets.standing();
+  assert.equal(its.tip(), block + 2n);
   its.lag = 3;
-  assert.deepEqual(await budgets.standing(), [{ budget: 1n, spent: PRICE, block: 3n }, { budget: 3n, spent: PRICE, block: 3n }]);
+  block = its.tip();
+  assert.deepEqual(await budgets.standing(), [{ budget: 1n, spent: PRICE, block }, { budget: 3n, spent: PRICE, block }]);
   assert.equal(its.lag, 0);
   its.to = address(5);
   assert.deepEqual(await budgets.standing(), []);
@@ -561,4 +579,63 @@ test("a session that is back with fewer blocks takes the note back, so what a ne
     await round();
     assert.deepEqual([files.read(1n)?.count, files.read(1n)?.missed, files.answered], [MOST_OPEN, undefined, 38n]);
   }
+});
+
+test("payments that are answered while the budgets are compared hide none of those that were missed", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  let [spent, block, read]: [number, number, () => void] = [9, 9, () => {}];
+  const found: Payment[] = [];
+  const settles = { find: async () => {}, standing: async () => {
+    const then = [{ budget: 1n, spent: BigInt(spent) * PRICE, block: BigInt(block) }];
+    await new Promise<void>((done) => { read = done; });
+    return then;
+  } };
+  const buyer = new Buyer(async (id) => files.read(id), async () => ({ app, address: "shop", at: Date.now() }), async () => BigInt(spent) * PRICE, () => {});
+  buyer.found(1n, "shop", 9n * PRICE);
+  await buyer.look();
+  let hear = () => {};
+  const stop = open({ follow: ({ take }) => ((hear = () => take([])), () => {}) }, toBase58(address(1)), shop, files, async () => found.splice(0), settles, { report: () => {}, alive: () => {} });
+  t.after(stop);
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+  await settled();
+  // It has lost nine, and the program pays as it is answered, once more in the round that compares.
+  const buys = (nth: number) => {
+    assert.equal(buyer.may(1n), true);
+    const order = 100 + nth;
+    block++;
+    found.push(pay(block, 1, PRICE, order));
+    spent++;
+    buyer.paying(1n, BigInt(order));
+    buyer.sent(1n, BigInt(order), true);
+  };
+  for (let nth = 1; nth <= 8; nth++) {
+    buys(nth);
+    hear();
+    await settled();
+    await buyer.look();
+  }
+  buys(9);
+  assert.equal(files.read(1n)?.missed, undefined);
+  read();
+  await settled();
+  const sold = files.read(1n)!;
+  assert.deepEqual([spent, sold.count, sold.missed, paidOrMissed(sold)], [18, 9, String(9n * PRICE), 18n * PRICE]);
+  t.mock.timers.tick(5000);
+  await settled();
+  await buyer.look();
+  assert.deepEqual([files.read(1n), buyer.may(1n)], [sold, true]);
+});
+
+test("each budget is compared with its own payments, up to and with the block that it was read at", async () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  shop.compares();
+  // Read one after the other: the first lost one payment, and the second none.
+  const standings = [{ budget: 1n, spent: 3n * PRICE, block: 10n }, { budget: 2n, spent: 2n * PRICE, block: 12n }];
+  const paid = [pay(9), pay(10), pay(11), pay(11, 2), pay(12, 2), pay(13), pay(13, 2), pay(14, 2)];
+  shop.take(paid, 14n);
+  await shop.answer();
+  shop.settle(standings);
+  const of = (id: bigint) => { const sold = files.read(id); return [sold?.count, sold?.missed]; };
+  assert.deepEqual([of(1n), of(2n)], [[4, String(PRICE)], [4, undefined]]);
 });
