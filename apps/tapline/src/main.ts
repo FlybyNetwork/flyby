@@ -32,11 +32,14 @@ const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
 /** Told once the session answers. */
 let toldNetwork = (_: StellarNetwork) => {};
 const network = new Promise<StellarNetwork>((done) => (toldNetwork = done));
+let toldPlayer = (_: Player) => {};
+const joined = new Promise<Player>((done) => (toldPlayer = done));
 /** Before the player's keys are read. None in a browser that keeps nothing for us, which is told so below. */
 let signIn: SignIn | undefined;
 try {
   signIn = startSignIn({
-    app: "tapline", name: "Tapline", line: "You get 1,000 test dollars to play with.",
+    app: "tapline", name: "Tapline",
+    arrival: async () => (await joined).arrival($("balance")),
     network: () => network, button: $("account"),
     stays: () => {
       const open = bets.running.length;
@@ -303,10 +306,10 @@ const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 let shown = 0n;
 let counting = 0;
 
-/** Before a first tap there is nothing to tell yet. A win counts up, everything else is there at once. */
+/** A win counts up, everything else is there at once. */
 function showMoney() {
   const sum = $("balance").querySelector("b")!;
-  $("balance").hidden = !isIn() || isFresh;
+  $("balance").hidden = !isIn();
   const total = (money ?? 0n) + bets.coming;
   $("coming").classList.toggle("on", bets.coming > 0n);
   if (bets.coming) $("coming").textContent = `+$${exactly(units(bets.coming))}`;
@@ -517,6 +520,7 @@ async function open() {
     wins!.add(otherPair.name, (await elsewhere.history()).settlements);
   };
   player = new Player(flyby, app);
+  toldPlayer(player);
   whenClosing(flyby);
   const me = player.address.join();
   $("start").hidden = isBack = player.hasTapped;
@@ -527,29 +531,11 @@ async function open() {
   });
   void showBalance();
   setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
-  // A page that nobody is at asks for no dollars. One who signed in and moves the pointer or presses a key has them before the first tap.
-  const early = () => {
-    if (document.hidden || !isIn()) return;
-    removeEventListener("pointermove", early);
-    removeEventListener("keydown", early);
-    document.removeEventListener("visibilitychange", early);
-    player!.ready().then(showBalance, (e) => {
-      console.warn(e);
-      void bring();
-    });
-  };
-  addEventListener("pointermove", early);
-  addEventListener("keydown", early);
-  // A finger gives no sign before it taps, so there someone who stays is enough.
-  if (matchMedia("(pointer: coarse)").matches) {
-    setTimeout(early, 1000);
-    document.addEventListener("visibilitychange", early);
-  }
   closed("");
   signIn!.onChange(() => {
-    early();
     showMoney();
     showOpen();
+    void showBalance();
   });
   cameBack(signIn!, notice);
 
