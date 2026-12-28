@@ -39,6 +39,7 @@ dt { color: var(--ink); }
 dd { max-width: 38rem; }
 footer { display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: clamp(3.5rem, 8vw, 6rem); padding: 1rem 0 2rem; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 2.75rem; color: var(--soft); }
 footer span { margin-left: auto; }
+footer > .flyby { margin-left: 0; }
 @media (max-width: 44rem) {
   .rules { grid-template-columns: minmax(0, 1fr); }
   figure { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 1.1rem; align-items: start; }

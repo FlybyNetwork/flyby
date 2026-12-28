@@ -308,7 +308,7 @@ async function purse() {
 function show() {
   const of = seat(), isSeated = of >= 0, isIn = isSeated && !!game.sitters[of]?.isIn;
   if (isSeated) life.sits ??= { seat: of, life: game.sitters[of]!.life };
-  if (isIn && !isAlone) void take();
+  if (isSeated && !isAlone) void take();
   if (isIn && !isPlaying() && isAlone && !isBeginning) void begin(of);
   $("panel").hidden = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
@@ -464,7 +464,7 @@ function frame() {
   let scene, reach = ARENA;
   if (isExample) {
     example ??= new Example();
-    exampleSight ??= new Sight();
+    if (!exampleSight) (exampleSight = new Sight()).reset(example.arena.dots);
     if (now - exampleAt > 1000) exampleAt = now - BEAT_MS;
     while (now - exampleAt >= BEAT_MS) {
       exampleAt += BEAT_MS;
@@ -508,7 +508,8 @@ function frame() {
 
 function clock() {
   const { round } = game, left = round.ends - game.now(), isLost = game.isRead && !isExample && isQuiet();
-  const isRunning = game.isRead && !isExample && round.ends > 0;
+  // Only a step tells the session's time.
+  const isRunning = game.isRead && !isExample && round.ends > 0 && game.frames.length > 0;
   const seconds = Math.max(0, Math.ceil(left / 1000));
   $("left").hidden = isExample;
   put("left", !isRunning || isLost || isStuck ? "–" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);

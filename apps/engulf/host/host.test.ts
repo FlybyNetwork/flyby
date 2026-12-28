@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -13,7 +13,7 @@ import * as real from "../src/game.ts";
 const calls: string[] = [];
 let status: object = {}, fails: Error | undefined, isStopped = false, game: real.Game;
 const { v0_1 } = made.Engulf, nameOf = (method: unknown) => Object.entries(v0_1).find(([, one]) => one === method)?.[0] ?? "transfer";
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, run: async (_wallet: object, _call: object, method: unknown) => {
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, refill: async () => {}, run: async (_wallet: object, _call: object, method: unknown) => {
   calls.push(nameOf(method));
   if (fails) throw fails;
 } } });
@@ -41,6 +41,87 @@ test("the hourly limit holds over a new start of the host, and what was refused 
   assert.equal(spend(again, "given", 1n, 100n, 3000), undefined);
   assert.ok(spend(again, "pocketed", 100n, 100n, 3000), "each has its own");
   assert.ok(spend(again, "given", 40n, 100n, 3_600_000), "the first is an hour old");
+});
+
+/** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[] }) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "engulf-")), file = join(dir, "host.json"), key = "11".repeat(32);
+  writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots: [], deposit }));
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
+  mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
+  const at = {
+    purse, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[],
+    kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
+    after: async (ms: number) => {
+      calls.length = 0;
+      for (let i = 0; i < ms; i += 50) {
+        mock.timers.tick(50);
+        for (let n = 0; n < 5; n++) await turn();
+      }
+      return calls.filter((call) => call === "give");
+    },
+  };
+  const flyby = {
+    url: "", client: {}, wallet: () => ({ account: { address: new Uint8Array(32) } }), approve: async () => {}, balance: async () => BigInt(at.purse) * sdk.TOKEN, follow: () => () => {},
+    status: { port: "1".repeat(32), tasks: "1".repeat(32), tokens: [{ engine: "1".repeat(32), stellar: "XLM" }] },
+    deposit: async (_from: object, _token: string, _to: object, amount: bigint, { get, set }: sdk.Kept) => {
+      if (!get()) {
+        at.sent.push(`deposit ${at.sent.length + 1}`);
+        set(at.sent.at(-1));
+        if (!at.isLate) at.purse += Number(amount / sdk.TOKEN);
+      }
+      if (at.fails) throw new sdk.NoAnswer("nobody knows");
+    },
+  };
+  // Its first look at the purse is over before it answers, which takes the time that is made up here.
+  let host: Awaited<ReturnType<typeof startHost>> | undefined;
+  const starts = startHost(flyby as never, file, ({ job }) => void (job && at.told.push(job))).then((one) => (host = one));
+  try {
+    while (!host) await at.after(500);
+    game.sitters[0] = { name: "ann", life: 1, isIn: true };
+    game.round = { number: 1, ends: 150_000, isOver: false };
+    await work(at);
+  } finally {
+    (await starts).stop();
+    mock.timers.reset();
+    rmSync(dir, { recursive: true });
+  }
+}
+
+test("a deposit that landed while no host ran is over at the next start, and the next one is a new one", async () => {
+  await withPurse(480, "the earlier", async (at) => {
+    await at.after(6000);
+    assert.deepEqual([at.kept(), at.sent], [undefined, []]);
+    at.purse = 40;
+    await at.after(6000);
+    assert.deepEqual([at.kept(), at.sent, at.purse], [undefined, ["deposit 1"], 540]);
+  });
+});
+
+test("so is one that came only after the host had stopped waiting for it", async () => {
+  await withPurse(480, undefined, async (at) => {
+    [at.purse, at.isLate] = [40, true];
+    for (let i = 0; i < 2200 && !at.told.includes("stock"); i++) await at.after(50);
+    assert.deepEqual([at.kept(), at.sent, at.told], ["deposit 1", ["deposit 1"], ["stock"]]);
+    // Before its next try.
+    [at.purse, at.isLate] = [540, false];
+    await at.after(6000);
+    assert.deepEqual([at.kept(), at.sent], [undefined, ["deposit 1"]]);
+    at.purse = 40;
+    await at.after(6000);
+    assert.deepEqual([at.kept(), at.sent, at.purse], [undefined, ["deposit 1", "deposit 2"], 540]);
+  });
+});
+
+test("the house gives nothing while nobody knows what became of a deposit", async () => {
+  await withPurse(480, undefined, async (at) => {
+    [at.purse, at.isLate, at.fails] = [40, true, true];
+    await at.after(6000);
+    game.round = { number: 2, ends: 1e12, isOver: false };
+    assert.deepEqual([at.kept(), await at.after(9000)], ["deposit 1", []]);
+    [at.purse, at.fails] = [540, false];
+    assert.deepEqual([await at.after(9000), at.kept(), at.sent], [["give"], undefined, ["deposit 1"]]);
+  });
 });
 
 test("the house and the timer: a gift is tried again after a pause and counts only if it may have gone, and a session that ends is left", async () => {

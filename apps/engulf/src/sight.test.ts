@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameOf } from "./example.ts";
+import { Example, frameOf } from "./example.ts";
 import type { Frame } from "./game.ts";
 import { ARENA, Arena, BEAT_MS, between, type Dot, length, middles, SEATS, side, speed, radius, SCATTER, STAKE, STILL, type Wish } from "./rules.ts";
 import { Sight } from "./sight.ts";
@@ -189,6 +189,24 @@ test("whoever sits in the player's seat after them is not steered by them", () =
   assert.deepEqual(other?.at, { x: 0, y: 4000 });
 });
 
+const lying = (all: readonly Dot[]) => all.filter((dot) => dot?.worth).map((dot) => `${dot.at.x} ${dot.at.y} ${dot.worth}`).sort();
+
+test("all that lies about is seen from the first look on, and after a new connection", () => {
+  const example = new Example(), sight = new Sight();
+  assert.ok(lying(example.arena.dots).length > 20);
+  for (let from = 0; from < 3; from++) {
+    // What has changed while the page had no connection is in what it reads anew.
+    for (let n = 0; n < 40; n++) example.step();
+    sight.reset(example.arena.dots.slice());
+    for (let n = 0; n < 60; n++) {
+      const frame = example.step(), there = lying(example.arena.dots);
+      sight.step(frame, 0);
+      // Long after the step, so that all of it is drawn.
+      assert.deepEqual(lying(sight.scene(frame.time + 300, 0, 0).dots), there, `${n} steps after connection ${from}`);
+    }
+  }
+});
+
 test("a hidden page keeps only the last steps, and what lies about is right when it is seen again", () => {
   const arena = new Arena(5n), sight = new Sight(), dots: Dot[] = [], eaten: number[] = [];
   let changed: [number, Dot][] = [];
@@ -206,6 +224,5 @@ test("a hidden page keeps only the last steps, and what lies about is right when
   const { swallowed } = sight.scene((steps + 5) * BEAT_MS, 0, 0), sum = (some: number[]) => some.reduce((a, b) => a + b, 0);
   assert.ok(sum(eaten) > 10 + sum(eaten.slice(-40)), "nothing was eaten that it could have kept");
   assert.ok(swallowed.length <= sum(eaten.slice(-40)), `${swallowed.length} are shown to be eaten now`);
-  const at = (all: readonly Dot[]) => all.filter((dot) => dot?.worth).map((dot) => `${dot.at.x} ${dot.at.y} ${dot.worth}`).sort();
-  assert.deepEqual(at(sight.scene((steps + 10) * BEAT_MS, 0, 0).dots), at(dots));
+  assert.deepEqual(lying(sight.scene((steps + 10) * BEAT_MS, 0, 0).dots), lying(dots));
 });

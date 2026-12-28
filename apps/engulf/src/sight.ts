@@ -103,13 +103,19 @@ export class Sight {
     this.#bitten.clear();
   }
 
+  #lay({ dots }: Frame) {
+    for (const [n, dot] of dots) this.#dots[n] = dot;
+  }
+
   /** A step has come. `ahead` is how far the session's clock is ahead of the page's. */
   step(frame: Frame, ahead: number) {
+    // The first is shown at once. The dots of each later one change when the page comes to it.
+    if (!this.#frames.length) this.#lay(frame);
     this.#frames.push(frame);
     // A hidden page draws nothing, and what it missed is not shown later.
     if (this.#frames.length > KEPT) {
       this.#frames.shift();
-      for (const [n, dot] of this.#frames[0]!.dots) this.#dots[n] = dot;
+      this.#lay(this.#frames[0]!);
     }
     const byte = this.seat === undefined ? undefined : frame.players.get(this.seat)?.call;
     if (byte === undefined) return;

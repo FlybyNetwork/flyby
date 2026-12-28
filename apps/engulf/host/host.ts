@@ -26,6 +26,7 @@ const GIVEN_HOURLY = 600n * TOKEN;
 /** What a computer has at hand, and how much the purse takes from Stellar at once. */
 const POCKET = 25n * TOKEN;
 const PURSE = 500n * TOKEN;
+const LOW = PURSE / 5n;
 /** Between two looks at what the session says of itself, and at whether the arena has stopped. */
 const LOOK_MS = 10_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
@@ -82,7 +83,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
 
   async function stock() {
     await approve();
-    if ((await flyby.balance(coin, purse.account.address)) < PURSE / 5n) {
+    // A deposit that was begun is finished first, or it would be taken for the next one.
+    if (saved.deposit || (await flyby.balance(coin, purse.account.address)) < LOW) {
       if (!saved.deposit) await refill(network, owner.publicKey(), PURSE + 10n * TOKEN);
       await flyby.deposit(owner, xlm!.stellar, purse.account.address, PURSE, {
         get: () => saved.deposit,
@@ -91,7 +93,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
           store();
         },
       });
-      for (const end = Date.now() + 90_000; (await flyby.balance(coin, purse.account.address)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
+      // Not all of it: after a restart it may have come before, and been spent in part.
+      for (const end = Date.now() + 90_000; (await flyby.balance(coin, purse.account.address)) < LOW; await new Promise((done) => setTimeout(done, 500))) {
         if (Date.now() > end) throw new Error("The deposit did not arrive");
       }
       await lasting(flyby);
@@ -128,7 +131,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   let filled = 0, fillsAt = 0;
   /** What is lying about is told by the contract, so a round that began rich gets less. */
   async function fill(round: number) {
-    if (filled === round || Date.now() < fillsAt) return;
+    // While a deposit is on its way nothing is given, so that the purse shows when it is there.
+    if (filled === round || Date.now() < fillsAt || saved.deposit) return;
     filled = round;
     try {
       const { value } = await Engulf.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
