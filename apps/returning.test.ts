@@ -253,7 +253,11 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     return one;
   }) as never;
   const offers = t.mock.method(Trader.prototype, "orders", async () => ({ asks: [3n, 4n].map((id) => ({ id, price: 11_000n, lots: 100n })), bids: [] }) as never);
-  t.mock.method(Trader.prototype, "cancel", async (id: bigint) => void cancelled.push(id));
+  let cancelTakes = 0;
+  t.mock.method(Trader.prototype, "cancel", async (id: bigint) => {
+    cancelled.push(id);
+    await wait(cancelTakes);
+  });
   for (const tick of ticks) tick();
   await wait(100);
   /** Of the two on the page, which makes new ones as offers change. */
@@ -274,6 +278,42 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   cancel(0);
   await wait(200);
   assert.deepEqual([orders.length, cancelled.length, detail()], [2, 3, EARLY]);
+  // Nor does one say anything under an order that is on its way.
+  await wait(400);
+  [cancelTakes, answersIn] = [50, 200];
+  cancel(0);
+  cancel(1);
+  submit();
+  await wait(100);
+  assert.deepEqual([orders.length, cancelled.length, detail()], [3, 4, ""]);
+  // Each shows its own time, also when the next is pressed before its answer.
+  await wait(500);
+  cancelTakes = 600;
+  cancel(0);
+  await wait(450);
+  cancel(1);
+  await wait(200);
+  assert.equal(cancelled.length, 6);
+  assert.ok(parseInt(element("head").textContent as string) >= 590, element("head").textContent as string);
+  await wait(500);
+  // An order that takes an own offer back asks for the offers after its answer. The next is pressed meanwhile, and still has none when the
+  // first is through: another press sends nothing.
+  let offersTake = 0;
+  offers.mock.mockImplementation(async () => {
+    await wait(offersTake);
+    return { asks: [], bids: [{ id: 5n, price: 11_000n, lots: 100n }] } as never;
+  });
+  for (const tick of ticks) tick();
+  await wait(100);
+  [orders.length, answersIn, offersTake] = [0, 0, 700];
+  submit();
+  await wait(450);
+  [answersIn, offersTake] = [900, 0];
+  submit();
+  await wait(500);
+  submit();
+  assert.deepEqual([orders.length, detail()], [2, EARLY]);
+  await wait(900);
   [orders.length, answersIn] = [1, 0];
   offers.mock.restore();
   document.createElement = createElement;

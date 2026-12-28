@@ -1,6 +1,7 @@
 28 December 2026, 13:10 UTC. Node on a Mac at a home, against our public session and Stellar's test network.
 Each transaction to Stellar was sent at a random moment: 0 to 5 seconds after the step before it, as ledgers close every
 5 seconds. On Exchange the cancel came half a second after the offer was placed.
+The links to session.flyby.network show these calls only while that session runs. A new one starts its blocks anew.
 
 $ node evidence/offers.ts 20
 2026-12-28T13:10:12.418Z, seller GBUKZXLOAQB5DW6C77CPXAHD75PLICLW4JEV6QSD2HAKFHQB4BDFCCAH, book CV297DnFAAiK8GKSySh8RmpeaBqJAsp9N8hdF5JdrmKr

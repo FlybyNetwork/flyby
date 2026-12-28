@@ -63,7 +63,8 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
 - **The offers.** Both times run from before the call is signed until its result is known, so on Stellar they hold the wait for the next
   ledger. Each transaction there was sent at random, 0 to 5 seconds after the step before it, so it took from 0.9 to 5.9 seconds, and
-  which of the two medians is higher is chance. On Exchange the script waits half a second before it cancels: right behind another call
+  which of the two medians is higher is chance. The file's links to the session show these calls only while that session runs.
+  On Exchange the script waits half a second before it cancels: right behind another call
   Node opens a new connection, which takes longer than the call. A browser sends both over one. The script asks Stellar every 100 ms,
   and it listens to the session as Exchange's page does. Every transaction is in the file. On the session `/blocks` shows the call as it
   was signed.
