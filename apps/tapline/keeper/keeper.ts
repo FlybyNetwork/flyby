@@ -371,6 +371,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   return {
     app,
+    /** Its contract on Stellar, once that is made. */
+    home: () => saved.home,
     openTaps: () => taps.size,
     /** Whether something is under way with Stellar. */
     isTelling: () => telling,

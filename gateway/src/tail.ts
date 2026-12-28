@@ -99,9 +99,10 @@ export function tail(
         from ??= (await client.getChainTip()).blockHeight + 1n;
         const wanted = filters(from - 1n);
         if (!wanted.length) {
+          const asked = performance.now();
           const { blockHeight } = await client.getChainTip();
           from = blockHeight + 1n;
-          await (typeof rest === "number" ? sleep(UNWANTED_MS) : rest(0, blockHeight, false));
+          await (typeof rest === "number" ? sleep(UNWANTED_MS) : rest(performance.now() - asked, blockHeight, false));
           continue;
         }
         const asked = performance.now();
