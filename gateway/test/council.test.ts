@@ -325,9 +325,12 @@ test("a member looks into nothing that its operator did not ask", async () => {
   const { url } = members[0]!;
   assert.equal((await fetch(new URL("sign", url), { method: "POST", body: toText({ out }) })).status, 401);
   // The operator's word for one question is not good for another.
-  const headers = { [ASKED_BY]: askedBy(operator(), toText({ out })) };
+  const headers = { [ASKED_BY]: askedBy(operator(), toText({ out }), members[0]!.key) };
   const other = toText({ out: { ...out, total: 2n * TOKEN } });
   assert.equal((await fetch(new URL("sign", url), { method: "POST", headers, body: other })).status, 401);
+  // Nor is what one member was asked, for another.
+  const [own, others] = await Promise.all(members.slice(0, 2).map((m) => fetch(new URL("sign", m.url), { method: "POST", headers, body: toText({ out }) })));
+  assert.deepEqual([own!.status, others!.status], [200, 401]);
   // Nobody else's question is even read.
   const stranger = connectSocket(Number(new URL(url).port), "127.0.0.1");
   const forged = askedBy(Keypair.random(), other);

@@ -82,7 +82,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
-      <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
+      <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub, also those of cash-outs that were still waiting. Nothing can bring it back then. If its machine breaks, <a href="#backups">move the folder</a> to another one before. If you'll be off for longer, <a href="#close">end the session</a> first.</li>
       <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. Bids that were never opened there <a href="#old-auction">get their money back by hand</a>.</li>
       <li id="outgrow">%CELL% was <code>engulf</code> before 28 December 2026. After the update it starts with new contracts and new keys, and neither its page nor <code>live/owed.ts</code> reads the old ones. So have everyone cash out before, and keep the old data. Then use <code>outgrow</code> after <code>--apps</code>, <code>VITE_OUTGROW</code> instead of <code>VITE_ENGULF</code>, and the folder <code>apps/outgrow/data</code> and volume <code>outgrow</code>, which start empty. The page answers with a 404 until the first start has built it.</li>
     </ul>
@@ -130,8 +130,11 @@ process.exit();</code></pre>
     <h2>Keys and backups</h2>
     <ul>
       <li>Copy <code>keys.json</code> from the session's folder to one safe place. It only changes if you <a href="#new-keys">replace your key</a>. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
-      <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
-      <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
+      <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub. No command makes a session again from <code>keys.json</code> or from what the members have.</li>
+      <li>A copy of the folder is only good if the session was stopped for it and hasn't run since. Never go back to an older one, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
+      <li id="missing-files">It doesn't start either if <code>numbers.json</code> or <code>payments-….db</code> is missing from the folder, as cash-outs could then be forgotten or paid twice. Bring back the whole folder as it was when the session last stopped.</li>
+      <li>A council member copies its folder by the same rules. Its <code>key.json</code> alone is no backup, as it signs nothing without <code>seen.db</code>.</li>
+      <li>The apps that <code>npm start</code> runs keep their own keys in <code>apps/…/data</code>. Copy those too. With <code>live/compose.yaml</code> they and the session's folder are Docker volumes on that one machine, and nothing copies them for you.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
       <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>
@@ -167,6 +170,12 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
       <li>Start them again. After a key change, leave out <code>--council</code> and <code>--threshold</code> for good, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its council. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
     </ol>
     <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays cash-outs and the engine's key.</p>
+    <h3 id="stolen-key">What nobody can do about a stolen key</h3>
+    <ul>
+      <li><b>Pause cash-outs.</b> The hub has no stop for them, and no limit on how much leaves in a day. <code>--closing</code> or a cap of 0 only stops new deposits.</li>
+      <li><b>Replace the owner's account.</b> The hub keeps the one that opened the session. The owner alone can't take deposits, but can change the cap and the address.</li>
+      <li><b>Replace the operator's key faster than in a day.</b> With a council the thief still needs its members' signatures, and they sign only what their own engines say. Without one, nothing holds the thief back.</li>
+    </ul>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
     <p>Commits and the faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>
     <ul>

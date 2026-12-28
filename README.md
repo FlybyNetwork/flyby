@@ -210,7 +210,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 - **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys), about a day after it says so on
   Stellar. That takes the owner's account and as many of the present keys as a payment does, so it helps a council whose other keys
   are safe. Without a council, whoever steals the operator's key can still take every deposit. If the operator's key or the session's
-  disk is lost, deposits stay in the hub. Hubs from before this change keep their keys for good.
+  disk is lost, deposits stay in the hub. Nobody can pause cash-outs there. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
 - **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 10000` runs the session's first
@@ -243,7 +243,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 840 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 894 | A council member: runs every block again before it signs |
+| [member.ts](gateway/src/member.ts) | 924 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has a folder for each app and the price oracle. The files beside those are shared, such as `signin.ts` and `account.ts`.

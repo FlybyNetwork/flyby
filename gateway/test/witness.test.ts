@@ -711,6 +711,13 @@ test("the command says what it couldn't do with a code of its own", async (t) =>
   }
 });
 
+/** Leaves the folder as one that has joined the session. */
+function joined(dir: string, status: object) {
+  new Seen(join(dir, "seen.db")).close();
+  writeFileSync(join(dir, "key.json"), JSON.stringify({ signer: Buffer.from(Keypair.random().rawSecretKey()).toString("hex") }));
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+}
+
 test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps them", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-stop-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -732,7 +739,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   const kept = join(dir, "engine/chain/kept");
   mkdirSync(join(dir, "engine/chain"), { recursive: true });
   writeFileSync(kept, "");
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  joined(dir, status);
   const port = 9770;
   const child = spawn(process.execPath, [MAIN, "--session", url, "--to", "4000", "--dir", dir, "--port", String(port), "--rpc", stellar],
     { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FLYBY_ENGINE: engine } });
@@ -778,7 +785,7 @@ test("a stop ends the install of the engine, which begins once the ports are fre
   const { url, status } = await session(t);
   const dir = join(root, "data");
   mkdirSync(dir);
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  joined(dir, status);
   const events: string[] = [];
   let begins!: () => void;
   const begun = new Promise<void>((done) => (begins = done));

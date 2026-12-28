@@ -26,7 +26,7 @@ import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
-import { type EngineEvent, readEvents } from "./tail.ts";
+import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 import { within } from "./within.ts";
 
@@ -42,6 +42,8 @@ const KEEP_UP_MS = 60_000;
 const STEP = 20;
 /** How far a block may be ahead of our own clock: time alone pays out money and ends sales. */
 const AHEAD_MS = 5000;
+/** Records looked up on Stellar at once, as the operator's gateway waits for the answer. */
+const AT_ONCE = 10;
 /** Blocks whose digest is kept: far more than an engine can be behind after a crash. */
 const KEPT = 10_000;
 
@@ -135,16 +137,35 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
   return [first];
 }
 
+/** The member's key and all that it signed. One is no good without the other: a key that forgot could sign a second
+ * history, in which what was paid out already is paid again. */
+function remember(dir: string) {
+  const [keyFile, seenFile] = [join(dir, "key.json"), join(dir, "seen.db")];
+  const hasKey = existsSync(keyFile);
+  if (hasKey && !existsSync(seenFile)) {
+    throw new Error(`${keyFile} is here, but what it signed is not: ${seenFile} is missing. Put that back if you have it as it was last. If not, this key can't sign any more. For a new session start with an empty folder, which gets a new key`);
+  }
+  if (!hasKey && existsSync(join(dir, "session.json"))) throw new Error(`${keyFile} is missing. The session knows this member by it, so put it back from a copy`);
+  // Before the key, so that a stop between the two leaves no key without it.
+  const seen = new Seen(seenFile);
+  if (!hasKey) save(keyFile, { signer: hex(Keypair.random().rawSecretKey()) });
+  return { seen, signer: Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) };
+}
+
 export async function startMember(options: MemberOptions) {
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const letGo = holdFolder(dir, "council member");
   const stop = new AbortController();
   const { signal } = stop;
-  const keyFile = join(dir, "key.json");
-  if (!existsSync(keyFile)) save(keyFile, { signer: hex(Keypair.random().rawSecretKey()) });
-  const signer = Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex"));
-  const seen = new Seen(join(dir, "seen.db"));
+  let own: ReturnType<typeof remember>;
+  try {
+    own = remember(dir);
+  } catch (e) {
+    letGo();
+    throw e;
+  }
+  const { signer, seen } = own;
 
   let state: "waiting" | "watching" | "stuck" | "stopped" = "waiting";
   let why: string | undefined;
@@ -171,12 +192,12 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why, block: seen.height });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
       const by = session?.signer;
       if (!by) throw new Error("Not watching yet");
-      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by));
+      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by), signer.publicKey());
       if (!hash) return void answer(401, { error: "Only the operator may ask" });
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
@@ -567,25 +588,34 @@ export async function checkArrivals(
 export async function checkRests(
   operator: number,
   { app, commits, actions }: Extract<Claim, { bundle: unknown }>["bundle"],
-  seen: Pick<Seen, "rest" | "takenBack">,
+  seen: Pick<Seen, "rest" | "takenBack" | "cursor">,
   hub: Pick<ReturnType<typeof openHub>, "record">,
   hear: (ledger: number) => Promise<void>,
 ) {
-  for (const action of actions) {
-    const rest = seen.rest(app, action.number);
-    if (!rest) throw new Disagreement(`Action ${action.number} rests on no commit`);
+  /** The last commit that is needed of each record, so that Stellar is asked once for each. */
+  const needed = new Map<bigint, { number: bigint; key: Buffer; action: bigint }>();
+  for (const { number: action } of actions) {
+    const rest = seen.rest(app, action);
+    if (!rest) throw new Disagreement(`Action ${action} rests on no commit`);
     const { delegation, number, key } = rest;
     if (commits.some((c) => c.delegation === delegation && c.number >= number)) continue;
+    if (number > (needed.get(delegation)?.number ?? -1n)) needed.set(delegation, { number, key, action });
+  }
+  const check = async ([delegation, { number, key, action }]: [bigint, { number: bigint; key: Buffer; action: bigint }]) => {
+    const heard = heardUpTo(seen.cursor);
     const { result: record, simulation } = await hub.record({ app, key });
     // Every operator numbers its own.
     if (record?.delegation === delegation && record.operator === operator) {
-      if (record.commits >= number) continue;
-      throw new Error(`Commit ${number} of ${delegation} is not on Stellar, which action ${action.number} rests on`);
+      if (record.commits >= number) return;
+      throw new Error(`Commit ${number} of ${delegation} is not on Stellar, which action ${action} rests on`);
     }
+    // One of several servers may not have the record yet that another told us of, which is not the same as gone.
+    if (simulation!.latestLedger < heard) throw new Error("Stellar's server is behind");
     // Gone home with a commit, unless Stellar said by then that it was taken back.
     await hear(simulation!.latestLedger);
-    if (seen.takenBack(delegation)) throw new Error(`Record ${delegation} was taken back, which action ${action.number} rests on`);
-  }
+    if (seen.takenBack(delegation)) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
+  };
+  for (const some of groups([...needed], AT_ONCE)) await Promise.all(some.map(check));
 }
 
 /** What the hub said came in for this operator, read from Stellar by ourselves. */

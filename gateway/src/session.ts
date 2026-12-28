@@ -149,6 +149,7 @@ export async function startSession(options: SessionOptions) {
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
     keys = loadKeys(dir);
+    checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -186,7 +187,7 @@ export async function startSession(options: SessionOptions) {
     const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
     if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
-        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
+        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one, and keep it: its keys are the only ones that count for what the hub holds`,
       );
     }
     // Its files are then from different moments, and what was cashed out in the blocks between would be lost.
@@ -279,7 +280,7 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(join(dir, `payments-${saved.port}.db`));
+    const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
     const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
@@ -593,6 +594,26 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   const wasmHash = await uploadCode(net, owner, "flyby_hub");
   const tx = await Hub.deploy({ ...clientOptions(net, owner), wasmHash });
   return (await tx.signAndSend()).result.options.contractId;
+}
+
+const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+
+/** Made anew, they would say that nobody waits for a cash-out, and that no other copy of this folder has paid any.
+ * They are complete once a session has let anyone in. */
+export function checkRecords(dir: string, accounts: string[]) {
+  const file = join(dir, "session.json");
+  if (!existsSync(file)) return;
+  const saved: Saved = load(file);
+  if (saved.isNew) return;
+  const numbers = join(dir, "numbers.json");
+  const known = existsSync(numbers) ? load(numbers) : {};
+  const missing = [
+    ...(accounts.every((account) => known[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
+    ...(existsSync(paymentsFile(dir, saved)) ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
+  ];
+  if (missing.length) {
+    throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);
+  }
 }
 
 function loadKeys(dir: string) {
