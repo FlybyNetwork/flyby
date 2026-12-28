@@ -30,7 +30,7 @@ export interface Status {
   /** The time a block aims for, or the least between two if they come `onDemand`: as soon as there is a call. */
   blockMs: number;
   onDemand?: boolean;
-  /** Nobody is there. It makes a block a second, and is back at full speed with the first call. */
+  /** Nobody is there. It posts prices once a second unless something is open, and is back at full speed with the first call. */
   resting?: boolean;
   /** It is about to end: it takes no more deposits, and everyone should cash out. */
   closing?: boolean;

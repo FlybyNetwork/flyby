@@ -26,7 +26,7 @@
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: Stellar holds less than the session owes, so nobody is paid.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
-<li><code>"resting": true</code>: nobody is there, so it posts prices once a second. The first call brings it back, after fresh prices.</li>
+<li><code>"resting": true</code>: nobody is there. It posts prices once a second, unless something is open or a payout waits. The first call brings it back, after fresh prices.</li>
 <li><code>"full": true</code>: the session is so short of room that it takes only cash-outs.</li>
 </ul>
 </section>

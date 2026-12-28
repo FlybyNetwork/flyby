@@ -56,6 +56,7 @@ test("after a pause the steady blocks are back with the first who comes", async 
     // Right after the look of each second, so that the next cannot be what does it.
     assert.equal(said.heartbeatMilliseconds, HEARTBEAT_MS);
     void comes();
+    assert.equal(pace.alone(), false);
     await sleep(300);
     assert.equal(said.heartbeatMilliseconds, 9);
   }
@@ -134,13 +135,13 @@ test("it does not rest while somebody waits for a payout, or says that something
   const pace = startPace(url, 10, failed, 50, undefined, true, undefined, () => owes);
   t.after(pace.stop);
   await becomes(GAP_MS, 500);
-  assert.equal(pace.resting(), false);
+  assert.deepEqual([pace.resting(), pace.alone()], [false, true], "programs sleep all the same");
   owes = false;
   await becomes(GAP_MS, 1500);
   assert.equal(pace.resting(), true);
   pace.held();
   await becomes(GAP_MS, 500);
-  assert.equal(pace.resting(), false);
+  assert.deepEqual([pace.resting(), pace.alone()], [false, true]);
   await sleep(5000);
   await becomes(GAP_MS, 1500);
 });

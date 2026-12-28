@@ -174,10 +174,13 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
     const [one] = await Promise.all([visit(), fetch(`${url}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: {} }) })]);
     visits.push(one);
     assert(keeper.openTaps() === 1 || (await sleep(500), keeper.openTaps() === 1), "the keeper knows of the bet");
-    for (const end = Date.now() + 90_000; !rest.rests(); await sleep(50)) {
-      assert(Date.now() < end, "it never rests again");
+    assert(!pace.resting(), "it rests with a bet open");
+    while (keeper.openTaps()) {
+      await sleep(20);
       assert(!pace.resting() || !keeper.openTaps(), "it rests with a bet open");
     }
+    for (const end = Date.now() + 90_000; !pace.resting(); await sleep(50)) assert(Date.now() < end, "it never rests again");
+    assert(rest.rests());
   }
   if (trouble.length) t.diagnostic(`the keeper: ${JSON.stringify(trouble).slice(0, 600)}`);
   t.diagnostic(`visits in ms: ${JSON.stringify(visits)}`);

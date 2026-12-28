@@ -34,7 +34,7 @@ export type Pace = ReturnType<typeof startPace>;
  * every block is history kept on disk, even an empty one. `behind` says how many blocks
  * the council has yet to run, without which nothing can go out to Stellar. An engine that makes
  * its blocks `onDemand` answers as fast while it rests, and `sent` says how many calls it was given so far.
- * It does not rest while `owes` says that somebody waits for a payout or a deposit. */
+ * It does not rest while `owes` says that somebody waits for a payout. */
 export function startPace(
   node: string,
   fastMs: number,
@@ -150,7 +150,9 @@ export function startPace(
 
   return {
     blockMs: () => blockMs,
-    /** Whether nobody is there, and nobody has anything open or waits for anything. */
+    /** Whether nobody is there, so that no program has to wait for anyone. */
+    alone: () => onDemand && performance.now() >= until,
+    /** Whether besides that nobody has anything open or waits for a payout, so that a price a second will do. */
     resting: () => resting,
     /** Has `waker` post the price of now before the first call after a rest goes on. */
     onWake: (waker: () => Promise<unknown>) => {
