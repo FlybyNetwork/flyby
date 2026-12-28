@@ -54,7 +54,9 @@ const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) 
 const late = () => left() < -5;
 /** What went into it, seen while it ran: once it is over, only what was paid is left of that. */
 let put = 0n;
-const all = () => (!now ? 0n : !now.over ? now.left + now.owed + now.paid : put || (now.per_second * now.time) / 1_000_000_000n);
+/** It is over, and no money ever came. */
+const isUnpaid = () => !!now?.over && !put && !now.paid;
+const all = () => (!now || isUnpaid() ? 0n : !now.over ? now.left + now.owed + now.paid : put || (now.per_second * now.time) / 1_000_000_000n);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
 /** What it takes to pay for all that they fill in. */
 const plan = () => {
@@ -101,16 +103,16 @@ const { on, say, draw } = buttons(() => [
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n;
   $("balance").hidden = !signIn.who;
   countUp($("has"), balance, TOKEN, xlm);
-  $("state").textContent = !now ? "" : isDry ? "Signed. The pay starts once you add the money" : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : "";
-  $("payer").textContent = now?.over ? "Returned" : "You pay";
-  $("holds").textContent = now?.over ? "on Stellar" : isOpen ? "still yours" : "to pay";
+  $("state").textContent = !now ? "" : isDry ? "Signed. The pay starts once you add the money" : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
+  $("payer").textContent = isUnpaid() ? "Paid in" : now?.over ? "Returned" : "You pay";
+  $("holds").textContent = isUnpaid() ? "" : now?.over ? "on Stellar" : isOpen ? "still yours" : "to pay";
   $("paid").textContent = xlm(now?.paid ?? 0n);
   $("flow").classList.toggle("runs", left() > 0 && !isDry && total() < all());
   // What makes no sense now is not there.
   for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.hidden = isOpen;
   $("open").hidden = isOpen;
   $("open").textContent = `${isAsking ? "Approve" : "Start paying"} ${plan() ? `${xlm(plan())} XLM` : ""}`;
-  $("back").hidden = !now?.over || !signIn.who || !network.passphrase.startsWith("Test");
+  $("back").hidden = !now?.over || isUnpaid() || !signIn.who || !network.passphrase.startsWith("Test");
   if (signIn.who) $<HTMLAnchorElement>("back").href = pageOf(signIn.who.address);
   $("out").hidden = balance < TOKEN;
   $("fund").hidden = !isDry;
