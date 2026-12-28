@@ -11,6 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import "./errors.ts";
 import * as trust from "./trust.ts";
 import { WalletError } from "./wallet.ts";
+import { exchange } from "./exchange/src/exchange.ts";
 import { fromFeed } from "./exchange/src/market.ts";
 import { type NewOrder, Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
@@ -377,4 +378,31 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   allows();
   await wait(200);
   assert.deepEqual([element("head").textContent, element("notice").textContent, orders.length], ["Ready to trade", "Press Buy to send your order.", 1]);
+});
+
+test("exchange: how many of the latest trades our market maker was in", async (t) => {
+  begin();
+  const [us, one, other] = [address(2), address(3), address(4)];
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", (() => undefined) as never);
+  t.mock.method(exchange.v0_1.TradeEvent, "decode", ((e: { maker?: unknown }) => e.maker && { topics: { maker: e.maker, taker: other }, fields: { order: 1n, buy: true, price: 11_000n, lots: 100n } }) as never);
+  await open("exchange", 21);
+  follows.connected();
+  await wait(100);
+  let block = 1n;
+  const says = (...makers: unknown[]) => {
+    follows.take(makers.map((maker) => ({ block: block++, maker })));
+    return element("share").textContent;
+  };
+  assert.equal(element("share").textContent, "No trades lately. New ones show here.");
+  assert.equal(says(us), "Our market maker took part in this trade.");
+  assert.equal(says(us), "Our market maker took part in both trades.");
+  assert.equal(says(us), "Our market maker took part in all of the last 3 trades.");
+  assert.equal(says(one), "Our market maker took part in 3 of the last 4 trades.");
+  assert.equal(says(...Array(300).fill(us)), "Our market maker took part in all of the last 200 trades.");
+
+  await open("exchange", 22);
+  follows.connected();
+  await wait(100);
+  assert.equal(says(one), "Our market maker took no part in this trade.");
+  assert.equal(says(one), "Our market maker took no part in the last 2 trades.");
 });

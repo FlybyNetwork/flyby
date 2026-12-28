@@ -759,9 +759,11 @@ function showTrades() {
     item.title = `${t.side ? `You ${t.side}` : t.ours ? "With our market maker" : "Between two traders"}: ${xlmOf(t.lots)} XLM${t.at ? `, ${new Date(t.at).toLocaleString("en-GB")}` : ""}`;
     return item;
   }));
-  const ours = trades.filter((t) => t.ours).length;
-  $("share").textContent = trades.length
-    ? `Our market maker was on one side of ${ours === trades.length ? "all" : `${ours} of`} the last ${trades.length}.`
+  const [all, ours] = [trades.length, trades.filter((t) => t.ours).length];
+  const last = all === 1 ? "this trade" : `the last ${all} trades`;
+  const those = !ours || all === 1 ? last : ours < all ? `${ours} of ${last}` : all === 2 ? "both trades" : `all of ${last}`;
+  $("share").textContent = all
+    ? `Our market maker took ${ours ? "" : "no "}part in ${those}.`
     : "No trades lately. New ones show here.";
   chart.wake();
 }
