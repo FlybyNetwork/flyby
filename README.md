@@ -95,14 +95,10 @@ The timings with our engine are from before its patch 21 in `fast-engine/hogd`. 
 
 ## How it works
 
-```
- Stellar                    gateway                   session (fast blocks)  
-┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
-│ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
-│              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
-└──────────────┘  signed    └─────────┘  commits      └──────────────┘
-                  commits
-```
+<picture>
+  <source media="(max-width: 500px)" srcset="site/public/how-it-works-tall.svg" />
+  <img src="site/public/how-it-works.svg" width="1000" alt="Your contract on Stellar locks a record in the hub, the gateway carries it to a session contract that aims for 10 ms blocks, and signed commits come back to the hub. Deposits and cash-outs cross the hub, services answer the session contract, and a council can sign too." />
+</picture>
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
