@@ -7,7 +7,7 @@ import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
-import { Ahead, checkDraw, NO_SEED } from "../../draws.ts";
+import { Ahead, checkDraw, NO_SEED, type Slot } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
@@ -27,11 +27,21 @@ const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+/** A roll of this page: its seed, and as they were before it, the operator's key and which request it would be, unless they got no
+ * answer by then. */
+export interface Rolled {
+  seed: string;
+  key?: Uint8Array;
+  slot?: Slot;
+  /** The block it landed in, or a later one, and its face. Nothing if the page hasn't seen that. */
+  block?: bigint;
+  face?: number;
+}
+
 export class Game {
   #delegation?: bigint;
-  /** The seed of the last roll in this game, and as they were before it, the operator's key and which request it would be,
-   * unless they got no answer by then. */
-  asked?: { seed: string; key?: Uint8Array; count?: bigint };
+  /** The last roll in this game, if it was this page's. */
+  asked?: Rolled;
   #next = new Ahead((signal) => {
     void this.#readKey();
     const { delegation } = this.#which;
@@ -44,6 +54,9 @@ export class Game {
   #player;
   #app;
   #home;
+  /** How many rolls this page has sent, and whether one still has no answer. */
+  #rolls = 0;
+  #isSending = false;
   /** Whether this player can pay for calls. */
   isFunded = false;
   #key?: Uint8Array;
@@ -83,11 +96,13 @@ export class Game {
     return done;
   }
 
-  /** Lends the score to the session. */
-  async start() {
+  /** Lends the score to the session, and tells which `step` it is at. */
+  async start(step: (what: string) => void) {
     // An earlier try may have worked without an answer.
     if (await this.resume()) return;
+    step("Locking your record on Stellar");
     const id = await this.#delegate();
+    step("Your record is locked. Waiting for the session");
     await this.#flyby.arrived(id);
     this.delegation = id;
     // The first of its tag, as nobody has rolled in it yet.
@@ -143,13 +158,14 @@ export class Game {
   async roll(asking: () => void) {
     const { delegation } = this.#which;
     const seed = randomSeed();
-    const slot = this.#next.take();
-    this.asked = { seed: hex(seed), key: this.#key, count: slot?.tag === delegation ? slot.count : undefined };
+    this.asked = { seed: hex(seed), key: this.#key, slot: this.#next.take() };
     asking();
+    this.#rolls++;
+    this.#isSending = true;
     await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
       throw e;
-    });
+    }).finally(() => { this.#isSending = false; });
   }
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
@@ -159,12 +175,13 @@ export class Game {
     return this.#flyby.watch({
       contracts: [this.#app],
       read: async () => {
-        const { mark } = guess;
-        return { mark, now: await this.now() };
+        const { mark } = guess, before = this.#isSending ? undefined : this.#rolls;
+        return { mark, before, now: await this.now() };
       },
-      show: ({ mark, now }) => {
+      show: ({ mark, before, now }) => {
         if (guess.isOld(mark)) return;
-        const lies = !!now && !now.rolling;
+        // What was read before the roll that is on its way, or beside it, knows nothing of it.
+        const lies = !!now && !now.rolling && before === this.#rolls;
         if (lies) this.#next.refresh(!lay);
         lay = lies;
         show(now);
@@ -175,6 +192,7 @@ export class Game {
           const roll = RollEvent.decode(e);
           if (!roll || roll.topics.delegation !== this.delegation) continue;
           mine = true;
+          if (this.asked) this.asked.block = BigInt(e.block);
           void this.#next.read();
           landed(Number(roll.fields.face), Number(roll.fields.pot), Number(roll.fields.lost));
         }
@@ -183,20 +201,23 @@ export class Game {
     });
   }
 
-  /** The face that this page's last roll had on the session, the number behind it, what that `is`, wrong also if it says another
-   * face and nothing if the page had no key before the roll, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
-  async proof() {
-    if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
+  /** The face that a roll of this page had on the session, what it took, the number behind it, what that `is`, wrong also if it says
+   * another face and nothing if the page had no key before the roll, and whether nobody rolled in this game since: of the last one
+   * only. Nothing if it hasn't landed. */
+  async proof(roll = this.asked) {
+    if (!roll) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
-    const { seed, key, count } = this.asked;
+    const { seed, key, slot, block } = roll, isNewest = roll === this.asked;
     const { delegation } = this.#which;
     const { client, status } = this.#flyby;
-    const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
-    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...last };
+    /** Others roll all the time, so what is known to be older is looked for from there back. */
+    const from = (block?: bigint) =>
+      ({ start: { order: "descending", anchor: block === undefined ? { kind: "atEnd" } as const : { kind: "atHeight", blockHeight: block } as const } as const, limit: 50 });
+    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...from(block) };
     const [asks, answers, rolls] = await Promise.all([
       client.getContractEvents({ event: RandomRequestEvent, ...about }),
       client.getContractEvents({ event: RandomEvent, ...about }),
-      client.getContractEvents({ event: RollEvent, addresses: [this.#app], topics: { delegation }, ...last }),
+      client.getContractEvents({ event: RollEvent, addresses: [this.#app], topics: { delegation }, ...from(isNewest ? undefined : block) }),
     ]);
     // Anybody can send the same seed in a game of theirs.
     const asked = asks.events.find(({ fields }) => fields.tag === delegation && hex(fields.seed) === seed);
@@ -204,15 +225,15 @@ export class Game {
     // It lands in the transaction that answers it.
     const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
     if (asked && !landed) return;
-    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, or it never reached the session, so it can't be checked.");
+    if (!asked || !answered || !landed) throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
+    roll.block = answered.blockHeight;
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
     const face = Number(landed.fields.face);
-    const slot = count === undefined ? undefined : { tag: delegation, count };
     const is = !key ? undefined : 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
     return {
-      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: key && hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
+      face, lost: Number(landed.fields.lost), isLast: !isNewest || landed === rolls.events[0], value: hex(value), first, seed, key: key && hex(key), asked: asked.blockHeight, answered: answered.blockHeight, is,
     };
   }
 

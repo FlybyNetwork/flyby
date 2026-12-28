@@ -7,45 +7,9 @@ import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
-import { Game } from "./game.ts";
+import { face, land, spin } from "./die.ts";
+import { Game, type Rolled } from "./game.ts";
 import { startSounds } from "./sounds.ts";
-
-/** Which of nine places have a spot, for each side of a die. */
-const SPOTS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
-const FACES = [1, 2, 3, 4, 5, 6];
-const side = (face: number) => `<svg viewBox="0 0 100 100"><rect x="0.5" y="0.5" width="99" height="99" />
-  ${SPOTS[face - 1]!.map((at) => `<circle cx="${24 + (at % 3) * 26}" cy="${24 + Math.floor(at / 3) * 26}" r="7" />`).join("")}</svg>`;
-/** A side of the hexagon around the die for each face, as they are all as likely. */
-const edge = (face: number) => `<g style="--i: ${face - 1}; rotate: ${face * 60 - 30}deg"><path class="far" d="M-150 -96H150" /><path d="M-54 -96H54" /><circle cx="55.4" cy="-96" r="1.2" /><text y="-103" transform="rotate(${30 - face * 60} 0 -103)">${face}</text></g>`;
-
-/** How to turn the die, about x and about z, so that a side is on top. */
-const TURNS = [[0, 0], [90, 0], [0, -90], [0, 90], [-90, 0], [180, 0]];
-$("die").innerHTML = `<svg class="ring" viewBox="-125 -125 250 250"><defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="-150" x2="150"><stop offset="0" stop-color="#34363c" stop-opacity="0" /><stop offset="0.5" stop-color="#34363c" /><stop offset="1" stop-color="#34363c" stop-opacity="0" /></linearGradient></defs>
-  ${FACES.map(edge).join("")}</svg>
-  <div class="eye"><div class="cube">${FACES.map(side).join("")}</div></div>`;
-const cube = document.querySelector<HTMLElement>(".cube")!;
-const TURN_MS = 600;
-let [face, turns, since] = [6, 0, 0];
-function turn(to: number, timing: string) {
-  const [x, z] = TURNS[to - 1]!;
-  cube.style.transition = `transform ${timing}`;
-  cube.style.transform = `rotateX(${x! + 360 * turns}deg) rotateZ(${z! + 360 * turns}deg)`;
-}
-/** Goes on until `land`, however long the answer takes. */
-function spin() {
-  since = performance.now();
-  turns += 100;
-  turn(face, `${100 * TURN_MS}ms linear`);
-}
-function land(on: number) {
-  // Onwards from where it is by now, never back.
-  if (since) turns += Math.ceil((performance.now() - since) / TURN_MS) - 99;
-  since = 0;
-  face = on;
-  turn(face, "0.5s cubic-bezier(0.2, 0.7, 0.3, 1)");
-  for (const all of [cube, document.querySelector(".ring")!]) all.querySelectorAll(":scope > :not(defs)").forEach((s, i) => s.classList.toggle("on", i === face - 1));
-}
-land(face);
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 
@@ -70,8 +34,6 @@ type OnStellar = Awaited<ReturnType<Game["onStellar"]>>;
 let mine: OnStellar["mine"] | undefined;
 /** The best round on Stellar of this player, or of the account that is signed in if that did better. */
 let kept = 0n;
-/** The transaction that brought it there, if this page saw it come. */
-let arrived: string | undefined;
 /** The best rounds of all, one for each player. */
 let table: OnStellar["table"] = [];
 const most = (a: bigint, b: bigint) => (a > b ? a : b);
@@ -109,6 +71,9 @@ const signIn = startSignIn({
 const { flyby, contracts } = await joined;
 const own = keys(KEYS);
 const game = new Game(flyby, contracts, own);
+/** The transaction that brought a best round to Stellar, of the last one that this browser saw come. */
+const ARRIVED = `dice-arrived-${contracts.home}-${game.user}`;
+let arrived: { best: string; tx: string } | undefined = JSON.parse(localStorage.getItem(ARRIVED) ?? "null") ?? undefined;
 // The table lists players by the key that holds their record.
 playAs(flyby, flyby.wallet(own.stellar));
 
@@ -162,9 +127,9 @@ const { on, say, draw } = buttons(
     $("bank").textContent = pot ? `Bank ${pot}` : "Bank";
     $("home").textContent = pot ? `End, lose ${pot}` : "End game";
     const isFlying = !!mine && best() > kept;
-    $("score").textContent = mine ? String(best()) : "–";
-    $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : "kept on Stellar";
-    link("there", arrived && kept === best() ? `https://testnet.steexp.com/tx/${arrived}` : pageOf(contracts.home));
+    $("score").textContent = mine && best() ? String(best()) : "–";
+    $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : best() ? "kept on Stellar" : "nothing on Stellar yet";
+    link("there", arrived && !isFlying && arrived.best === String(kept) ? `https://testnet.steexp.com/tx/${arrived.tx}` : pageOf(contracts.home));
     $("there").classList.toggle("flying", isFlying);
     $("check").classList.toggle("known", !!game.asked && !rolling && !now?.rolling);
     const isWorthIt = signIn.who ? mine?.best === kept : table.some(({ user }) => user === game.user);
@@ -242,10 +207,11 @@ function open() {
     const stuck = await ending;
     if (stuck) throw new Told(stuck);
     await funded();
-    if (!now) await game.start();
+    if (!now) await game.start((step) => more(step, true));
     await again();
   })().finally(() => {
     opening = undefined;
+    more("");
     draw();
   });
 }
@@ -265,12 +231,18 @@ function topUp(e: unknown) {
   return "Getting your game ready";
 }
 
-/** The last roll's place in this tab, so that it can be checked after a reload too. */
-const PROOF = "dice-last-roll";
+/** This tab's rolls in this round, the last one last, and the game they are of. */
+let [thrown, thrownIn]: [Rolled[], bigint | undefined] = [[], undefined];
+/** Their place in this tab, so that they can be checked after a reload too. */
+const PROOF = "dice-rolls";
 function remember() {
-  const roll = game.asked;
-  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: roll.key && [...roll.key], count: roll.count === undefined ? undefined : String(roll.count) }));
-  else sessionStorage.removeItem(PROOF);
+  if (!thrown.length) return sessionStorage.removeItem(PROOF);
+  sessionStorage.setItem(PROOF, JSON.stringify({ delegation: thrownIn, rolls: thrown },
+    (_, it) => (typeof it === "bigint" ? { bigint: String(it) } : it instanceof Uint8Array ? { bytes: [...it] } : it)));
+}
+function recalled(): Rolled[] {
+  const { delegation, rolls } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}", (_, it) => (it?.bigint ? BigInt(it.bigint) : it?.bytes ? Uint8Array.from(it.bytes) : it));
+  return delegation === game.delegation ? rolls : [];
 }
 /** The open game. It can end in another tab while this page waits for something. */
 function current() {
@@ -283,15 +255,23 @@ const LATE_MS = 3000;
 async function recall(isLate = false) {
   const roll = game.asked;
   if (!roll) return;
+  const isNews = roll.face === undefined;
   // Without an answer it can still be checked later.
   const found = await game.proof().catch((e) => (e instanceof Told ? null : void console.warn(e)));
   // One that is in the air leads here again when it lands.
   if (found === undefined || game.asked !== roll || rolling || !now) return;
   if (!found && !isLate) return void setTimeout(() => recall(true), LATE_MS);
-  if (!found?.isLast) {
-    game.asked = undefined;
-    remember();
-  } else if (!now.rolling) land(found.face);
+  if (found) roll.face = found.face;
+  else thrown = thrown.filter((one) => one !== roll);
+  remember();
+  if (!found?.isLast) game.asked = undefined;
+  else if (!now.rolling) {
+    // The page was gone when it landed, and the pot with it.
+    if (isNews && found.face === 1 && !now.pot && !rolls.length) {
+      put(1, found.lost);
+      if ($("notice").textContent === STILL) say(`Your last roll was a one. ${took(found.lost)}. ${after()}`);
+    } else land(found.face);
+  }
   draw();
 }
 let goingOn = false;
@@ -302,12 +282,12 @@ async function goOn() {
   try {
     if (!(await game.resume())) return;
     await again();
-    const { delegation, seed, key, count } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
-    if (now && !game.asked && delegation === String(game.delegation)) {
-      game.asked = { seed, key: key && Uint8Array.from(key), count: count === undefined ? undefined : BigInt(count) };
+    if (now && !game.asked) {
+      [thrown, thrownIn] = [recalled(), game.delegation];
+      game.asked = thrown.at(-1);
       void recall();
     }
-    if (now && $("notice").textContent === HELLO) say(heard(STILL));
+    if (now && $("notice").textContent === HELLO) say(STILL);
   } finally {
     goingOn = false;
   }
@@ -355,10 +335,7 @@ async function stellar() {
   // It was taken home from another page, or just before this one was opened.
   if (now && (lent.asked || lent.delegation !== game.delegation)) void again();
   if (!now && !opening && !ending && lent.away && !lent.asked) void goOn().catch(console.warn);
-  if (isNew) {
-    arrived = undefined;
-    if ($("more").classList.contains("flying") && kept === best()) more("");
-  }
+  if (isNew && $("more").classList.contains("flying") && kept === best()) more("");
   draw();
   $("table").replaceChildren(
     ...table.map((place) => {
@@ -378,7 +355,9 @@ async function stellar() {
   // Of another player of the account, which this one's commits say nothing of.
   if (kept !== (now ?? leaving)?.best) return;
   const tx = await game.commit().catch((e) => void console.warn("Could not find the commit:", e));
-  if (kept === found.best) arrived = tx;
+  if (!tx || kept !== found.best) return;
+  arrived = { best: String(kept), tx };
+  localStorage.setItem(ARRIVED, JSON.stringify(arrived));
   draw();
 }
 
@@ -393,9 +372,10 @@ on("roll", "Rolling", async () => {
   spin();
   rolling = true;
   banking = undefined;
-  const had = rolls;
+  const [had, before] = [rolls, thrown];
   if (rolls.at(-1) === 1) rolls = [];
-  if (Number(now?.turns) === ROUND) now = { ...now!, turns: 0n, round: 0n };
+  const isNewRound = Number(now?.turns) === ROUND;
+  if (isNewRound) now = { ...now!, turns: 0n, round: 0n };
   play("roll");
   more("");
   draw();
@@ -415,11 +395,16 @@ on("roll", "Rolling", async () => {
     await getReady();
     current();
     sent = performance.now();
-    await game.roll(remember);
+    await game.roll(() => {
+      thrown = [...(isNewRound || thrownIn !== game.delegation ? [] : thrown), game.asked!];
+      thrownIn = game.delegation;
+      remember();
+    });
     await again();
   } catch (e) {
     if (!rolls.length) rolls = had;
     sent = 0;
+    thrown = before;
     remember();
     land(face);
     void again();
@@ -507,6 +492,7 @@ on("later", "", async () => {
   return "";
 });
 
+const took = (lost: number) => (lost ? `The ${lost} is gone` : "The pot was empty");
 /** Shows a side that the last roll landed on. */
 function put(side: number, lost: number) {
   if (rolls.at(-1) === 1) rolls = [];
@@ -519,7 +505,11 @@ const { again } = game.watch(guess, (side, pot, lost) => {
   // Of a game that is over for the player.
   if (ending) return;
   rolling = false;
-  if (sent) more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
+  if (sent) {
+    more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
+    if (game.asked) game.asked.face = side;
+    remember();
+  }
   // Another tab may have rolled it.
   else void recall();
   sent = 0;
@@ -529,7 +519,7 @@ const { again } = game.watch(guess, (side, pot, lost) => {
   play(face === 1 ? "gone" : "landed", { face });
   if (side > 1) return say(heard(`${side}. The pot is ${pot}.`));
   // Only the session knows the turn, as another tab may have played too.
-  void again().then(() => now && !ending && say(`A one. ${lost ? `The ${lost} is gone` : "The pot was empty"}. ${after()}`));
+  void again().then(() => now && !ending && say(`A one. ${took(lost)}. ${after()}`));
 }, (found) => {
   now = found;
   // Another tab may have ended the game.
@@ -537,27 +527,46 @@ const { again } = game.watch(guess, (side, pot, lost) => {
   if (!now?.rolling) {
     clearTimeout(unanswered);
     unanswered = undefined;
-  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked."), LONG_MS);
+  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked. The pot is lost."), LONG_MS);
   draw();
 });
 
-$("proof").addEventListener("beforetoggle", async (e) => {
-  if ((e as ToggleEvent).newState !== "open") return;
+/** The rolls to pick from in the proof. Only one's own are there, and a face may not have been seen. */
+function listRolls(chosen?: Rolled) {
+  // Drawn anew, so the keyboard's place has to be found again.
+  const isHere = !!document.activeElement?.closest("#rolls");
+  $("list").hidden = thrown.length < 2;
+  $("rolls").replaceChildren(...thrown.map((roll, i) => {
+    const button = Object.assign(document.createElement("button"), {
+      type: "button", className: "hex", textContent: String(roll.face ?? "?"), ariaLabel: `Roll ${i + 1}: ${roll.face ?? "not seen"}`, ariaPressed: String(roll === chosen),
+    });
+    button.onclick = () => void prove(roll);
+    return button;
+  }));
+  if (isHere) document.querySelector<HTMLElement>("#rolls [aria-pressed='true']")?.focus();
+}
+/** Proofs that were asked for, as the next one can be before this one is there. */
+let proofs = 0;
+async function prove(roll = game.asked) {
+  const [mine, isNewest] = [++proofs, roll === game.asked];
   const tell = (text: string, state: string) => {
     $("verdict").textContent = text;
     $("proof").dataset.state = state;
   };
+  listRolls(roll);
   tell("Checking", "");
-  // The next roll can land before this one is checked.
-  const roll = game.asked;
   try {
-    const proof = await game.proof();
-    if (game.asked !== roll) return tell(game.asked ? "You have rolled again. Open the proof of the new roll." : "That game has ended.", "");
+    const proof = await game.proof(roll);
+    if (mine !== proofs) return;
+    if (isNewest && game.asked !== roll) return tell(game.asked ? "You have rolled again. Open the proof of the new roll." : "That game has ended.", "");
     if (!proof) return tell("This roll hasn't landed.", "");
     const { face: side, isLast, value, first, seed, key, asked, answered, is } = proof;
+    roll!.face = side;
+    remember();
+    listRolls(roll);
     if (!isLast) return tell("Another tab has rolled since. The proof of that roll is there.", "");
     // The page can miss how it landed, as while it is hidden. What lands after the game is not shown.
-    if (side !== face && !rolling && now) {
+    if (isNewest && side !== face && !rolling && now) {
       put(side, 0);
       draw();
     }
@@ -570,8 +579,11 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     tell(...sayDraw(is, `This ${side}`, "rolls"));
   } catch (why) {
     console.warn(why);
-    tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
+    if (mine === proofs) tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
   }
+}
+$("proof").addEventListener("beforetoggle", (e) => {
+  if ((e as ToggleEvent).newState === "open") void prove();
 });
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
