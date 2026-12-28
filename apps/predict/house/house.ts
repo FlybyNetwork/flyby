@@ -1,14 +1,16 @@
-// Fills the bank that takes the other side of every bet. Bets need no program to end: the contract's timer does that.
+// Fills the bank that takes the other side of every bet, and settles the bets whose timer did not come.
 
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { fund as supply } from "../../storage.ts";
-import { Predict } from "../src/predict.ts";
+import { past } from "../../past.ts";
+import { predict, Predict } from "../src/predict.ts";
 import { Predict as Rounds } from "../src/rounds.ts";
 
-const { bank, fund } = Predict.v0_1;
+const { bank, fund, settle } = Predict.v0_1;
+const { BetEvent, SettleEvent } = predict.v0_1;
 const { market, result, stakeOf, claim } = Rounds.v0_1;
 /** The bank gets this much when it has less than `LOW` on no bet. The contract puts a tenth of that on one bet at most.
  * As much as this program brought when it still bet, so that a deposit it had under way is ended here. */
@@ -21,6 +23,8 @@ const FOREVER = 1n << 60n;
 const LOOK_MS = 5000;
 /** After a filling that failed, as also one that fails may take from the faucet. */
 const AGAIN_MS = 60_000;
+/** A bet still open so long after its end is settled here. By then the feed's history has decided it, whoever settles it. */
+export const OVERDUE_MS = 10_000;
 
 interface Saved {
   stellar: string;
@@ -29,6 +33,8 @@ interface Saved {
   deposit?: string;
   /** The market that may take its tokens. */
   app?: string;
+  /** No bet of this market from before this block is open. */
+  since?: { app: string; block: string };
   /** When it filled the bank in the last hour. */
   fills?: number[];
   /** What it had on rounds, in the market before this one. */
@@ -107,7 +113,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** Collects its own stake on a round of the market before, if that can be done yet. */
   async function claimOne(one: Saved["stakes"][number]) {
     const from = { client, address: engineAddress(one.app) }, args = { round: BigInt(one.round) };
-    const open = (await market.view({ ...from, args: undefined })).value?.open ?? 0n;
+    const there = (await market.view({ ...from, args: undefined })).value;
     const [up, down] = (await stakeOf.view({ ...from, args: { ...args, player: me } })).value;
     const isOver = !!(await result.view({ ...from, args })).value;
     if (up || down) {
@@ -115,7 +121,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (!isOver) return;
       await run(wallet, claim.invocation(from.address, gas(), args), claim);
       await lasting(flyby);
-    } else if (!isOver && args.round >= open) {
+    } else if (!isOver && there && args.round >= there.open) {
       // A stake on it may still come.
       return;
     }
@@ -128,7 +134,51 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     for (const one of saved.stakes) await claimOne(one).catch(retrying(`collect ${one.round}`));
   }
 
-  const jobs = { bank: act, calls: () => supply(flyby, me), collect };
+  /** The open bets by id, with the block each is from and when it's tried next, and up to where the market's events were read. */
+  const open = new Map<bigint, { block: bigint; next: number }>();
+  let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = 0;
+
+  /** Reads which bets began and ended since the last look. After a failure it reads the same ones again. */
+  async function follow() {
+    const news = await past(client, [BetEvent, SettleEvent].map((kind) => kind.filter({ addresses: [at.address] })), (event, block) => {
+      const [begun, ended] = [BetEvent.decode(event), SettleEvent.decode(event)];
+      return begun ? { block, begun: begun.fields.bet } : ended ? { block, ended: ended.fields.bet } : undefined;
+    }, (seen) => seen.at(-1)!.block <= read, Infinity);
+    for (const { block, begun, ended } of news.filter((one) => one.block > read).reverse()) {
+      if (begun) open.set(begun.id, { block, next: Number(begun.ends) + OVERDUE_MS });
+      if (ended) open.delete(ended.id);
+    }
+    if (news[0] && news[0].block > read) read = news[0].block;
+    // An older one only makes the next start read more.
+    if (read < 0n || Date.now() - wroteAt < AGAIN_MS) return;
+    wroteAt = Date.now();
+    saved.since = { app, block: String([...open.values()].reduce((first, one) => (one.block < first ? one.block : first), read)) };
+    store();
+  }
+
+  /** Settles what is overdue. A player whose bet had no timer would else settle only what they won. */
+  async function end() {
+    await follow();
+    const began = Date.now(), due = [...open].filter(([, one]) => one.next <= began).sort(([, a], [, b]) => a.next - b.next);
+    for (const [id, one] of due) {
+      // The bank is looked after in between, however many there are.
+      if (Date.now() - began >= LOOK_MS) break;
+      one.next = Date.now() + AGAIN_MS;
+      await run(wallet, settle.invocation(at.address, gas(), { id }), settle).then(
+        () => {
+          open.delete(id);
+          report({ kind: "settled", bet: String(id) });
+        },
+        (e: Error) => {
+          // Somebody else was quicker.
+          if (e.message === "NoBet") open.delete(id);
+          else retrying(`settle ${id}`)(e);
+        },
+      );
+    }
+  }
+
+  const jobs = { bank: act, calls: () => supply(flyby, me), collect, settle: end };
   let timer: NodeJS.Timeout | undefined, stopped = false;
   async function keep() {
     for (const [job, work] of Object.entries(jobs)) {

@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { type Flyby, isCall, type Kept, openHub, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { type Flyby, isCall, type Kept, NotTaken, openHub, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { Account, Contract, Keypair, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Predict } from "../src/predict.ts";
+import { predict, Predict } from "../src/predict.ts";
 import { Predict as Rounds } from "../src/rounds.ts";
-import { LOW, MOST, PURSE, startHouse } from "./house.ts";
+import { LOW, MOST, OVERDUE_MS, PURSE, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7)), BEFORE = toBase58(address(6));
@@ -20,8 +20,16 @@ interface World {
   /** What it has on rounds of the market before, and which of those are over. */
   stakes?: Record<string, readonly [bigint, bigint]>;
   over?: string[];
-  /** The round that takes stakes there. */
-  open?: bigint;
+  /** The round that takes stakes there, and none if that market is gone. */
+  open?: bigint | null;
+  /** What the market's contract told, oldest first: how long ago a bet ended, or that one was settled. */
+  events?: { block: bigint; bet?: readonly [id: bigint, ago: number]; settled?: bigint }[];
+  /** What the contract or the session says to settling a bet. */
+  refuses?: Record<string, string>;
+  /** How long it takes to settle one. */
+  secondsEach?: number;
+  /** Its events can't be read. */
+  isDeaf?: boolean;
   /** Friendbot or the faucet gives nothing. */
   isDry?: boolean;
   /** A round whose stake can't be read. */
@@ -57,14 +65,33 @@ async function house(t: TestContext, left: object, world: World) {
     if (String(round) === world.broken) throw new Error("broken");
     return { value: world.stakes?.[String(round)] ?? [0n, 0n] };
   });
-  t.mock.method(Rounds.v0_1.market, "view", async () => ({ value: { open: world.open ?? 5n } }));
+  t.mock.method(Rounds.v0_1.market, "view", async () => ({ value: world.open === null ? null : { open: world.open ?? 5n } }));
   t.mock.method(Rounds.v0_1.result, "view", async ({ args: { round } }: { args: { round: bigint } }) => ({ value: world.over?.includes(String(round)) ? {} : null }));
   t.mock.method(Rounds.v0_1.claim, "invocation", (at: Uint8Array, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${toBase58(at as ContractAddress) === BEFORE ? "before" : "now"}`));
+  t.mock.method(Predict.v0_1.settle, "invocation", (_at: unknown, _gas: unknown, { id }: { id: bigint }) => {
+    calls.push(`settle ${id}`);
+    if (world.secondsEach) t.mock.timers.setTime(Date.now() + 1000 * world.secondsEach);
+    return world.refuses?.[String(id)];
+  });
+  const { BetEvent, SettleEvent } = predict.v0_1;
+  t.mock.method(BetEvent, "decode", (({ bet }: { bet?: [bigint, number] }) => bet && { fields: { bet: { id: bet[0], ends: BigInt(START - bet[1]) } } }) as never);
+  t.mock.method(SettleEvent, "decode", (({ settled }: { settled?: bigint }) => settled && { fields: { bet: { id: settled } } }) as never);
+  let pages = 0;
+  /** Newest first, two to a page. */
+  const getEvents = async ({ cursor }: { cursor?: string }) => {
+    if (world.isDeaf) throw new Error("no events");
+    pages++;
+    const all = (world.events ?? []).toReversed(), from = Number(cursor ?? 0);
+    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null };
+  };
   const flyby = {
-    client: { getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
+    client: { getEvents, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
     status: { tokens: [{ stellar: XLM, engine: toBase58(address(8)) }], network: NET },
     // What it sends is seen above.
-    wallet: () => ({ account: { address: ME }, executeAndWait: async () => ({ receipt: {} }) }),
+    wallet: () => ({ account: { address: ME }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
+      if (typeof invocation === "string") throw new NotTaken(invocation);
+      return { receipt: {} };
+    } }),
     balance: async () => world.held,
     deposit: async (from: Keypair, token: string, _player: unknown, amount: bigint, kept: Kept) => {
       // The SDK's own check: it takes up what is kept only if that is the same call.
@@ -82,8 +109,16 @@ async function house(t: TestContext, left: object, world: World) {
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]));
   t.after(stop);
   await stop.opened;
-  return { calls, reports, saved: JSON.parse(readFileSync(file, "utf8")) };
+  /** Its next looks. */
+  const looks = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      t.mock.timers.tick(5000);
+      for (let turns = 0; turns < 100; turns++) await new Promise(setImmediate);
+    }
+  };
+  return { calls, reports, looks, stop, pages: () => pages, saved: JSON.parse(readFileSync(file, "utf8")) };
 }
+const START = Date.now();
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
   assert.deepEqual((await house(t, {}, { banked: LOW - 1n, held: PURSE })).calls, ["fund 1000"]);
@@ -135,15 +170,90 @@ test("a round that still takes stakes is not forgotten, and one before it withou
   assert.deepEqual(saved.stakes, [{ app: BEFORE, round: "5" }]);
 });
 
+test("a round of a market that is gone is forgotten if there is no stake on it, as none can come any more", async (t) => {
+  const stakes = ["4", "5"].map((round) => ({ app: BEFORE, round }));
+  const { saved, reports } = await house(t, { stakes }, { banked: LOW, held: 0n, open: null, stakes: { 4: [5n, 0n] } });
+  assert.deepEqual([saved.stakes, reports], [[{ app: BEFORE, round: "4" }], []]);
+});
+
+const full = { banked: LOW, held: 0n };
+const clock = (t: TestContext) => t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: START });
+
+test("it settles a bet that is still open long after its end, and no other", async (t) => {
+  clock(t);
+  const events = [
+    { block: 1n, bet: [1n, OVERDUE_MS + 5] }, { block: 2n, bet: [2n, OVERDUE_MS + 4] }, { block: 3n, bet: [3n, OVERDUE_MS] }, { block: 4n, bet: [4n, OVERDUE_MS - 1] },
+    { block: 5n, settled: 2n }, { block: 6n, bet: [6n, -9000] },
+  ] as const;
+  const { calls, reports, looks } = await house(t, {}, { ...full, events: [...events] });
+  assert.deepEqual([calls, reports], [["settle 1", "settle 3"], [{ kind: "settled", bet: "1" }, { kind: "settled", bet: "3" }]]);
+  await looks(1);
+  assert.deepEqual(calls.slice(2), ["settle 4"]);
+  await looks(5);
+  assert.deepEqual(calls.slice(3), ["settle 6"]);
+});
+
+test("with every bet settled in time it sends nothing", async (t) => {
+  clock(t);
+  const events = Array.from({ length: 9 }, (_, i) => [{ block: BigInt(2 * i), bet: [BigInt(i + 1), 60_000] as const }, { block: BigInt(2 * i + 1), settled: BigInt(i + 1) }]).flat();
+  const { calls, reports, looks } = await house(t, {}, { ...full, events });
+  await looks(30);
+  assert.deepEqual([calls, reports], [[], []]);
+});
+
+test("started again it reads from the oldest bet that was open, and in a new market everything", async (t) => {
+  clock(t);
+  const events = [...Array.from({ length: 40 }, (_, i) => ({ block: BigInt(i), settled: BigInt(i + 100) })), { block: 50n, bet: [1n, 0] as const }, { block: 51n, settled: 90n }, { block: 60n, settled: 91n }];
+  const first = await house(t, {}, { ...full, events });
+  assert.deepEqual([first.calls, first.saved.since], [[], { app: APP, block: "50" }]);
+  first.stop();
+  t.mock.timers.tick(OVERDUE_MS);
+  const again = await house(t, { since: first.saved.since }, { ...full, events });
+  again.stop();
+  assert.deepEqual([again.calls, again.pages()], [["settle 1"], 2]);
+  const other = await house(t, { since: { app: BEFORE, block: "60" } }, { ...full, events });
+  assert.deepEqual([other.calls, other.pages()], [["settle 1"], 22]);
+});
+
+test("it misses none if it could not read the events for a while", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [{ block: 1n, bet: [1n, 0] }] };
+  const { calls, reports, looks } = await house(t, {}, world);
+  world.isDeaf = true;
+  world.events!.push({ block: 2n, bet: [2n, 0] }, { block: 3n, bet: [3n, 0] }, { block: 4n, bet: [4n, 0] }, { block: 5n, settled: 3n });
+  await looks(3);
+  assert.deepEqual([calls, reports.map(({ kind, job }) => `${kind} ${job}`)], [[], Array(3).fill("retrying settle")]);
+  world.isDeaf = false;
+  await looks(1);
+  assert.deepEqual(calls, ["settle 1", "settle 2", "settle 4"]);
+});
+
+test("a bet that can't be settled holds up no other, and is tried again a minute later", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [1n, 2n, 3n].map((id) => ({ block: id, bet: [id, 60_000] as const })), refuses: { 1: "NotOver", 2: "NoBet" } };
+  const { calls, reports, looks } = await house(t, {}, world);
+  assert.deepEqual([calls, reports], [["settle 1", "settle 2", "settle 3"], [{ kind: "retrying", job: "settle 1", why: "NotOver" }, { kind: "settled", bet: "3" }]]);
+  await looks(11);
+  assert.equal(calls.length, 3);
+  world.refuses = {};
+  await looks(1);
+  assert.deepEqual(calls.slice(3), ["settle 1"]);
+});
+
+test("however many bets are overdue, it looks after the bank in between", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: Array.from({ length: 12 }, (_, i) => ({ block: BigInt(i), bet: [BigInt(i + 1), 60_000] as const })), secondsEach: 2 };
+  const { calls, looks } = await house(t, {}, world);
+  assert.deepEqual(calls, ["settle 1", "settle 2", "settle 3"]);
+  world.banked = 0n;
+  world.held = PURSE;
+  await looks(1);
+  assert.deepEqual(calls.slice(3), ["fund 1000", "settle 4", "settle 5", "settle 6"]);
+});
+
 test("after a filling that failed it asks for nothing for a minute", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
-  const { calls } = await house(t, { app: BEFORE }, { banked: 0n, held: 0n, isDry: true });
-  const looks = async (times: number) => {
-    for (let i = 0; i < times; i++) {
-      t.mock.timers.tick(5000);
-      for (let turns = 0; turns < 50; turns++) await new Promise(setImmediate);
-    }
-  };
+  const { calls, looks } = await house(t, { app: BEFORE }, { banked: 0n, held: 0n, isDry: true });
   await looks(11);
   assert.deepEqual(calls, ["faucet"]);
   await looks(2);
