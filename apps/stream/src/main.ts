@@ -5,6 +5,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Late } from "../../account.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
@@ -371,6 +372,7 @@ function check(isDone: boolean) {
   $("wrong").textContent = text && text === example ? EXAMPLE : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
 }
 $("to").addEventListener("input", () => check(false));
+onlyCloses($("rate"), $("time"), $("to"));
 $("to").addEventListener("change", () => check(true));
 
 $("example").addEventListener("click", () => {

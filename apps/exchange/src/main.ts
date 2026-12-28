@@ -7,6 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { patient } from "../../patient.ts";
 import { past } from "../../past.ts";
 import { able, choices, guesses, whyNot } from "../../buttons.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { clockGap } from "../../clock.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -397,11 +398,8 @@ function showForm() {
   }
   chart.wake();
 }
-$("ticket").onsubmit = (e) => {
-  e.preventDefault();
-  // The number pad's own button only closes it.
-  const field = document.activeElement;
-  if (field instanceof HTMLInputElement && matchMedia("(pointer: coarse)").matches && (e as SubmitEvent).submitter !== $("send")) return field.blur();
+onlyCloses(typedPrice, typedAmount);
+$("send").onclick = () => {
   const { order, cost } = draft();
   if (order) void press(order, cost);
 };
@@ -519,6 +517,9 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   }
   const from = (placedAt = performance.now());
   sending(`${order.rest ? "Offering to" : "Sent:"} ${said(order)}`);
+  // On a phone it can be below the book, or behind the button.
+  $("state").hidden = false;
+  $("state").scrollIntoView({ block: "nearest" });
   placing = true;
   showBook();
   guess.begin();
