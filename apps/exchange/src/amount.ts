@@ -76,6 +76,12 @@ export function partOf(has: Has, part: number, buy: boolean, price: number | und
 
 /** What stands in the way of an order for `wanted` lots, in words. `cost` is what a buyer needs, and `found` the lots that the
  * book has for an order that trades at once. */
+/** That a limit price is more than 2% through the best offer it would meet. It names no number, as it is read out again whenever it changes. */
+export function farOf(buy: boolean, price: number, best?: number) {
+  if (!best || (buy ? price <= best * 1.02 : price >= best * 0.98)) return "";
+  return `Your price is more than 2% ${buy ? "above" : "below"} the best offer. What doesn't trade at once waits there for anyone to take.`;
+}
+
 export function shortOf(buy: boolean, wanted: number, cost: number, has?: Has, found = wanted) {
   if (has && buy && !has.dollars) return "You have no TESTUSD to buy with yet. Sell some XLM first.";
   if (has && buy && has.dollars < cost) return `This takes ${dollarsOf(cost)} TESTUSD, and you have ${dollarsOf(has.dollars)}.`;
@@ -87,30 +93,3 @@ export function shortOf(buy: boolean, wanted: number, cost: number, has?: Has, f
 /** What a player has in all, in the dollar's smallest unit: their balances and what their offers hold. */
 export const worth = (has: Has, offers: Offer[], price: number) =>
   offers.reduce((sum, o) => sum + o.lots * (o.buy ? o.price : price), has.dollars + has.lots * price);
-
-/** Follows how much more or less a player has than they put in, in the dollar's smallest unit. While a deposit or a cash-out is
- * on its way nothing is kept, so a page that closes in the middle of it knows no change afterwards rather than a wrong one. */
-export function startPutIn(place: () => string | undefined, storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> = () => localStorage) {
-  const change = (now: number) => {
-    const at = place();
-    const kept = at === undefined ? null : storage().getItem(at);
-    return kept === null || !Number.isFinite(now) ? undefined : now - Number(kept);
-  };
-  return {
-    change,
-    /** Call it with what the player has, and what it returns with what they have once the money has moved: that is no change.
-     * `unknown` is the change of one of whom nothing is kept, and without it that stays so. */
-    begin(now: number, unknown?: number) {
-      const [at, before] = [place(), change(now) ?? unknown];
-      if (at !== undefined) storage().removeItem(at);
-      return (then: number) => {
-        if (at !== undefined && before !== undefined && Number.isFinite(then)) storage().setItem(at, String(then - before));
-      };
-    },
-  };
-}
-
-export function changeOf(dollars: number) {
-  const cents = Math.round(dollars / (Number(TOKEN) / 100)) || 0;
-  return `${cents < 0 ? "−" : "+"}$${count(Math.abs(cents) / 100, 2)}`;
-}

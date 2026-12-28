@@ -33,6 +33,10 @@ h1 { font-size: clamp(2.25rem, 5vw, 3.5rem); line-height: 1.02; letter-spacing: 
 h2 { font-size: 1.375rem; line-height: 1.25; letter-spacing: -0.02em; }
 p + p { margin-top: 0.9rem; }
 .first { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: 5rem; }
+#where { max-width: 27rem; font-size: 0.875rem; }
+code { font: 0.875em var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.facts + p { margin-top: 1.25rem; }
+section[id] { scroll-margin-top: 1rem; }
 .lede { max-width: 27rem; margin-top: 1.25rem; font-size: 1.0625rem; }
 
 figure ul { width: min(20rem, 80vw); font: 450 0.8125rem var(--mono); }

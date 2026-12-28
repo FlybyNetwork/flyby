@@ -61,8 +61,8 @@ main::before { content: ""; grid-area: 3 / 1; z-index: 1; margin: 1.5rem 0; back
 .chart .ahead { stroke: var(--soft); }
 .chart .line { stroke-width: 2; stroke-linejoin: round; }
 .chart .area { fill: currentColor; stroke: none; opacity: 0.07; }
-[data-how="won"] :is(.chart, #running), #notice.won { color: var(--mine); }
-[data-how="lost"] :is(.chart, #running), #notice.lost { color: var(--lost); }
+[data-how="won"] :is(.chart, #running), #ended .won { color: var(--mine); }
+[data-how="lost"] :is(.chart, #running), #ended .lost { color: var(--lost); }
 .head { position: absolute; z-index: 2; width: 0; height: 0; color: currentColor; white-space: nowrap; }
 .head::before { content: ""; position: absolute; width: 9px; height: 9px; background: currentColor; border-radius: 50%; translate: -50% -50%; }
 /* On the far side of the line from the middle, and never past the end of the round. */
@@ -97,6 +97,7 @@ main::before { content: ""; grid-area: 3 / 1; z-index: 1; margin: 1.5rem 0; back
 #sides strong { grid-row: span 2; align-self: center; font-size: 3.5rem; font-weight: 450; line-height: 1; letter-spacing: -0.05em; color: var(--ink); }
 #sides span { text-wrap: balance; }
 #sides span b { font-size: 1.375rem; }
+#sides i { font-style: normal; color: var(--soft); }
 /* Pressed for a round that had closed. */
 #sides .carried { box-shadow: inset 0 0 0 2px var(--ink); }
 #sides .carried span:last-child { color: var(--ink); }
@@ -114,18 +115,25 @@ label { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem var(--
 input { width: 7rem; min-height: 2.75rem; padding: 0 0.75rem; font: 500 1.25rem var(--mono); color: var(--ink); background: none; border: 1px solid var(--edge-line); border-radius: 8px; }
 
 #said { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; min-height: 4.5rem; padding: 0 var(--edge); border-top: 1px solid var(--line); }
-#notice { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); }
+#said > div { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); }
+#ended { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 #claim { color: #08090a; background: var(--ink); border-color: var(--ink); }
-#past { grid-area: 1 / 2; display: flex; flex-wrap: wrap; gap: 0 1.1rem; height: 1.5rem; margin: 1.1rem var(--edge) 0 2.5rem; padding: 0; overflow: hidden; list-style: none; font: 0.8125rem/1.5rem var(--mono); color: var(--soft); }
+#before { grid-area: 1 / 2; display: flex; gap: 1.1rem; margin: 1.1rem var(--edge) 0 2.5rem; font: 0.8125rem/1.5rem var(--sign-font); }
+#before a { margin-left: auto; white-space: nowrap; }
+#past { display: flex; flex-wrap: wrap; gap: 0 1.1rem; height: 1.5rem; padding: 0; overflow: hidden; list-style: none; font: 0.8125rem/1.5rem var(--mono); color: var(--soft); }
 #past:not(:empty)::before { content: "Last rounds"; font-family: var(--sign-font); }
 #past li::before { margin-right: 0.35rem; }
+#past .quiet { opacity: 0.6; }
 #past .up::before { content: "↑"; }
 #past .down::before { content: "↓"; }
 
 article { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 2.5rem 3.5rem; padding: 4rem var(--edge); border-top: 1px solid var(--line); }
 article h2 { margin-bottom: 0.5rem; font-size: 1rem; }
-article p + p, pre { margin-top: 0.75rem; }
-pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; border: 1px solid var(--line); border-radius: 8px; }
+article p + p, article :is(dl, ol, pre) + p, pre { margin-top: 0.75rem; }
+#rounds { margin-top: 0.75rem; padding: 0; list-style: none; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+dd { color: var(--ink); }
+pre { padding: 0.75rem 1rem; overflow-wrap: anywhere; font: 0.8125rem/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; border: 1px solid var(--line); border-radius: 8px; }
 footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
 
 @media (max-width: 56rem) {
@@ -146,9 +154,9 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   label { gap: 0.5rem; white-space: nowrap; }
   input { width: 100%; min-width: 0; padding: 0 0.5rem; font-size: 1.125rem; }
   /* As high with the buttons as without, or the sides would move under the thumb. */
-  #said { flex-wrap: wrap; align-content: center; gap: 0.5rem; min-height: 7rem; }
-  #notice { flex: 1 1 100%; }
-  #past { grid-area: 5 / 1 / 6 / -1; margin: 0 var(--edge) 0.75rem; }
+  #said { flex-wrap: wrap; align-content: center; gap: 0.5rem; min-height: 9.75rem; }
+  #said > div { flex: 1 1 100%; font-size: 0.9375rem; }
+  #before { grid-area: 5 / 1 / 6 / -1; margin: 0 var(--edge) 0.75rem; }
 }
 /* A phone on its side. */
 @media (max-height: 30rem) {
@@ -161,5 +169,5 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #sides button#stakeup, #sides button#stakedown { grid-template: auto auto / 5rem 1fr; align-content: center; padding-block: 0.4rem; }
   #sides strong { grid-row: span 2; margin: 0; font-size: 1.5rem; }
   #said { flex-wrap: nowrap; min-height: 3.75rem; }
-  #notice { flex: 1; }
+  #said > div { flex: 1; }
 }

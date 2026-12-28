@@ -44,6 +44,7 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   offer = async (_: object, { timeoutInSeconds }: { timeoutInSeconds: number }) => (limits.push(timeoutInSeconds), slow("offer"));
   delegate = async () => slow("delegate");
   request_undelegation = async () => slow("bring home");
+  rollback = async () => slow("take back");
   best_of = async ({ who }: { who: string }) => ({ result: { unwrap: () => ({ user: who, best: 0, ...bests[who] }) } });
   table = async () => ({ result: [] });
 } } });
@@ -210,6 +211,13 @@ test("the calls of the browser's key go to Stellar one after the other, and a pr
   assert.deepEqual(limits.slice(0, 2), [30, 30]);
   assert(limits[2]! >= 49 && limits[2]! <= 50, "a slow clock would end it before it is sent");
   assert.equal(limits[3], 60, "and no press waits for longer");
+  // Each has its answer from Stellar, or it would not know that it worked.
+  assert.equal(game.delegation, 8n);
+  const back = game.takeBack();
+  await settled();
+  calls[7]!.answer(true);
+  await back;
+  assert.deepEqual([names().at(-1), game.delegation], ["take back", undefined]);
 });
 
 test("a roll goes with the game it was in, however that ends or the next one opens", async () => {

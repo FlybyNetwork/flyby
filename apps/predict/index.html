@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Up or down: where is bitcoin in 30 seconds?</title>
-    <meta name="description" content="Bet test money on whether bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
+    <title>Up or down: where is Bitcoin in 30 seconds?</title>
+    <meta name="description" content="Bet test money on whether Bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Up or down" />
-    <meta property="og:title" content="Up or down: where is bitcoin in 30 seconds?" />
-    <meta property="og:description" content="Bet test money on whether bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
+    <meta property="og:title" content="Up or down: where is Bitcoin in 30 seconds?" />
+    <meta property="og:description" content="Bet test money on whether Bitcoin rises or falls in 30 seconds. Log in with a Stellar wallet or a passkey." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -21,14 +21,14 @@
   <body>
     <header>
       <h1>Up or down</h1>
-      <p id="balance" aria-label="Balance" hidden><b id="has"></b> XLM</p>
+      <p id="balance" aria-label="Balance" hidden><b id="has"></b> test XLM</p>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
 
     <main>
-      <h2>Will bitcoin rise or fall in 30 seconds?</h2>
-      <div class="price"><p><b id="price">–</b> bitcoin now</p><p id="running"></p></div>
+      <h2>Will Bitcoin rise or fall in 30 seconds?</h2>
+      <div class="price"><p><b id="price">–</b> Bitcoin now</p><p id="running"></p></div>
       <div class="price"><p><b id="left">–</b> <span id="next">seconds until bets close</span></p><p id="tip">Press Up or Down to bet on the next round.</p></div>
 
       <div class="chart" aria-hidden="true">
@@ -37,38 +37,52 @@
         <b id="result"></b>
       </div>
       <section id="sides" aria-label="Your bet on the next round">
-        <button id="stakeup" disabled><strong>Up</strong><span><b id="up">0</b> XLM on up</span><span id="ifup"></span></button>
+        <button id="stakeup" disabled><strong>Up</strong><span><b id="up">0</b> XLM on up<i id="itsup"></i></span><span id="ifup"></span></button>
         <label>Your bet <input id="amount" type="number" inputmode="decimal" min="0.1" step="any" value="5" /> XLM</label>
-        <button id="stakedown" disabled><strong>Down</strong><span><b id="down">0</b> XLM on down</span><span id="ifdown"></span></button>
+        <button id="stakedown" disabled><strong>Down</strong><span><b id="down">0</b> XLM on down<i id="itsdown"></i></span><span id="ifdown"></span></button>
       </section>
 
       <div id="said">
-        <p id="notice" role="status">Looking for the session</p>
+        <div><div id="ended" role="status"></div><p id="notice" role="status">Looking for the session</p></div>
         <button id="claim" disabled hidden>Collect</button>
         <button id="out" disabled hidden>Cash out</button>
       </div>
-      <ol id="past" aria-label="Last rounds, newest first"></ol>
+      <div id="before"><ol id="past" aria-label="Last rounds, newest first"></ol><a href="#stellar">On Stellar</a></div>
     </main>
 
-    <article>
+    <article role="region" aria-label="How it works">
       <section>
         <h2>Rounds</h2>
-        <p>A round takes bets while the one before it runs. Its start and end price are each halfway between the lowest and highest of that second, or of the next second that has a price. After half a minute without any, bets go back.</p>
+        <p>You bet on the next round while the current one runs. The start and end prices are each halfway between the lowest and highest price in that second. If the second has no price, the next one that has a price counts. After 30 seconds without a price, bets go back.</p>
+        <p>On Stellar itself, your bet would wait for a ledger, and so would our bot's bet on the other side. In this session both are in within a moment, so you can bet until 4 seconds before a round starts.</p>
       </section>
       <section>
         <h2>What you can win</h2>
-        <p>Only what the other side matches is at risk. With 30 XLM on up and 10 on down, each side has 10 in play. If the price rises, up shares the 10 from down. If it falls, up loses 10 of its 30.</p>
-        <p>Our computer bets on the smaller side until both are equal, up to 200 XLM a round. What nobody covers comes back to you. If the price hasn't moved, all of it does.</p>
+        <p>Only the part of your bet that the other side matches is at risk. Say there's 30 XLM on up and 10 on down. Then 10 on each side is in play. If the price rises, up shares the 10 from down. If it falls, up loses 10 of its 30.</p>
+        <p>Our bot bets on the smaller side until both are equal, up to 200 XLM a round. What the other side doesn't match comes back to you. If the price hasn't moved, you get all of it back.</p>
+      </section>
+      <section id="stellar">
+        <h2>On Stellar</h2>
+        <dl id="kept" hidden>
+          <div><dt>Rounds with bets</dt><dd></dd></div>
+          <div><dt>Held / owed to bets after the latest round</dt><dd></dd></div>
+        </dl>
+        <ol id="rounds" reversed aria-label="The last rounds with bets"></ol>
+        <p id="saved">Reading from Stellar</p>
+        <p>Stellar keeps the market's last ten rounds with bets. The operator signs them, and Stellar doesn't check them. To read them yourself:</p>
+        <pre tabindex="0"><code id="ask">stellar contract invoke</code></pre>
+        <p id="pace"></p>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session: it brings the price, orders the calls, holds your money and signs your cash-out. Stellar doesn't check its work. If it goes silent or the session is cleared, your money is stuck.</p>
-        <p>The computer that evens out the sides is the operator's too, and bets against you by the same rules. With real money, that would be a conflict of interest.</p>
+        <p>One operator runs the session: it brings the price, <a href="http://localhost:5172/docs/prices/">Binance's BTC/USDT</a>, orders the calls, holds your money and signs your cash-out. Stellar doesn't check its work. If it goes silent or the session is cleared, your money is stuck.</p>
+        <p>The bot that evens out the sides is the operator's too, and bets against you by the same rules. With real money, that would be a conflict of interest.</p>
+        <p>The operator can take the market off the session at any time. Bets on unfinished rounds then go back, even if they were winning.</p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>The key that places your bets and collects what you win stays in this browser. Come back with the same browser and account.</p>
+        <p>The key to your bets and winnings stays in this browser. Come back with the same browser and account. If you clear the browser's data, the money is lost.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/predict/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- mygame --from predict</code></pre>
       </section>
