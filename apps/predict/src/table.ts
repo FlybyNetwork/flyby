@@ -14,12 +14,15 @@ export class Table {
   #heard = new Map<bigint, Told>();
   /** Ends that came before the bet's own answer. */
   #early = new Map<bigint, Settled>();
+  /** Those that this page is done with. What was read before that may still have them. */
+  #over = new Set<bigint>();
   #clock;
 
   constructor(clock = () => performance.now()) {
     this.#clock = clock;
   }
 
+  isOver = (id: bigint) => this.#over.has(id);
   #find = (id: bigint) => this.bets.find((bet) => bet.id === id);
   get #sending() {
     return this.bets.some(({ state, dropped }) => state === "sending" && !dropped);
@@ -32,35 +35,39 @@ export class Table {
     return bet;
   }
 
-  /** The session's answer to that press. Its start price is the one that counts. */
+  /** The session's answer to that press. Its start price is the one that counts. Returns the bets that have ended by then. */
   taken(bet: Bet, told: Told) {
     // The page may have read or heard of it before.
     this.bets = this.bets.filter((one) => one === bet || one.id !== told.id);
     this.#heard.delete(told.id);
     Object.assign(bet, factsOf(told), { state: "open" });
-    const end = this.#early.get(told.id);
-    this.#early.delete(told.id);
-    this.#rest();
-    return end ? this.settle(end) : undefined;
+    return this.#rest(told.id);
   }
 
-  /** It was not taken, as far as is known. If it was, the session tells of it. */
+  /** It was not taken, as far as is known. If it was, the session tells of it. Returns the bets that have ended by then. */
   drop(bet: Bet) {
     bet.dropped = this.#clock();
-    this.#rest();
+    return this.#rest();
   }
 
-  #rest() {
-    if (this.#sending) return;
-    const heard = [...this.#heard.values()];
-    this.#heard.clear();
-    for (const told of heard) this.open(told);
-    this.#early.clear();
+  /** Once no press waits, what was heard is no press's, or that of one without an answer. */
+  #rest(answered?: bigint) {
+    const early = [...this.#early.values()].filter(({ bet }) => !this.#sending || bet.id === answered);
+    if (!this.#sending) {
+      const heard = [...this.#heard.values()];
+      this.#heard.clear();
+      for (const told of heard) this.open(told);
+    }
+    for (const { bet } of early) {
+      this.#early.delete(bet.id);
+      this.open(bet);
+    }
+    return early.flatMap((one) => this.settle(one) ?? []);
   }
 
   /** The session has it: after a press here or in another tab, or before this page began. */
   open(told: Told) {
-    if (this.#find(told.id)) return;
+    if (this.isOver(told.id) || this.#find(told.id)) return;
     if (this.#sending) this.#heard.set(told.id, told);
     else this.bets.push({ ...factsOf(told), state: "open", seen: this.#clock() });
   }
@@ -74,18 +81,29 @@ export class Table {
       return;
     }
     if (bet.ended) return;
+    this.#over.add(id);
     return Object.assign(bet, { state: paid > stake ? "won" : paid ? "back" : "lost", end: end ? Number(end) / 1e8 : undefined, ended: this.#clock() } as const);
   }
 
   /** A bet that ended before this page began, to tell of it. */
   readAs({ bet, end, paid }: Settled): Bet {
+    this.#over.add(bet.id);
     return { ...factsOf(bet), state: paid > bet.stake ? "won" : paid ? "back" : "lost", end: Number(end) / 1e8, seen: 0 };
   }
 
   /** The session started over and has no such bet any more. */
   undo(id: bigint) {
+    this.#over.add(id);
     const bet = this.#find(id);
     if (bet) Object.assign(bet, { dropped: this.#clock(), why: "Undone" });
+  }
+
+  /** It has ended, and nobody can say how any more. Returns it if it was on the board. */
+  forget(id: bigint) {
+    const bet = this.#find(id);
+    this.#over.add(id);
+    this.bets = this.bets.filter((one) => one !== bet);
+    return bet;
   }
 
   /** Those that the session should have ended by now. */

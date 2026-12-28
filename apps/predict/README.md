@@ -38,6 +38,8 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   newest price counts for 100 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and
   highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. If there was no
   price for 5 seconds, the stake goes back.
+- **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. So when more than about ten
+  players' bets end within the same 0.1 seconds, the last of them go by the middle of that second instead of the newest price.
 - **Choosing the moment** within those 100 ms gains little. Whoever ends their own bet at the first possible moment gains 0.13% of a stake,
   in a replay of three days. Somebody with many accounts could hold off the end of a bet for up to 0.1 seconds and take a better price,
   which is worth 2% of a stake at most.

@@ -1,7 +1,7 @@
 // Bets on the session, by whoever signed in.
 
 import { engineAddress, type Flyby, gas, needsTokens, NotTaken, run, TOKEN } from "@flyby/sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Account } from "../../account.ts";
 import { past } from "../../past.ts";
@@ -94,29 +94,36 @@ export class Player extends Account {
 
   #rounds = (key: string): bigint[] => JSON.parse(localStorage.getItem(key) ?? "[]").map(BigInt);
 
-  /** Collects what rounds of the contracts before this one still owe. Returns what came, what could not be collected, and whether a round still runs. */
+  /** Collects what rounds of the contracts before this one still owe. Returns what came, what is known to stay there, and whether
+   * a round still runs or something failed: then there may be more, and it is worth another look. */
   async collect() {
     const mine = `-${toBase58(this.address)}`;
-    let [came, left, isWaiting] = [0n, 0n, false];
+    let [came, left, isWaiting, isFailed] = [0n, 0n, false, false];
     for (const key of Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))) {
       const app = engineAddress(key.slice(ROUNDS.length, -mine.length));
       for (const round of this.#rounds(key)) {
         let amount = 0n;
         try {
+          // Before the stakes, so that one in a round found over is among them. Without a market none can come any more.
+          const open = (await Rounds.v0_1.market.view({ ...this.#at(app), args: undefined })).value?.open;
           const [closed, stake] = await Promise.all([
             Rounds.v0_1.result.view({ ...this.#at(app), args: { round } }), Rounds.v0_1.stakeOf.view({ ...this.#at(app), args: { round, player: this.address } }),
           ]);
           const [up, down] = stake.value;
-          // One that isn't decided yet is looked at again later.
-          if (!closed.value && (up || down)) {
+          // One that isn't decided yet is looked at again later, and one that a page of that contract may be betting on.
+          if (!closed.value && (up || down || (open !== undefined && round >= open))) {
             isWaiting = true;
+            left += up + down;
             continue;
           }
           amount = closed.value ? due(closed.value, stake.value) : 0n;
           if (amount) await this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim);
           came += amount;
         } catch (e) {
+          // An earlier session's contract is gone with it.
+          if (isThruputError(e, "contractViewFailed")) continue;
           if (!(e instanceof Error) || e.message !== "NothingToClaim") {
+            isFailed = true;
             console.warn("Could not collect:", e);
             left += amount;
             continue;
@@ -128,6 +135,6 @@ export class Player extends Account {
         else localStorage.removeItem(key);
       }
     }
-    return { came, left, isWaiting };
+    return { came, left, isWaiting, isFailed };
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { type Flyby, NoAnswer, NoTokens, TOKEN, TooFewTokens } from "@flyby/sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
 import { address, localStorage, session } from "../../pretend.ts";
 import { Player, SettleEvent } from "./player.ts";
@@ -95,12 +95,13 @@ test("how bets ended is found on whatever page of the past it is, and no further
   assert.deepEqual(await found(1n), [[1n], true, 5]);
 });
 
-/** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over. */
+/** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over, and bets are taken on 5. */
 function owed(of: string, rounds: string[]) {
   const player = new Player(session().flyby, { app }), claimed: string[] = [];
   localStorage.setItem(`predict-rounds-${of}-${me}`, JSON.stringify(rounds));
   const stakes: Record<string, [bigint, bigint]> = { 1: [10n, 0n], 2: [0n, 10n], 4: [10n, 0n] };
   type Asked = { address: ContractAddress; args: { round: bigint } };
+  mock.method(Rounds.v0_1.market, "view", async () => ({ value: { open: 5n } }));
   mock.method(Rounds.v0_1.result, "view", async ({ args: { round } }: Asked) => ({ value: round <= 2n ? { outcome: 0n, up: 30n, down: 10n } : null }));
   mock.method(Rounds.v0_1.stakeOf, "view", async ({ args: { round } }: Asked) => ({ value: stakes[String(round)] ?? [0n, 0n] }));
   mock.method(Rounds.v0_1.claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => `${toBase58(at)} ${round}`);
@@ -108,33 +109,50 @@ function owed(of: string, rounds: string[]) {
     claimed.push(one);
     delete stakes[one.split(" ")[1]!];
   });
-  return { player, claimed, call, kept: () => JSON.parse(localStorage.getItem(`predict-rounds-${of}-${me}`) ?? "[]") };
+  return { player, claimed, call, stakes, kept: () => JSON.parse(localStorage.getItem(`predict-rounds-${of}-${me}`) ?? "[]") };
 }
 
 test("what rounds of the contracts before this one owe is collected once, from the contract that owes it", async () => {
   const { player, claimed, kept } = owed(before, ["1", "2", "3", "4"]);
-  assert.deepEqual(await player.collect(), { came: 13n, left: 0n, isWaiting: true });
+  assert.deepEqual(await player.collect(), { came: 13n, left: 10n, isWaiting: true, isFailed: false });
   assert.deepEqual([claimed, kept()], [[`${before} 1`], ["4"]]);
-  assert.deepEqual(await player.collect(), { came: 0n, left: 0n, isWaiting: true });
+  assert.deepEqual(await player.collect(), { came: 0n, left: 10n, isWaiting: true, isFailed: false });
   assert.equal(claimed.length, 1);
+});
+
+test("a round that still takes bets stays on the list, as an old page writes it there before it bets", async () => {
+  const { player, stakes, kept } = owed(before, ["3", "5"]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: true, isFailed: false }, ["5"]]);
+  stakes[5] = [10n, 0n];
+  mock.method(Rounds.v0_1.result, "view", async () => ({ value: { outcome: 0n, up: 30n, down: 10n } }));
+  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n, isWaiting: false, isFailed: false }, []]);
+});
+
+test("what could not be read is told apart from a contract that is gone with its session", async () => {
+  const { player, kept } = owed(before, ["1"]);
+  let why: Error = new Error("no answer");
+  mock.method(Rounds.v0_1.market, "view", async () => { throw why; });
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: true }, ["1"]]);
+  why = new ThruputError("contractViewFailed", "Contract view faulted", {} as never);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: false }, ["1"]]);
 });
 
 test("what could not be collected stays on the list and is told, and what another tab collected is off it", async () => {
   const { player, call, kept } = owed(before, ["1"]);
   call.mock.mockImplementation((async () => { throw new NoAnswer("lost"); }) as never);
-  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n, isWaiting: false }, ["1"]]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n, isWaiting: false, isFailed: true }, ["1"]]);
   call.mock.mockImplementation((async () => { throw new Error("NothingToClaim"); }) as never);
-  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false }, []]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: false }, []]);
 });
 
 test("a contract that is gone hides nothing that another one owes", async () => {
   const { player, kept } = owed(before, ["1"]), read = Rounds.v0_1.result.view;
   localStorage.setItem(`predict-rounds-${app}-${me}`, JSON.stringify(["1"]));
   mock.method(Rounds.v0_1.result, "view", async (asked: { address: ContractAddress }) => {
-    if (toBase58(asked.address) === before) throw new Error("No such contract");
+    if (toBase58(asked.address) === before) throw new ThruputError("contractViewFailed", "Contract view faulted", {} as never);
     return read(asked as never);
   });
-  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n, isWaiting: false }, ["1"]]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n, isWaiting: false, isFailed: false }, ["1"]]);
 });
 
 test("the first player gets the rounds from before there was a sign-in, and nobody gets another's", async () => {

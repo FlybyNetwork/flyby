@@ -30,6 +30,15 @@ test("what ended while nobody looked is one sentence", () => {
   assert.equal(away([bet({ state: "won" }), bet({ state: "lost" })]), "While you were away, 2 bets ended. In all, you got back what you bet.");
 });
 
+test("practice gives the points back if no price came near the end", () => {
+  const practice = new Practice(), start = { at: 900, price: 100 };
+  practice.bet(true, 25, start, 1000, 0);
+  practice.bet(true, 25, start, 1001, 0);
+  assert.deepEqual(practice.end([start, { at: 9999, price: 101 }, { at: 40_000, price: 90 }], 40_000, 1).map(({ state, end }) => [state, end]), [["back", undefined], ["back", undefined]]);
+  practice.bet(true, 25, start, 1000, 0);
+  assert.deepEqual(practice.end([start, { at: 10_000, price: 101 }], 11_150, 1).map(({ state }) => state), ["won"]);
+});
+
 test("practice takes points once for each bet, pays as the session does, and never goes below nothing", () => {
   const practice = new Practice(), start = { at: 900, price: 100 };
   assert.ok(practice.bet(true, 25, start, 1000, 0) && practice.bet(false, 25, start, 1000, 0) && practice.bet(true, 25, { at: 900, price: 103 }, 1000, 0));

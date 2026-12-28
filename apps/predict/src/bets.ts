@@ -48,6 +48,10 @@ export function chip(bet: Bet, price?: number) {
   return { how, text: how ? `${how > 0 ? "+" : "−"}${sum}` : `${up ? "▲" : "▼"} ${sum}` };
 }
 
+/** That bets ended too long ago to find out how. A stake is missing if this page never knew it. */
+export const forgotten = (stakes: readonly (number | undefined)[]) =>
+  `${stakes.length > 1 ? `${stakes.length} bets` : stakes[0] ? `A bet of ${written(stakes[0])} XLM` : "A bet"} ended while you were away. Your balance is up to date.`;
+
 /** How all these bets ended while nobody looked, in one sentence. */
 export function away(ended: readonly Pick<Bet, "state" | "stake">[]) {
   const sum = ended.reduce((all, { state, stake }) => all + (state === "won" ? stake : state === "lost" ? -stake : 0), 0);

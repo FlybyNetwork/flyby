@@ -11,7 +11,7 @@ import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
-import { away, type Bet, chip, type Price, RUNS_MS, written } from "./bets.ts";
+import { away, type Bet, chip, forgotten, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
 import { BetEvent, Player, SettleEvent, START } from "./player.ts";
@@ -36,6 +36,8 @@ const NO_PRICE = "No live price right now";
 const AWAY_MS = 10_000;
 /** So long a round of the earlier contracts took. */
 const ROUND_MS = 12_000;
+/** What failed there is tried again after this long at most, and sooner at first. */
+const PAUSE_MS = 600_000;
 const EMPTY = "Our bank is nearly empty right now, so nothing was bet. Try again later.";
 const ONCE = "predict-same-told";
 
@@ -138,7 +140,7 @@ async function send(up: boolean) {
   if (!now) return;
   if (!now.is_open) return notice(REFUSED.NotHere);
   const [amount, on] = [BigInt(stake) * TOKEN, stake];
-  if (!ready || (balance < TOKEN && !inBets())) return bring();
+  if (!inBets() && (!ready || balance < TOKEN)) return bring();
   if (amount > balance) return notice(`You have ${xlm(balance)} XLM for a bet. ${balance < TOKEN ? "Wait for one to end." : "Bet less."}`);
   const [most, other] = up ? [now.most_up, now.most_down] : [now.most_down, now.most_up];
   if (amount > most) return notice(most >= TOKEN ? REFUSED.TooLarge : other >= TOKEN ? REFUSED.SideFull : EMPTY);
@@ -151,13 +153,13 @@ async function send(up: boolean) {
       throw e;
     });
     $("pace").textContent = `Last bet in after ${Math.round(performance.now() - from)} ms`;
+    const over = table.taken(mark, told);
     // Before anything else, so that a page that starts over still tells how it ended.
-    me.open = [...me.open, told.id];
-    ended([table.taken(mark, told)]);
+    if (!table.isOver(told.id)) me.open = [...me.open, told.id];
+    ended(over);
   }, () => {
     balance += amount;
-    table.drop(mark);
-    draw();
+    ended(table.drop(mark));
   }, again).catch((e) => {
     if (mark.state !== "sending") return console.warn("Could not read the market:", e);
     notice(whyNot(e, REFUSED));
@@ -213,7 +215,7 @@ function show({ mark, whose, market, held, approved }: Awaited<ReturnType<typeof
   [now, balance, ready] = [market, held, approved && held > 0n];
   if (whose) {
     for (const one of market.bets) table.open(one);
-    const open = market.bets.map(({ id }) => id), gone = [...new Set([...me.open, ...table.running.flatMap(({ id }) => id ?? [])])].filter((id) => !open.includes(id));
+    const open = market.bets.map(({ id }) => id).filter((id) => !table.isOver(id)), gone = [...new Set([...me.open, ...table.running.flatMap(({ id }) => id ?? [])])].filter((id) => !open.includes(id) && !table.isOver(id));
     me.open = [...open, ...gone];
     // One that still runs has no result to look for.
     const over = gone.filter((id) => clock.now() > Number(id) + RUNS_MS + LATE_MS);
@@ -226,11 +228,15 @@ function show({ mark, whose, market, held, approved }: Awaited<ReturnType<typeof
 }
 
 let looksAgain = 0;
-let isLooking = false;
+let [isLooking, isMore] = [false, false];
 /** Finds out how bets ended that the session has no more, if no event told this page. */
 async function missed(ids: bigint[]) {
   // Their events may be a moment behind what was read.
-  if (!ids.length || isLooking || document.hidden) return;
+  if (!ids.length || document.hidden) return;
+  if (isLooking) {
+    isMore = true;
+    return;
+  }
   isLooking = true;
   try {
     await new Promise((done) => setTimeout(done, 500));
@@ -238,35 +244,42 @@ async function missed(ids: bigint[]) {
     if (!left.length) return;
     const { settled, isWhole } = await me.ended(left), unseen: Bet[] = [];
     for (const one of settled) {
+      if (table.isOver(one.bet.id)) continue;
       const bet = table.settle(one);
       if (bet) ended([bet]);
       else unseen.push({ ...table.readAs(one) });
     }
     const undone = isWhole ? left.filter((id) => !settled.some(({ bet }) => bet.id === id)) : [];
     for (const id of undone) table.undo(id);
-    me.open = me.open.filter((id) => !settled.some(({ bet }) => bet.id === id) && !undone.includes(id));
+    // The contract has them no more, and neither has what can be looked through. That gets no better.
+    const lost = left.filter((id) => !table.isOver(id)).map((id) => table.forget(id)?.stake);
+    me.open = me.open.filter((id) => !left.includes(id));
     for (const bet of unseen.toReversed()) latest(bet);
-    if (unseen.length) notice(away(unseen), AWAY_MS);
-    else if (undone.length) notice("The session started over and undid a bet. Its stake is back.");
+    const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost)].filter(Boolean);
+    if (news.length) notice(news.join(" "), AWAY_MS);
     draw();
   } catch (e) {
     console.warn("Could not find how bets ended:", e);
   } finally {
     isLooking = false;
+    if (isMore) void again();
+    isMore = false;
   }
 }
 
-let collects = 0;
+let [collects, pause] = [0, ROUND_MS / 2];
 /** What earlier contracts of this page still owe comes by itself. */
 async function collectOld() {
-  const { came, left, isWaiting } = await me.collect();
+  const { came, left, isWaiting, isFailed } = await me.collect();
   clearTimeout(collects);
-  if (isWaiting) collects = window.setTimeout(() => void collectOld().catch(console.warn), ROUND_MS);
+  pause = isFailed ? Math.min(2 * pause, PAUSE_MS) : ROUND_MS / 2;
+  if (isWaiting || isFailed) collects = window.setTimeout(() => void collectOld().catch(console.warn), isWaiting ? ROUND_MS : pause);
   if (came) {
     notice(`${xlm(came)} XLM came in from bets on earlier rounds.`, AWAY_MS);
     await again();
   }
-  return left;
+  if (left) return `${xlm(left)} XLM are still on earlier rounds. If you clear this browser's data, they are lost.`;
+  return isFailed ? "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet." : "";
 }
 
 on("real", "", async () => {
@@ -279,7 +292,7 @@ on("out", "Cashing out", async () => {
   say(`Cashing out to ${brief(who.address)}`);
   const left = await collectOld(), down = inBets();
   const going = await cashOut(me, flyby, again);
-  return [going, down && `${written(down)} XLM are in bets and stay here.`, left && `${xlm(left)} XLM from earlier rounds couldn't be collected and stay here.`].filter(Boolean).join(" ");
+  return [going, down && `${written(down)} XLM are in bets and stay here.`, left].filter(Boolean).join(" ");
 });
 
 const showStake = choices($("stakes"), STAKES, stake, String, (one) => { stake = one; });
@@ -328,12 +341,15 @@ const { again } = flyby.watch({
   },
 });
 
-const asked = new Map<bigint, number>();
+/** When this page asked for the end of a bet. */
+const asked = new Map<bigint, number[]>();
 setInterval(() => {
   if (!isIn()) ended(practice.end(prices, clock.now(), performance.now()));
   for (const { id } of table.overdue(clock.now(), OVERDUE_MS)) {
-    if (id === undefined || performance.now() - (asked.get(id) ?? -Infinity) < OVERDUE_MS) continue;
-    asked.set(id, performance.now());
+    if (id === undefined) continue;
+    const times = asked.get(id) ?? [];
+    if (times.length > 1 || performance.now() - (times[0] ?? -Infinity) < OVERDUE_MS) continue;
+    asked.set(id, [...times, performance.now()]);
     me.settle(id).catch(console.warn).finally(() => void again());
   }
 }, 50);
