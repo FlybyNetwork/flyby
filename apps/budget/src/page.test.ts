@@ -34,6 +34,7 @@ Object.assign(globalThis, {
   sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
 });
 Object.defineProperty(globalThis, "navigator", { value: { locks: {
+  query: async () => ({ held: [...held].map((name) => ({ name })) }),
   request: async (name: string, _: object, work: (lock: object | null) => unknown) => {
     if (held.has(name)) return work(null);
     held.add(name);
@@ -188,7 +189,7 @@ test("what was said of a budget goes when it is over, whichever notice it was", 
   part("agent").value = toBase58(address(6));
   does.open = async () => { [now, place] = [running(), { id: 0n, session: 7n }]; };
   await part("open").click();
-  assert.equal(text("notice"), "Your program can spend it now.");
+  assert.deepEqual([text("notice"), text("pace")], ["", "Waiting for your program to pay."]);
   now = over();
   await again();
   assert.equal(text("notice"), "");
@@ -225,11 +226,14 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
 test("one tab spends at a time, and one that was stopped can start again", async () => {
   await visit(running(), mine);
   held.add(`budget-${app}-7`);
+  // Before this tab has seen that.
   await part("run").click();
   await wait(10);
   assert.equal(spending, 0);
-  assert.equal(text("pace"), "The program runs in another tab of yours.");
+  assert.deepEqual([text("pace"), part("run").hidden], ["The program runs in another tab of yours.", true]);
   held.clear();
+  await again();
+  assert.deepEqual([text("pace"), part("run").hidden], ["", false]);
   await part("run").click();
   await part("run").click();
   await part("run").click();
@@ -548,9 +552,9 @@ test("on a slow link a passkey is asked for on the second press, also if a look 
     Object.assign(part("limit"), { value: "0.0190001" });
     Object.assign(part("time"), { selectedOptions: [{ text: "5 minutes" }] });
     await again();
-    assert.equal(text("open"), "Approve 0.0190001 XLM at once, for 5 minutes");
+    assert.equal(text("open"), "Approve 0.0190001 XLM at once for 5 minutes, and put in 5");
     await part("open").click();
-    assert.deepEqual([opened, asked, text("notice")], [1, before, "Your program can spend it now."]);
+    assert.deepEqual([opened, asked, text("notice")], [1, before, ""]);
   }
   who.how = "wallet";
 });

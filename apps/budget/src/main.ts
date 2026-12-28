@@ -60,6 +60,10 @@ let running: Place | undefined;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
 let working: symbol | undefined;
 let spending = Promise.resolve();
+/** Another tab of this browser spends the budget. */
+let isTaken = false;
+/** The budgets whose lock this tab holds, also for a moment after a stop. */
+const held = new Set<bigint>();
 /** Why the program stopped by itself, and at which budget. */
 let stopped: { id: bigint | undefined; why: string } | undefined;
 /** Has the budget that this tab's program spends, so that it goes on after a reload. */
@@ -107,7 +111,7 @@ const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
   ...(ready && left() > 0 && !isTheirs() ? ["add"] : []),
-  ...(isOn() || (isOurs() && left() > 0 && now!.left >= PRICE) ? ["run"] : []),
+  ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
   ...(isOpen() ? ["end"] : []),
   ...(late() ? ["close"] : []),
@@ -120,7 +124,7 @@ const { on, say, draw } = buttons(() => [
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const isEmpty = open && isWaiting(now!);
   $("until").textContent = isEmpty ? "Closes in" : "Ends in";
-  $("state").textContent = stuck && signIn.who && !open ? stuck
+  $("state").textContent = isAsking && !open ? READY : stuck && signIn.who && !open ? stuck
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
@@ -129,7 +133,7 @@ const { on, say, draw } = buttons(() => [
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !(open || now?.spent) || isHere() || isTheirs();
   $("run").textContent = isOn() ? "Stop the program" : "Start the program";
-  $("run").hidden = !isOurs();
+  $("run").hidden = !isOurs() || (isTaken && !isOn());
   $("pace").textContent = pace();
   $("earned").textContent = xlm(earned);
 
@@ -150,7 +154,7 @@ const { on, say, draw } = buttons(() => [
   for (const part of document.querySelectorAll<HTMLElement>(".live")) part.hidden = !open;
   $("out").hidden = balance < TOKEN;
   $("open").hidden = open;
-  $("open").textContent = isAsking ? `Approve ${exact(limit)} XLM at once, for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}` : "Open the budget";
+  $("open").textContent = isAsking ? `Approve ${exact(limit)} XLM at once for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}, and put in ${exact(amount)}` : amount ? `Open a budget of ${exact(amount)} XLM` : "Open a budget";
   $("end").hidden = !open;
   $("add").hidden = !secs || isTheirs();
   $("amount").parentElement!.hidden = isTheirs();
@@ -170,6 +174,15 @@ const isHere = () => !!now && toBase58(now.to) === toBase58(till);
 /** Whether it waits for its first money, which only the browser that opened it can put in. */
 const isTheirs = () => isOpen() && isWaiting(now!) && toBase58(now!.from) !== toBase58(me.address);
 
+const OTHER_TAB = "The program runs in another tab of yours.";
+const lockOf = (id: bigint) => `budget-${contracts.app}-${id}`;
+/** Whether another tab spends what this page shows. A browser without locks doesn't tell. */
+async function findTab() {
+  const id = shown()?.session;
+  const { held: all = [] } = (await navigator.locks?.query?.()) ?? {};
+  isTaken = id !== undefined && !held.has(id) && all.some(({ name }) => name === lockOf(id));
+}
+
 /** What the program does, below its button. */
 function pace() {
   const why = stopped?.id === session ? stopped?.why ?? "" : "";
@@ -177,7 +190,7 @@ function pace() {
   paid = paid.filter(({ at }) => at > performance.now() - LEDGER_S * 1000);
   const { length } = paid.filter(({ id }) => id === session);
   const count = `${length} ${length === 1 ? "payment" : "payments"} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
-  if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}It runs while this page is open.` : why;
+  if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}It runs while this page is open.` : isTaken ? `${length ? `${count} ` : ""}${OTHER_TAB}` : why;
   if (!isHere() || isWaiting(now)) return "";
   if (length) return count;
   if (left() <= 0) return "The budget's time is up.";
@@ -243,6 +256,7 @@ async function read() {
     shop.look(),
     // The stream only has what comes next, and prices may have stopped for now.
     price === undefined ? FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined }) : undefined,
+    findTab(),
   ]);
   return { mine, approved, shops, found, session: place?.session, stored: quote?.value?.price };
 }
@@ -292,7 +306,11 @@ async function work(id: bigint) {
   spending = before.then(async () => {
     if (!isOn()) return;
     if (!navigator.locks) return spend();
-    await navigator.locks.request(`budget-${contracts.app}-${id}`, { ifAvailable: true }, (lock) => (lock ? spend() : stop("The program runs in another tab of yours.")));
+    await navigator.locks.request(lockOf(id), { ifAvailable: true }, async (lock) => {
+      if (!lock) return void ([isTaken] = [true, stop()]);
+      held.add(id);
+      await spend().finally(() => held.delete(id));
+    });
   }).catch((e) => {
     if (isOn()) stop(`The program stopped. ${whyNot(e, REFUSED)}`);
   });
@@ -386,7 +404,9 @@ on("open", "", async () => {
   if (!agent) sessionStorage.setItem(GOES_ON, String(opened.session));
   await sure(me.fund(opened.session, amount));
   await again();
-  return agent ? "Your program can spend it now." : start(opened);
+  // Beside the board it says that it waits for theirs to pay.
+  say("");
+  return agent ? "" : start(opened);
 });
 on("add", "Adding to the budget", async () => {
   isOfBudget = true;
@@ -521,6 +541,8 @@ $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GAT
 
 signIn.onChange(() => void lookFor());
 setInterval(draw, 250);
+// The other one may be closed, and then nothing else tells this one.
+setInterval(() => void findTab(), 1000);
 $("notice").textContent = "";
 draw();
 

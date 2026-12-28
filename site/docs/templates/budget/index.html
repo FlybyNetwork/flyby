@@ -6,7 +6,7 @@
   <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
   <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
   <p>On the page, a small program keeps buying Bitcoin's price from a shop, for 0.01 test XLM each, many times between two Stellar ledgers. You could use it for an agent or a subscription.</p>
-  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. Here the operator holds it until the budget ends.</p>
+  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
     <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. The amount isn't in the record: it's what you put in on the session.</p>
@@ -47,8 +47,8 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <ul>
       <li>A budget pays one address. For several shops, open one for each, or send a list with the limits and check it in <code>pay</code>.</li>
       <li>A program in the page runs only while that's open. A reload starts it again.</li>
-      <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over.</li>
-      <li>Use the page in one tab. Another one doesn't show that the program runs in this one. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
+      <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over. If the operator's last commit was empty or can't be read, it stays unknown, even if an earlier one had an amount.</li>
+      <li>Another tab says that the program runs in this one, and can't stop it. A browser without <code>navigator.locks</code>, as on a page without https, doesn't tell, so use one tab there. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
       <li>After a reload, the page shows only the newest of several open budgets. An older one ends by its timer.</li>
       <li>A budget that got no timer may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
