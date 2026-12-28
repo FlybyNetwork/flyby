@@ -115,11 +115,36 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 /** What Stellar's own token contract says most. */
 const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
 
+/** The number of the error that a contract refused the call with, if one did. */
+const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+
+/** Whether an account has no trustline for a token, by the token's address on Stellar, so that it cannot be paid. False also if
+ * Stellar's first answer fails or takes over ten seconds, as that must keep nobody from cashing out. Once it said that there is
+ * none, it is asked again after five seconds, and only that there is one undoes it. So true takes 5 to 25 seconds. */
+export async function lacksTrustline(net: StellarNetwork, token: string, account: string) {
+  if (!StrKey.isValidEd25519PublicKey(account) || token === Asset.native().contractId(net.passphrase)) return false;
+  const look = async () => {
+    const { simulation } = await contract.AssembledTransaction.build({
+      ...readOptions(net), contractId: token, method: "balance", args: [new Address(account).toScVal()], parseResultXdr: scValToNative,
+    });
+    if (!simulation || !("error" in simulation)) return "has one";
+    return errorCode(simulation.error) === 13 ? "has none" : undefined;
+  };
+  const inTime = () => new Promise<Awaited<ReturnType<typeof look>>>((done) => {
+    const timer = setTimeout(done, 10_000, undefined);
+    void look().catch(() => undefined).then(done).finally(() => clearTimeout(timer));
+  });
+  if ((await inTime()) !== "has none") return false;
+  // This server may not have heard yet of one made a ledger ago. Only that it is there undoes what it said.
+  await new Promise((done) => setTimeout(done, 5000));
+  return (await inTime()) !== "has one";
+}
+
 /** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */
 export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
   const error = simulation && "error" in simulation ? simulation.error : "";
-  const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+  const code = errorCode(error);
   // The first contract that says so is the one that refused: a token can, too.
   const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
   const by = refused?.contractId && StrKey.encodeContract(Uint8Array.from(String(refused.contractId).match(/../g)!, (byte) => parseInt(byte, 16)));

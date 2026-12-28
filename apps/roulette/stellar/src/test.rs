@@ -36,6 +36,8 @@ impl World {
         state.extend_from_array(&4i128.to_be_bytes());
         state.extend_from_array(&numbers);
         state.extend_from_array(&[spins as u8; 32]);
+        state.extend_from_array(&5i128.to_be_bytes());
+        state.extend_from_array(&6i128.to_be_bytes());
         state
     }
 
@@ -58,6 +60,7 @@ fn the_latest_numbers_follow_the_session_and_come_home() {
     assert_eq!((last.staked, last.paid), (3, 4));
     assert_eq!(last.numbers, soroban_sdk::vec![&w.chain, 36, 0]);
     assert_eq!(last.digest.to_array(), [2; 32]);
+    assert_eq!((last.bank, last.owed), (5, 6));
     w.game.close();
     assert!(w.commit(id, 2, &w.table(3, &[7, 36, 0]), true));
     assert_eq!(w.game.last().unwrap().spins, 3);
@@ -83,7 +86,12 @@ fn a_state_that_is_no_table_is_not_kept_when_it_is_taken_back() {
     let w = world();
     let id = w.open();
     assert!(w.commit(id, 1, &w.table(6, &[1]), true));
-    for broken in [Bytes::from_array(&w.chain, &[1, 2, 3]), Bytes::new(&w.chain)] {
+    // The last but one is as long as a table was that had no amounts.
+    for broken in [
+        Bytes::from_array(&w.chain, &[1, 2, 3]),
+        w.table(9, &[5]).slice(..100),
+        Bytes::new(&w.chain),
+    ] {
         let id = w.open();
         assert!(w.commit(id, 1, &broken, false));
         let ready = w.game.close();

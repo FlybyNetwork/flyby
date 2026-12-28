@@ -27,3 +27,14 @@ export function perSecond(readings: Reading[]) {
   const span = last.at - first.at;
   return span > (last.block > first.block ? 400 : NONE_MS) ? ((last.block - first.block) * 1000) / span : undefined;
 }
+
+/** With less than this the session takes only cash-outs. */
+const FULL_GB = 2;
+
+/** What to say beside the room on a disk that lasts for so many hours. Nothing of months, which one hour doesn't tell. */
+export function lasts(freeGb: number, hours?: number) {
+  if (freeGb < FULL_GB) return ", so the session takes only cash-outs";
+  if (hours === undefined || hours > 24 * 60) return "";
+  const [n, unit] = hours < 48 ? [hours, "hour"] : [Math.floor(hours / 24), "day"];
+  return `, ${n ? `enough for about ${n} ${unit}${n > 1 ? "s" : ""}` : "enough for less than an hour"} if it goes on as in the last hour`;
+}
