@@ -3,13 +3,23 @@ import { Result, AssembledTransaction, Client as ContractClient, ClientOptions a
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
     /**
+     * Puts the user's place, now and later, under an account. The account signs the call. The
+     * user, a key in a browser, has signed this contract's address and the account's. It is for
+     * good, or an account that had it once could use that signature again.
+     */
+    keep(args: {
+        user: string | Address;
+        account: string | Address;
+        signature: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * The score on Stellar: the last one banked while on a session.
      */
     score(args: {
         user: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Score, Error>>>;
     /**
-     * The largest pots banked at once, best first, one for each player.
+     * The best rounds, best first, one for each player.
      */
     table(options?: MethodOptions): Promise<AssembledTransaction<Array<Place>>>;
     /**
@@ -35,7 +45,7 @@ export interface Client {
         engine_app: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * A player beat their own best pot: `data` is the pot, then their address.
+     * A player beat their own best round: `data` is its sum, then their address.
      */
     flyby_action(args: {
         app: string | Address;
@@ -71,6 +81,7 @@ export declare class Client extends ContractClient {
         format?: never;
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
+        keep: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
@@ -82,6 +93,7 @@ export declare class Client extends ContractClient {
     };
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
+        keep: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;

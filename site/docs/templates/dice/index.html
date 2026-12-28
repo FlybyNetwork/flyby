@@ -1,8 +1,8 @@
 <title>Dice</title>
-<meta name="description" content="How the dice template works: a random value for every roll, a commit for every banked pot, and an action that updates the best pots on Stellar." />
+<meta name="description" content="How the dice template works: a random value for every roll, a commit for every banked pot, and an action that updates the best rounds on Stellar." />
 <article>
   <h1>Dice</h1>
-  <p class="lede">Every roll adds to a pot, and a one loses it. Bank the pot to add it to your score on Stellar.</p>
+  <p class="lede">Every roll adds to a pot, and a one loses it. Bank the pot to add it to your score on Stellar. The rules are those of Pig, in rounds of ten turns.</p>
   <pre data-name="In the repository"><code>npm start -- --apps dice</code></pre>
   <p>Then open <code>http://localhost:5176</code>. A plain <code>npm start</code> has it too.</p>
   <p>Each player's score is its own record, so games never wait for each other.</p>
@@ -12,6 +12,9 @@
     <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
     let mut game = self.mine(delegation);
     ensure(!game.rolling, DiceError::StillRolling);
+    if game.turns == TURNS {
+        [game.turns, game.round] = [0, 0];
+    }
     game.rolling = true;
     self.put(delegation, &amp;game);
     self.config.get().random.client().request(delegation, seed);
@@ -23,18 +26,32 @@
   </section>
   <section id="bank">
     <h2>Banking</h2>
-    <p>The score goes to Stellar with a <a href="/docs/commits/">commit</a>. When a player beats their best pot, an action also puts it in a table there.</p>
+    <p>The score goes to Stellar with a <a href="/docs/commits/">commit</a>. When a player beats their best round, an action also puts it in a table there.</p>
     <pre data-src="apps/dice/contract/src/lib.rs"><code>port.client().commit(delegation, encode(&amp;game));</code></pre>
-    <pre data-src="apps/dice/stellar/src/lib.rs"><code>/// A player beat their own best pot: `data` is the pot, then their address.
+    <pre data-src="apps/dice/stellar/src/lib.rs"><code>/// A player beat their own best round: `data` is its sum, then their address.
 pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result&lt;(), Error&gt; {
     hub(&amp;env).address.require_auth();
     if app != env.current_contract_address() {
         return Err(Error::NotAllowed);
     }</code></pre>
     <p>Check both. The hub's authorization shows that a session made the call, and <code>app</code> that it held this contract's own record.</p>
+    <p>An action <a href="/docs/commits/">can be dropped</a>, so the best round is also in the score, and the table takes it from there when the score comes home.</p>
+    <p>The contract keeps the best thirty rows and shows ten. When two rows become one account's, the next player moves up.</p>
+  </section>
+  <section id="keep">
+    <h2>Accounts</h2>
+    <p>Anyone plays at once, with a key that the page makes. Later <code>keep</code> puts their place in the table under a wallet's or a passkey's account. The account signs that one call, and the browser's key signs for the account's address without asking. The place stays there for good, so the page never gives that key to the next player.</p>
+    <pre data-src="apps/dice/stellar/src/lib.rs"><code>let mut signed = env.current_contract_address().to_xdr(&amp;env);
+signed.append(&amp;account.clone().to_xdr(&amp;env));
+env.crypto().ed25519_verify(&amp;key, &amp;signed, &amp;signature);</code></pre>
   </section>
   <section id="lost">
     <h2>Losses</h2>
     <p>A release in the middle of a game keeps the score and drops the pot. If the operator goes silent, <code>rollback</code> returns the last score that reached Stellar.</p>
+  </section>
+  <section id="tests">
+    <h2>Tests</h2>
+    <pre data-name="In engine, then in stellar"><code>cargo test -p dice
+cargo test -p flyby-dice</code></pre>
   </section>
 </article>

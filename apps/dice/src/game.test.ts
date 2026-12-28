@@ -1,13 +1,47 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { randomProver } from "@flyby/sdk";
+import { readFileSync } from "node:fs";
+import { mock, test } from "node:test";
+import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { Game } from "./game.ts";
+import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
+
+/** What went to Stellar. */
+const sent: { call: { user: string; account: string; signature: Uint8Array }; payer: string; from: object }[] = [];
+const funded: string[] = [];
+/** The accounts that Stellar knows. */
+const known = new Set<string>();
+let events: { value: xdr.ScVal; txHash: string }[] = [];
+let asked: { filters: { contractIds: string[]; topics: string[][] }[]; startLedger: number } | undefined;
+mock.module("@flyby/sdk", { namedExports: {
+  ...sdk,
+  friendbot: async (_: unknown, address: string) => void funded.push(address),
+  openRpc: () => ({
+    getAccount: async (address: string) => { if (!known.has(address)) throw new Error("Not found"); },
+    getLatestLedger: async () => ({ sequence: 100 }),
+    getEvents: async (ask: typeof asked) => (asked = ask, { events }),
+  }),
+} });
+mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Client: class {
+  options;
+  constructor(options: { publicKey: string }) { this.options = options; }
+  keep = async (call: object) => ({ call, payer: this.options.publicKey });
+} } });
+mock.module("../../agree.ts", { namedExports: { sendAs: async (tx: object, from: object) => (sent.push({ ...tx, from } as never), { unwrap() {} }) } });
+const { Game, wordOf } = await import("./game.ts");
 
 const contracts = { home: "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI", app: "11111111111111111111111111111111" };
 const keys = { stellar: new Uint8Array(32).fill(7), engine: new Uint8Array(32).fill(8) };
-const { key: secret, prove } = randomProver(new Uint8Array(32).fill(5));
+const { key: secret, prove } = sdk.randomProver(new Uint8Array(32).fill(5));
 const key = await secret;
+
+test("the page signs what the contract on Stellar reads", () => {
+  // The contract's own test takes the same file.
+  const [user, home, account, signature] = readFileSync(new URL("../stellar/src/keep.txt", import.meta.url), "utf8").split("\n");
+  const seed = new Uint8Array(32).fill(1);
+  const player = Keypair.fromRawEd25519Seed(seed);
+  assert.equal(player.publicKey(), user);
+  assert.equal(Buffer.from(wordOf(player, home!, account!)).toString("hex"), signature);
+});
 
 /** A roll as the session's events tell it. */
 async function rolled(seed: number, count: bigint, block: bigint) {
@@ -23,27 +57,70 @@ async function rolled(seed: number, count: bigint, block: bigint) {
   };
 }
 
-test("the proof is of the last roll, and holds only with its face and the operator's key", async () => {
+test("the proof is of the last roll, and holds only with the face it had on the session and the operator's key", async () => {
   const [last, before] = [await rolled(9, 2n, 20n), await rolled(3, 1n, 10n)];
-  const events = [last, before];
+  const rolls = [last, before];
+  /** What the session says that they landed on. */
+  let faces = [last.face, before.face];
   const client = {
-    getContractEvents: async ({ event }: { event: unknown }) =>
-      ({ events: events.map(({ asked, answered }) => (event === flyby_engine.v0_1.RandomEvent ? answered : asked)) }),
+    getContractEvents: async ({ event }: { event: unknown }) => ({ events: event === flyby_engine.v0_1.RandomEvent ? rolls.map(({ answered }) => answered)
+      : event === flyby_engine.v0_1.RandomRequestEvent ? rolls.map(({ asked }) => asked)
+      : faces.map((face, i) => ({ fields: { face: BigInt(face) }, blockHeight: rolls[i]!.answered.blockHeight })) }),
   };
   const status = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, random: contracts.app };
   const game = new Game({ client, status, wallet: () => ({}) } as never, contracts, keys);
-  const seed = "09".repeat(32);
-  game.asked = { seed, key };
-  const { isRight, asked, answered } = await game.proof(last.face);
-  assert.deepEqual([isRight, asked, answered], [true, 20n, 23n]);
-  assert.equal((await game.proof(last.face % 6 + 1)).isRight, false);
-  game.asked = { seed, key: new Uint8Array(32).fill(4) };
-  assert.equal((await game.proof(last.face)).isRight, false);
+  const roll = { delegation: 1n, seed: "09".repeat(32), key };
+  game.asked = roll;
+  const { face, isRight, asked, answered } = await game.proof();
+  assert.deepEqual([face, isRight, asked, answered], [last.face, true, 20n, 23n]);
+  faces = [last.face % 6 + 1, before.face];
+  assert.equal((await game.proof()).isRight, false);
+  faces = [last.face, before.face];
+  game.asked = { ...roll, key: new Uint8Array(32).fill(4) };
+  assert.equal((await game.proof()).isRight, false);
   // Rolled again while the proof is on its way.
-  game.asked = { seed, key };
-  const proof = game.proof(last.face);
-  game.asked = { seed: "03".repeat(32), key };
+  game.asked = roll;
+  const proof = game.proof();
+  game.asked = { ...roll, seed: "03".repeat(32) };
   assert.deepEqual(await proof.then(({ isRight, asked }) => [isRight, asked]), [true, 20n]);
-  game.asked = { seed: "aa".repeat(32), key };
-  await assert.rejects(game.proof(last.face), /Too many others have rolled since/);
+  game.asked = { ...roll, seed: "aa".repeat(32) };
+  await assert.rejects(game.proof(), /Too many others have rolled since/);
+  // The game was over before it landed.
+  [game.asked, faces] = [roll, []];
+  await assert.rejects(game.proof(), /has not landed/);
+});
+
+const hub = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+const network = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test", friendbot: "" };
+const player = () => new Game({ status: { network, hub, operator: 3 }, wallet: () => ({}) } as never, contracts, keys);
+
+test("an account that keeps a round signs the call itself, and a wallet's pays for it and may be new", async () => {
+  const game = player();
+  const [wallet, passkey, payer] = [Keypair.random().publicKey(), hub, Keypair.random()];
+  const signers = [{ address: wallet }, { address: wallet }, { address: passkey, payer }];
+  for (const from of signers) {
+    await game.keep({ address: from.address, how: "wallet", signer: async () => from as never });
+    known.add(wallet);
+  }
+  assert.deepEqual(funded, [wallet], "once, and never a passkey's account");
+  assert.deepEqual(sent.map(({ payer, from }) => [payer, from]), [[wallet, signers[0]], [wallet, signers[1]], [payer.publicKey(), signers[2]]]);
+  for (const { call: { user, account, signature } } of sent) {
+    assert.equal(user, game.user);
+    assert.deepEqual(signature, wordOf(Keypair.fromRawEd25519Seed(keys.stellar), contracts.home, account));
+  }
+  assert.deepEqual(sent.map(({ call }) => call.account), [wallet, wallet, passkey]);
+});
+
+test("the commit is the last of this player's, among those of this game and operator", async () => {
+  const game = player();
+  const by = (user: string, txHash: string) => ({ txHash, value: nativeToScVal({ key: Buffer.from(new Address(user).toScVal().toXDR()) }) });
+  const other = Keypair.random().publicKey();
+  events = [by(game.user, "old"), by(game.user, "new"), by(other, "theirs")];
+  assert.equal(await game.commit(), "new");
+  const [{ contractIds, topics }] = asked!.filters as [{ contractIds: string[]; topics: string[][] }];
+  assert.deepEqual([contractIds, asked!.startLedger], [[hub], 76]);
+  const words = topics[0]!.filter((topic) => topic !== "*").map((topic) => scValToNative(xdr.ScVal.fromXDR(topic, "base64")));
+  assert(words.includes(3) && words.includes(contracts.home), String(words));
+  events = [by(other, "theirs")];
+  assert.equal(await game.commit(), undefined);
 });

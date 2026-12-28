@@ -1,6 +1,7 @@
 extern crate std;
 
 use super::*;
+use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::testutils::TestHub;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 
@@ -128,6 +129,195 @@ fn the_table_keeps_the_ten_best_and_each_player_once() {
         1
     );
     assert_eq!(table.len(), 10);
+}
+
+/// A player's key in a browser, and its address on Stellar.
+fn browser(w: &World, seed: u8) -> (SigningKey, Address) {
+    let key = SigningKey::from_bytes(&[seed; 32]);
+    let mut address = Bytes::from_array(&w.chain, &[0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0]);
+    address.extend_from_array(&key.verifying_key().to_bytes());
+    let user = Address::from_xdr(&w.chain, &address).unwrap();
+    (key, user)
+}
+
+fn signature(w: &World, key: &SigningKey, account: &Address) -> BytesN<64> {
+    let mut text = w.dice.address.clone().to_xdr(&w.chain);
+    text.append(&account.clone().to_xdr(&w.chain));
+    let text: std::vec::Vec<u8> = text.iter().collect();
+    BytesN::from_array(&w.chain, &key.sign(&text).to_bytes())
+}
+
+#[test]
+fn a_place_goes_under_an_account_with_all_that_come_later() {
+    let w = world();
+    let (account, other) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let of = |place: Place| (place.user, place.account, place.best);
+    let table = || w.dice.table().iter().map(of).collect::<std::vec::Vec<_>>();
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), false);
+    let rival = w.delegate(&other);
+    w.commit(&other, rival, 1, (30, 30), true);
+
+    w.dice.keep(&user, &account, &signature(&w, &key, &account));
+    let theirs = |best| (user.clone(), Some(account.clone()), best);
+    assert!(table().contains(&theirs(30)));
+    assert_eq!(table().len(), 2);
+    w.commit(&user, id, 2, (70, 40), true);
+    assert_eq!(table()[0], theirs(40));
+
+    // In another browser the account has another key, and still one place: the better one.
+    let (key, second) = browser(&w, 2);
+    let id = w.delegate(&second);
+    w.commit(&second, id, 1, (35, 35), false);
+    assert_eq!(table().len(), 3);
+    w.dice.keep(&second, &account, &signature(&w, &key, &account));
+    assert_eq!(table(), [theirs(40), (other.clone(), None, 30)]);
+    w.commit(&second, id, 2, (90, 55), true);
+    let better = (second.clone(), Some(account.clone()), 55);
+    assert_eq!(table(), [better, (other.clone(), None, 30)]);
+}
+
+#[test]
+fn a_place_moves_only_if_both_its_player_and_the_account_agree() {
+    let w = world();
+    let (account, thief) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), true);
+    let good = signature(&w, &key, &account);
+    // It names the account, so nobody else can use it.
+    assert!(w.dice.try_keep(&user, &thief, &good).is_err());
+    let (not_theirs, _) = browser(&w, 2);
+    let forged = signature(&w, &not_theirs, &account);
+    assert!(w.dice.try_keep(&user, &account, &forged).is_err());
+    // A contract has no key that could sign.
+    assert!(w.dice.try_keep(&w.user(), &account, &good).is_err());
+    w.chain.set_auths(&[]);
+    assert!(w.dice.try_keep(&user, &account, &good).is_err());
+    assert_eq!(w.dice.table().get(0).unwrap().account, None);
+}
+
+#[test]
+fn whoever_was_pushed_out_moves_up_when_two_places_become_one() {
+    let w = world();
+    let account = w.user();
+    let play = |user: &Address, best: u32| {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (best as u64, best), true);
+    };
+    let (first_key, first) = browser(&w, 1);
+    let (second_key, second) = browser(&w, 2);
+    play(&first, 90);
+    play(&second, 91);
+    w.dice
+        .keep(&first, &account, &signature(&w, &first_key, &account));
+    for best in 50..58 {
+        play(&w.user(), best);
+    }
+    let pushed_out = (w.user(), 45);
+    play(&pushed_out.0, pushed_out.1);
+    assert!(!w.table().contains(&pushed_out));
+    w.dice
+        .keep(&second, &account, &signature(&w, &second_key, &account));
+    play(&w.user(), 5);
+    let table = w.table();
+    assert_eq!(table.len(), 10);
+    assert_eq!(table[0], (second, 91));
+    assert_eq!(table[9], pushed_out);
+}
+
+#[test]
+fn no_more_rows_are_kept_than_there_should_be() {
+    let w = world();
+    for best in 1..=ROWS + 2 {
+        let user = w.user();
+        let id = w.delegate(&user);
+        w.commit(&user, id, 1, (1, best), true);
+    }
+    let kept = w.chain.as_contract(&w.dice.address, || rows(&w.chain));
+    assert_eq!(kept.len(), ROWS);
+    assert_eq!(kept.last().unwrap().best, 3);
+    assert_eq!(w.table().len(), 10);
+}
+
+#[test]
+fn a_place_under_an_account_cannot_be_moved_or_taken_back() {
+    let w = world();
+    let (first, second) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), true);
+    let good = signature(&w, &key, &first);
+    w.dice.keep(&user, &first, &good);
+    let other = signature(&w, &key, &second);
+    let moved = w.dice.try_keep(&user, &second, &other);
+    assert_eq!(moved, Err(Ok(Error::Kept)));
+    // The same once more, as after an answer that got lost.
+    w.dice.keep(&user, &first, &good);
+    let table = w.dice.table();
+    assert_eq!(table.len(), 1);
+    assert_eq!(table.get(0).unwrap().account, Some(first));
+}
+
+#[test]
+fn a_place_under_an_account_stays_ahead_of_others_with_as_much() {
+    let w = world();
+    let players: std::vec::Vec<_> = (1..=10).map(|seed| browser(&w, seed)).collect();
+    for (_, user) in &players {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (20, 20), true);
+    }
+    let before = w.table();
+    // The table is full, so whoever falls back from the middle or the end would be out with the next.
+    for (key, user) in [&players[0], &players[4], &players[9]] {
+        let account = w.user();
+        w.dice.keep(user, &account, &signature(&w, key, &account));
+        assert_eq!(w.table(), before);
+    }
+}
+
+/// What the page signs, as src/game.test.ts has it too.
+#[test]
+fn the_page_and_the_contract_mean_the_same_bytes() {
+    let w = world();
+    let mut lines = include_str!("keep.txt").lines();
+    let mut next = || lines.next().unwrap();
+    let hex = |text: &str| -> std::vec::Vec<u8> {
+        let byte = |i| u8::from_str_radix(&text[i..i + 2], 16).unwrap();
+        (0..text.len()).step_by(2).map(byte).collect()
+    };
+    let user = Address::from_str(&w.chain, next());
+    let home = Address::from_str(&w.chain, next());
+    let account = Address::from_str(&w.chain, next());
+    let signature: [u8; 64] = hex(next()).try_into().unwrap();
+    let owner = w.user();
+    w.chain
+        .register_at(&home, Dice, (w.hub.hub.address.clone(), owner));
+    let dice = DiceClient::new(&w.chain, &home);
+    dice.keep(&user, &account, &BytesN::from_array(&w.chain, &signature));
+}
+
+#[test]
+fn a_place_that_was_missed_comes_with_the_score() {
+    let w = world();
+    let (user, other) = (w.user(), w.user());
+    for user in [&user, &other] {
+        let id = w.delegate(user);
+        let state = encode(&w.chain, &Score { total: 50, best: 20 });
+        let key = user.clone().to_xdr(&w.chain);
+        // Without the action that offers it.
+        assert!(w.hub.commit(&w.dice.address, &key, id, 1, &state, true, None));
+    }
+    let both = [(user.clone(), 20), (other, 20)];
+    assert_eq!(w.table(), both);
+    // Another game without a better round changes no places, nor does one with nothing.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (60, 20), true);
+    let nobody = w.user();
+    let id = w.delegate(&nobody);
+    w.commit(&nobody, id, 1, (0, 0), true);
+    assert_eq!(w.table(), both);
 }
 
 #[test]

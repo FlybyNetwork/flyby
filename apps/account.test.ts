@@ -219,6 +219,24 @@ test("a second account never gets the first one's keys, also in a tab that still
   assert.equal(stored("app-test-keys"), "three", "for whoever is next");
 });
 
+test("the keys that a page plays with replace an account's own only if they go along, and never another account's", async () => {
+  localStorage.setItem(`app-keys-${first}`, "one");
+  const { claim, playerKeys } = await page();
+  playerKeys("app-test-keys", () => "two");
+  // Not those that lie there while the page plays with others, or with none yet.
+  assert.equal((await page()).claim("app", first, true), true);
+  assert.equal(stored(`app-keys-${first}`), "one");
+  assert.equal(claim("app", first, true), true);
+  assert.deepEqual([stored(`app-keys-${first}`), stored("app-test-keys")], ["two", null]);
+  // As after a crash, or in a tab that knows nothing of it yet.
+  localStorage.setItem("app-test-keys", "two");
+  localStorage.setItem(`app-keys-${second}`, "three");
+  const tab = await page();
+  tab.playerKeys("app-test-keys", () => "four");
+  assert.equal(tab.claim("app", second, true), false);
+  assert.deepEqual([stored(`app-keys-${first}`), stored(`app-keys-${second}`)], ["two", "three"]);
+});
+
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {
   localStorage.setItem(`app-keys-${first}`, "one");
   localStorage.setItem("app-test-keys", "one");

@@ -11,12 +11,15 @@ class Part {
   ariaDisabled = "false";
   dataset = {};
   style = {};
-  classList = { toggle() {}, add() {}, remove() {} };
+  classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
   pressed?: (e: object) => Promise<void>;
+  toggled?: Part["pressed"];
   addEventListener(kind: string, heard: Part["pressed"]) {
     if (kind === "click" && this !== part("#buttons")) this.pressed = heard;
+    if (kind === "beforetoggle") this.toggled = heard;
   }
   click() { void this.pressed!({ preventDefault() {} }); }
+  appendChild = (part: Part) => part;
   checkVisibility = () => true;
   querySelectorAll = () => [];
   replaceChildren() {}
@@ -26,7 +29,16 @@ class Part {
 const parts = new Map<string, Part>();
 const part = (name: string) => parts.get(name) ?? parts.set(name, new Part()).get(name)!;
 const sides = [1, 2, 3, 4, 5, 6].map(() => new Part());
-let clock = 0;
+let clock = 1000;
+const timers: { then: () => void; ms: number }[] = [];
+function storage() {
+  const kept: Record<string, string> = {};
+  return Object.defineProperties(kept, {
+    getItem: { value: (key: string) => kept[key] ?? null },
+    setItem: { value: (key: string, text: string) => { kept[key] = text; } },
+    removeItem: { value: (key: string) => { delete kept[key]; } },
+  });
+}
 const frames: (() => void)[] = [];
 Object.assign(globalThis, {
   document: {
@@ -36,7 +48,8 @@ Object.assign(globalThis, {
     querySelectorAll: (of: string) => (of === ".ring text" ? sides : ["roll", "bank", "home", "back"].map((id) => Object.assign(part(`#${id}`), { id }))),
     createElement: () => new Part(),
   },
-  matchMedia: () => ({ matches: false }), setTimeout() {},
+  matchMedia: () => ({ matches: false }), setTimeout: (then: () => void, ms: number) => (timers.push({ then, ms }), timers.length), clearTimeout() {},
+  localStorage: storage(), sessionStorage: storage(),
   requestAnimationFrame: (draw: () => void) => frames.push(draw),
 });
 mock.method(performance, "now", () => clock);
@@ -44,36 +57,80 @@ mock.method(performance, "now", () => clock);
 /** A promise for somebody else to keep. */
 const later = <T = void>() => Promise.withResolvers<T>();
 let [opens, home] = [later(), later<boolean>()];
-let state: { score: bigint; best: bigint; pot: bigint; rolling: boolean } | undefined;
-let landed: (face: number, pot: number) => void;
+let state: { score: bigint; best: bigint; turns: bigint; round: bigint; pot: bigint; rolling: boolean } | undefined;
+let landed: (face: number, pot: number, lost: number) => void;
 let next = 4;
 /** Stellar has lent the score to the session. */
 let isAway = false;
+/** While the page finds its open game. */
+let onResume: (() => void) | undefined;
+/** A roll is in the air when the page is opened. */
+let inAir = false;
+/** Stellar gives no answer once a place was kept. */
+let isDown = false;
 const calls: string[] = [];
+const games: { asked?: { seed: string }; proof: () => Promise<object>; isFunded: boolean; fund: () => Promise<void>; onStellar: () => Promise<{ score: typeof kept; table: typeof table }> }[] = [];
 const kept = { total: 100n, best: 10n };
+const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
+const left = { turns: 0n, round: 0n, rolling: false };
+/** The last roll never lands. */
+let isLost = false;
+/** The answer to `keep` is lost. */
+let isUnheard = false;
+/** The session takes no roll. */
+let refuses = false;
+/** What the session says of the last roll, if it has landed. */
+let proven: number | undefined;
 mock.module("./game.ts", { namedExports: {
   Game: class {
     user = "ME";
+    constructor() { games.push(this); }
     isFunded = false;
+    delegation = 7n;
+    asked?: { delegation: bigint; seed: string; key: Uint8Array };
     fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
     start = async () => {
       calls.push("start");
       await opens.promise;
-      state ??= { score: kept.total, best: kept.best, pot: 0n, rolling: false };
+      state ??= { ...left, score: kept.total, best: kept.best, pot: 0n };
     };
     resume = async () => {
-      if (isAway) state = { score: 122n, best: 22n, pot: 14n, rolling: false };
+      onResume?.();
+      if (isAway) state = { ...left, score: 122n, best: 22n, pot: 14n, rolling: inAir };
       return isAway;
     };
-    roll = async () => {
+    proof = async () => {
+      if (!proven) throw new Error("Not landed");
+      return { face: proven, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, isRight: true };
+    };
+    roll = async (asking: () => void) => {
       calls.push("roll");
+      this.asked = { delegation: 7n, seed: "0a", key: new Uint8Array([5]) };
+      asking();
+      if (refuses) {
+        this.asked = undefined;
+        throw new Error("Refused");
+      }
+      clock += 240;
+      if (state!.turns === 10n) state = { ...state!, ...left };
+      if (isLost) return void (state = { ...state!, rolling: true });
+      const lost = next === 1 ? state!.pot : 0n;
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
-      landed(next, Number(pot));
-      state = { ...state!, pot };
+      state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n) };
+      landed(next, Number(pot), Number(lost));
     };
     bank = async () => {
       calls.push("bank");
-      state = { ...state!, score: state!.score + state!.pot, pot: 0n };
+      const { score, best, turns, round, pot } = state!;
+      state = { ...state!, score: score + pot, pot: 0n, turns: turns + 1n, round: round + pot, best: round + pot > best ? round + pot : best };
+    };
+    commit = async () => "f00d";
+    keep = async (who: { address: string }) => {
+      calls.push(`keep ${who.address}`);
+      const place = table.find((place) => place.user === this.user);
+      if (place) place.account = who.address;
+      if (isUnheard) throw new Error("No answer to keep");
+      isDown = true;
     };
     bringHome = async () => {
       calls.push("home");
@@ -82,7 +139,10 @@ mock.module("./game.ts", { namedExports: {
       return isHome;
     };
     loan = async () => ({ away: isAway, asked: false, late: false });
-    onStellar = async () => ({ score: { ...kept }, table: [{ user: "A", best: 30 }, { user: "ME", best: 10 }, { user: "B", best: 7 }] });
+    onStellar = async () => {
+      if (isDown) throw new Error("No answer");
+      return { score: { ...kept }, table: table.map((place) => ({ ...place })) };
+    };
     watch(guess: { mark: number; isOld(mark: number): boolean }, land: typeof landed, show: (now: typeof state) => void) {
       landed = land;
       return { again: async () => {
@@ -94,30 +154,62 @@ mock.module("./game.ts", { namedExports: {
     }
   },
 } });
-const signIn = { who: undefined as object | undefined, wanted: () => undefined, need: async () => { signIn.who = {}; changed(); }, onChange: (then: () => void) => { changed = then; } };
-let changed = () => {};
-/** What asks for a sign-in before the page hears of a press. */
-let first: (id: string) => Promise<void>;
-mock.module("../../first.ts", { namedExports: {
-  pressAgain: (button: Part) => button.click(),
-  signInFirst: () => { first = async (id) => { if (!signIn.who) await signIn.need(); part(`#${id}`).click(); }; },
-} });
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn } });
-mock.module("../../account.ts", { namedExports: { keys: () => ({}) } });
+class NotSignedIn extends Error {}
+/** Whether they close the dialog. */
+let closes = false;
+/** What the dialog said, and whether this player went along. */
+let asked: { line: string; goesAlong: boolean } | undefined;
+let options: { line: string; goesAlong: () => boolean; stays: () => string | undefined };
+const ACCOUNT = { address: "GDOWAAAAAAAAAAAAJGED", how: "passkey" };
+const signIn = {
+  who: undefined as { address: string; how: string } | undefined,
+  need: async () => {
+    asked = { line: options.line, goesAlong: options.goesAlong() };
+    if (closes) throw new NotSignedIn();
+    return (signIn.who ??= ACCOUNT);
+  },
+  onChange() {},
+};
+mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
+mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
+  localStorage.setItem(place, "{}");
+  return {};
+} } });
 mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
-mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: {}, flyby: { wallet() {} } }) } });
+mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { home: "HOME" }, flyby: { wallet() {}, status: { network: { passphrase: "Test" } } } }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 
 const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
 const press = async (id: string) => {
-  await first(id);
+  part(`#${id}`).click();
   await settled();
 };
+/** Whether the die shows this side. */
+const isUp = (face: number) => {
+  const [x, z] = [...(part(".cube").style as { transform: string }).transform.matchAll(/\((-?\d+)deg/g)].map(([, by]) => (Number(by) % 360 + 360) % 360);
+  return `${x} ${z}` === ["0 0", "90 0", "0 270", "0 90", "270 0", "180 0"][face - 1];
+};
+/** Opens the proof. */
+const open = async () => {
+  void part("#proof").toggled!({ newState: "open" });
+  await settled();
+};
+/** Where the keys are that nobody has signed in for. */
+const key = () => Object.keys(localStorage).find((place) => place.endsWith("-test-keys"))!;
 const text = (id: string) => part(`#${id}`).textContent;
+/** What the page says of the turn. */
+const said = () => part("#turn").innerHTML.replace(/<.?b>/g, "");
 await import("./main.ts");
 await settled();
 
-test("the first press signs in, opens a game and rolls", async () => {
+const polls = () => timers.findLast(({ then }) => then.name === "often")!;
+/** Has the page look at Stellar once more. */
+const look = async () => {
+  polls().then();
+  await settled();
+};
+
+test("the first press opens a game and rolls, and nobody has to sign in", async () => {
   assert.deepEqual(calls, []);
   await press("roll");
   assert.deepEqual(calls, ["fund", "start"]);
@@ -126,28 +218,32 @@ test("the first press signs in, opens a game and rolls", async () => {
   await settled();
   assert.deepEqual(calls, ["fund", "start", "roll"]);
   assert.equal(text("pot"), "4");
+  assert.equal(signIn.who, undefined);
+  assert.equal(text("said"), "4. The pot is 4.");
+  assert.match(text("more"), /^Answered in 0\.24 s\./);
 });
 
-test("a pot runs into the score, and the page says how good it was", async () => {
+test("a pot runs into the round, and the page says how good it was", async () => {
   next = 6;
   for (let i = 0; i < 3; i++) await press("roll");
-  assert.deepEqual([text("pot"), text("score")], ["22", "100"]);
+  const seen = () => [text("pot"), said()];
+  assert.deepEqual([...seen(), text("score"), text("there")], ["22", "Turn 1 of 10, 0 banked", "10", "kept on Stellar"]);
   await press("bank");
-  assert.deepEqual([text("pot"), text("score")], ["22", "100"]);
+  assert.deepEqual([...seen(), text("score"), text("there")], ["22", "Turn 2 of 10, 0 banked", "22", "on its way to Stellar"]);
   clock += 350;
   frames.pop()!();
-  assert.deepEqual([text("pot"), text("score")], ["11", "111"]);
+  assert.deepEqual(seen(), ["11", "Turn 2 of 10, 11 banked"]);
   clock += 350;
   frames.pop()!();
-  assert.deepEqual([text("pot"), text("score")], ["0", "122"]);
-  assert.equal(text("notice"), "22 banked. Your best so far, and the 2nd best of all.");
+  assert.deepEqual(seen(), ["0", "Turn 2 of 10, 22 banked"]);
+  assert.equal(text("notice"), "22 banked. 9 turns left.");
 });
 
 test("a one takes nothing from an empty pot", async () => {
   next = 1;
   await press("roll");
   assert.equal(sides[0]!.textContent, "1");
-  assert.equal(text("said"), "A one. The pot was empty.");
+  assert.equal(text("notice"), "A one. The pot was empty. 8 turns left.");
   next = 5;
   await press("roll");
   next = 1;
@@ -155,11 +251,72 @@ test("a one takes nothing from an empty pot", async () => {
   assert.equal(sides[0]!.textContent, "−5");
 });
 
+test("a round is over after ten turns, and the next roll begins another", async () => {
+  assert.equal(said(), "Turn 4 of 10, 22 banked");
+  for (let i = 0; i < 6; i++) await press("roll");
+  assert.equal(text("notice"), "A one. The pot was empty. 1 turn left.");
+  await press("roll");
+  assert.equal(text("notice"), "A one. The pot was empty. Round over with 22. Your best so far, and the 2nd best of all.");
+  assert.deepEqual([said(), text("roll")], ["Round over with 22", "New round"]);
+  await press("roll");
+  assert.deepEqual([said(), text("roll")], ["Turn 2 of 10, 0 banked", "Roll"]);
+});
+
+test("one who is in the table is asked once, and signs in and signs only if they want to", async () => {
+  await look();
+  assert.equal(part("#offer").hidden, true);
+  table.push({ user: "ME", best: 22 });
+  kept.best = 22n;
+  await look();
+  assert.deepEqual([part("#offer").hidden, part("#keep").hidden], [false, false]);
+  closes = true;
+  calls.length = 0;
+  await press("save");
+  assert.deepEqual([calls, part("#offer").hidden], [[], false]);
+  await press("later");
+  assert.deepEqual([part("#offer").hidden, part("#keep").hidden], [true, false]);
+  closes = false;
+  await press("keep");
+  // Stellar did not answer afterwards, and still it is kept.
+  assert.deepEqual(calls, [`keep ${ACCOUNT.address}`]);
+  assert.match(text("notice"), /^Your best round is under GDOW.*JGED now\.$/);
+  isDown = false;
+  await look();
+  assert.equal(part("#keep").hidden, true);
+});
+
+test("a player hears before they sign in what becomes of the game that the account has here, and only then goes along", async () => {
+  assert.doesNotMatch(options.line, /before/);
+  localStorage.setItem(`${key().replace("test-", "")}-GOTHER`, "{}");
+  assert.match(options.line, /you go on with its game, and the one you have now is back when you log out\.$/);
+  assert.equal(options.goesAlong(), false);
+  assert.equal(asked!.goesAlong, true);
+  for (const place of Object.keys(localStorage)) if (place.includes("-kept-")) localStorage.removeItem(place);
+  [table.at(-1)!.account, signIn.who, closes] = [undefined, undefined, true];
+  await look();
+  await press("keep");
+  assert.match(asked!.line, /you play on here, and a game it left open or a best round it didn't keep is lost\.$/);
+  assert.deepEqual([asked!.goesAlong, options.goesAlong()], [true, false]);
+  closes = false;
+});
+
+test("a roll that gets no answer says how to keep the score", async () => {
+  const poll = polls();
+  isLost = true;
+  await press("roll");
+  timers.findLast(({ then, ms }) => ms === 5000 && then.name !== "often")!.then();
+  assert.equal(text("notice"), "This roll has no answer. End the game to keep what you banked.");
+  isLost = false;
+  state = { ...state!, rolling: false };
+  poll.then();
+  await settled();
+});
+
 test("the score is on its way at once, and the next game waits until the score is home", async () => {
   calls.length = 0;
   await press("home");
-  assert.equal(text("notice"), "Your score is on its way to Stellar.");
-  assert.equal(text("score"), "122");
+  assert.equal(text("notice"), "Bringing your game home to Stellar.");
+  assert.equal(text("score"), "22");
   next = 3;
   await press("roll");
   assert.deepEqual(calls, ["home"]);
@@ -167,7 +324,7 @@ test("the score is on its way at once, and the next game waits until the score i
   home.resolve(true);
   await settled();
   assert.deepEqual(calls, ["home", "start", "roll"]);
-  assert.deepEqual([text("pot"), text("score")], ["3", "122"]);
+  assert.deepEqual([text("pot"), text("score")], ["3", "22"]);
 });
 
 test("a press for a new game risks no pot that was left in an old one", async () => {
@@ -177,7 +334,7 @@ test("a press for a new game risks no pot that was left in an old one", async ()
   await settled();
   calls.length = 0;
   await press("roll");
-  state = { score: 122n, best: 22n, pot: 14n, rolling: false };
+  state = { ...left, score: 122n, best: 22n, pot: 14n };
   opens.resolve();
   await settled();
   assert.deepEqual(calls, ["start"]);
@@ -197,25 +354,176 @@ test("a session that does not let go of the score says so, also to whoever waits
   assert.deepEqual(calls, []);
 });
 
-test("whoever only looks sends nothing, also when they are signed in and a game is open", async () => {
+test("a roll that lands after the game was ended changes nothing", async () => {
+  [home, opens] = [later<boolean>(), later()];
+  opens.resolve();
+  await press("roll");
+  isLost = true;
+  await press("roll");
+  isLost = false;
+  await press("home");
+  landed(5, 8, 0);
+  assert.deepEqual([text("notice"), text("pot")], ["Bringing your game home to Stellar.", "0"]);
+  home.resolve(true);
+  await settled();
+});
+
+test("a pot whose game was ended in another tab is not banked, and the page says why", async () => {
+  await press("roll");
+  assert.equal(text("pot"), "3");
+  const poll = polls();
+  const game = games.at(-1)!;
+  const { fund } = game;
+  Object.assign(game, { isFunded: false, fund: async () => {
+    state = undefined;
+    poll.then();
+    await settled();
+    game.isFunded = true;
+  } });
+  calls.length = 0;
+  await press("bank");
+  await settled();
+  assert.deepEqual([calls, text("notice")], [[], "Your game was ended in another tab. Roll to start a new one."]);
+  game.fund = fund;
+});
+
+test("the turn and what a one took are the session's, also after another tab has played", async () => {
+  [home, opens, next] = [later<boolean>(), later(), 5];
+  opens.resolve();
+  await press("roll");
+  assert.equal(text("pot"), "5");
+  // Elsewhere the pot was banked, and that was the ninth turn.
+  state = { ...state!, score: state!.score + 5n, best: 40n, turns: 9n, round: 35n, pot: 0n };
+  next = 1;
+  await press("roll");
+  assert.equal(text("notice"), "A one. The pot was empty. Round over with 35. Your best is 40.");
+  assert.equal(sides[0]!.textContent, "1");
+  next = 6;
+  await press("roll");
+  state = { ...state!, score: state!.score + 6n, turns: 1n, round: 6n, pot: 3n };
+  await press("bank");
+  assert.equal(text("notice"), "Banked. 8 turns left.");
+  next = 3;
+});
+
+test("a slow answer from Stellar does not replace a newer one", async () => {
+  await press("home");
+  home.resolve(true);
+  await settled();
+  const game = games.at(-1)!;
+  const { onStellar } = game;
+  const slow = later();
+  const old = await onStellar();
+  game.onStellar = () => slow.promise.then(() => old);
+  polls().then();
+  game.onStellar = onStellar;
+  kept.best += 500n;
+  await look();
+  const score = text("score");
+  assert.equal(score, String(kept.best));
+  slow.resolve();
+  await settled();
+  assert.equal(text("score"), score);
+  kept.best = 22n;
+  await look();
+});
+
+test("whoever only looks sends nothing, also when a game is open", async () => {
   [home, opens] = [later<boolean>(), later()];
   home.resolve(true);
   opens.resolve();
   await press("roll");
   await press("home");
-  assert.equal(text("notice"), "Your score is home on Stellar.");
+  assert.equal(text("notice"), "Your game is home on Stellar.");
   next = 3;
   for (const id of ["roll", "bank"]) {
-    [calls.length, isAway] = [0, true];
+    [calls.length, isAway, proven] = [0, true, 3];
     const again = `./main.ts?${id}`;
     await import(again);
-    changed();
     await settled();
     assert.deepEqual([calls, text("pot"), part("#roll").ariaDisabled], [[], "14", "false"]);
+    // The roll before the reload can still be checked.
+    assert.deepEqual([games.at(-1)!.asked!.seed, isUp(3)], ["0a", true]);
     // The first press has the faucet asked, once.
     isAway = false;
     await press(id);
     await press("roll");
     assert.deepEqual(calls, ["fund", id, "roll"]);
   }
+});
+
+test("the proof is of the roll that the session has, also if the page missed how it landed", async () => {
+  next = 5;
+  await press("roll");
+  isLost = true;
+  await press("roll");
+  [isLost, state, proven] = [false, { ...state!, rolling: false, pot: 9n }, 4];
+  assert.equal(isUp(5), true);
+  await open();
+  assert.match(text("verdict"), /^This 4 checks out\./);
+  assert.equal(isUp(4), true);
+});
+
+test("a roll in the air during a reload can be checked, and one that was never sent is forgotten", async () => {
+  const load = async (name: string) => {
+    const page = `./main.ts?${name}`;
+    await import(page);
+    await settled();
+    return games.at(-1)!;
+  };
+  [isAway, inAir, proven] = [true, true, undefined];
+  const game = await load("air");
+  [state, inAir] = [{ ...state!, rolling: false }, false];
+  landed(6, 20, 0);
+  await settled();
+  assert.deepEqual([game.asked?.seed, isUp(6)], ["0a", true]);
+  // It lands before the page knows of its game again.
+  [onResume, proven] = [() => landed(2, 22, 0), 2];
+  assert.equal((await load("early")).asked?.seed, "0a");
+  [onResume, proven] = [undefined, undefined];
+  assert.equal((await load("unsent")).asked, undefined);
+  isAway = false;
+});
+
+test("a roll that was refused leaves nothing for one of another tab", async () => {
+  refuses = true;
+  await press("roll");
+  refuses = false;
+  assert.equal(sessionStorage.getItem("dice-last-roll"), null);
+  part("#more").textContent = "";
+  landed(2, 22, 0);
+  assert.deepEqual([text("more"), games.at(-1)!.asked], ["", undefined]);
+});
+
+test("a best round that is not in the table can be kept as well, and is asked for once", async () => {
+  for (const place of Object.keys(localStorage)) if (place.includes("-kept-")) localStorage.removeItem(place);
+  table.splice(2);
+  signIn.who = undefined;
+  await look();
+  assert.deepEqual([part("#offer").hidden, part("#keep").hidden], [true, false]);
+  calls.length = 0;
+  // Whether it went through or not, the account can sign it again.
+  isUnheard = true;
+  await press("keep");
+  isUnheard = false;
+  assert.doesNotMatch(text("notice"), /is under/);
+  assert.deepEqual([asked!.goesAlong, part("#keep").hidden], [true, false]);
+  await press("keep");
+  assert.deepEqual(calls, [`keep ${ACCOUNT.address}`, `keep ${ACCOUNT.address}`]);
+  assert.match(text("notice"), /^Your best round is under/);
+  isDown = false;
+  await look();
+  assert.equal(part("#keep").hidden, true);
+});
+
+test("the best round is the account's, if that did better elsewhere", async () => {
+  table.unshift({ user: "ELSEWHERE", account: ACCOUNT.address, best: 90 });
+  await look();
+  assert.deepEqual([text("score"), text("there")], ["90", "kept on Stellar"]);
+  state = { ...state!, turns: 9n, round: 30n, best: 30n, pot: 8n, rolling: false };
+  next = 2;
+  await press("roll");
+  await press("bank");
+  assert.match(text("notice"), /Round over with 40\. Your best is 90\.$/);
+  assert.deepEqual([text("score"), text("more")], ["90", ""]);
 });

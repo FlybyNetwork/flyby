@@ -7,5 +7,9 @@ export const Error = {
     /**
      * The owner has not chosen a session yet.
      */
-    3: { message: "NoSession" }
+    3: { message: "NoSession" },
+    /**
+     * Another account has the user's place.
+     */
+    4: { message: "Kept" }
 };

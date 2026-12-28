@@ -1,10 +1,11 @@
+import { FaucetEmpty, needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
-import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
-import { startSignIn } from "../../signin.ts";
+import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
+import { brief } from "../../who.ts";
 import { Game } from "./game.ts";
 import { startSounds } from "./sounds.ts";
 
@@ -14,7 +15,7 @@ const FACES = [1, 2, 3, 4, 5, 6];
 const side = (face: number) => `<svg viewBox="0 0 100 100"><rect x="0.5" y="0.5" width="99" height="99" />
   ${SPOTS[face - 1]!.map((at) => `<circle cx="${24 + (at % 3) * 26}" cy="${24 + Math.floor(at / 3) * 26}" r="7" />`).join("")}</svg>`;
 /** A side of the hexagon around the die for each face, as they are all as likely. */
-const edge = (face: number) => `<g style="--i: ${face - 1}; rotate: ${face * 60 - 30}deg"><path class="far" d="M-150 -96H150" /><path d="M-54 -96H54" /><circle cx="55.4" cy="-96" r="1.2" /><text y="-103" style="rotate: ${30 - face * 60}deg">${face}</text></g>`;
+const edge = (face: number) => `<g style="--i: ${face - 1}; rotate: ${face * 60 - 30}deg"><path class="far" d="M-150 -96H150" /><path d="M-54 -96H54" /><circle cx="55.4" cy="-96" r="1.2" /><text y="-103" transform="rotate(${30 - face * 60} 0 -103)">${face}</text></g>`;
 
 /** How to turn the die, about x and about z, so that a side is on top. */
 const TURNS = [[0, 0], [90, 0], [0, -90], [0, 90], [-90, 0], [180, 0]];
@@ -47,67 +48,96 @@ land(face);
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 
-/** Plays an animation of the style sheet once more. */
-function replay(id: string, name: "up" | "down") {
-  const { classList } = $(id);
-  classList.remove("up", "down");
-  void $(id).offsetWidth;
-  classList.add(name);
-}
-
+/** Turns in a round, as in contract/src/lib.rs. */
+const ROUND = 10;
+/** A roll without an answer is spoken of after this long. */
+const LONG_MS = 5000;
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
 /** What the last roll did to the pot. */
 let change = "";
-/** A pot on its way into the score. */
+/** A pot on its way into the round. */
 let banking: { pot: bigint; from: number } | undefined;
 const BANK_MS = 700;
 let now: Awaited<ReturnType<Game["now"]>>;
-/** The last score that reached Stellar. */
+/** The game that is on its way home. */
+let leaving: typeof now;
+/** This player's best round, as it last reached Stellar. */
 let kept = 0n;
-/** The best pots of all, one for each player. */
+/** The transaction that brought it there, if this page saw it come. */
+let arrived: string | undefined;
+/** The best rounds of all, one for each player. */
 let table: Awaited<ReturnType<Game["onStellar"]>>["table"] = [];
 
+/** Where the keys of a player are who has not signed in. Those of an account are beside them. */
+const KEYS = "dice-test-keys";
+const THEIRS = `${KEYS.replace("test-", "")}-`;
 const joined = join();
+/** They sign in to keep their best round, so this player becomes the account's. */
+let isKeeping = false;
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "dice",
   name: "Dice",
-  line: "Your score and your best pot are kept on Stellar.",
+  get line() {
+    const others = (now || best()) && Object.keys(localStorage).some((place) => place.startsWith(THEIRS));
+    const then = !others ? "" : ` If it has played in this browser before, ${isKeeping
+      ? "you play on here, and a game it left open or a best round it didn't keep is lost."
+      : "you go on with its game, and the one you have now is back when you log out."}`;
+    return `One signature puts your best round on Stellar under your account.${then}`;
+  },
+  goesAlong: () => isKeeping,
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => {
-    const [score, pot] = [(now ?? leaving)?.score ?? kept, now?.pot ?? 0n];
-    return [score ? `Your score of ${score}` : "", pot ? `${score ? "a" : "A"} pot of ${pot}` : ""].filter(Boolean).join(" and ") || undefined;
+    const [round, pot] = [isLoose() ? `Your best round of ${best()}` : "", now?.pot ?? 0n];
+    return [round, pot ? `${round ? "a" : "A"} pot of ${pot}` : ""].filter(Boolean).join(" and ") || undefined;
   },
 });
 
 const { flyby, contracts } = await joined;
-const own = keys("dice-test-keys");
+const own = keys(KEYS);
 const game = new Game(flyby, contracts, own);
-// The table lists players by the account that holds their score.
+// The table lists players by the key that holds their record.
 playAs(flyby, flyby.wallet(own.stellar));
 
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
+/** When it was sent. */
+let sent = 0;
+/** The next side to land is that of `game.asked`, and not of a roll in another tab. */
+let isOurs = false;
+let unanswered: ReturnType<typeof setTimeout> | undefined;
 /** Set while a game is being opened, and while one is on its way home. */
 let opening: Promise<void> | undefined;
-/** Tells why the score is not home, if the session did not let go of it. */
+/** Tells why the game is not home, if the session did not let go of it. */
 let ending: Promise<string> | undefined;
-/** The game that is on its way home. */
-let leaving: typeof now;
 const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
 let loan: Partial<Awaited<ReturnType<Game["loan"]>>> = {};
-const HELLO = "Bank the pot before a one takes it.";
+const HELLO = "Ten turns a round. Bank the pot before a one takes it.";
+const isPublic = flyby.status.network.passphrase.startsWith("Test");
+/** Has a link lead to an explorer, which knows nothing of a private network. */
+const link = (id: string, to: string) => { if (isPublic) $<HTMLAnchorElement>(id).href = to; };
+link("contract", pageOf(contracts.home));
+
+const isMine = ({ user, account }: (typeof table)[number]) => user === game.user || (!!account && account === signIn.who?.address);
+const most = (...rounds: bigint[]) => rounds.reduce((a, b) => (a > b ? a : b));
+/** The best round on Stellar of this player, or of their account, which may have played elsewhere too. */
+const saved = () => most(kept, ...table.filter(isMine).map((place) => BigInt(place.best)));
+const best = () => most(saved(), (now ?? leaving)?.best ?? 0n);
+/** Noted once this player has put their best round under an account, as the table shows ten only, and once they were asked to. */
+const [KEPT, OFFERED] = ["kept", "offered"].map((what) => `dice-${what}-${contracts.home}-${game.user}`) as [string, string];
+/** They have a best round that is under no account. */
+const isLoose = () => kept > 0n && !localStorage.getItem(KEPT) && !table.some(({ user, account }) => user === game.user && account);
 
 const { on, say, draw } = buttons(
   () => {
-    const back = loan.late ? ["back"] : [];
-    if (!now) return ["roll", ...(loan.away && !opening && !ending ? ["home"] : []), ...back];
+    const always = ["keep", "save", "later", ...(loan.late ? ["back"] : [])];
+    if (!now) return ["roll", ...(loan.away && !opening && !ending ? ["home"] : []), ...always];
     // The operator may never answer. The score can still go home.
-    if (now.rolling) return ["home", ...back];
-    return [...(now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...back];
+    if (now.rolling) return ["home", ...always];
+    return [...(now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...always];
   },
   () => {
     $("home").style.visibility = now || (loan.away && !opening && !ending) ? "" : "hidden";
@@ -119,21 +149,26 @@ const { on, say, draw } = buttons(
       label.textContent = i === face - 1 && ["landed", "lost"].includes(state) ? change : String(i + 1);
     });
     numbers();
+    $("roll").textContent = Number(now?.turns) === ROUND ? "New round" : "Roll";
     $("risk").textContent = pot ? `loses the ${pot}` : "loses the pot";
     // Five faces add 20 in all, and the sixth takes the pot.
     $("average").textContent = ((20 - pot) / 6).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
     $("bank").textContent = pot ? `Bank ${pot}` : "Bank";
     $("home").textContent = pot ? `End, lose ${pot}` : "End game";
-    const score = (now ?? leaving)?.score ?? kept;
-    $("there").textContent = score === kept ? "kept on Stellar" : `${kept} on Stellar so far`;
-    $("there").classList.toggle("flying", score !== kept);
-    $("check").classList.toggle("known", !!game.asked && !rolling);
-    $("last").textContent = String(face);
+    const isFlying = best() > saved();
+    $("score").textContent = String(best());
+    $("there").textContent = isFlying ? "on its way to Stellar" : "kept on Stellar";
+    link("there", arrived && kept === best() ? `https://testnet.steexp.com/tx/${arrived}` : pageOf(contracts.home));
+    $("there").classList.toggle("flying", isFlying);
+    $("check").classList.toggle("known", !!game.asked && !rolling && !now?.rolling);
+    $("offer").hidden = !isLoose() || !table.some(({ user }) => user === game.user) || !!localStorage.getItem(OFFERED);
+    $("keep").hidden = !isLoose();
+    $("keep").textContent = signIn.who ? `Put your best round under ${brief(signIn.who.address)}` : "Keep your best round with an account";
     document.querySelector(".run")!.innerHTML = rolls.slice(-10).map((n) => `<i class="hex">${n}</i>`).join("");
   },
 );
 
-/** The pot and the score. A pot that was banked runs from one into the other. */
+/** The pot and the round. A pot that was banked runs from one into the other. */
 function numbers() {
   let left = 0n;
   if (banking) {
@@ -143,14 +178,24 @@ function numbers() {
     else requestAnimationFrame(numbers);
   }
   $("pot").textContent = String(left || (now?.pot ?? 0));
-  $("score").textContent = String(((now ?? leaving)?.score ?? kept) - left);
+  const { turns = 0n, round = 0n } = now ?? {};
+  const sum = `<b>${round > left ? round - left : 0}</b>`;
+  $("turn").innerHTML = Number(turns) === ROUND ? `Round over with ${sum}` : `Turn <b>${turns + 1n}</b> of ${ROUND}, ${sum} banked`;
 }
-/** Where a pot stands among the best of all, where each player has one. */
-function rank(pot: bigint, best: bigint) {
-  if (pot <= best) return `Your best is ${best}.`;
-  const place = 1 + table.filter((one) => one.user !== game.user && one.best >= pot).length;
-  if (place > 10) return "Your best so far.";
-  return `Your best so far, and the ${["", "", "2nd ", "3rd "][place] ?? `${place}th `}best of all.`;
+const nth = (place: number) => ["", "", "2nd ", "3rd "][place] ?? `${place}th `;
+/** What to say of the round once a turn is over. */
+function after() {
+  const { turns, round } = current();
+  const left = ROUND - Number(turns);
+  if (left) return `${left} ${left === 1 ? "turn" : "turns"} left.`;
+  const place = 1 + table.filter((one) => !isMine(one) && one.best >= round).length;
+  const how = round < best() || !round ? `Your best is ${best()}.` : place > 10 ? "Your best so far." : `Your best so far, and the ${nth(place)}best of all.`;
+  return `Round over with ${round}. ${how}`;
+}
+/** A line below what the page says, in yellow while it is about something on its way. */
+function more(text: string, isFlying = false) {
+  $("more").textContent = text;
+  $("more").classList.toggle("flying", isFlying);
 }
 
 /** For who cannot see it on the screen. */
@@ -169,16 +214,16 @@ function funded() {
         return await game.fund();
       } catch (e) {
         console.warn(e);
-        say(/faucet/i.test((e as Error).message) ? "The faucet is empty for now." : "The session does not answer.");
+        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session does not answer.");
         for (let left = REST_S; left > 0; left--) {
-          $("again").textContent = `Next try in 0:${String(left).padStart(2, "0")}`;
+          more(`Next try in 0:${String(left).padStart(2, "0")}`, true);
           await new Promise((done) => setTimeout(done, 1000));
         }
       }
     }
   })().finally(() => {
     funding = undefined;
-    $("again").textContent = "";
+    more("");
     draw();
   });
 }
@@ -204,6 +249,18 @@ async function getReady() {
   say("");
 }
 
+/** The last roll's place in this tab, so that it can be checked after a reload too. */
+const PROOF = "dice-last-roll";
+function remember() {
+  const roll = game.asked;
+  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(roll.delegation), key: [...roll.key] }));
+  else sessionStorage.removeItem(PROOF);
+}
+/** The open game. It can end in another tab while this page waits for something. */
+function current() {
+  if (!now) throw new Told("Your game was ended in another tab. Roll to start a new one.");
+  return now;
+}
 let goingOn = false;
 /** After a reload, or on a later visit, an open game goes on with its pot. */
 async function goOn() {
@@ -212,34 +269,60 @@ async function goOn() {
   try {
     if (!(await game.resume())) return;
     await again();
+    const { delegation, seed, key } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
+    if (now && !game.asked && delegation === String(game.delegation)) {
+      const roll = game.asked = { delegation: BigInt(delegation), seed, key: Uint8Array.from(key) };
+      isOurs = now.rolling;
+      // It may have landed while no page was open, or never have been sent.
+      if (!isOurs) void game.proof().then(({ face: side }) => { if (game.asked === roll && !rolling) land(side); }, (e) => {
+        console.warn("The last roll can't be checked:", e);
+        if (game.asked === roll) game.asked = undefined;
+      }).finally(draw);
+    }
     if (now && $("notice").textContent === HELLO) say(heard("Your game is still open."));
   } finally {
     goingOn = false;
   }
 }
 
+/** Reads of Stellar that began, and the last one that is on the page. */
+let [asked, shown] = [0, 0];
 async function stellar() {
-  const [{ score, table: best }, lent] = await Promise.all([game.onStellar(), game.loan()]);
-  loan = lent;
+  const read = ++asked;
+  const [{ score, table: places }, lent] = await Promise.all([game.onStellar(), game.loan()]);
+  // A slow one must not put an older score over a newer one.
+  if (read < shown) return;
+  const mine = BigInt(score.best);
+  const isNew = !!shown && mine !== kept;
+  [shown, loan, kept, table] = [read, lent, mine, places];
   // It was taken home from another page, or just before this one was opened.
   if (now && (lent.asked || lent.delegation !== game.delegation)) void again();
   if (!now && !opening && !ending && lent.away && !lent.asked) void goOn().catch(console.warn);
-  [kept, table] = [score.total, best];
+  if (isNew) {
+    arrived = undefined;
+    if ($("more").classList.contains("flying") && kept === (now ?? leaving)?.best) more("");
+  }
   draw();
   $("table").replaceChildren(
-    ...table.map(({ user, best }) => {
+    ...table.map((place) => {
+      const { user, account, best } = place;
       const row = document.createElement("li");
-      const pot = document.createElement("b");
-      pot.textContent = String(best);
-      row.append(nameTag(user), ...(user === game.user ? [" ", Object.assign(document.createElement("small"), { textContent: "you" })] : []), " ", pot);
+      const add = (tag: "a" | "b" | "small", textContent: string) => row.appendChild(Object.assign(document.createElement(tag), { textContent }));
+      row.append(nameTag(user));
+      if (isMine(place)) add("small", "you");
+      if (account) Object.assign(add("a", brief(account)), isPublic && { href: pageOf(account), target: "_blank", rel: "noopener" });
+      add("b", String(best));
       return row;
     }),
   );
   $("nobody").hidden = table.length > 0;
+  if (!isNew) return;
+  const tx = await game.commit().catch((e) => void console.warn("Could not find the commit:", e));
+  if (kept === mine) arrived = tx;
+  draw();
 }
 
-// An account that has a game of its own here gets no roll that was meant for another one.
-signInFirst(signIn, $("buttons"), "button", (id) => (id === "roll" && !now ? id : undefined), () => {});
+signIn.onChange(draw);
 
 on("roll", "Rolling", async () => {
   // The die tumbles from the press on.
@@ -248,7 +331,9 @@ on("roll", "Rolling", async () => {
   banking = undefined;
   const had = rolls;
   if (rolls.at(-1) === 1) rolls = [];
+  if (Number(now?.turns) === ROUND) now = { ...now!, turns: 0n, round: 0n };
   play("roll");
+  more("");
   draw();
   try {
     if (!now) {
@@ -257,19 +342,24 @@ on("roll", "Rolling", async () => {
       draw();
       await opened;
       // The press was not meant to risk a pot that nobody saw.
-      if (now!.pot > 0n) {
+      if (current().pot > 0n) {
         land(face);
         return "Your game is still open.";
       }
       say("Rolling");
     }
     await getReady();
-    await game.roll();
+    current();
+    [sent, isOurs] = [performance.now(), true];
+    await game.roll(remember);
     await again();
   } catch (e) {
     if (!rolls.length) rolls = had;
+    [sent, isOurs] = [0, false];
+    remember();
     land(face);
-    if (/session tokens/.test((e as Error).message)) {
+    void again();
+    if (needsTokens(e)) {
       game.isFunded = false;
       void funded().then(() => say(heard("Ready again.")));
       return "Getting your game ready";
@@ -283,28 +373,33 @@ on("roll", "Rolling", async () => {
 on("bank", "", async () => {
   await getReady();
   // Shown at once, and put back if the session refuses.
-  const [was, had] = [now!, rolls];
-  const banked = now = { ...was, score: was.score + was.pot, pot: 0n, best: was.pot > was.best ? was.pot : was.best };
+  const [was, had] = [current(), rolls];
+  const round = was.round + was.pot;
+  const banked = now = { ...was, score: was.score + was.pot, pot: 0n, turns: was.turns + 1n, round, best: round > was.best ? round : was.best };
   rolls = [];
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) banking = { pot: was.pot, from: performance.now() };
   play("banked");
-  replay("score", "up");
-  const well = `${was.pot} banked. ${rank(was.pot, was.best)}`;
-  say(well);
+  say(`${was.pot} banked.`);
+  const isBest = best() > saved();
+  more(isBest ? "Your best reaches Stellar in 10 to 40 seconds. A ledger closes about every 5, and the apps here take turns." : "", isBest);
   draw();
-  await guess.until(game.bank, () => { if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again);
-  return well;
+  await guess.until(game.bank, () => { more(""); if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again);
+  // Another tab may have banked this pot, or gone on.
+  return `${current().score === banked.score ? `${was.pot} banked` : "Banked"}. ${after()}`;
 });
 on("home", "", async () => {
   // Over at once for the player. Stellar takes its time behind it.
   [leaving, now, rolls, banking] = [now, undefined, [], undefined];
+  more("");
+  // It may be in the air still.
+  land(face);
   guess.begin();
   ending = (async () => {
     let [said, stuck] = ["", ""];
     try {
-      if (await game.bringHome()) said = "Your score is home on Stellar.";
+      if (await game.bringHome()) said = "Your game is home on Stellar.";
       else {
-        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
+        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back what last reached Stellar.";
       }
     } catch (e) {
       said = whyNot(e);
@@ -319,26 +414,70 @@ on("home", "", async () => {
     draw();
     return stuck;
   })();
-  return "Your score is on its way to Stellar.";
+  return "Bringing your game home to Stellar.";
 });
-on("back", "Taking back the last score that reached Stellar", async () => {
+on("back", "Taking back what last reached Stellar", async () => {
   await game.takeBack();
   rolls = [];
   await Promise.all([again(), stellar()]);
-  return heard("Your score is home on Stellar.");
+  return heard("Your game is home on Stellar.");
 });
 
-const { again } = game.watch(guess, (side, pot) => {
-  rolling = false;
+/** Puts the player's best round under their account. They sign in first, if nobody is, and then sign once. */
+async function keepIt() {
+  let who;
+  isKeeping = true;
+  try {
+    who = await signIn.need();
+  } catch (e) {
+    if (e instanceof NotSignedIn) return "";
+    throw e;
+  } finally {
+    isKeeping = false;
+  }
+  say(who.how === "wallet" ? "Confirm it in your wallet." : "Confirm it on your device.");
+  await game.keep(who);
+  localStorage.setItem(KEPT, who.address);
+  await stellar().catch(console.warn);
+  return `Your best round is under ${brief(who.address)} now.`;
+}
+on("save", "", keepIt);
+on("keep", "", keepIt);
+on("later", "", async () => {
+  localStorage.setItem(OFFERED, "yes");
+  return "";
+});
+
+/** Shows a side that the last roll landed on. */
+function put(side: number, lost: number) {
   if (rolls.at(-1) === 1) rolls = [];
   rolls.push(side);
   land(side);
-  change = side > 1 ? `+${side}` : now?.pot ? `−${now.pot}` : "1";
+  change = side > 1 ? `+${side}` : lost ? `−${lost}` : "1";
+}
+
+const { again } = game.watch(guess, (side, pot, lost) => {
+  // Of a game that is over for the player.
+  if (ending) return;
+  rolling = false;
+  if (sent) more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
+  // Another tab rolled it, so this one's seed has nothing to do with it. After a reload `goOn` finds that out.
+  if (!isOurs && !goingOn) {
+    game.asked = undefined;
+    remember();
+  }
+  [sent, isOurs] = [0, false];
+  put(side, lost);
   play(face === 1 ? "gone" : "landed", { face });
-  replay("pot", face === 1 ? "down" : "up");
-  say(heard(face === 1 ? `A one. ${now?.pot ? `The ${now.pot} is gone` : "The pot was empty"}.` : `${face}. The pot is ${pot}.`));
+  if (side > 1) return say(heard(`${side}. The pot is ${pot}.`));
+  // Only the session knows the turn, as another tab may have played too.
+  void again().then(() => now && !ending && say(`A one. ${lost ? `The ${lost} is gone` : "The pot was empty"}. ${after()}`));
 }, (found) => {
   now = found;
+  if (!now?.rolling) {
+    clearTimeout(unanswered);
+    unanswered = undefined;
+  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked."), LONG_MS);
   draw();
 });
 
@@ -350,10 +489,15 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   };
   tell("Checking", "");
   // The next roll can land before this one is checked.
-  const side = face, roll = game.asked;
+  const roll = game.asked;
   try {
-    const { value, first, seed, key, asked, answered, isRight } = await game.proof(side);
+    const { face: side, value, first, seed, key, asked, answered, isRight } = await game.proof();
     if (game.asked !== roll) return tell("You have rolled again. Open the proof of the new roll.", "");
+    // The page can miss how it landed, as while it is hidden.
+    if (side !== face && !rolling) {
+      put(side, 0);
+      draw();
+    }
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("sum").innerHTML = `<b>${value.slice(0, 8)}</b> is ${first.toLocaleString("en")}. Divided by 6 it leaves ${first % 6}, and one more is <b>${1 + first % 6}</b>.`;
     $("seed").textContent = seed;
@@ -368,7 +512,6 @@ $("proof").addEventListener("beforetoggle", async (e) => {
 });
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
-often();
+void often();
 say(HELLO);
 draw();
-if (signIn.wanted()) pressAgain($("roll"), () => {});

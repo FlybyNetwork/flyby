@@ -421,14 +421,15 @@ export function playerKeys(free: string, fresh: () => string) {
 }
 
 /** Gives the keys that nobody has to an account that has none in this browser yet. True if the page can go on with the keys
- * it plays with, false if the account's are others, and the page has to start over with those. */
-export function claim(app: string, account: string) {
+ * it plays with, false if the account's are others, and the page has to start over with those. With `goesAlong` the keys that
+ * the page plays with replace the account's. */
+export function claim(app: string, account: string, goesAlong = false) {
   const theirs = placeOf(app, account);
   for (const free of FREE.map((end) => app + end)) {
     const text = localStorage.getItem(free);
     if (text === null) continue;
     const isTaken = Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
-    if (!isTaken && localStorage.getItem(theirs) === null) localStorage.setItem(theirs, text);
+    if (!isTaken && (localStorage.getItem(theirs) === null || (goesAlong && inUse.get(free) === text))) localStorage.setItem(theirs, text);
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
     if (isTaken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
   }

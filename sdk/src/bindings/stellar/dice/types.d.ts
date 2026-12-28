@@ -14,16 +14,26 @@ export declare const Error: {
     3: {
         message: string;
     };
+    /**
+     * Another account has the user's place.
+     */
+    4: {
+        message: string;
+    };
 };
 /**
  * Struct: Place
  */
 export interface Place {
+    /**
+     * The account that the user has put it under, if any.
+     */
+    account: string | null;
     best: number;
     user: string;
 }
 /**
- * Everything a player banked, and the largest pot they banked at once.
+ * Everything a player banked, and the most they banked in one round.
  */
 export interface Score {
     best: number;
