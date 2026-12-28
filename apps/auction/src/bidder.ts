@@ -77,9 +77,9 @@ export class Bidder extends Account {
     const times = (events: { fields: { bidder: Uint8Array } }[], who: string) => events.filter(({ fields }) => String(fields.bidder) === who).length;
     return [...last].filter(([who]) => times(sealed.events, who) > times(refused.events, who)).map(([who, { bidder, seal }]) => {
       const isMine = who === String(this.address);
-      const name = toBase58(bidder);
+      const address = toBase58(bidder);
       // It breaks there in a narrow column.
-      return { name: isMine ? "You" : computers.includes(name) ? "Com\u00adputer" : name.slice(0, 4), isMine, seal, amount: amounts.get(who) };
+      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal, amount: amounts.get(who) };
     });
   }
 

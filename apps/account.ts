@@ -4,6 +4,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { xlm } from "./money.ts";
+import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
 import { brief } from "./who.ts";
 
@@ -63,6 +64,7 @@ export class Account {
     this.stellar = Keypair.fromRawEd25519Seed(stellar);
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
+    playAs(flyby, this.wallet);
   }
 
   /** The wallet's account, if the player chose one. */

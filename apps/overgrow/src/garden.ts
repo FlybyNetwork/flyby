@@ -1,5 +1,6 @@
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { playAs } from "../../names.ts";
 import { fund } from "../../storage.ts";
 import { decodeEvent, Overgrow, type overgrow } from "./overgrow.ts";
 
@@ -77,6 +78,7 @@ export class Gardener {
     this.app = engineAddress(app);
     this.wallet = flyby.wallet(key);
     this.name = toBase58(this.wallet.account.address);
+    playAs(flyby, this.wallet);
   }
 
   /** Engine tokens to pay for the storage a player uses. */

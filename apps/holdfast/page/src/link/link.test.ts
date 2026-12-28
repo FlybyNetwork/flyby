@@ -25,6 +25,8 @@ import { type Block, dock, passes, type Point, struck } from "./solid.ts";
 const START = [-61, -41, -120] as const;
 
 vi.mock("./chip.ts", () => ({ net: {}, ruled() {}, say() {} }));
+// Who plays here is called by letters that are no address.
+vi.mock("../../../../names.ts", () => ({ nameOf: (address: string) => address }));
 const at = (x: number, y = 0, z = 0): Point => ({ x, y, z });
 
 it("the others are shown as far behind as their steps come late, and no further", () => {
