@@ -71,4 +71,6 @@ test("of a program that only wrote why, the last thing counts, and never a place
   ];
   await Promise.all(cases.map(async ([code, why]) => assert.equal(lastOf((await ends(code, false)).rest), why, code)));
   assert.equal(lastOf("\x1b[31merror when starting dev server:\nError: Port 5173 is already in use\n    at Server.onError (file:///a.js:1:2)\x1b[39m\n"), "Port 5173 is already in use");
+  assert.equal(lastOf("    ^\n\n[DOMException [AbortError]: This operation was aborted]\n\nNode.js v24.24.0\n"), "This operation was aborted");
+  assert.equal(lastOf("    ^\n\n[TypeError: fetch failed] {\n  [cause]: Error: bad port\n}\n\nNode.js v24.24.0\n"), "fetch failed");
 });

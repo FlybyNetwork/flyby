@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby, readOptions } from "@flyby/sdk";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { startHost as startEngulf } from "../../apps/engulf/host/host.ts";
 import { Engulf } from "../../apps/engulf/src/engulf.ts";
-import { Cell } from "../../apps/engulf/src/game.ts";
+import { best, Cell } from "../../apps/engulf/src/game.ts";
 import { readRounds } from "../../apps/engulf/src/rounds.ts";
 import { STAKE, STILL } from "../../apps/engulf/src/rules.ts";
 import { closeRoom, type Room } from "../../apps/room.ts";
@@ -67,18 +68,22 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
   });
 }
 
-test("Stellar has each round of Engulf once it is over, and its numbers add up", async () => {
-  const { app, rounds } = JSON.parse(readFileSync(join(dir, "Engulf.json"), "utf8"));
+test("Stellar has each round of Engulf once it is over, its numbers add up, and a bot that wins one gets no place in the standings", async () => {
+  const { app, home, rounds, bots } = JSON.parse(readFileSync(join(dir, "Engulf.json"), "utf8"));
   const read = () => readRounds(flyby.status.network, rounds);
   assert.deepEqual(await read(), []);
-  const cell = new Cell(flyby, app, new Uint8Array(32).fill(5));
-  assert.ok(await flyby.faucet(cell.address, undefined, undefined, 20), "the session has XLM to give");
-  await flyby.approve(cell.wallet, engineAddress(flyby.status.tokens[0]!.engine), engineAddress(app), 1_000_000_000n);
+  const person = new Cell(flyby, app, new Uint8Array(32).fill(5)), bot = new Cell(flyby, app, Buffer.from(bots[0], "hex"));
+  for (const { address, wallet } of [person, bot]) {
+    assert.ok(await flyby.faucet(address, undefined, undefined, 20), "the session has XLM to give");
+    await flyby.approve(wallet, engineAddress(flyby.status.tokens[0]!.engine), engineAddress(app), 1_000_000_000n);
+  }
   const until = async (what: string, is: () => Promise<boolean | undefined>) => {
     for (const end = Date.now() + 60_000; !(await is()); await sleep(200)) assert.ok(Date.now() < end, what);
   };
   const at = { client: flyby.client, address: engineAddress(app), args: undefined };
-  for (const life of [1, 2]) {
+  const numbers: number[] = [];
+  for (const [n, cell] of [person, person, bot].entries()) {
+    const life = n + 1;
     await cell.enter(0);
     // Whoever wants out before the first step has been in no round.
     await until("nobody came in", async () => (await Engulf.v0_1.sitters.view(at)).value[0]?.is_in);
@@ -86,10 +91,14 @@ test("Stellar has each round of Engulf once it is over, and its numbers add up",
     // Nobody else is there, so the round is over with that.
     await until(`round ${life} is not on Stellar`, async () => (await read())[0]?.number === life);
     const all = await read(), { entries, staked, given, paid, left, best, totals } = all[0]!;
-    assert.deepEqual(all.map((round) => round.number), life === 1 ? [1] : [2, 1]);
+    numbers.unshift(life);
+    assert.deepEqual(all.map((round) => round.number), numbers);
     assert.deepEqual([entries, staked, given, paid], [1, BigInt(STAKE), 0n, best]);
     assert.ok(paid > 0n && left === totals.staked - totals.paid && totals.staked === BigInt(life * STAKE));
   }
+  assert.deepEqual((await best(flyby, engineAddress(app))).map(({ name }) => name), [person.name]);
+  const { result } = await new Standings({ ...readOptions(flyby.status.network), contractId: home }).standings();
+  assert.deepEqual(result.unwrap().map(({ player }) => Buffer.from(player).equals(person.address)), [true]);
 });
 
 test("a host that starts while the room is on its way home opens it again, if the session goes on", async () => {
