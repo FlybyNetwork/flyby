@@ -9,12 +9,14 @@ test("arrow keys go round the list, and no key in it is the app's", async () => 
   const rows = ["first", "second", "last"].map((name) => ({ name, focus() { page.activeElement = this; } }));
   const list = { querySelectorAll: () => rows, hidePopover() { hidden++; } } as unknown as HTMLElement;
   let hidden = 0, left = () => {};
+  const beside: string[] = [];
   const on: Record<string, (_: unknown) => void> = {};
   Object.assign(globalThis, {
     document: Object.assign(page, { getElementById: (id: string) => (id === "apps-list" ? list : null), addEventListener: (event: string, does: (_: unknown) => void) => { on[event] = does; } }),
-    addEventListener: (event: string, does: () => void) => { if (event === "pagehide") left = does; },
+    addEventListener: (event: string, does: () => void) => { if (event === "pagehide") left = does; else beside.push(event); },
   });
   await import("./switcher.ts");
+  assert.deepEqual(beside.slice(0, 3), ["pointerdown", "mousedown", "click"], "a press beside the list does nothing else");
   const press = (key: string) => {
     const did: string[] = [];
     list.onkeydown!({ key, stopPropagation: () => did.push("kept"), preventDefault: () => did.push("ours") } as unknown as KeyboardEvent);

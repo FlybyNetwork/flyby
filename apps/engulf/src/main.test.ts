@@ -16,6 +16,7 @@ class Part {
     this.children = text ? [text] : [];
   }
   hidden = false;
+  inert = false;
   disabled = false;
   ariaBusy = "false";
   onclick?: (e?: object) => void;
@@ -44,7 +45,7 @@ let beat = () => {}, draw = () => {};
 /** The page is opened by somebody who wants no motion. */
 const calm = { matches: true };
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
-const page = { hidden: false, getElementById: part, querySelector: (): object | null => null, querySelectorAll: (): object[] => [], createElement: () => new Part() };
+const page = { hidden: false, getElementById: part, querySelector: (of: string): object | null => (of === "h1" ? part("name") : null), querySelectorAll: (): object[] => [], createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
@@ -593,8 +594,10 @@ test("a name card or the list of apps that is open does not stay on the arena, b
   await settled();
   assert.ok(part("panel").hidden);
   assert.equal(hidden, 2);
+  assert.ok(part("name").inert, "nor can it be opened there");
   out("left");
   await settled();
+  assert.equal(part("name").inert, false);
   // A browser that has no popovers.
   t.mock.method(page, "querySelectorAll", () => [{}]);
   await press();

@@ -11,13 +11,22 @@ export function pressBeside() {
       // A button for one of them opens or closes it by itself.
       isBeside = !!document.querySelector(":popover-open") && !target.closest(":popover-open") && !target.closest("button")?.popoverTargetElement;
     }
-    if (!isBeside) return;
+    // A keyboard's click has no `detail`, and it is no part of a press.
+    if (!isBeside || (e.type === "click" && !(e as MouseEvent).detail)) return;
     e.stopImmediatePropagation();
-    if (e.type !== "click") return;
+    // Or a slider goes there, and a number counts on.
     e.preventDefault();
-    isBeside = false;
+    // Chrome closes nothing at a touch that is held back.
+    if (e.type === "touchstart") for (const open of document.querySelectorAll<HTMLElement>(":popover-open")) open.hidePopover();
+    if (e.type === "click") isBeside = false;
   };
   for (const part of ["pointerdown", "mousedown", "click"]) addEventListener(part, take, true);
+  // A finger moves a slider by its touch alone. Only while something is open, as every scroll waits for such a listener.
+  addEventListener("toggle", ({ target, newState }: Event & { newState?: string }) => {
+    if (!(target as Element).matches("[popover]")) return;
+    if (newState === "open") addEventListener("touchstart", take, { capture: true, passive: false });
+    else if (!document.querySelector(":popover-open")) removeEventListener("touchstart", take, true);
+  }, true);
   // It became a swipe, or nothing.
-  for (const end of ["pointercancel", "keydown"]) addEventListener(end, () => void (isBeside = false), true);
+  addEventListener("pointercancel", () => void (isBeside = false), true);
 }

@@ -16,6 +16,16 @@
   [data-apps] span { overflow: hidden; text-overflow: ellipsis; }
   [data-apps] svg { position: absolute; top: calc(100% - 3px); left: calc(50% - 5px); }
 }
+/* On the narrowest ones three lines stand for the name. */
+@media (max-width: 22rem) {
+  :not([inert]) > [data-apps] span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  :not([inert]) > [data-apps]::before { content: ""; flex: none; width: 17px; height: 14px; background: repeating-linear-gradient(currentColor 0 1.5px, transparent 1.5px 6.25px); }
+  :has(> [data-apps]), :not([inert]) > [data-apps][data-apps][data-apps] { min-width: 17px; vertical-align: middle; }
+  :not([inert]) > [data-apps][data-apps][data-apps]::after { inset-inline: -15px -12px; }
+  :not([inert]) > [data-apps][data-apps][data-apps] svg { display: none; }
+}
+/* While a game goes on over the list's place, it is only a name. */
+[inert] > [data-apps] svg { display: none; }
 
 #apps-list {
   display: none; position: fixed; inset: 56px auto auto 16px; box-sizing: border-box; width: min(368px, 100vw - 32px); height: auto; max-height: calc(100dvh - 72px); margin: 0; padding: 6px;

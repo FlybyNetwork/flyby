@@ -364,6 +364,8 @@ function show() {
   if (isSeated && !isAlone) void take();
   if (isIn && !isPlaying() && isAlone && !isBeginning) void begin(of);
   $("panel").hidden = isPlaying();
+  // The list of apps would lie on the arena, and take its keys.
+  document.querySelector("h1")!.inert = isPlaying();
   $("hand").hidden = $("map").hidden = !isPlaying();
   $("panel").classList.toggle("won", !!result?.isWon);
   $("how").hidden = !!result;
