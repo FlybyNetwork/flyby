@@ -111,13 +111,14 @@ export class Journal {
   fetch: typeof fetch = async (url, request) => {
     const body = request?.body;
     if (typeof body !== "string") throw new Error("Only a request in text goes to the engine");
-    if (sends(body)) {
+    const isCall = sends(body);
+    if (isCall) {
       const signed = signedIn(body);
       if (!signed) throw new Error("A call whose signature cannot be read is not sent");
       await this.#keep(signed);
     }
     // A call is not sent again unasked: its wallet has to know that the first may have run.
-    const { status, text } = await post(String(url), body, request!.signal ?? undefined, !sends(body));
+    const { status, text } = await post(String(url), body, request!.signal ?? undefined, !isCall);
     return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 
@@ -247,7 +248,12 @@ export class Journal {
   }
 }
 
-const sends = (body: unknown) => typeof body === "string" && body.includes('"sendTransaction"');
+/** By the method, as anything can be among what a question says. One of several is one too, which is then not sent, as nobody could keep its signature. */
+function sends(body: unknown) {
+  if (typeof body !== "string" || !body.includes('"sendTransaction"')) return false;
+  const asked = JSON.parse(body);
+  return (Array.isArray(asked) ? asked : [asked]).some((one) => one?.method === "sendTransaction");
+}
 
 type Signed = NonNullable<ReturnType<typeof signedIn>>;
 type Write = { row: Pick<Signed, "hash" | "signature">; done: () => void; failed: (why: unknown) => void };

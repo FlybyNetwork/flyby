@@ -631,6 +631,13 @@ test("a session that is full still lets players cash out, and do nothing else", 
   assert.doesNotMatch(await again(), /cash-outs/);
   assert.equal(await left(), 99n);
 
+  // A question that carries a call is no call, however it is written, so the call is as new as before.
+  await assert.rejects(openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() }), /run out of room/);
+  const { params } = JSON.parse(body);
+  await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: { ...params, as: "sendTransaction" } }) });
+  assert.match(await again(), /run out of room/);
+  assert.equal(await left(), 99n);
+
   await send(exit(39n));
   assert.equal(await left(), 60n);
   const because = (why: RegExp) => (e: Error) => e instanceof NotTaken && why.test(e.message);
