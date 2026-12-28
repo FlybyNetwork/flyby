@@ -72,7 +72,7 @@ onSession((s, crowded) => {
       : seconds >= SLOW_S ? `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`
       : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
   }
-  show("disk", freeGb >= LOW_GB, `${freeGb >= LOW_GB ? "" : "Only "}${freeGb.toLocaleString("en")} GB free${lasts(hoursLeft)}`);
+  show("disk", freeGb >= LOW_GB, `${freeGb >= LOW_GB ? "" : "Only "}${freeGb.toLocaleString("en")} GB free${lasts(freeGb, hoursLeft)}`);
   if (memory === undefined) show("memory", null, "It doesn't say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });
