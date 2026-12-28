@@ -276,4 +276,5 @@ For a bug, open an issue with your commit and what the gateway printed. A hole t
 
 ## Licence
 
-Apache 2.0, like Thruput, which is installed separately. The patches in `engine-patches` are to its code.
+Apache 2.0, like Thruput, which is installed separately. The patches in `engine-patches` are to its code. In Holdfast, sounds, models and
+fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
