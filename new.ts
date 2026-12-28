@@ -114,10 +114,9 @@ function own(out: string) {
     ["\nnow=$(sh", "npx --no-install flyby link\n\nnow=$(sh"],
   );
   change("../launch.ts", ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"]);
-  change("package.json",
-    ["node deploy.ts", `node deploy.ts --gateway \${VITE_GATEWAY:-${SESSION}}`],
-    ["&& vite", `&& VITE_GATEWAY=\${VITE_GATEWAY:-${SESSION}} vite`],
-  );
+  change("package.json", ["node deploy.ts", `node deploy.ts --gateway \${VITE_GATEWAY:-${SESSION}}`]);
+  // Also in a build, which would look for a session on each visitor's computer.
+  change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
     setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,

@@ -66,15 +66,15 @@ try {
   for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file), { recursive: true });
   await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
 
-  // In a project of another kind.
-  mkdirSync(join(at, "other"));
-  writeFileSync(join(at, "other/package.json"), '{ "type": "module" }');
-  await run("other", "npx", "--allow-remote=root", "--yes", url, "add", url);
-  await run("other", "npm", "ci");
-  await run("other", "node", "--input-type=module", "--eval", 'await import("@flyby/sdk")');
+  // A second app without the SDK, and features of one's own on a crate.
+  mkdirSync(join(at, "garden/apps/bot"));
+  writeFileSync(join(at, "garden/apps/bot/package.json"), '{ "name": "bot", "private": true }\n');
+  const crates = join(at, "garden/stellar/Cargo.toml");
+  writeFileSync(crates, readFileSync(crates, "utf8").replace(/^soroban-sdk = (".+")$/m, 'soroban-sdk = { version = $1, features = ["alloc"] }'));
 
   await run("garden", "npm", "run", "update");
   if (readFileSync(join(at, "garden/contracts/sources.txt"), "utf8")) throw new Error("After an update the contracts still pass for built");
+  if (!readFileSync(crates, "utf8").includes('features = ["alloc"]')) throw new Error("The update took the features away");
   appendFileSync(join(at, "garden/apps/garden/contract/src/lib.rs"), "\nconst _: u32 = flyby_engine::NEWER;\n");
   appendFileSync(join(at, "garden/apps/garden/stellar/src/lib.rs"), "\nconst _: u32 = flyby_stellar::NEWER;\n");
   writeFileSync(join(at, "garden/apps/garden/src/newer.ts"), 'import { NEWER } from "@flyby/sdk";\nconsole.log(NEWER);\n');

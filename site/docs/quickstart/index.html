@@ -27,12 +27,16 @@ cd garden
 npm run setup        # once: the session's compiler, which takes some minutes
 npm run contracts    # again after you change a contract
 npm run dev</code></pre>
-<p>To add only the TypeScript SDK to a project you have, or to get its newest version later:</p>
-<pre data-name="Your project"><code>npm pkg set type=module
-npx --allow-remote=root https://flyby.network/flyby-sdk.tgz add</code></pre>
-<p>It also replaces the older <code>axios</code> that Stellar's SDK asks for, which <code>npm audit</code> warns about, and lets npm 12 install from an address.</p>
-<p>This reads our public session. Run it with <code>node first.ts</code>.</p>
-<pre data-name="first.ts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
+<p>To add only the TypeScript SDK to a project you have:</p>
+<pre data-name="Your project"><code>npm install https://flyby.network/flyby-sdk.tgz</code></pre>
+<ul>
+<li>With npm 12, first run <code>npm config set --location=project allow-remote=root</code>, or it refuses to install from an address.</li>
+<li>The same line gets a newer SDK later. Once there is one, a fresh <code>npm install</code> or <code>npm ci</code> with your old lock file fails, and that line helps there too.</li>
+<li><code>npm audit</code> warns about the <code>axios</code> that Stellar's SDK asks for. If you have none of your own, <code>npm pkg set overrides.axios=1.23.0</code> and another <code>npm install</code> replace it.</li>
+<li>In a workspace, set both in its root folder. npm ignores them elsewhere.</li>
+</ul>
+<p>This reads our public session. Run it with <code>node first.mts</code>.</p>
+<pre data-name="first.mts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 
 const { client, status } = await openFlyby("https://session.flyby.network");
@@ -57,7 +61,7 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <ul>
 <li>Then run <code>npm run setup</code> and <code>npm run contracts</code>. <code>npm run dev</code> deploys the contracts anew, and what users left in the old ones stays there.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and your app doesn't work there until you've done this. A change in Thruput's or Stellar's own SDK can also mean changes in your code. The <a href="/docs/changelog/">changelog</a> says so.</li>
-<li>The files right in <code>apps</code> are yours, and an update leaves them alone. The new ones are in <code>node_modules/@flyby/sdk/template/apps</code>.</li>
+<li>It sets the packages and crates that the project came with to our versions, also those you changed. The files right in <code>apps</code> are yours, and an update leaves them alone. The new ones are in <code>node_modules/@flyby/sdk/template/apps</code>.</li>
 <li>Until then <code>npm ci</code> gives every computer the same: your project names the SDK by its commit, and we keep each of those files.</li>
 </ul>
 <p>The rest of this page is for a copy of the repository.</p>
