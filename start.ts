@@ -6,14 +6,14 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { installEngine } from "./gateway/src/install.ts";
+import { installEngine, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
@@ -60,6 +60,11 @@ if (moved !== undefined) {
   process.exit(1);
 }
 
+const why = process.env.FLYBY_ENGINE ? undefined : unfit();
+if (why) {
+  console.error(why);
+  process.exit(1);
+}
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
   try {
@@ -217,6 +222,14 @@ if (!live) {
   }
 }
 
+// The session goes by the same numbers, but says so only once everything is installed.
+const { bavail, bsize } = statfsSync(root);
+const freeGb = Math.floor((bavail * bsize) / 1e9);
+if (freeGb < 2 && !existsSync(session)) {
+  console.error(`Only ${freeGb} GB of disk are free. A session takes nothing but cash-outs below 2 GB, so a new one can't start. Make room, best over 10 GB, and start again.`);
+  process.exit(1);
+}
+if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only cash-outs.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 try {

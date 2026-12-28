@@ -12,6 +12,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { NETWORKS } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
+import { unfit } from "../src/install.ts";
 import { THRUPUT } from "../src/version.ts";
 import { registered } from "./registered.ts";
 
@@ -44,6 +45,15 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
   assert.match(run("elsewhere"), /^FLYBY_ENGINE names .*elsewhere, which has no thruput/);
   assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n`);
   assert.equal(run(), "");
+});
+
+test("a Mac with an Intel chip is told so before anything is built, and no other computer is", () => {
+  const mac = { platform: "darwin", arch: "x64" };
+  const no = () => { throw new Error("unknown oid"); };
+  assert.match(unfit(mac, no)!, /Intel chip.*docker compose up/);
+  assert.match(unfit(mac, () => false)!, /Intel chip/);
+  assert.equal(unfit(mac, () => true), undefined);
+  for (const one of [{ platform: "darwin", arch: "arm64" }, { platform: "linux", arch: "x64" }]) assert.equal(unfit(one, no), undefined);
 });
 
 /** A cargo that never gets there, with a compiler that only SIGKILL ends if it's `stubborn`. Gives the pids of both once they run. */
