@@ -102,3 +102,38 @@ test("a round that ends takes its open squares with it, and none of them pays la
   assert.deepEqual(trial.caughtUp(seconds, seconds.map((second) => ({ second, low: FAR, high: INSIDE }))), []);
   assert.deepEqual([...trial.price(INSIDE, into(4)), ...hold(5, 8)], []);
 });
+
+test("the points outlast the page, with what was on open squares", (t) => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  t.after(() => had ? Object.defineProperty(globalThis, "sessionStorage", had) : Reflect.deleteProperty(globalThis, "sessionStorage"));
+  const has = (get: () => object) => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get });
+  has(() => storage);
+  const next = () => {
+    const { trial, hold } = round();
+    trial.resume();
+    return { trial, hold };
+  };
+  const { trial, hold } = next();
+  trial.keep();
+  assert.deepEqual([trial.points, trial.hasTapped, kept.size], [START, false, 0], "nobody has tapped");
+  trial.tap(C, SQUARE, 340);
+  hold(0, 5);
+  hold(5, 6);
+  trial.tap(C + 2, SQUARE, 340);
+  trial.keep();
+  assert.equal(trial.points, START - 2 * COSTS);
+  assert.deepEqual([...kept.values()], [String(START - COSTS)], "one number");
+  const after = next().trial;
+  assert.deepEqual([after.points, after.hasTapped, after.bets.running.length], [START - COSTS, true, 0]);
+  for (const odd of ["", "many", "-5", "Infinity"]) {
+    kept.set([...kept.keys()][0]!, odd);
+    assert.equal(next().trial.points, odd === "" ? 0 : START, odd);
+  }
+  has(() => { throw new Error("blocked"); });
+  const { trial: blocked } = next();
+  blocked.tap(C, SQUARE, 340);
+  blocked.keep();
+  assert.equal(blocked.points, START - COSTS);
+});

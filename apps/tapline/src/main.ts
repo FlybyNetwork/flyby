@@ -62,6 +62,7 @@ const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
 /** What somebody who has not signed in plays. */
 const trial = new Trial(pair.row);
+trial.resume();
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
 let lead = LEAD;
 let height = pair.row;
@@ -143,6 +144,7 @@ let nextAsk: number | undefined;
 /** What the practice round says below the board, once somebody has tapped. */
 let told = "";
 function showTrial() {
+  trial.keep();
   $("start").hidden = trial.hasTapped;
   $("late").textContent = `You have ${START} practice points, and need no account.`;
   const [first, second] = $("brief").children;
@@ -159,7 +161,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "On ten hours of past prices the pool kept about 15 of every 100 staked.";
+  $("keeps").textContent = "Bitcoin's odds, tested on only ten hours of XLM prices. The pool kept about 15 of every 100.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -207,6 +209,7 @@ function practise(column: number, row: number, pays: number) {
     play("refused");
     return notice("Your last points are in play. You get new ones once those squares have ended.");
   }
+  $("notice").classList.remove("on");
   play("tap", { row });
   say(`${COSTS} practice points placed. It pays ${((COSTS * pays) / 100).toFixed(2)} if the line touches it.`);
   showOpen();
@@ -540,11 +543,12 @@ const WAKING_MS = 5000;
 const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
 const LATE = "Short break: the price is late. Your squares stay.";
 const RACING = "Short break: the price moves too fast. Your squares stay.";
+const REFUSED = "Stellar refused this board's last totals, so no new squares open until it accepts some. Your squares play on.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
   const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
   if ($("closed").textContent !== text) $("closed").textContent = text;
-  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
+  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && why !== REFUSED && !why.startsWith("Too many calls");
 }
 
 // From the start: a page from before a new session must not go on with it.
@@ -698,6 +702,14 @@ async function open() {
   });
 
   let noneSince: number | undefined;
+  let isRefused = false;
+  let askedStellar = Number.NEGATIVE_INFINITY;
+  /** Stellar may take long, and the board waits for no answer of its. */
+  const askStellar = () => {
+    if (performance.now() - askedStellar < 10_000) return;
+    askedStellar = performance.now();
+    import("./totals.ts").then(async (totals) => (isRefused = await totals.isRefused(flyby, app))).catch(console.warn);
+  };
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
@@ -722,7 +734,9 @@ async function open() {
     noneSince ??= performance.now();
     const why = await whyShut(client, app, next + 1).catch(console.warn);
     if (why) return why;
-    return performance.now() - noneSince < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
+    if (performance.now() - noneSince < WAKING_MS) return "Waking up. Squares open in a moment";
+    askStellar();
+    return isRefused ? REFUSED : "No square is open right now";
   };
 
   let asking = false;
@@ -754,7 +768,7 @@ async function open() {
       showTrip(performance.now() - from);
       board = { column, row, pays: value.map(Number) };
       const isOpen = !!prices.length && board.pays.some(Boolean);
-      if (isOpen) noneSince = undefined;
+      if (isOpen) [noneSince, isRefused] = [undefined, false];
       closed(isOpen ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;

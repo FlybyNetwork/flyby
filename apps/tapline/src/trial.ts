@@ -13,10 +13,14 @@ export const START = 100;
 export const ending = (state: "won" | "lost" | "back", paid: number) =>
   ({ won: `Touched, ${paid.toFixed(2)} points back.`, lost: `Missed, ${COSTS} points gone.`, back: "Too few prices came in, so your points are back." })[state];
 
+/** Where this tab keeps its points. A reload and the other board are new pages. */
+const POINTS = "tapline-practice";
+
 export class Trial {
   readonly bets: Bets;
   points = START;
   hasTapped = false;
+  private kept: number | undefined;
   /** The latest price's time. */
   private at = 0;
   /** Seconds whose prices may be missing. No square ends until they are here. */
@@ -24,6 +28,28 @@ export class Trial {
 
   constructor(row: bigint, clock?: () => number) {
     this.bets = new Bets(row, clock);
+  }
+
+  /** Goes on with the points that this tab had. */
+  resume() {
+    try {
+      const kept = Number(sessionStorage.getItem(POINTS) ?? Number.NaN);
+      if (!Number.isFinite(kept) || kept < 0) return;
+      this.points = this.kept = kept;
+      this.hasTapped = true;
+    } catch {
+      // A browser that blocks site data starts each page anew.
+    }
+  }
+
+  /** Keeps the points, with what is on open squares, as those don't outlast the page. */
+  keep() {
+    const all = this.bets.running.reduce((sum, { stake }) => sum + stake, this.points);
+    if (!this.hasTapped || all === this.kept) return;
+    this.kept = all;
+    try {
+      sessionStorage.setItem(POINTS, String(all));
+    } catch {}
   }
 
   /** Puts points on a square that pays so many hundredths. False if too few are left. */

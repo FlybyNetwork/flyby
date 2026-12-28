@@ -4,6 +4,7 @@ import { type ContractAddress, isThruputError } from "@thruputchain/client";
 import { past } from "../../past.ts";
 import { healthOf } from "./proof.ts";
 import { Tapline, tapline } from "./tapline.ts";
+import { type Verdict, verdictOf } from "./verdict.ts";
 
 type Session = Pick<Flyby, "client" | "record" | "status">;
 
@@ -16,13 +17,20 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
   return book?.value ? fromEngine(book.value.home) : undefined;
 }
 
-/** What Stellar says of a market, without the session: its totals, whether its record is lent, and the time there in seconds. */
+/** What Stellar says of a market, without the session: its totals, whether it refused newer ones, whether its record is lent, and the time there in seconds. */
 export async function readTotals(flyby: Session, home: string) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
-  const [totals, record, { now }] = await Promise.all([
+  const [totals, record, { now }, { ok }] = await Promise.all([
     contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), healthOf(openRpc(flyby.status.network)),
+    verdictOf(flyby.status, home).catch((e): Verdict => (console.warn(e), {})),
   ]);
-  return { totals: totals ?? undefined, isLent: !!record, now };
+  return { totals: totals ?? undefined, isRefused: ok === false, isLent: !!record, now };
+}
+
+/** Whether Stellar refused a market's latest totals. Our keeper opens no columns then. */
+export async function isRefused(flyby: Session, app: ContractAddress) {
+  const home = await homeOf(flyby, app);
+  return !!home && (await verdictOf(flyby.status, home)).ok === false;
 }
 
 /** Reports go out about once a minute. */
@@ -65,8 +73,9 @@ export async function look(session: Promise<Session>, app: ContractAddress | und
   }
   if (!home) return { note: "no contract on Stellar. A market that is just made gets one within minutes, and one from before there were totals goes on without." };
   try {
-    const [{ totals, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
+    const [{ totals, isRefused, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
     if (totals && totals.until === undefined) return { home, note: "its contract on Stellar is an older one, which this page can't read." };
+    if (isRefused) return { home, totals, note: `Stellar refused the latest totals${totals ? ", so these are the last good ones" : " and has none yet"}. No new squares open on this board until it accepts some.` };
     if (totals && isLent) return { home, totals, note: await whyOld(flyby, app, totals, now, settled) };
     if (totals) return { home, totals, note: "the session doesn't have the record at the moment, so these are the last totals from before." };
     return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session doesn't have the record yet. The first totals follow once it does." };
