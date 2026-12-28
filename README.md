@@ -92,7 +92,7 @@ Flyby yet.
 | A game with scores or prizes on Stellar | `dice` | Each move is a contract call, with random values. The score is committed | Players take turns and can wait five seconds |
 | A market on short price moves | `predict` | Bets that land while the price still holds, settled by a contract that reads the price itself | You trade real assets, or need Stellar's pools in the same call |
 | A shop or gallery that sells single items | `auction` | Sealed bids up to the last second. The buyer and the price end on Stellar | Bids come minutes apart, or our program mustn't see them early |
-| A program that buys data or services | `budget` | A total, a most at once and an end time, checked at every payment | It may only pay shops you approved. The template doesn't check whom it pays |
+| A program that buys data or services | `budget` | One address it can pay, a total, a most at once and an end time, checked at every payment | It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours |
 | Paid work or a service by the minute | `stream` | Pay by the second that can be paused, paid out to a Stellar account | You pay once a month. A normal payment is cheaper and trusts nobody |
 
 `npm run new -- <name> --from dice` copies one: two Rust contracts of 180 to 490 lines each, their tests and a page.
@@ -116,7 +116,7 @@ Flyby yet.
 | Prices | Bitcoin's from Binance, XLM's from five exchanges, checked against two other sources | |
 | Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
 | The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
-| Budget | The contract holds the limits | The program and the shop it buys from both run in the page |
+| Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop runs in the page, and so does the program unless you run yours |
 | Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
 | Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns, as we may not pass on the ones we bought |
 
