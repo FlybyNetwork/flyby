@@ -1,0 +1,26 @@
+What Stellar's testnet charged for transactions of ours, after its refund, in stroops. 10,000,000 are 1 XLM.
+Read from Horizon on 28 December 2026, 09:55 UTC, one by one:
+
+  curl -s https://horizon-testnet.stellar.org/transactions/<transaction> | grep fee_charged
+
+  178,168  Lock a counter                                  9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e
+  427,195  Lock another counter                            9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d
+    6,401  Commit the prices                               375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b
+    6,537  Commit Up or down's rounds                      782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f
+    6,575  Commit Roulette's numbers                       88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e
+    7,773  Commit Outgrow's room                           4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba
+    9,709  Commit a counter, and call a contract           e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f
+   11,837  Commit a Dice score, and offer it to the table  dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4
+   21,425  Commit Coin flip's count                        5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f
+   25,023  Commit Holdfast's winners                       d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8
+   74,819  Commit Outgrow's room, another time             0a46d0bc3541b1b09d8c0597793ff17c6a04e91e720308c6d5eda7368540c6e7
+    6,548  Ask for a release                               06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0
+   25,255  Release a counter                               2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af
+   11,301  Release a budget                                9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3
+   11,302  Release a stream                                ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561
+   11,250  Deposit 1,000 XLM                               20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a
+  111,089  Cash it out                                     16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4
+  202,691  Cash out Tapline's test dollars                 1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b
+
+Storage rent is in these. The same record can cost ten times as much at one commit as at another, as Outgrow's shows.
+These are single transactions, not an average. Mainnet's fees can differ.
