@@ -190,4 +190,5 @@ can use a little more than the file says.
   of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
   build, but doesn't prove that a built file came from its source. To check that, rebuild with `npm run contracts` on a Mac with Apple
   silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version gives other bytes. On Linux (arm64)
-  all contracts of a session and its apps came out the same but three: the port, the token and Dice.
+  all contracts of a session and its apps came out the same but three: the port, the token and Dice. On Linux (x86-64, 28 December)
+  all 19 did but Budget: the same size, with its functions in another order, as Cargo numbers the crates differently there.
