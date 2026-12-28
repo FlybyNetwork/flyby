@@ -49,7 +49,7 @@
             <p>Everyone sets <b id="aside"></b> XLM aside, so that amount doesn't show how much they bid. What you don't pay comes back.</p>
           </div>
           <p id="mine"></p>
-          <p><a id="record" target="_blank" rel="noopener" hidden>Recorded on Stellar</a></p>
+          <p><a id="record" target="_blank" rel="noopener" hidden></a></p>
           <div class="row">
             <button id="bid" class="main" disabled hidden>Seal the bid</button>
             <button id="cancel" type="button" disabled hidden>Call it off</button>
@@ -101,7 +101,7 @@
       <p>Our own program puts things up, so there's always something for sale. Two bots of ours bid on those and on nothing else. They're labelled. They bid with the seller's money, so what they win stays with us.</p>
       <p>If the session is down for more than 3 seconds, bidding is extended by the time it lost. If the end passed meanwhile, the bids get their 15 seconds to open once it's back. That happens three times at most.</p>
       <h3>Why a session</h3>
-      <p>A bid here is one call without a signature. It opens by itself when bidding ends, and in the same call everyone who is outbid gets their money back. On Stellar alone you'd sign a transaction to bid and another to open it, or trust a program to open it there.</p>
+      <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder.</p>
       <h3>What is kept where</h3>
       <dl>
         <div><dt>On Stellar</dt><dd>What is for sale, who bought it, and the seller's money. <a id="contract" target="_blank" rel="noopener">See the contract</a></dd></div>
@@ -111,7 +111,7 @@
       <h3>What you have to trust</h3>
       <ul>
         <li><strong>The operator.</strong> It holds the money, and has the key to every bid, so it can read yours early. It could also leave a bid out or call off a sale. The program with that key also sells our own things and runs the two bots. What a bot bids follows from its own key and the lot's number, not from your bid. If the operator goes silent, no money leaves without it.</li>
-        <li><strong>The seller.</strong> They can call it off until it's sold, and everyone gets everything back. What's for sale here is only a name: the contract doesn't hold it or deliver it.</li>
+        <li><strong>The seller.</strong> They can call it off until it's sold, and everyone gets everything back. They can bid too, also from another account, and nothing here can tell. That works like a hidden lowest price: to win you have to beat their bid too, and you still pay only your own. What's for sale here is only a name: the contract doesn't hold it or deliver it.</li>
         <li><strong>Other bidders.</strong> One person can seal several bids. If our program can't read a bid, that bid goes back as the others open. Otherwise its owner could wait to see yours before opening it. While the program is down or can't reach the session, they can do that. A lot takes 150 bids, so one person could also fill it.</li>
         <li><strong>The code.</strong> This is an unaudited prototype on a test network. Use test money only.</li>
       </ul>
