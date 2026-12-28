@@ -141,13 +141,13 @@ test("a name that is not possible is refused in a sentence, before it is sent an
 
 test("with a gateway from before there were names, all are called the usual, and nobody is asked for one", async () => {
   answers = nothing;
-  signedIn(who);
-  const { nameField, nameOf, isUnnamed, account } = await open();
+  signedIn({ ...who, asks: true });
+  const { nameField, nameOf, isAsked, account } = await open();
   const { form, show } = nameField();
   await pass();
   show();
   assert.equal(form.hidden, true);
-  assert.equal(isUnnamed(), false);
+  assert.equal(isAsked(), false);
   assert.equal(nameOf(account), usual);
   const before = questions;
   await pass(60_000);
@@ -230,15 +230,33 @@ test("a page that plays for a guest, or for another account, takes no name from 
   }
 });
 
-test("nobody is asked for a name once they have one, be it the usual", async () => {
-  const { isUnnamed } = await open();
+test("one who has just signed in is asked for a name, also once the session has the usual one, until they have another", async () => {
+  signedIn({ ...who, asks: true });
+  const { isAsked, hasName, nameField, playAs } = await open();
+  const seen: boolean[] = [];
+  const { form } = nameField(() => seen.push(isAsked()));
+  assert.deepEqual([isAsked(), hasName()], [false, false], "the session has not answered");
   await pass();
+  assert.deepEqual([isAsked(), hasName(), seen.at(-1), sent], [true, true, true, [usual]]);
+  await submit(form as never, "Ash");
+  assert.deepEqual([isAsked(), seen.at(-1), whoIs()!.name], [false, false, "Ash"]);
+  signedIn({ ...who, asks: true });
+  playAs({ url: "http://another" } as Flyby, wallet());
+  assert.equal(seen.at(-1), false, "another region has not answered");
   signedIn(who);
-  assert.equal(isUnnamed(), true);
   await pass(10_000);
-  assert.equal(isUnnamed(), false);
+  assert.equal(isAsked(), false, "they opened the menu, or signed in before anybody was asked");
+});
+
+test("one who had a name before they logged out is not asked for one", async () => {
   signedIn({ ...who, name: "Ash" });
-  assert.equal(isUnnamed(), false);
+  const { isAsked, nameField } = await open();
+  let asks = false;
+  nameField(() => (asks ||= isAsked()));
+  await pass();
+  signedIn({ ...who, asks: true });
+  await pass(10_000);
+  assert.deepEqual([asks, whoIs()!.name], [false, "Ash"]);
 });
 
 test("after a silence the name is brought again", async () => {
