@@ -65,6 +65,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
       ["/docs/council/", "A council"],
       ["/docs/troubleshooting/", "Troubleshooting"],
       ["/docs/faq/", "Questions"],
+      ["/docs/project/", "The project"],
       ["/docs/changelog/", "Changelog"],
     ],
   },

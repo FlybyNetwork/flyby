@@ -39,24 +39,27 @@ class Part {
 const parts = new Map<string, Part>();
 const part = (name: string) => parts.get(name) ?? parts.set(name, new Part()).get(name)!;
 const made: Part[] = [];
+const ticks: (() => void)[] = [];
+let again = async () => {};
 Object.assign(globalThis, {
   document: {
     title: "", body: new Part(), activeElement: null, addEventListener() {},
     getElementById: (id: string) => part(`#${id}`),
     querySelector: part,
-    querySelectorAll: (of: string) => (of === ".steps li" ? [part("bidding"), part("showing")] : of.startsWith("button[id]") ? ["bid", "settle"].map((id) => Object.assign(part(`#${id}`), { id })) : []),
+    querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["bid", "next", "sell"].map((id) => Object.assign(part(`#${id}`), { id })) : []),
     createElement: () => (made.push(new Part()), made.at(-1)),
   },
-  location: { hash: "" }, history: { replaceState() {} }, addEventListener() {}, setInterval() {}, setTimeout() {},
+  location: { hash: "" }, history: { replaceState() {} }, addEventListener() {}, setInterval: (tick: () => void) => void ticks.push(tick), setTimeout() {},
 });
 
 const at = (inMs: number) => BigInt(Date.now() + inMs) * 1_000_000n;
-const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
+const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, top: 50n * TOKEN, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
 const app = "11111111111111111111111111111111";
 globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bots: [] }) })) as never;
-const sales: Record<string, { shows: bigint; ends: bigint; stalls: number; over: boolean; best?: object }> = {};
-/** What this player has in each. */
-const mine: Record<string, { deposit: bigint; shown: boolean }> = {};
+const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object }> = {};
+/** This player's bid in each while it is sealed, and all of them. */
+const mine: Record<string, object> = {};
+const others: Record<string, { name: string; isMine: boolean; amount?: bigint }[]> = {};
 /** Holds up the reads of the session. */
 let slow: Promise<void> | undefined;
 let funded = false;
@@ -64,6 +67,7 @@ let funded = false;
 let arrive = () => {};
 const arrival = () => new Promise<void>((done) => { arrive = done; });
 const bids: unknown[][] = [];
+let refusal: string | undefined;
 mock.module("./bidder.ts", { namedExports: {
   LEAST: TOKEN, START: 100, NAME: "auction",
   Bidder: class {
@@ -74,27 +78,31 @@ mock.module("./bidder.ts", { namedExports: {
       await slow;
       return found;
     };
-    bids = async () => [];
+    bids = async (auction: bigint) => others[String(auction)] ?? [];
     secret = async () => undefined;
     balance = async () => (funded ? 100n * TOKEN : 0n);
     approved = async () => funded;
     isSeller = () => false;
     has = () => true;
     start = async () => { await arrival(); funded = true; };
-    settle = arrival;
-    bid = async (...args: unknown[]) => void bids.push(args);
+    tend = async () => undefined;
+    sell = async () => { throw new Error("sent"); };
+    bid = async (...args: unknown[]) => {
+      if (refusal) throw new Error(refusal);
+      bids.push(args);
+    };
   },
 } });
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined }), NotSignedIn: class extends Error {} } });
+mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined, onChange() {} }), NotSignedIn: class extends Error {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app },
   flyby: {
     status: { operator: 1, feeds: [{ engine: app }] },
-    watch: ({ read, show }: { read: () => Promise<unknown>; show: (now: unknown) => void }) => ({ again: async () => show(await read()) }),
+    watch: ({ read, show }: { read: () => Promise<unknown>; show: (now: unknown) => void }) => ({ again: (again = async () => show(await read())) }),
   },
 }) } });
 
-const open = (over = false) => ({ shows: at(60_000), ends: at(120_000), stalls: 0, over });
+const open = (over = false) => ({ ends: at(60_000), closes: at(75_000), over });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 const press = (one: Part) => one.press!({ preventDefault() {} });
 /** Presses a lot in the list, where the newest are drawn last. */
@@ -105,22 +113,22 @@ async function choose(title: string) {
 // The player left before the end of the older one.
 const best = { bidder: "me", amount: 36n * TOKEN };
 Object.assign(sales, { 11: { ...open(true), best }, 12: open() });
-mine["11"] = { deposit: 9n * TOKEN, shown: true };
+others["11"] = [{ name: "You", isMine: true, amount: 36n * TOKEN }];
 await import("./main.ts");
 await settled();
 
 test("whoever left before the end comes back to what they won, what it costs and what comes back", async () => {
   assert.deepEqual([part("#title").textContent, part("#clock").textContent], ["Lot 1", "You won"]);
-  assert.equal(part("#phase").textContent, "Lot 1 is yours. You pay 36 XLM and get back 9 XLM.");
+  assert.equal(part("#phase").textContent, "Lot 1 is yours. You pay 36 XLM, and 14 came back.");
   assert.equal(part("#seller").hidden, false);
-  delete mine["11"];
+  delete others["11"];
   sales["11"] = open();
 });
 
 test("what was read about one lot is not shown for another, though they have the same number on two sessions", async () => {
   let go = () => {};
   slow = new Promise((done) => { go = done; });
-  mine["11"] = { deposit: 9n * TOKEN, shown: false };
+  others["11"] = [{ name: "a9Qx", isMine: false }];
   Object.assign(lots[1]!, { operator: 2, auction: 11n });
   await choose("Lot 1");
   const reading = choose("Lot 2");
@@ -130,46 +138,94 @@ test("what was read about one lot is not shown for another, though they have the
   assert.equal(part("#phase").textContent, "It was put up on an earlier session, and cannot be bid on here.");
   assert.equal(part("#bids").children.length, 0);
   Object.assign(lots[1]!, { operator: 1, auction: 12n });
-  delete mine["11"];
+  delete others["11"];
   assert.equal(part("#seller").hidden, true);
 });
 
 test("a first bid goes to the lot it was pressed on, whichever is chosen while the money is on its way", async () => {
   await choose("Lot 1");
   part("#amount").value = "10";
-  part("#deposit").value = "20";
   const bidding = press(part("#bid"));
   await settled();
   await choose("Lot 2");
   part("#amount").value = "99";
   arrive();
   await bidding;
-  assert.deepEqual(bids, [[{ id: 1n, auction: 11n }, 10n * TOKEN, 20n * TOKEN]]);
+  assert.deepEqual(bids, [[{ id: 1n, auction: 11n }, 10n * TOKEN]]);
   assert.equal(part("#notice").textContent, "Your bid on Lot 1 is sealed.");
 });
 
-test("a first bid is not sent once bidding on its lot has closed, though the one chosen since is open", async () => {
+test("a first bid that comes too late is offered to the next lot, for no more than that one takes", async () => {
   [funded, bids.length] = [false, 0];
   part("#amount").value = "10";
   await choose("Lot 1");
   const bidding = press(part("#bid"));
   await settled();
-  await choose("Lot 2");
-  sales["11"] = { ...open(), shows: at(-1000) };
+  sales["11"] = { ...open(), ends: at(-1000) };
+  Object.assign(lots[1]!, { top: 8n * TOKEN });
   arrive();
   await bidding;
+  await settled();
   assert.deepEqual(bids, []);
-  assert.match(part("#notice").textContent, /Bidding on Lot 1 has closed\. Nothing was bid/);
+  assert.match(part("#notice").textContent, /Bidding on Lot 1 closed before your bid was in/);
+  part("#next").hidden = true;
+  await again();
+  assert.equal(part("#next").hidden, false);
+  assert.match(part("#next").textContent, /^Seal 8 XLM on Lot 2, \d+ s left$/);
+  await press(part("#next"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 8n * TOKEN]]);
+  assert.equal(part("#title").textContent, "Lot 2");
+  Object.assign(lots[1]!, { top: 50n * TOKEN });
 });
 
-test("what came of ending an auction is told of that one", async () => {
-  sales["11"] = { ...open(), shows: at(-60_000), ends: at(-10_000) };
+test("a bid that the session takes for too late is offered to the next lot as well", async () => {
+  [sales["11"], refusal, bids.length] = [open(), "The auction refused it: WrongTime", 0];
   await choose("Lot 1");
-  const ending = press(part("#settle"));
-  await settled();
-  await choose("Lot 2");
-  sales["11"] = open(true);
-  arrive();
-  await ending;
-  assert.equal(part("#notice").textContent, "The auction is over.");
+  part("#amount").value = "10";
+  await press(part("#bid"));
+  refusal = undefined;
+  assert.match(part("#notice").textContent, /Bidding on Lot 1 closed before your bid was in/);
+  await again();
+  await press(part("#next"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 10n * TOKEN]]);
+});
+
+test("what cannot work is said in plain words, and nothing is sent", async () => {
+  [sales["11"], bids.length] = [open(), 0];
+  await choose("Lot 1");
+  for (const [amount, answer] of [["900", "Bids here go up to 50 XLM."], ["", "Enter an amount above zero."], ["-3", "Enter an amount above zero."]] as const) {
+    part("#amount").value = amount;
+    await press(part("#bid"));
+    assert.equal(part("#notice").textContent, answer);
+  }
+  Object.assign(lots[0]!, { top: 200n * TOKEN });
+  part("#amount").value = "5";
+  await press(part("#bid"));
+  assert.equal(part("#notice").textContent, "Every bidder sets the top price of 200 XLM aside, and you have 100.");
+  Object.assign(lots[0]!, { top: 50n * TOKEN });
+  for (const [what, price, answer] of [[" ", "10", "Say what it is first."], ["A kite", "0.5", "The top price has to be 1 XLM or more."], ["🪁".repeat(21), "10", "That name is too long."]] as const) {
+    part("#what").value = what;
+    part("#price").value = price;
+    await press(part("#sell"));
+    assert.equal(part("#notice").textContent, answer);
+  }
+  assert.deepEqual(bids, []);
+});
+
+test("the bids are turned over one after the other, the lowest first, and only then is there a winner", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  others["11"] = [{ name: "a9Qx", isMine: false }, { name: "You", isMine: true }, { name: "Bn4k", isMine: false }];
+  await again();
+  const shown = () => (ticks.forEach((tick) => tick()), part("#clock").textContent);
+  assert.match(shown(), /^(1:00|0:59)/);
+  const amounts = [31n, 12n, 7n];
+  others["11"] = others["11"]!.map((bid, i) => ({ ...bid, amount: amounts[i]! * TOKEN }));
+  sales["11"] = { ...open(true), ends: at(0), best: { bidder: "a9Qx", amount: 31n * TOKEN } };
+  await again();
+  const seen = [shown()];
+  for (now = 0; now <= 2000; now += 50) if (shown() !== seen.at(-1)) seen.push(shown());
+  assert.deepEqual(seen, ["0:00.0", "7 XLM", "12 XLM", "31 XLM"]);
+  assert.equal(part("#phase").textContent, "Sold to the highest bid.");
+  assert.equal(part("#mine").textContent, "You bid 12 XLM. The 50 set aside are back.");
 });

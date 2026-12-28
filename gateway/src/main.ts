@@ -13,6 +13,7 @@ import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
+import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, roomIn, shortOf } from "./space.ts";
@@ -221,6 +222,19 @@ const count = async () => {
 void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
 parts.push(() => clearInterval(counting));
+const names = startNames(join(dir, "names.json"), onError);
+parts.push(names.stop);
+/** Names and accounts that the operator writes down while the session runs. */
+const checkNames = async () => {
+  const text = await readFile(join(dir, "banned-names.json"), "utf8").catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+    return "[]";
+  });
+  names.ban(JSON.parse(text));
+};
+await checkNames().catch(onError);
+const checkingNames = setInterval(() => void checkNames().catch(onError), 10_000);
+parts.push(() => clearInterval(checkingNames));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -234,6 +248,7 @@ const stopServer = await startServer({
   link: session.link,
   isLow: () => !!short.low,
   isFull: () => short.full,
+  names,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
   onError,
   status: {

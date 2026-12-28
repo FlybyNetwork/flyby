@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstOnSale, ROWS, rowsFor } from "./chart.ts";
+import { firstOnSale, follow, ROWS, rowsFor } from "./chart.ts";
 import { countdown } from "./panel.ts";
 
 /** In rows of five dollars. */
@@ -19,6 +19,24 @@ test("the chart shows as many rows as there is something to see in", () => {
   assert.equal(rowsFor(108.5, line(541, 543), undefined, [{ row: 103 }]), 11, "but a bet is");
   assert.equal(rowsFor(108.5, line(512.5, 543), undefined, []), 12, "and so is the line");
   assert.equal(rowsFor(108.5, line(100, 543), undefined, []), ROWS, "up to all of them");
+});
+
+test("the board rests until the price is far from its middle, and then goes there without a jerk", () => {
+  for (const rate of [30, 60, 120]) {
+    const view = { middle: 1000, centre: 1000, speed: 0 };
+    /** The board shows $100 from top to bottom. */
+    const run = (price: number, seconds: number) => Array.from({ length: Math.round(seconds * rate) }, () => (follow(view, price, 100, 1 / rate), view.middle));
+    assert.deepEqual([...new Set([...run(1017, 2), ...run(983, 2)])], [1000], "squares hold still under a finger");
+    const way = [1000, ...run(1030, 1.5)];
+    const steps = way.slice(1).map((middle, i) => (middle - way[i]!) * rate);
+    assert.ok(steps.every((speed) => speed >= 0 && speed < 60), `${rate} frames: it neither turns back nor races`);
+    assert.ok(Math.abs(way.at(-1)! - 1030) < 0.6, `${rate} frames: it is there in time`);
+  }
+  const view = { middle: 1000, centre: 1000, speed: 0 };
+  follow(view, 1200, 100, 1 / 60);
+  assert.equal(view.middle, 1200, "far off the board it jumps");
+  follow(view, 1210, 100, 5);
+  assert.equal(view.middle, 1210, "and after a pause");
 });
 
 test("a column goes off sale as long before it starts as the market says", () => {

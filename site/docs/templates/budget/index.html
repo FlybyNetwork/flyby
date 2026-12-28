@@ -10,7 +10,7 @@
     <p>Each budget is one record, locked with the limits its owner signed on Stellar. Nobody can change them on the session. The owner is whoever logged in, with a Stellar wallet or a passkey.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(agent.clone());
 data.extend_from_array(&amp;per_minute.to_be_bytes());
-data.extend_from_array(&amp;ends.to_be_bytes());
+data.extend_from_array(&amp;time.to_be_bytes());
 data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
   </section>
   <section id="pay">

@@ -10,14 +10,14 @@ export interface Client {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * Lets `to` earn on the session until `ends`, and returns the stream's
+     * Lets `to` earn on the session for `time` seconds, and returns the stream's
      * number. The money is added there.
      */
     open(args: {
         payer: string | Address;
         to: string | Address;
         per_second: bigint;
-        ends: bigint;
+        time: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     stream(args: {
         id: bigint;

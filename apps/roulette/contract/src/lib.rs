@@ -1,6 +1,9 @@
 //! Roulette: one table for everyone, with a single zero. The clock makes the rounds: chips go
 //! down, bets close, and one random value lands the ball. Its Stellar half is `apps/roulette/stellar`.
 //!
+//! The number of a round follows from the operator's key, this contract's address and the round, and from nothing that
+//! happens once bets are open. So nobody can choose it by what they bet, the operator included, who can work it out early.
+//!
 //! A round's first bet has the bank set aside what a full table can win from it on one number, as only one lands. From
 //! then on every spot has room for so many tokens of its own. So the tokens held always cover the bank and every bet that is
 //! not collected yet, and nobody can use up the room of a spot without betting on it.
@@ -138,9 +141,6 @@ pub struct Roulette {
     seats: Map<u64, Balance>,
     /// What can still be bet, by round and spot. Balances, so any number of players can bet in one block.
     rooms: Map<(u64, u32), Balance>,
-    /// What the players' browsers added to the seed, so that no player knows the number before bets close. The operator,
-    /// who has the random key, can still work out what a last bet of its own would make of it.
-    salt: Map<u64, Balance>,
     balls: Map<u64, Value<Ball>>,
     /// By round and spot.
     bets: Map<(u64, u32), Map<ContractAddress, Balance>>,
@@ -268,21 +268,13 @@ impl Roulette {
             stage: Stage::Rolling,
             number: 0,
         });
-        let mut seed = [0; 32];
-        seed[..8].copy_from_slice(&round.to_be_bytes());
-        seed[16..].copy_from_slice(&self.salt.at(&round).get().to_be_bytes());
-        self.salt.at_mut(&round).delete_exclusive();
-        self.config.get().random.client().request(round, seed);
+        // A seed that bets had a part in would let whoever bets last choose among the numbers, if they have the key.
+        self.config.get().random.client().request(round, [0; 32]);
     }
 
     /// Whether the time in which the ball of `round` can be thrown and land is over.
     fn is_over(round: u64) -> bool {
         now_ms() >= round * ROUND_MS + BETS_MS + LOST_MS
-    }
-
-    fn give_back(&mut self, round: u64) {
-        self.salt.at_mut(&round).delete_exclusive();
-        self.end(round, None);
     }
 
     /// Has the bank set aside what the bets of `round` can win. Of several first bets in one block one gets through, and
@@ -401,8 +393,8 @@ impl Roulette {
             .transfer_from(&get_caller(), &get_current_address(), amount);
     }
 
-    /// Bets on spots of the round that is open: on all of them or on none. `salt` is any random number of the player's.
-    pub fn bet(&mut self, round: u64, bets: &Vec<Bet>, salt: u64) {
+    /// Bets on spots of the round that is open: on all of them or on none.
+    pub fn bet(&mut self, round: u64, bets: &Vec<Bet>) {
         ensure(self.here().is_some(), RouletteError::WrongTable);
         let now = now_ms();
         ensure(
@@ -414,7 +406,6 @@ impl Roulette {
             Some(stage) => ensure(stage == Stage::Waiting, RouletteError::Closed),
             None => self.open(round),
         }
-        self.salt.at_mut(&round).increase(salt as i128);
         let player = get_caller();
         let mut staked = 0;
         for Bet { spot, amount } in bets.iter().copied() {
@@ -463,7 +454,7 @@ impl Roulette {
                 && Self::is_over(round),
             RouletteError::NotNow,
         );
-        self.give_back(round);
+        self.end(round, None);
     }
 
     /// Pays the caller what their bets on these spots won, and deletes them. Bets that lost can
@@ -542,7 +533,7 @@ impl FlybyTick for Roulette {
             // It comes again if it was early.
             ensure(Self::is_closed(round), RouletteError::NotNow);
             if Self::is_over(round) {
-                self.give_back(round);
+                self.end(round, None);
             } else {
                 self.throw(round);
             }

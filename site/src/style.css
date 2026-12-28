@@ -333,19 +333,10 @@ main.explorer > section:not(.opening) { margin-top: clamp(2.6rem, 4vw, 3.6rem); 
 .kept { columns: 2 22rem; padding: 0; list-style: none; margin-top: 1.2rem; }
 .kept li { padding: 0.4rem 0; }
 
-/* Compare and security */
-main:is(.compare, .security, .use, .prices) > section:not(.opening, .live) { margin-top: clamp(3.2rem, 6vw, 5rem); scroll-margin-top: 6rem; }
+/* Use cases, security and prices */
+main:is(.security, .use, .prices) > section:not(.opening, .live) { margin-top: clamp(3.2rem, 6vw, 5rem); scroll-margin-top: 6rem; }
 main.security > section > p + p { margin-top: 0.9rem; }
-#matrix, #operator { scroll-margin-top: 6rem; }
-.legend { display: flex; align-items: center; margin-top: 0.8rem; color: var(--soft); }
-.win { width: 1rem; height: 1rem; margin-right: 0.4rem; vertical-align: -0.15rem; flex: none; }
-.win circle { fill: none; stroke: var(--live); stroke-width: 1.5; }
-.win path { fill: none; stroke: var(--live); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.matrix { min-width: 58rem; table-layout: fixed; }
-.matrix.two { min-width: 44rem; }
-.matrix th:first-child { width: 19%; }
-.matrix.two th:first-child { width: 22%; }
-.matrix td, .matrix tbody th { padding-block: 0.85rem; }
+#operator { scroll-margin-top: 6rem; }
 .choose { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
 .choose > div { padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .choose h2 { font-size: 1.15rem; margin-bottom: 0.5rem; }
@@ -472,14 +463,10 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   #checks > div { grid-template-columns: 1.4rem 1fr; }
   #checks dd { grid-column: 2; }
   /* A table too wide for a phone, one cell under the other. */
-  .matrix, .matrix.two, .reach { min-width: 0; }
-  .matrix thead, .reach thead { display: none; }
-  .matrix tr, .reach tr { display: block; padding: 0.9rem 1rem; border-bottom: 1px solid var(--line); }
-  .matrix tbody th:first-child, .matrix.two tbody th:first-child, .matrix td, .reach td:first-child, .reach td:nth-child(2), .reach td { display: block; width: auto; padding: 0.2rem 0; border: 0; }
-  .matrix tbody th { font-size: 1.08rem; }
-  .matrix td::before { display: block; margin-top: 0.4rem; color: var(--soft); font: 500 0.75rem var(--mono); text-transform: uppercase; content: "Flyby"; }
-  .matrix td:nth-child(3)::before { content: "Stellar directly"; }
-  .matrix td:nth-child(4)::before { content: "Your own server"; }
+  .reach { min-width: 0; }
+  .reach thead { display: none; }
+  .reach tr { display: block; padding: 0.9rem 1rem; border-bottom: 1px solid var(--line); }
+  .reach td:first-child, .reach td:nth-child(2), .reach td { display: block; width: auto; padding: 0.2rem 0; border: 0; }
   .reach .yes { white-space: normal; }
   #bars { gap: 1px; }
   footer .inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }

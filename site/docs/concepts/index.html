@@ -13,4 +13,23 @@
 <div><dt>Gateway</dt><dd>The program that connects the two chains and serves apps over HTTP.</dd></div>
 <div><dt>Delegation</dt><dd>The code's word for a lock. Its number names the record until it's released.</dd></div>
 </dl>
+<section id="step-by-step">
+<h2>Step by step</h2>
+<ol>
+<li>Your contract locks a record. Until its release, only the session can change it.</li>
+<li>The session changes it in its own blocks. At 10&nbsp;ms each, 500 fit between two Stellar ledgers.</li>
+<li>The app asks for a commit, and the new state goes to Stellar, at most once a ledger. <a href="/docs/commits/">An action</a> can call a Stellar contract in the same transaction.</li>
+<li>With a council, each member runs the blocks again and signs the commit only if it got the same result.</li>
+<li>The app asks for the release, and your contract gets the record back with its last state.</li>
+</ol>
+<p>If the operator goes silent, your contract can <a href="/security/#way-out">take the record back</a> at its last commit, about an hour after asking. Deposited tokens can't get out this way.</p>
+</section>
+<section id="other-designs">
+<h2>Other designs</h2>
+<dl class="terms">
+<div><dt>A sidechain</dt><dd>Your app moves there and stays. A session gives the record back. Apps that live on a session, as Tapline does, are like a sidechain.</dd></div>
+<div><dt>A bridge</dt><dd>It moves tokens between chains. A session takes any bytes your contract keeps.</dd></div>
+<div><dt>Your own server</dt><dd>It can be faster, but people take your word for the rules, and you build the settlement yourself.</dd></div>
+</dl>
+</section>
 </article>

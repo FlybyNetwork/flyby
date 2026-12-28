@@ -2,6 +2,7 @@ import { $, buttons, guesses } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
+import { nameTag, playAs } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { Game } from "./game.ts";
 import { startSounds } from "./sounds.ts";
@@ -77,7 +78,10 @@ const signIn = startSignIn({
 });
 
 const { flyby, contracts } = await joined;
-const game = new Game(flyby, contracts, keys("dice-test-keys"));
+const own = keys("dice-test-keys");
+const game = new Game(flyby, contracts, own);
+// The table lists players by the account that holds their score.
+playAs(flyby, flyby.wallet(own.stellar));
 
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
@@ -188,7 +192,7 @@ async function stellar() {
       const row = document.createElement("li");
       const pot = document.createElement("b");
       pot.textContent = String(best);
-      row.append(user === game.user ? "You" : `${user.slice(0, 4)}…${user.slice(-4)}`, " ", pot);
+      row.append(nameTag(user), ...(user === game.user ? [" ", Object.assign(document.createElement("small"), { textContent: "you" })] : []), " ", pot);
       return row;
     }),
   );

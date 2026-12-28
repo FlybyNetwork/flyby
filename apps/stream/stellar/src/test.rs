@@ -2,8 +2,6 @@ use super::*;
 use flyby_hub::testutils::TestHub;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 
-const NOW: u64 = 1_000_000;
-
 struct World {
     chain: Env,
     hub: TestHub,
@@ -20,7 +18,6 @@ fn world() -> World {
     let streams = chain.register(Streams, (hub.hub.address.clone(), admin));
     let streams = StreamsClient::new(&chain, &streams);
     streams.set_session(&hub.operator, &BytesN::from_array(&chain, &[9; 32]));
-    chain.ledger().set_timestamp(NOW);
     World {
         payer: Address::generate(&chain),
         to: Address::generate(&chain),
@@ -32,7 +29,7 @@ fn world() -> World {
 
 impl World {
     fn open(&self) -> u64 {
-        self.streams.open(&self.payer, &self.to, &5, &(NOW + 60))
+        self.streams.open(&self.payer, &self.to, &5, &60)
     }
 
     fn finish(&self, id: u64, earned: i128) -> bool {
@@ -64,10 +61,7 @@ fn only_the_payer_opens_and_ends_a_stream() {
     assert_eq!(w.chain.auths()[0].0, w.payer);
     w.chain.set_auths(&[]);
     assert!(w.streams.try_end(&id).is_err());
-    assert!(w
-        .streams
-        .try_open(&w.payer, &w.to, &5, &(NOW + 60))
-        .is_err());
+    assert!(w.streams.try_open(&w.payer, &w.to, &5, &60).is_err());
 }
 
 #[test]
@@ -86,15 +80,15 @@ fn a_silent_session_cannot_keep_a_stream_open() {
 #[test]
 fn terms_have_to_make_sense() {
     let w = world();
-    let open = |per_second: i128, ends: u64| {
-        let opened = w.streams.try_open(&w.payer, &w.to, &per_second, &ends);
+    let open = |per_second: i128, time: u64| {
+        let opened = w.streams.try_open(&w.payer, &w.to, &per_second, &time);
         opened.err().map(|e| e.unwrap())
     };
-    assert_eq!(open(0, NOW + 60), Some(Error::BadRate));
-    assert_eq!(open(MOST + 1, NOW + 60), Some(Error::BadRate));
-    assert_eq!(open(1, NOW), Some(Error::BadTime));
+    assert_eq!(open(0, 60), Some(Error::BadRate));
+    assert_eq!(open(MOST + 1, 60), Some(Error::BadRate));
+    assert_eq!(open(1, 0), Some(Error::BadTime));
     assert_eq!(open(1, u64::MAX), Some(Error::BadTime));
     // Longer than three days could outlast the session.
-    assert_eq!(open(1, NOW + 259_201), Some(Error::BadTime));
-    assert_eq!(open(MOST, NOW + LONGEST), None);
+    assert_eq!(open(1, 259_201), Some(Error::BadTime));
+    assert_eq!(open(MOST, LONGEST), None);
 }

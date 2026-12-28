@@ -21,3 +21,15 @@
   color: var(--ink);
   background: var(--paper);
 }
+/* The sign-in's, see "signin.css". */
+:root {
+  --sign-ground: var(--panel);
+  --sign-ink: var(--ink);
+  --sign-quiet: var(--faint);
+  --sign-line: var(--edge);
+  --sign-accent: var(--ink);
+  --sign-on-accent: var(--paper);
+  --sign-radius: 10px;
+  --sign-font: "Geist Variable", system-ui, sans-serif;
+  --sign-title-font: "Geist Variable", system-ui, sans-serif;
+}

@@ -1424,10 +1424,11 @@ fn odds_match_the_backtest() {
     assert!(squares.lines().count() >= 240);
 }
 
-/// Squares of XLM's price, whose rows are 500,000 times lower, each with a margin of its own. Written by `backtest/replay.ts`.
+/// Squares of both markets, in rows of the height they are sold in, each with a margin of its own. Written by
+/// `backtest/replay.ts`.
 #[test]
-fn odds_match_the_page_for_another_pair() {
-    let squares = include_str!("xlm.txt");
+fn odds_match_the_page_in_other_rows() {
+    let squares = concat!(include_str!("btc.txt"), include_str!("xlm.txt"));
     for line in squares.lines() {
         let n: Vec<u64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
         let [price, fast, slow, low, high] = std::array::from_fn(|i| n[i]);
@@ -1445,7 +1446,7 @@ fn odds_match_the_page_for_another_pair() {
         assert_eq!(ask(more), Some(pays as u32), "{line}");
         assert!(ask(0) >= ask(more) || ask(0).is_none(), "{line}");
     }
-    assert!(squares.lines().count() >= 100);
+    assert!(squares.lines().count() >= 240);
 }
 
 /// A row that is a dollar away in a calm hour, or a wild price: nothing overflows, and no payout is out of bounds.

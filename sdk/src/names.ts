@@ -1,0 +1,87 @@
+// What a player may be called. The gateway decides by these rules, and a page asks them first.
+// Not in the index, as the word lists are larger than most of a page.
+
+import { profaneWords } from "@2toad/profanity";
+import { cuss as english } from "cuss";
+import { cuss as spanish } from "cuss/es";
+import { cuss as french } from "cuss/fr";
+import { cuss as italian } from "cuss/it";
+import { cuss as portuguese } from "cuss/pt";
+import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
+
+const SCRIPTS = ["Latin", "Greek", "Cyrillic", "Armenian", "Hebrew", "Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Myanmar", "Khmer", "Georgian", "Ethiopic", "Hangul"];
+const oneOf = (scripts: string) => new RegExp(`^(?:[0-9 ._-]|(?=[\\p{L}\\p{M}])${scripts})+$`, "u");
+/** Japanese is written with three at once, and Chinese with one of them. */
+const SAME = [...SCRIPTS.map((script) => oneOf(`\\p{scx=${script}}`)), oneOf("[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]")];
+/** Phonetic letters and the like, most of which look like others, and what cannot be seen. */
+const ODD = /(?=\p{Script=Latin})[^A-Za-z\u00c0-\u024f\u0259\u1e00-\u1eff]|\p{Default_Ignorable_Code_Point}/u;
+/** Nothing is left of these on letters that have a form with the accent. Elsewhere two are common, as in Thai. */
+const STACKED = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}|\p{M}{3}/u;
+
+/** As it is kept and shown. */
+export const tidy = (name: string) => name.normalize("NFKC").replace(/\s+/g, " ").trim();
+
+const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f\u0640\u064b-\u065f]/g, "").normalize("NFC");
+const LETTERS: Record<string, string> = {
+  0: "o", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b", 9: "g",
+  а: "a", в: "b", е: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ѕ: "s", ј: "j",
+  α: "a", ε: "e", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ə: "e",
+};
+/** Digits and foreign letters as the Latin ones that they look like. */
+const latin = (text: string, one: string) => text.replace(/[^a-z]/g, (c) => (c === "1" ? one : LETTERS[c] ?? c));
+const once = (word: string) => word.replace(/(.)\1+/gu, "$1");
+/** The ways that people may read it. */
+const readings = (text: string) =>
+  new Set([text, text.replace(/^\d+|\d+$/g, ""), latin(text, "i"), latin(text, "l")].flatMap((one) => [one, one.replace(/(.)\1{2,}/gu, "$1$1"), once(one)]));
+
+const isRude = new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
+/** Names that people have and that the lists take for something else. */
+const FINE = new Set(`
+  airlangga alla analiese analise anallese anallise anda annalee annalena annaliese annalise anusic anuska anusuya arreola as
+  assya bander barabas barabbas bat bendick bette bich biddick blackman bogan bonne bonner bonnie boonie bouton bride burne
+  burra caturangga chacon chiara claire claudia claudianus coco coke collie colon con concha conn cook cox cozza crosse cull
+  cumhur cumine cumings cummine cumming cummings cummins dickerson dickey dickie dickinson dickman dickson dix dong draper eero
+  fagan fagen fagin favianus fifi figone filiberto fionn fok fosdick fuksa gable gassman gay gaylord genni georgy glassman god
+  good goode gora goy groos gross gyorgy hannus hanus hanusova hildick hoare huhn ike ikey jesus kanal kikelia kikelomo kiker
+  ky liebich lindon lola loser lust lustig lynch madonna mane margie marica matos maximilianus metzger micco mick mona moule
+  munt negrete nema noonan omar paddy pate peck penistone penni pfister picco pine pippa plume pollack pollock poornima popa
+  popper porche raab rab raja randy rangga regina riffle rola sadick sanalda sanusi seppo shank shiitake silvanus slaughter
+  sorce stagg stephanus stringer sylvanus tang tanushree tanushri tega tita urbanus vandyke vodicka wang watt welcher whit
+  wilie willie willy yank yankee youp
+`.trim().split(/\s+/));
+const worst = (list: Record<string, number>, least = 2) => Object.keys(list).filter((word) => list[word]! >= least);
+/** The first list says how sure it is of a word. The second is a poor translation where the first has the language. */
+const LISTED = [
+  ...worst(english, 1), ...[spanish, french, italian, portuguese].flatMap((list) => worst(list)),
+  ...["ar", "de", "hi", "ja", "ko", "ru", "zh"].flatMap((language) => profaneWords.get(language) ?? []),
+].map((word) => plain(word).replace(/[^\p{L}\p{M}\p{N}]/gu, "")).filter((word) => word.length > (/[a-z]/.test(word) ? 2 : 1));
+const RUDE = new Set([...LISTED, ...LISTED.map(once).filter((word) => word.length > 4)]);
+/** Bad also as a part of a word: long ones, and those in scripts where no space tells one word from the next. */
+const INSIDE = new RegExp([
+  ...worst(english).filter((word) => /^[a-z]{5,}$/.test(word)),
+  ...LISTED.filter((word) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]+$/u.test(word)),
+].join("|"));
+
+/** Ours, wallets', and what pages call somebody by. */
+const OURS = /^(?:flyby|tapline|holdfast|overgrow|stellar|admin|moderator|official|support|freighter|lobstr|xbull)|(?:flyby|tapline|holdfast|overgrow|stellar|admin|moderator|official|support|freighter|lobstr|xbull)$/;
+const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"]);
+
+/** Why nobody may be called that, in a sentence for them. Of a `tidy` name. */
+export function whyNotName(name: string) {
+  const size = [...name].length;
+  if (size < 2 || size > 16) return "A name has 2 to 16 characters.";
+  if (!/\p{L}/u.test(name)) return "A name has at least one letter.";
+  if (ODD.test(name) || STACKED.test(name) || !/^[\p{L}\p{M}0-9 ._-]+$/u.test(name)) return "Use only letters, digits, spaces, dots, dashes and underscores.";
+  if (!SAME.some((script) => script.test(name))) return "Use the letters of one alphabet.";
+  const words = plain(name).split(/[ ._-]+/).filter((word) => word && !FINE.has(word));
+  const joined = words.join("");
+  // Spelled out, as in "a b c". Longer words side by side make too many others by chance.
+  const parts = words.some((word) => word.length < 3) ? [...words, joined] : words;
+  const isAny = (texts: string[], isBad: (text: string) => boolean) => texts.some((text) => [...readings(text)].some(isBad));
+  if (isAny([...words, joined], (word) => RUDE.has(word) || OURS.test(word) || TAKEN.has(word))
+    || isAny(parts, (word) => INSIDE.test(word))
+    || isAny([words.join(" "), ...parts], (text) => isRude.hasMatch(text))) return "That name isn't possible here. Pick another one.";
+}
+
+/** The same for names that look alike. */
+export const likeness = (name: string) => once(latin(plain(tidy(name)).replace(/[ ._-]/g, ""), "l"));

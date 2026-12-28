@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
+import type { ContractAddress } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import {
@@ -23,12 +25,15 @@ import {
   NETWORKS,
   openFlyby,
   openHub,
+  openRpc,
+  readBacking,
   run,
   toEngine,
   TOKEN,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { keysIn, stocked } from "./stocked.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -37,6 +42,7 @@ const main = join(import.meta.dirname, "../src/main.ts");
 let gateway: ChildProcess;
 let log = "";
 let ending = false;
+let since = 0;
 
 /** Like Docker, starts the gateway again whenever it stops. */
 function launch() {
@@ -84,11 +90,16 @@ async function until(what: string, met: () => Promise<boolean>, seconds = 60) {
   }
 }
 
+const held = async ({ client, status }: Flyby, addr: ContractAddress) =>
+  (await ERC20.v0_1.getBalanceOf.view({ client, address: engineAddress(status.tokens[0]!.engine), args: { addr } })).value;
+const inFaucet = (flyby: Flyby) => held(flyby, flyby.wallet(Buffer.from(keysIn(dir).engine, "hex")).account.address);
+
 test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const alice = Keypair.random();
   const user = alice.publicKey();
   await friendbot(net, user);
   const seed = randomBytes(32);
+  since = (await openRpc(net).getLatestLedger()).sequence;
   launch();
   let flyby = await start();
   const { hub: hubId, operator, port, tasks, random, tokens } = flyby.status;
@@ -155,16 +166,49 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const engineCount = await taps();
   await until("the last commit", async () => (await counter.count({ user })).result.unwrap() === engineCount);
 
-  const balance = async () =>
-    (await ERC20.v0_1.getBalanceOf.view({ client: flyby.client, address: tokenAt, args: { addr: me } })).value;
+  const balance = () => held(flyby, me);
   const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
   await until("every token accounted for", async () => {
-    const { deposited: into, paid } = await pool();
-    return into === deposited && (await balance()) + paid === deposited;
+    const [{ deposited: into, paid }, stock] = [await pool(), await stocked(flyby.status, dir, since)];
+    // Nobody asked the faucet for any, so all that it brought is still there.
+    return into === deposited + stock.amount && (await inFaucet(flyby)) === stock.amount && (await balance()) + paid === deposited;
   });
   const { paid } = await pool();
   assert(paid > 0n);
   await sleep(3000);
   assert.deepEqual((await pool()).paid, paid);
   assert.equal((await balance()) + paid, deposited);
+});
+
+test("a kill in the middle of a refill leaves the faucet all that it brought", async () => {
+  let flyby = await start();
+  let handed = 0n;
+  for (const engineToo of [false, true]) {
+    // Until it is caught with a deposit that Stellar has and the session does not.
+    for (let caught = false, tries = 0; !caught; tries++) {
+      assert(tries < 5, "every refill was over too soon");
+      await until("the faucet to have some", async () => (await inFaucet(flyby)) >= 1000n * TOKEN, 150);
+      const { times } = await stocked(flyby.status, dir, since);
+      let now = await stocked(flyby.status, dir, since);
+      for (const end = Date.now() + 180_000; now.times === times; now = await stocked(flyby.status, dir, since)) {
+        assert(Date.now() < end, `No refill:\n${log}`);
+        if ((await inFaucet(flyby)) < 4500n * TOKEN) continue;
+        const who = flyby.wallet(randomBytes(32)).account.address;
+        await flyby.faucet(who, undefined, 1, 1000);
+        handed += await held(flyby, who);
+      }
+      const due = await FlybyPort.v0_1.nextArrival.view({ client: flyby.client, address: engineAddress(flyby.status.port) });
+      caught = due.value <= now.last;
+      await kill(engineToo);
+      flyby = await start();
+    }
+  }
+  assert(handed > 0n);
+  const whole = async () => (await stocked(flyby.status, dir, since)).amount === handed + (await inFaucet(flyby));
+  await until("all that came to be handed out or left", whole);
+  // Nothing comes twice later either.
+  await sleep(5000);
+  assert(await whole());
+  const [backing] = await readBacking(flyby.status, flyby.client);
+  assert.equal(backing!.held, backing!.owed);
 });

@@ -48,3 +48,26 @@ test("an order that never arrives is made again", async (t) => {
   await sleep(200);
   assert.equal(orders, 2);
 });
+
+test("an order that Stellar was too busy for is made again soon, and one that may still arrive is not", async (t) => {
+  const orders = async (why: string) => {
+    let made = 0;
+    const stock = startStock({
+      held: async () => 0n,
+      order: async () => {
+        made++;
+        throw new Error(why);
+      },
+      low: 50n,
+      roundMs: 5,
+      busyMs: 20,
+      lostMs: 60_000,
+      onError: () => {},
+    });
+    t.after(stock.stop);
+    await sleep(200);
+    return made;
+  };
+  assert((await orders('Sending the transaction to the network failed!\n{ "status": "TRY_AGAIN_LATER" }')) > 2);
+  assert.equal(await orders("no answer"), 1);
+});

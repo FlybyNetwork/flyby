@@ -7,7 +7,7 @@ export async function patient<T>(work: () => Promise<T>, say: (text: string) => 
       return await work();
     } catch (e) {
       // Nothing was sent: the faucet refused, or an account it gave nothing to cannot send.
-      if (!/faucet|session tokens/i.test((e as Error).message)) throw e;
+      if (!/faucet|friendbot|session tokens/i.test((e as Error).message)) throw e;
       if (i === TRIES) throw new Error("The test faucet is still empty. Try again in a few minutes", { cause: e });
     }
     for (let left = WAIT_S; left > 0; left--) {

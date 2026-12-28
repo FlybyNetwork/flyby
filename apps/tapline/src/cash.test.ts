@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, mock, test } from "node:test";
+import * as sdk from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { address as of, localStorage, session } from "../../pretend.ts";
+import { document, Element, leave, page, press, tell, turns } from "../../pretend.page.ts";
+import type { Who } from "../../who.ts";
+import { DOLLAR } from "./market.ts";
+
+const [XLMS, DOLLARS] = [8, 9].map((n) => toBase58(of(n))) as [string, string];
+const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
+
+class WalletError extends Error {}
+/** Apart from the others, which end with each test. */
+const modules = new (mock.constructor as new () => typeof mock)();
+modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => false } });
+// It would ask for names for as long as the test runs.
+modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
+modules.module("../../passkey.ts", { namedExports: {
+  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {},
+} });
+modules.module("../../wallet.ts", { namedExports: {
+  loadWallets: async () => {}, listWallets: async () => [], pickWallet: async () => first, reopen: () => ({}), WalletError, TEST: "test-account", testAccount: () => ({ publicKey: () => first }),
+} });
+
+/** What the session has: a balance for each key, and each cash-out with where it went. */
+const world = { held: new Map<string, bigint>(), exits: [] as { of: string; to: string; amount: bigint }[] };
+const signs = (who: Who | undefined) => (who ? localStorage.setItem("flyby-signed-in", JSON.stringify(who)) : localStorage.removeItem("flyby-signed-in"));
+const wallet = (address: string): Who => ({ address, how: "wallet", id: "xbull" });
+
+let opened = 0;
+/** The board's page as it was just opened, with modules of its own, as the keys in use are the page's. */
+async function open(pay: (step: (text: string) => void) => Promise<void> = async () => {}) {
+  const at = `?page=${++opened}`;
+  const account = (await import(`../../account.ts${at}`)) as typeof import("../../account.ts");
+  const module = mock.module("../../account.ts", { namedExports: { ...account } });
+  const { startSignIn } = (await import(`../../signin.ts${at}`)) as typeof import("../../signin.ts");
+  const { Player } = (await import(`./player.ts${at}`)) as typeof import("./player.ts");
+  const { startCash } = (await import(`./cash.ts${at}`)) as typeof import("./cash.ts");
+  module.restore();
+  const elements: Record<string, Element> = {};
+  const $ = (id: string) => (elements[id] ??= Object.assign(new Element(), { hidden: id !== "stay", click() { (this as unknown as Element).press(); } }));
+  const signIn = startSignIn({ app: "tapline", name: "Tapline", line: "", network: async () => flyby.status.network, button: $("account") as never });
+  const { flyby: common } = session();
+  const flyby = {
+    ...common,
+    wallet: (seed: Uint8Array) => ({ account: { address: seed } }),
+    faucet: async (player: ContractAddress) => void world.held.set(toBase58(player), 1000n * DOLLAR),
+    balance: async (token: ContractAddress, player: ContractAddress) => (toBase58(token) === DOLLARS ? world.held.get(toBase58(player)) ?? 0n : xlms),
+    withdraw: async (from: { account: { address: ContractAddress } }, token: ContractAddress, to: string, amount: bigint) => {
+      const player = toBase58(from.account.address);
+      world.exits.push({ of: player, to, amount });
+      if (toBase58(token) === XLMS) xlms = 0n;
+      else world.held.set(player, world.held.get(player)! - amount);
+      return { receipt: { blockHeight: 1n } };
+    },
+    paidOut: async () => {},
+  } as never as sdk.Flyby;
+  let xlms = 0n;
+  const player = new Player(flyby, of(1));
+  const said: string[] = [];
+  const lines: { textContent: string | null }[] = [];
+  // As the page looks them up.
+  const use = () => Object.assign(document, { getElementById: $ });
+  use();
+  let done = () => {};
+  const cash = startCash(flyby, player, signIn, {
+    say: (text) => said.push(text), log: (textContent) => (lines.push({ textContent }), lines.at(-1)!), sent: () => {}, done: () => done(),
+  }, async (_net, _who, _token, step) => pay(step));
+  const me = toBase58(player.address);
+  return {
+    $, signIn, player, said, lines, me, use, cash,
+    show: (xlmsNow = 0n) => (use(), (xlms = xlmsNow), cash.show(world.held.get(me), xlms, true)),
+    /** Opens the way out and presses its button. */
+    async send(id: "send" | "old" = "send") {
+      use();
+      if ($("out").hidden) $("cash").press();
+      const over = new Promise<void>((then) => (done = then));
+      $(id).press();
+      await over;
+    },
+  };
+}
+
+beforeEach(() => {
+  page.reloads = 0;
+  world.held.clear();
+  world.exits.length = 0;
+});
+afterEach(leave);
+
+const FIFTY = 50n * DOLLAR;
+/** Leaves this page, and opens it again as somebody who is signed in, or as nobody. */
+const reopen = (who?: Who, pay?: Parameters<typeof open>[0]) => {
+  leave();
+  signs(who);
+  return open(pay);
+};
+
+test("a passkey's account that signs in gets all of it, dollars and the XLM from before", async () => {
+  const tab = await open();
+  world.held.set(tab.me, FIFTY);
+  tab.show(7n * DOLLAR);
+  assert.equal(tab.$("cash").hidden, true, "nobody is signed in");
+  const need = tab.signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  tab.show(7n * DOLLAR);
+  assert.equal(tab.$("cash").hidden, false);
+  assert.equal(tab.$("to").textContent, "CC7E…OM3F");
+  await tab.send();
+  await tab.send("old");
+  assert.deepEqual(world.exits, [{ of: tab.me, to: PASSKEY.address, amount: FIFTY }, { of: tab.me, to: PASSKEY.address, amount: 7n * DOLLAR }]);
+});
+
+test("a player from before the sign-in keeps keys, money and bets, and the account once named to pay to gets nothing", async () => {
+  const before = await open();
+  world.held.set(before.me, FIFTY);
+  leave();
+  localStorage.setItem("tapline-tapped", "yes");
+  localStorage.setItem("tapline-payee-TESTUSD", second);
+  const tab = await open();
+  assert.equal(tab.me, before.me);
+  assert.equal(tab.player.hasTapped, true, "so the page looks for their bets");
+  signs(wallet(first));
+  tell("storage");
+  assert.equal(page.reloads, 0);
+  tab.show();
+  await tab.send();
+  assert.deepEqual(world.exits, [{ of: before.me, to: first, amount: FIFTY }]);
+  const other = await reopen(wallet(second));
+  assert.notEqual(other.me, before.me);
+  assert.equal(other.player.hasTapped, false);
+});
+
+test("what one account left behind goes to nobody else who signs in on this browser", async () => {
+  const mine = await reopen(wallet(first));
+  world.held.set(mine.me, FIFTY);
+  const nobody = await reopen();
+  assert.notEqual(nobody.me, mine.me);
+  nobody.show();
+  assert.equal(nobody.$("cash").hidden, true);
+  const theirs = await reopen(wallet(second));
+  theirs.show();
+  assert.equal(theirs.$("cash").hidden, true, "they have nothing");
+  theirs.$("out").hidden = false;
+  await theirs.send();
+  assert.deepEqual(theirs.said, ["There is nothing to send right now."]);
+  assert.deepEqual(world.exits, []);
+  const back = await reopen(wallet(first));
+  assert.equal(back.me, mine.me);
+  back.show();
+  await back.send();
+  assert.deepEqual(world.exits, [{ of: mine.me, to: first, amount: FIFTY }]);
+});
+
+test("a reload in the middle of a cash-out loses nothing, and the money still goes to the same account, once", async () => {
+  const tab = await reopen(wallet(first), () => new Promise(() => {}));
+  world.held.set(tab.me, FIFTY);
+  tab.show();
+  void tab.send();
+  await turns();
+  const again = await reopen(wallet(first));
+  assert.equal(again.me, tab.me);
+  again.show();
+  await again.send();
+  // It was sent, and this page never heard so.
+  const late = await reopen(wallet(first));
+  late.$("out").hidden = false;
+  await late.send();
+  assert.deepEqual(late.said, ["There is nothing to send right now."]);
+  assert.deepEqual(world.exits, [{ of: tab.me, to: first, amount: FIFTY }]);
+});
+
+test("with two tabs, one that is cashing out when another account signs in still pays the first one", async () => {
+  let approve = () => {};
+  const tab = await reopen(wallet(first), () => new Promise((done) => (approve = done)));
+  world.held.set(tab.me, FIFTY);
+  tab.show();
+  const sent = tab.send();
+  await turns();
+  signs(wallet(second));
+  const other = await open();
+  assert.notEqual(other.me, tab.me);
+  tab.use();
+  approve();
+  await sent;
+  assert.deepEqual(world.exits, [{ of: tab.me, to: first, amount: FIFTY }]);
+  tell("focus");
+  assert.equal(page.reloads, 1, "the first tab starts over once somebody looks at it");
+});
+
+test("two tabs that both watched go on with the same keys once one signs in", async () => {
+  const [one, other] = [await open(), await open()];
+  assert.equal(one.me, other.me);
+  world.held.set(one.me, FIFTY);
+  signs(wallet(first));
+  tell("storage");
+  assert.equal(page.reloads, 0);
+  for (const tab of [one, other]) assert.equal(tab.signIn.who?.address, first);
+  other.show();
+  await other.send();
+  one.show(1n);
+  await one.send();
+  assert.deepEqual(world.exits, [{ of: one.me, to: first, amount: FIFTY }]);
+  assert.deepEqual(one.said, ["There is nothing to send right now."]);
+});
+
+test("nothing leaves if they went back to playing while the account was made ready, or refused it", async () => {
+  let approve = () => {};
+  const tab = await reopen(wallet(first), () => new Promise((done) => (approve = done)));
+  world.held.set(tab.me, FIFTY);
+  tab.show();
+  const sent = tab.send();
+  await turns();
+  tab.$("stay").press();
+  approve();
+  await sent;
+  const no = await reopen(wallet(first), async () => { throw new WalletError("no"); });
+  no.show();
+  await no.send();
+  assert.deepEqual([...tab.said, ...no.said], ["Nothing was sent. Your account is ready for it now.", "You did not approve it, so nothing was sent."]);
+  assert.deepEqual(world.exits, []);
+});

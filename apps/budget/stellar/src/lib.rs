@@ -1,5 +1,5 @@
-//! Budget on Stellar: where an owner signs what a program may spend, and until
-//! when. The program spends on a session, which pays back the rest here.
+//! Budget on Stellar: where an owner signs what a program may spend, and for
+//! how long. The program spends on a session, which pays back the rest here.
 #![no_std]
 
 use flyby_stellar::HubClient;
@@ -35,8 +35,8 @@ pub struct Budget {
     pub agent: BytesN<32>,
     /// The most it can spend at once. That much comes back over a minute.
     pub per_minute: i128,
-    /// The second it ends, in Unix time.
-    pub ends: u64,
+    /// The seconds it runs, once money is put in on the session.
+    pub time: u64,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The budget's number on that session.
@@ -76,21 +76,20 @@ impl Budgets {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Lets `agent` spend on the session until `ends`, and returns the budget's
+    /// Lets `agent` spend on the session for `time` seconds, and returns the budget's
     /// number. The money is added there.
     pub fn open(
         env: Env,
         owner: Address,
         agent: BytesN<32>,
         per_minute: i128,
-        ends: u64,
+        time: u64,
     ) -> Result<u64, Error> {
         owner.require_auth();
         if per_minute <= 0 || per_minute > MOST {
             return Err(Error::BadLimit);
         }
-        let now = env.ledger().timestamp();
-        if ends <= now || ends - now > LONGEST {
+        if time == 0 || time > LONGEST {
             return Err(Error::BadTime);
         }
         let session = env.storage().instance().get(&Key::Session);
@@ -99,7 +98,7 @@ impl Budgets {
         env.storage().instance().set(&Key::Budgets, &(id + 1));
         let mut data = Bytes::from(agent.clone());
         data.extend_from_array(&per_minute.to_be_bytes());
-        data.extend_from_array(&ends.to_be_bytes());
+        data.extend_from_array(&time.to_be_bytes());
         data.append(&owner.clone().to_xdr(&env));
         let session = hub(&env).delegate(
             &env.current_contract_address(),
@@ -113,7 +112,7 @@ impl Budgets {
             owner,
             agent,
             per_minute,
-            ends,
+            time,
             operator,
             session,
             over: false,

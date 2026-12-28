@@ -1,5 +1,5 @@
-//! Stream on Stellar: where a payer signs what someone earns a second, and until
-//! when. The pay builds up on a session, which sends it here.
+//! Stream on Stellar: where a payer signs what someone earns a second, and for
+//! how long. The pay builds up on a session, which sends it here.
 #![no_std]
 
 use flyby_stellar::HubClient;
@@ -34,8 +34,8 @@ pub struct Stream {
     /// Who earns.
     pub to: Address,
     pub per_second: i128,
-    /// The second it ends, in Unix time.
-    pub ends: u64,
+    /// The seconds it runs, once money is put in on the session.
+    pub time: u64,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The stream's number on that session.
@@ -75,21 +75,20 @@ impl Streams {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Lets `to` earn on the session until `ends`, and returns the stream's
+    /// Lets `to` earn on the session for `time` seconds, and returns the stream's
     /// number. The money is added there.
     pub fn open(
         env: Env,
         payer: Address,
         to: Address,
         per_second: i128,
-        ends: u64,
+        time: u64,
     ) -> Result<u64, Error> {
         payer.require_auth();
         if per_second <= 0 || per_second > MOST {
             return Err(Error::BadRate);
         }
-        let now = env.ledger().timestamp();
-        if ends <= now || ends - now > LONGEST {
+        if time == 0 || time > LONGEST {
             return Err(Error::BadTime);
         }
         let session = env.storage().instance().get(&Key::Session);
@@ -97,7 +96,7 @@ impl Streams {
         let id = Self::streams(env.clone());
         env.storage().instance().set(&Key::Streams, &(id + 1));
         let mut data = Bytes::from_array(&env, &per_second.to_be_bytes());
-        data.extend_from_array(&ends.to_be_bytes());
+        data.extend_from_array(&time.to_be_bytes());
         let from = payer.clone().to_xdr(&env);
         // Accounts and contracts differ in length.
         data.push_back(from.len() as u8);
@@ -115,7 +114,7 @@ impl Streams {
             payer,
             to,
             per_second,
-            ends,
+            time,
             operator,
             session,
             over: false,
