@@ -2,6 +2,7 @@ import { $, buttons, guesses } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
+import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { Game } from "./game.ts";
@@ -299,7 +300,8 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     if (isRight) tell(`This ${side} checks out. Your seed and the operator's key could give no other number. Your browser worked it out just now.`, "right");
     else tell("This roll does not check out. Your seed and the operator's key do not give this number.", "wrong");
   } catch (why) {
-    tell(`It could not be checked: ${(why as Error).message}`, "");
+    console.warn(why);
+    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
   }
 });
 

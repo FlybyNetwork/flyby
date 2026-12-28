@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
+import { broughtBy, called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -46,6 +46,14 @@ test("a chip that the table has not taken wins nothing", () => {
   assert.equal(due(taken(mine, bets()), 17), 370n);
 });
 
+test("what a round came to is what comes back less what was bet, and nothing if the ball never landed", () => {
+  const mine = bets([17, 10n], [37, 5n], [38, 5n]);
+  assert.deepEqual(broughtBy(mine, 17), { staked: 20n, back: 370n, net: 350n });
+  assert.deepEqual(broughtBy(mine, 1), { staked: 20n, back: 10n, net: -10n });
+  assert.deepEqual(broughtBy(mine, 0), { staked: 20n, back: 0n, net: -20n });
+  assert.deepEqual(broughtBy(mine, undefined), { staked: 20n, back: 20n, net: 0n });
+});
+
 test("a round takes bets for 11 seconds and spins for 7", () => {
   assert.deepEqual(roundAt(36_000), { round: 2, into: 0, isOpen: true, left: 11_000 });
   assert.deepEqual(roundAt(46_999), { round: 2, into: 10_999, isOpen: true, left: 1 });
@@ -54,16 +62,16 @@ test("a round takes bets for 11 seconds and spins for 7", () => {
 });
 
 test("the table is read as the contract writes it", () => {
-  const state = new Uint8Array(68).fill(255, 48);
+  const state = new Uint8Array(100).fill(255, 48, 68);
   const view = new DataView(state.buffer);
   view.setBigUint64(0, 2n);
   view.setBigUint64(8, 99_000_000n);
   state.set([0, 36], 48);
   assert.deepEqual(readTable(state), { round: 99_000_000, numbers: [0, 36] });
   // Part of a larger buffer, as an answer may be.
-  const within = new Uint8Array(100);
+  const within = new Uint8Array(110);
   within.set(state, 7);
-  assert.deepEqual(readTable(within.subarray(7, 75)), { round: 99_000_000, numbers: [0, 36] });
+  assert.deepEqual(readTable(within.subarray(7, 107)), { round: 99_000_000, numbers: [0, 36] });
   assert.deepEqual(readTable(new Uint8Array()), { round: -1, numbers: [] });
 });
 

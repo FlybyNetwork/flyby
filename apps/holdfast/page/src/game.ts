@@ -598,7 +598,7 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
   const fps = document.createElement("div");
   fps.id = "hf-fps";
   fps.style.cssText =
-    "position:fixed;left:8px;top:8px;font:600 13px/1.4 ui-monospace,monospace;color:#e9edf2;text-shadow:0 1px 2px #000;pointer-events:none;z-index:20;display:none";
+    "position:fixed;left:8px;top:8px;font:400 13px/1.4 var(--mono);color:#f7f8f8;text-shadow:0 0 2px #000;pointer-events:none;z-index:20;display:none";
   document.body.append(fps);
   let told = 0;
   renderer.setAnimationLoop(

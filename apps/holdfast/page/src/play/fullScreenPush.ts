@@ -53,7 +53,7 @@ export function fullScreenPush(
   const el = doc.createElement("div");
   el.id = "hf-full";
   el.style.cssText =
-    'position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:5;pointer-events:none;font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#e9edf2;background:rgba(16,19,24,.78);border:1px solid rgba(233,237,242,.25);padding:10px 18px;border-radius:4px;display:none';
+    'position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:5;pointer-events:none;font:600 15px/1.4 var(--sans);color:#f7f8f8;background:rgb(8 9 10/.8);border:1px solid #34363c;padding:10px 18px;border-radius:3px;display:none';
   el.textContent = TO_FULL;
   let up = false,
     refused = false,

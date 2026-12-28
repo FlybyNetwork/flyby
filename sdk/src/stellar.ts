@@ -323,7 +323,7 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
-  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
+  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(30_000) });
   let answer = await ask();
   // It fails for a moment when many ask at once.
   for (let wait = 1000; answer.status >= 500 && wait <= 4000; wait *= 2) {

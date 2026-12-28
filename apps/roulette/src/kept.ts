@@ -3,6 +3,7 @@
 import { type Flyby, openHub, openRpc, readOptions } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
 import type { rpc } from "@stellar/stellar-sdk";
+import { hex as toHex } from "./proof.ts";
 
 /** Ledgers to look for the newest commit in: about a quarter of an hour. */
 const BACK = 180;
@@ -13,6 +14,8 @@ export interface Kept {
   /** Newest first, and none before the first ball. */
   numbers: number[];
   round?: number;
+  /** The SHA-256 of the request and the proof behind that round. */
+  digest?: string;
   /** The newest commit of the table, if there was one lately. */
   commit?: { tx: string; ledger: number; at: Date };
 }
@@ -25,7 +28,7 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
   const ledger = (read.simulation as { latestLedger: number }).latestLedger;
   // Without it the numbers are still worth showing.
   const commit = await newest(server, status, home, ledger).catch((e) => void console.warn("Could not find the commit:", e));
-  return { ledger, numbers: last ? [...last.numbers] : [], round: last ? Number(last.round) : undefined, commit };
+  return { ledger, numbers: last ? [...last.numbers] : [], round: last ? Number(last.round) : undefined, digest: last ? toHex(new Uint8Array(last.digest)) : undefined, commit };
 }
 
 async function newest(server: Server, { network, hub, operator }: Flyby["status"], home: string, ledger: number) {

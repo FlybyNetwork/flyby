@@ -56,11 +56,11 @@ const SPOTS = `data:image/svg+xml,${encodeURIComponent(
 const CSS = `
 .hf-fs bdi{display:inline-block;max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:pre;vertical-align:bottom}
 .hf-fs .made{opacity:.75}
-.hf-dead small{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#aab3bd}
-.hf-fs{position:fixed;inset:0;z-index:6;pointer-events:none;overflow:hidden;font:600 13px/1 system-ui,-apple-system,'Segoe UI',sans-serif;color:#eef1f4;font-variant-numeric:tabular-nums}
-.hf-dead{position:absolute;left:50%;bottom:5vh;transform:translateX(-50%);display:none;min-width:240px;padding:10px 32px 12px;background:rgba(12,15,19,.88);border-top:2px solid #eb483c;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,.45);text-align:center}
+.hf-dead small{font-size:13px;color:#8a8f98}
+.hf-fs{position:fixed;inset:0;z-index:6;pointer-events:none;overflow:hidden;font:600 13px/1 var(--sans);color:#f7f8f8;font-variant-numeric:tabular-nums}
+.hf-dead{position:absolute;left:50%;bottom:5vh;transform:translateX(-50%);display:none;min-width:240px;padding:14px 24px 16px;background:rgb(8 9 10/.88);border-left:2px solid #ff7d66;text-align:left}
 .hf-dead small{display:block}
-.hf-dead bdi{display:block;max-width:18em;margin:4px auto 0;font-size:28px;line-height:1.2;font-weight:700}
+.hf-dead bdi{display:block;max-width:18em;margin:4px 0 0;font-size:28px;line-height:1.2;font-weight:500}
 .hf-dead span{display:block;margin-top:6px;font-size:15px}
 .hf-dead span:empty,.hf-dead bdi:empty{display:none}
 /* The own death: soft red spots about the sides over a view darkened only at its
@@ -82,18 +82,18 @@ body.hf-dying canvas,body.hf-cut canvas{transition:none}
 .hf-dead img{position:absolute;left:calc(14px*var(--hf-s,1));top:50%;transform:translateY(-50%);width:calc(120px*var(--hf-s,1));height:calc(60px*var(--hf-s,1));object-fit:contain;object-position:right center;margin:0}
 .hf-dead img[hidden]{display:none}
 body.hf-dying #hf-v-map,body.hf-dying #hf-v-top,body.hf-replay #hf-v-map,body.hf-replay #hf-v-top{display:none}
-.hf-dead em{display:block;margin-top:6px;font-size:15px;font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:#c3cad2}
+.hf-dead em{display:block;margin-top:6px;font-size:15px;font-style:normal;color:#b4b8c0}
 .hf-dead em:empty{display:none}
 /* The replay's labels: a title and rule top left, a red Replay under it, then
    the victim, on the left: the kill feed holds the top right. */
-.hf-kc{position:absolute;inset:0;display:none;font:800 calc(22px * var(--hf-s,1))/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.14em;text-transform:uppercase;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.hf-kc{position:absolute;inset:0;display:none;font:600 calc(22px * var(--hf-s,1))/1 var(--sans);text-shadow:0 0 3px rgb(0 0 0/.8)}
 .hf-kc b{position:absolute;left:2vw;right:2vw;top:2vh;padding-bottom:1vh;border-bottom:1px solid rgba(238,241,244,.5)}
-.hf-kc u{position:absolute;inset:13vh 3vw 14.5vh;opacity:.6;--l:linear-gradient(#eef1f4,#eef1f4);background:var(--l) 0 0/7vw 1px,var(--l) 0 0/1px 9vh,var(--l) 100% 0/7vw 1px,var(--l) 100% 0/1px 9vh,var(--l) 0 100%/7vw 1px,var(--l) 0 100%/1px 9vh,var(--l) 100% 100%/7vw 1px,var(--l) 100% 100%/1px 9vh;background-repeat:no-repeat}
+.hf-kc u{position:absolute;inset:13vh 3vw 14.5vh;opacity:.6;--l:linear-gradient(#f7f8f8,#f7f8f8);background:var(--l) 0 0/7vw 1px,var(--l) 0 0/1px 9vh,var(--l) 100% 0/7vw 1px,var(--l) 100% 0/1px 9vh,var(--l) 0 100%/7vw 1px,var(--l) 0 100%/1px 9vh,var(--l) 100% 100%/7vw 1px,var(--l) 100% 100%/1px 9vh;background-repeat:no-repeat}
 .hf-you{position:absolute;left:0;top:0;display:none}
-.hf-you b{position:absolute;transform:translate(-50%,-100%);padding:calc(2px*var(--hf-s,1)) calc(9px*var(--hf-s,1));background:#f4c95d;color:#15120a;border-radius:99px;font:700 max(11px,calc(13px*var(--hf-s,1)))/1.25 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.04em}
-.hf-kc i{position:absolute;left:4.2vw;top:16vh;font-style:normal;font-size:calc(17px * var(--hf-s,1));color:#eb483c}
-.hf-kc span{position:absolute;left:4.2vw;top:calc(16vh + 28px * var(--hf-s,1));max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:calc(15px * var(--hf-s,1));letter-spacing:.08em}
-.hf-kc bdi{letter-spacing:.02em;text-transform:none}
+.hf-you b{position:absolute;transform:translate(-50%,-100%);padding:calc(2px*var(--hf-s,1)) calc(9px*var(--hf-s,1));background:var(--live);color:#08090a;border-radius:2px;font:600 max(11px,calc(13px*var(--hf-s,1)))/1.25 var(--sans);}
+.hf-kc i{position:absolute;left:4.2vw;top:16vh;font-style:normal;font-size:calc(17px * var(--hf-s,1));color:#ff7d66}
+.hf-kc span{position:absolute;left:4.2vw;top:calc(16vh + 28px * var(--hf-s,1));max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:calc(15px * var(--hf-s,1));}
+.hf-kc bdi{text-transform:none}
 canvas{transition:filter .35s}
 `;
 

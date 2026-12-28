@@ -1,14 +1,14 @@
 import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
 import { secondsLeft } from "./breaks.ts";
-import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, LEAD, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
 
 const START = 100;
 const STAKE = 5;
 /** Taps on a column end this long before it starts, as in the contract. */
-const LEAD_MS = Number(PAIRS.btc.lead) * 1000;
+const LEAD_MS = LEAD * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Row height in dollars. */

@@ -14,6 +14,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
 use thruput_sdk::*;
 
@@ -41,7 +42,7 @@ pub const SPOTS: u32 = 49;
 /// How many numbers the table on Stellar remembers.
 pub const KEPT: usize = 20;
 const NONE: u8 = 255;
-const SIZE: usize = 48 + KEPT;
+const SIZE: usize = 48 + KEPT + 32;
 const REDS: [u8; 18] = [
     1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
 ];
@@ -117,6 +118,16 @@ pub struct BetEvent {
     pub amount: i128,
 }
 
+/// Part or all of a bet that its player took back while bets were open.
+#[derive(Event, Clone, Debug)]
+pub struct BackEvent {
+    #[topic]
+    pub round: u64,
+    pub player: ContractAddress,
+    pub spot: u32,
+    pub amount: i128,
+}
+
 #[derive(Event, Clone, Debug)]
 pub struct BallEvent {
     #[topic]
@@ -146,6 +157,8 @@ pub struct Roulette {
     bets: Map<(u64, u32), Map<ContractAddress, Balance>>,
     /// The table as Stellar keeps it.
     last: Value<State>,
+    /// The operator's, which the random contract keeps for good. It can't be asked while it lands a ball.
+    key: Value<[u8; 32]>,
 }
 
 fn now_ms() -> u64 {
@@ -191,6 +204,20 @@ pub fn number(value: &[u8; 32]) -> u32 {
     (u64::from_be_bytes([a, b, c, d, e, f, g, h]) % 37) as u32
 }
 
+/// The SHA-256 of the request behind a round and of its answer. The value is itself a hash of the proof's point, which no
+/// other proof for this request and key can have.
+pub fn digest(table: &ContractAddress, round: u64, key: &[u8; 32], value: &[u8; 32]) -> [u8; 32] {
+    let mut bytes = [0; 160];
+    bytes[..16].copy_from_slice(b"flyby_roulette/1");
+    bytes[16..48].copy_from_slice(table.as_slice());
+    bytes[48..56].copy_from_slice(&round.to_be_bytes());
+    // The table asks once for a round, with a seed of zeros.
+    bytes[56..64].copy_from_slice(&1u64.to_be_bytes());
+    bytes[96..128].copy_from_slice(key);
+    bytes[128..].copy_from_slice(value);
+    *sha256(&bytes)
+}
+
 /// What Stellar keeps.
 struct Table {
     spins: u64,
@@ -200,6 +227,8 @@ struct Table {
     paid: i128,
     /// The latest numbers, newest first.
     numbers: [u8; KEPT],
+    /// Of the newest round.
+    digest: [u8; 32],
 }
 
 impl Table {
@@ -213,6 +242,7 @@ impl Table {
                 staked: 0,
                 paid: 0,
                 numbers: [NONE; KEPT],
+                digest: [0; 32],
             };
         };
         let whole = |at: usize| u64::from_be_bytes(core::array::from_fn(|i| bytes[at + i]));
@@ -223,6 +253,7 @@ impl Table {
             staked: amount(16),
             paid: amount(32),
             numbers: core::array::from_fn(|i| bytes[48 + i]),
+            digest: core::array::from_fn(|i| bytes[48 + KEPT + i]),
         }
     }
 
@@ -232,7 +263,8 @@ impl Table {
         bytes[8..16].copy_from_slice(&self.round.to_be_bytes());
         bytes[16..32].copy_from_slice(&self.staked.to_be_bytes());
         bytes[32..48].copy_from_slice(&self.paid.to_be_bytes());
-        bytes[48..].copy_from_slice(&self.numbers);
+        bytes[48..48 + KEPT].copy_from_slice(&self.numbers);
+        bytes[48 + KEPT..].copy_from_slice(&self.digest);
         let state = bytes.as_slice().try_into().ok();
         state.or_throw(RouletteError::WrongTable)
     }
@@ -248,7 +280,7 @@ impl Roulette {
         here.then(|| self.table.get())
     }
 
-    /// Bets on `round` that nobody can add to any more.
+    /// Whether nobody can add to the bets on `round` any more, or take any back.
     fn is_closed(round: u64) -> bool {
         now_ms() >= round * ROUND_MS + BETS_MS
     }
@@ -299,7 +331,8 @@ impl Roulette {
     }
 
     /// Ends a round: what its bets cannot win any more goes back to the bank.
-    fn end(&mut self, round: u64, landed: Option<u32>) {
+    fn end(&mut self, round: u64, value: Option<[u8; 32]>) {
+        let landed = value.as_ref().map(number);
         let mut ball = self.balls.at(&round).get();
         (ball.stage, ball.number) = match landed {
             Some(number) => (Stage::Landed, number),
@@ -327,7 +360,7 @@ impl Roulette {
             staked,
             paid,
         });
-        let (Some(number), Some(delegation)) = (landed, self.here()) else {
+        let (Some(value), Some(delegation)) = (value, self.here()) else {
             return;
         };
         let mut table = Table::decode(&self.last.get());
@@ -336,7 +369,8 @@ impl Roulette {
         if round > table.round {
             (table.round, table.staked, table.paid) = (round, staked, paid);
             table.numbers.rotate_right(1);
-            table.numbers[0] = number as u8;
+            table.numbers[0] = number(&value) as u8;
+            table.digest = digest(&get_current_address(), round, &self.key.get(), &value);
         }
         let state = table.encode();
         self.last.set_exclusive(&state);
@@ -344,7 +378,7 @@ impl Roulette {
     }
 }
 
-#[contract(throws = RouletteError, emits(BetEvent, BallEvent))]
+#[contract(throws = RouletteError, emits(BetEvent, BackEvent, BallEvent))]
 impl Roulette {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -436,6 +470,38 @@ impl Roulette {
             .transfer_from(&player, &get_current_address(), staked);
     }
 
+    /// Gives the caller back so much of their own bet on a spot, while bets are open. What is left is nothing or a bet.
+    pub fn take_back(&mut self, round: u64, spot: u32, amount: i128) {
+        ensure(
+            !Self::is_closed(round) && self.stage(round) == Some(Stage::Waiting),
+            RouletteError::Closed,
+        );
+        ensure(spot < SPOTS, RouletteError::NoSuchSpot);
+        let player = get_caller();
+        let mut all = self.bets.at_mut(&(round, spot));
+        let mut mine = all.at_mut_exclusive(&player);
+        let left = mine.get() - amount;
+        ensure(
+            amount > 0 && (left == 0 || left >= LEAST),
+            RouletteError::BadAmount,
+        );
+        if left == 0 {
+            mine.delete_exclusive();
+        } else {
+            mine.try_decrease(amount).or_throw(RouletteError::BadAmount);
+        }
+        // What the bank set aside stays aside, so the room is there again for anyone.
+        self.rooms.at_mut(&(round, spot)).increase(amount);
+        log_event(&BackEvent {
+            round,
+            player,
+            spot,
+            amount,
+        });
+        let token = self.config.get().token;
+        token.client().transfer(&player, amount);
+    }
+
     /// Throws the ball of a round whose bets are closed, should the timer not have done it.
     pub fn spin(&mut self, round: u64) {
         ensure(
@@ -507,6 +573,7 @@ impl FlybyApp for Roulette {
         self.table.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
         self.last.set_exclusive(&state);
+        self.key.set_exclusive(&config.random.client().key());
     }
 
     /// The table goes home when its owner asks for it on Stellar. A ball in the air still lands,
@@ -549,7 +616,7 @@ impl FlybyRandomApp for Roulette {
         ensure(random == get_caller(), RouletteError::NotAllowed);
         // The round may have been voided while the ball was in the air. A value that was held back does not count.
         if self.stage(round) == Some(Stage::Rolling) {
-            self.end(round, (!Self::is_over(round)).then(|| number(&value)));
+            self.end(round, (!Self::is_over(round)).then_some(value));
         }
     }
 }

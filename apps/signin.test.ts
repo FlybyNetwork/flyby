@@ -22,7 +22,7 @@ const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 /** The offer of a name, if one is made here. */
-let offers: ((done: () => void) => Element) | undefined;
+let offers: ((done: () => void) => Element | undefined) | undefined;
 const names = await import("./names.ts");
 modules.module("./names.ts", { namedExports: { ...names, offerName: (done: () => void) => offers?.(done) } });
 modules.module("./passkey.ts", { namedExports: {
@@ -170,7 +170,7 @@ test("a session that does not answer is said in the dialog", async () => {
   await turns();
   mock.timers.reset();
   window.setTimeout = setTimeout as never;
-  assert(says(/session does not answer/));
+  assert(says(/session isn't answering/));
   assert.equal(buttonOf("Create New Passkey Wallet").disabled, false);
   await press("Close");
 });
@@ -180,7 +180,7 @@ test("what went wrong is said in the dialog, and another try goes on from there"
   const need = signIn.need();
   makes = async () => { throw new WalletError("no"); };
   await press("Create New Passkey Wallet");
-  assert(says(/did not confirm/));
+  assert(says(/didn't confirm/));
   makes = async () => { throw new NoAccount(); };
   await press("Log In With Existing Passkey Wallet");
   assert(says(/once more/));
@@ -263,7 +263,7 @@ test("a browser that keeps nothing signs in for this page only, and never starts
     await press("Connect Wallet");
     await press("xBull");
     assert.equal(page.reloads, 0);
-    assert(says(/does not let the page remember you/));
+    assert(says(/doesn't let the page remember you/));
     picks = async () => another;
     await press("xBull");
     assert.equal((await need).address, another);
@@ -388,19 +388,21 @@ test("the dialog shows the money come, and closes and goes on only once it is th
 test("the name is asked for after the money, and what they wanted goes on however that ends", async () => {
   slowly();
   for (const [account, ends] of [[address, (skip: () => void) => skip()], [another, () => dialog()!.close()]] as const) {
+    const { it, open } = money();
     let skip: (() => void) | undefined;
     offers = (done) => {
+      // They get a usual name by themselves meanwhile, and nobody who has one is asked.
+      if (it.asked) return undefined;
       skip = done;
       return Object.assign(new Element(), { tag: "div", className: "sign-view" });
     };
     makes = async () => wallet(account);
-    const { it, open } = money();
     const { signIn } = await open();
     let answer: unknown;
     void signIn.need().then((who) => { answer = who.address; });
     await press("Create New Passkey Wallet");
     await pass(5);
-    assert.deepEqual([skip, says(/Your test money/)], [undefined, true]);
+    assert.deepEqual([says(/Your test money/), answer], [true, undefined]);
     it.come();
     await pass(3);
     assert.ok(skip && dialog());
@@ -467,10 +469,10 @@ test("who is offline is told, and a press goes on from there", async () => {
   Object.assign(navigator, { onLine: false });
   it.fail(new TypeError("Failed to fetch"));
   await turns();
-  assert.ok(says(/You are offline/));
+  assert.ok(says(/You're offline/));
   Object.assign(navigator, { onLine: true });
   await press("Try again");
-  assert.deepEqual([it.asked, says(/You are offline/)], [2, false]);
+  assert.deepEqual([it.asked, says(/You're offline/)], [2, false]);
   it.come();
   await pass(3);
   await need;
