@@ -438,7 +438,7 @@ test("a stream that may be signed is looked for after a press without an answer"
   for (let i = 0; i < 23; i++) await pass();
   assert.equal(part("open").disabled, true);
   await pass();
-  assert.match(part("notice").textContent, /^Stellar shows no stream from you/);
+  assert.match(part("notice").textContent, /^Stellar shows no stream from you yet\. You can start again\./);
   assert.equal(part("open").disabled, false);
   stellarAsked.length = 0;
   await pass();
@@ -594,6 +594,22 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
   await settled();
   assert.equal(part("notice").textContent, "This stream is over.", "they cannot start one");
   isOver = false;
+});
+
+test("a rate and a payout that are less than 0.01 XLM are shown in full", async () => {
+  parts.clear();
+  Object.assign(location, { search: "?stream=1-8-CHOMEOFS" });
+  [stream, unpaid] = [{ ...stream, since: at(0), ends: at(100), owed: 0n, paid: 5000n, over: false, paused: null }, 5000n];
+  stellar = new Promise(() => {});
+  await import("./main.ts?rate" as string);
+  for (const [rate, text] of [[185_000n, "0.0185"], [50_000n, "0.005"]] as const) {
+    stream = { ...stream, per_second: rate, left: rate * 100n };
+    await look();
+    await settled();
+    assert.equal(part("state").textContent.split(" a second")[0], `${text} XLM`);
+    assert.equal(part("coming").textContent, "0.0005 XLM on its way to Stellar");
+  }
+  [stream, unpaid, stellar] = [{ ...stream, per_second: TOKEN, paid: 0n }, 0n, Promise.resolve()];
 });
 
 test("a link to a stream of an earlier session, or to none, or a damaged one says so", async () => {

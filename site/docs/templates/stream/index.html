@@ -59,7 +59,7 @@ stream.paused = Some(now);</code></pre>
       <li>The payer can pause or stop at any moment. To prevent that, ask for the worker's signature in <code>end</code> too, and leave out <code>pause</code>.</li>
       <li>A payer who logs in on another device sees the stream and can end it. Only the browser that opened it can pause it.</li>
       <li>A stream you start on another device shows here at once while this page is connected, otherwise after a reload.</li>
-      <li>If the same payer starts two streams at the same moment on two devices, both pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
+      <li>The page looks for a running stream before it asks for a signature. If the same payer starts one on another device while the wallet or passkey prompt is open here, both can pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
       <li>An early end takes a few seconds, and pay goes on until then. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>

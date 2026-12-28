@@ -7,7 +7,7 @@ import { $, buttons } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
-import { Told, typed, xlm } from "../../money.ts";
+import { exact, Told, typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -137,7 +137,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() > 0 ? took : "";
   $("payer").textContent = isUnpaid() ? "Paid in" : isUnseen() ? (watched ? `${brief(fromEngine(now!.payer))} paid` : "You paid") : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
@@ -148,7 +148,7 @@ const { on, say, draw } = buttons(() => [
   $("there").hidden = !isKnown;
   $("paid").textContent = xlm(landed());
   $("coming").hidden = !now || (isKnown && now.paid <= landed());
-  $("coming").textContent = isKnown ? `${xlm((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${xlm(now!.paid)} XLM has arrived`;
+  $("coming").textContent = isKnown ? `${exact((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${exact(now!.paid)} XLM has arrived`;
   $("hand").hidden = !!watched || !now || isUnpaid();
   if (now) $<HTMLAnchorElement>("link").href = page(now.id);
   // Before there is one, nobody is named yet.
@@ -482,7 +482,7 @@ async function seek() {
     seeking = setTimeout(() => void seek(), 5000);
     return;
   }
-  if (lookUntil) say(isHere ? "" : "Stellar shows no stream from you, so none was started. Start again.");
+  if (lookUntil) say(isHere ? "" : "Stellar shows no stream from you yet. You can start again. If the first one still arrives, it ends by itself after ten minutes, with no money in it.");
   lookUntil = 0;
   draw();
 }
