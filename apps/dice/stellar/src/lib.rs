@@ -1,4 +1,4 @@
-//! Dice on Stellar: keeps everyone's score and the best pots, and lends a score
+//! Dice on Stellar: keeps everyone's score and the best rounds, and lends a score
 //! to a session, where the dice roll.
 #![no_std]
 
@@ -24,7 +24,7 @@ pub enum Error {
     NoSession = 3,
 }
 
-/// Everything a player banked, and the largest pot they banked at once.
+/// Everything a player banked, and the most they banked in one round.
 #[contracttype]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Score {
@@ -36,6 +36,8 @@ pub struct Score {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Place {
     pub user: Address,
+    /// The account that the user has put it under, if any.
+    pub account: Option<Address>,
     pub best: u32,
 }
 
@@ -46,6 +48,8 @@ enum Key {
     /// The operator and the contract on its session that rolls the dice.
     Session,
     Score(Address),
+    /// The account that a user's place belongs to.
+    Account(Address),
     Table,
 }
 
@@ -108,7 +112,7 @@ impl Dice {
         }
     }
 
-    /// The largest pots banked at once, best first, one for each player.
+    /// The best rounds, best first, one for each player.
     pub fn table(env: Env) -> Vec<Place> {
         let table = env.storage().instance().get(&Key::Table);
         table.unwrap_or_else(|| Vec::new(&env))
@@ -120,7 +124,7 @@ impl Dice {
         store(&env, user, &state)
     }
 
-    /// A player beat their own best pot: `data` is the pot, then their address.
+    /// A player beat their own best round: `data` is its sum, then their address.
     pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
         if app != env.current_contract_address() {
@@ -132,23 +136,66 @@ impl Dice {
         let best: BytesN<4> = data.slice(..4).try_into().map_err(|_| Error::BadState)?;
         let best = u32::from_be_bytes(best.to_array());
         let user = Address::from_xdr(&env, &data.slice(4..)).map_err(|_| Error::BadState)?;
-        let mut table = Vec::new(&env);
-        for place in Self::table(env.clone()).iter() {
-            if place.user != user {
-                table.push_back(place);
-            } else if place.best >= best {
-                return Ok(());
-            }
-        }
-        let below = table.iter().position(|place| place.best < best);
-        let at = below.map_or(table.len(), |at| at as u32);
-        table.insert(at, Place { user, best });
-        if table.len() > PLACES {
-            table.pop_back();
-        }
-        env.storage().instance().set(&Key::Table, &table);
+        place(&env, user, best);
         Ok(())
     }
+
+    /// Puts the user's place, now and later, under an account. The account signs the call. The
+    /// user, a key in a browser, has signed this contract's address and the account's.
+    pub fn keep(
+        env: Env,
+        user: Address,
+        account: Address,
+        signature: BytesN<64>,
+    ) -> Result<(), Error> {
+        account.require_auth();
+        // An account's address is 12 bytes that say so, then its key.
+        let key = user.clone().to_xdr(&env).slice(12..);
+        let key: BytesN<32> = key.try_into().map_err(|_| Error::BadState)?;
+        let mut signed = env.current_contract_address().to_xdr(&env);
+        signed.append(&account.clone().to_xdr(&env));
+        env.crypto().ed25519_verify(&key, &signed, &signature);
+        let slot = Key::Account(user.clone());
+        env.storage().persistent().set(&slot, &account);
+        // Zero loses to the place they have.
+        place(&env, user, 0);
+        Ok(())
+    }
+}
+
+/// Gives a player their place on the table. An account has one, that of its best round.
+fn place(env: &Env, user: Address, best: u32) {
+    let before = Dice::table(env.clone());
+    let slot = Key::Account(user.clone());
+    let account: Option<Address> = env.storage().persistent().get(&slot);
+    let mut new = Place {
+        user: user.clone(),
+        account: account.clone(),
+        best,
+    };
+    let mut table = Vec::new(env);
+    for old in before.iter() {
+        let is_theirs = old.user == user || (account.is_some() && old.account == account);
+        if !is_theirs {
+            table.push_back(old);
+        } else if old.best >= new.best {
+            new = Place {
+                account: account.clone(),
+                ..old
+            };
+        }
+    }
+    // Or one who ends a game would fall behind others with as much.
+    let stays = before.contains(&new) && before.len() == table.len() + 1;
+    if stays || new.best == 0 {
+        return;
+    }
+    let below = table.iter().position(|place| place.best < new.best);
+    table.insert(below.map_or(table.len(), |at| at as u32), new);
+    if table.len() > PLACES {
+        table.pop_back();
+    }
+    env.storage().instance().set(&Key::Table, &table);
 }
 
 fn hub(env: &Env) -> HubClient<'_> {
@@ -166,7 +213,10 @@ fn stored(env: &Env, user: &Address) -> Score {
 
 fn store(env: &Env, user: Address, state: &Bytes) -> Result<(), Error> {
     let score = decode(state)?;
-    env.storage().persistent().set(&Key::Score(user), &score);
+    let slot = Key::Score(user.clone());
+    env.storage().persistent().set(&slot, &score);
+    // An action can be dropped, and with it a place.
+    place(env, user, score.best);
     Ok(())
 }
 

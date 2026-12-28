@@ -40,7 +40,7 @@ export namespace dice {
 
     export type DiceError = 1n | 2n | 3n | 4n | 5n | 6n | 7n;
 
-    export interface Game { "player": __gh_protocol.ContractAddress; "user": globalThis.Uint8Array; "score": bigint; "best": bigint; "pot": bigint; "rolling": boolean; }
+    export interface Game { "player": __gh_protocol.ContractAddress; "user": globalThis.Uint8Array; "score": bigint; "best": bigint; "turns": bigint; "round": bigint; "pot": bigint; "rolling": boolean; }
 
     export interface RollEvent extends __gh_client_contract.DecodedContractEvent<
       "RollEvent",
@@ -266,6 +266,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("user"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
           { name: __gh_s("score"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("best"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("turns"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("pot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("rolling"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
         ],

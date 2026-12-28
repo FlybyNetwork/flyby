@@ -1,12 +1,14 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { checkRandom, clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
+import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
-import { Address, Keypair } from "@stellar/stellar-sdk";
+import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
+import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
+import type { SignedIn } from "../../signin.ts";
 import { fund, STORAGE } from "../../storage.ts";
 import { Dice, dice } from "./dice.ts";
 
@@ -14,6 +16,9 @@ const { play, roll, bank } = Dice.v0_1;
 const { RollEvent } = dice.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 
+/** Ledgers to look for a commit in: about two minutes. */
+const BACK = 24;
+const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
@@ -23,6 +28,7 @@ export class Game {
   readonly user: string;
   readonly contracts;
   #flyby;
+  #owner;
   #player;
   #app;
   #home;
@@ -37,6 +43,7 @@ export class Game {
     keys: { stellar: Uint8Array; engine: Uint8Array },
   ) {
     const owner = Keypair.fromRawEd25519Seed(keys.stellar);
+    this.#owner = owner;
     this.#flyby = flyby;
     this.contracts = contracts;
     this.user = owner.publicKey();
@@ -175,7 +182,29 @@ export class Game {
     return { away: !!record, delegation: record?.delegation, asked: !!from, late };
   }
 
-  /** What Stellar holds: this player's score, and the ten best pots of all. */
+  /** Puts this player's place in the table under the account of whoever signed in, who signs once. */
+  async keep(who: SignedIn) {
+    const { network } = this.#flyby.status;
+    const from = await who.signer();
+    // A wallet's account pays for the call, and may be new.
+    if (!("payer" in from)) await openRpc(network).getAccount(from.address).catch(() => friendbot(network, from.address));
+    const home = new Home({ ...clientOptions(network, "payer" in from ? from.payer : from), contractId: this.contracts.home });
+    const signature = this.#owner.sign(new Uint8Array([...xdrOf(this.contracts.home), ...xdrOf(who.address)]));
+    (await sendAs(await home.keep({ user: this.user, account: who.address, signature }), from)).unwrap();
+  }
+
+  /** The transaction that last brought this player's score to Stellar, if that was just now. */
+  async commit() {
+    const { network, hub, operator } = this.#flyby.status;
+    const server = openRpc(network);
+    const { sequence } = await server.getLatestLedger();
+    const topics = [openHub(network, hub).spec.eventTopicFilter("Committed", { operator, app: this.contracts.home })];
+    const { events } = await server.getEvents({ filters: [{ type: "contract", contractIds: [hub], topics }], startLedger: sequence - BACK, limit: 1000 });
+    const mine = hex(xdrOf(this.user));
+    return events.findLast(({ value }) => hex(scValToNative(value).key) === mine)?.txHash;
+  }
+
+  /** What Stellar holds: this player's score, and the ten best rounds of all. */
   async onStellar() {
     // Read without the account, which may not exist yet.
     const home = new Home({ ...readOptions(this.#flyby.status.network), contractId: this.contracts.home });
@@ -190,7 +219,7 @@ export class Game {
   }
 
   #record() {
-    return this.#flyby.record(this.contracts.home, new Address(this.user).toScVal().toXdr());
+    return this.#flyby.record(this.contracts.home, xdrOf(this.user));
   }
 
   get #which() {

@@ -35,7 +35,7 @@ struct Table {
 }
 
 impl Table {
-    /// A table where alice sits down with a score of 100 and a best pot of 9.
+    /// A table where alice sits down with a score of 100 and a best round of 9.
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
@@ -162,12 +162,71 @@ fn rolls_add_up_until_they_are_banked() {
 }
 
 #[test]
-fn a_smaller_pot_is_banked_without_a_new_best() {
+fn a_lesser_round_is_banked_without_a_new_best() {
     let t = Table::new();
     t.throw(2);
     let banked = t.bank();
     assert_eq!(committed(&banked), [(102, 9)]);
     assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
+}
+
+#[test]
+fn the_best_round_is_the_sum_of_its_turns() {
+    let t = Table::new();
+    for (side, sum) in [(6, 6u32), (2, 8), (5, 13)] {
+        t.throw(side);
+        let banked = t.bank();
+        assert_eq!(committed(&banked), [(100 + sum as u64, sum.max(9))]);
+        // Only a round that beats the best is offered to the table, with its sum.
+        let actions = banked.filter_events::<ActionEvent>(&who("port"));
+        let sums: Vec<_> = actions
+            .iter()
+            .map(|e| e.payload().data.as_slice()[..4].to_vec())
+            .collect();
+        let expected = (sum > 9).then(|| sum.to_be_bytes().to_vec());
+        assert_eq!(sums, Vec::from_iter(expected));
+    }
+}
+
+#[test]
+fn a_round_is_ten_turns_and_a_bank_or_a_one_ends_a_turn() {
+    let t = Table::new();
+    let state = || {
+        let Game { turns, round, .. } = t.game().unwrap();
+        (turns, round)
+    };
+    for turn in 0..TURNS {
+        if turn % 2 == 0 {
+            // More rolls do not end it.
+            t.throw(3);
+            t.throw(2);
+            assert_eq!(state(), (turn, turn / 2 * 5));
+            t.bank().assert_success();
+        } else {
+            t.throw(1);
+        }
+    }
+    assert_eq!(state(), (TURNS, 25));
+    fails(t.bank(), DiceError::NothingToBank);
+    // The next roll begins a new round, and the old one stays the best.
+    t.throw(4);
+    assert_eq!(state(), (0, 0));
+    let banked = t.bank();
+    assert_eq!(committed(&banked), [(129, 25)]);
+    assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
+    assert_eq!(state(), (1, 4));
+}
+
+#[test]
+fn a_round_can_end_with_a_bank() {
+    let t = Table::new();
+    for _ in 1..TURNS {
+        t.throw(1);
+    }
+    t.throw(6);
+    t.throw(6);
+    assert_eq!(committed(&t.bank()), [(112, 12)]);
+    assert_eq!(t.game().unwrap().turns, TURNS);
 }
 
 #[test]

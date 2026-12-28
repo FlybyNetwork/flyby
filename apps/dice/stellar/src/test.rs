@@ -1,6 +1,7 @@
 extern crate std;
 
 use super::*;
+use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::testutils::TestHub;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 
@@ -128,6 +129,95 @@ fn the_table_keeps_the_ten_best_and_each_player_once() {
         1
     );
     assert_eq!(table.len(), 10);
+}
+
+/// A player's key in a browser, and its address on Stellar.
+fn browser(w: &World, seed: u8) -> (SigningKey, Address) {
+    let key = SigningKey::from_bytes(&[seed; 32]);
+    let mut address = Bytes::from_array(&w.chain, &[0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0]);
+    address.extend_from_array(&key.verifying_key().to_bytes());
+    let user = Address::from_xdr(&w.chain, &address).unwrap();
+    (key, user)
+}
+
+fn signature(w: &World, key: &SigningKey, account: &Address) -> BytesN<64> {
+    let mut text = w.dice.address.clone().to_xdr(&w.chain);
+    text.append(&account.clone().to_xdr(&w.chain));
+    let text: std::vec::Vec<u8> = text.iter().collect();
+    BytesN::from_array(&w.chain, &key.sign(&text).to_bytes())
+}
+
+#[test]
+fn a_place_goes_under_an_account_with_all_that_come_later() {
+    let w = world();
+    let (account, other) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let of = |place: Place| (place.user, place.account, place.best);
+    let table = || w.dice.table().iter().map(of).collect::<std::vec::Vec<_>>();
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), false);
+    let rival = w.delegate(&other);
+    w.commit(&other, rival, 1, (30, 30), true);
+
+    w.dice.keep(&user, &account, &signature(&w, &key, &account));
+    let theirs = |best| (user.clone(), Some(account.clone()), best);
+    assert!(table().contains(&theirs(30)));
+    assert_eq!(table().len(), 2);
+    w.commit(&user, id, 2, (70, 40), true);
+    assert_eq!(table()[0], theirs(40));
+
+    // In another browser the account has another key, and still one place: the better one.
+    let (key, second) = browser(&w, 2);
+    let id = w.delegate(&second);
+    w.commit(&second, id, 1, (35, 35), false);
+    assert_eq!(table().len(), 3);
+    w.dice.keep(&second, &account, &signature(&w, &key, &account));
+    assert_eq!(table(), [theirs(40), (other.clone(), None, 30)]);
+    w.commit(&second, id, 2, (90, 55), true);
+    let better = (second.clone(), Some(account.clone()), 55);
+    assert_eq!(table(), [better, (other.clone(), None, 30)]);
+}
+
+#[test]
+fn a_place_moves_only_if_both_its_player_and_the_account_agree() {
+    let w = world();
+    let (account, thief) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), true);
+    let good = signature(&w, &key, &account);
+    // It names the account, so nobody else can use it.
+    assert!(w.dice.try_keep(&user, &thief, &good).is_err());
+    let (not_theirs, _) = browser(&w, 2);
+    let forged = signature(&w, &not_theirs, &account);
+    assert!(w.dice.try_keep(&user, &account, &forged).is_err());
+    // A contract has no key that could sign.
+    assert!(w.dice.try_keep(&w.user(), &account, &good).is_err());
+    w.chain.set_auths(&[]);
+    assert!(w.dice.try_keep(&user, &account, &good).is_err());
+    assert_eq!(w.dice.table().get(0).unwrap().account, None);
+}
+
+#[test]
+fn a_place_that_was_missed_comes_with_the_score() {
+    let w = world();
+    let (user, other) = (w.user(), w.user());
+    for user in [&user, &other] {
+        let id = w.delegate(user);
+        let state = encode(&w.chain, &Score { total: 50, best: 20 });
+        let key = user.clone().to_xdr(&w.chain);
+        // Without the action that offers it.
+        assert!(w.hub.commit(&w.dice.address, &key, id, 1, &state, true, None));
+    }
+    let both = [(user.clone(), 20), (other, 20)];
+    assert_eq!(w.table(), both);
+    // Another game without a better round changes no places, nor does one with nothing.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (60, 20), true);
+    let nobody = w.user();
+    let id = w.delegate(&nobody);
+    w.commit(&nobody, id, 1, (0, 0), true);
+    assert_eq!(w.table(), both);
 }
 
 #[test]

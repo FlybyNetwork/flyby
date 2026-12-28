@@ -19,11 +19,15 @@ export declare const Error: {
  * Struct: Place
  */
 export interface Place {
+    /**
+     * The account that the user has put it under, if any.
+     */
+    account: string | null;
     best: number;
     user: string;
 }
 /**
- * Everything a player banked, and the largest pot they banked at once.
+ * Everything a player banked, and the most they banked in one round.
  */
 export interface Score {
     best: number;
