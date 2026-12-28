@@ -19,6 +19,12 @@
         <p class="lede">Flyby suits apps that change with every tap and still settle on Stellar.</p>
       </div>
 
+      <section id="choose" class="choose">
+        <div><h2>Stellar directly</h2><p>Five seconds is fine for payments, savings, votes and most trading of real assets. You don't have to trust anyone extra, and it's ready for real money.</p></div>
+        <div><h2>Your own server</h2><p>Your users already trust you, and Stellar only needs the result. You build the settlement, and people take your word for the rules.</p></div>
+        <div><h2>A Flyby session</h2><p>Your app changes with every tap, and its rules should be public. You write two contracts, and your users trust an operator. It's on testnet only.</p></div>
+      </section>
+
       <section id="games" class="case">
         <div>
           <h2>Games</h2>
@@ -100,10 +106,10 @@
       <section id="not" class="could">
         <div>
           <h2>Poor fits</h2>
-          <p>Flyby adds an operator to trust and a second contract to write.</p>
+          <p>Most Stellar apps should call Stellar directly.</p>
         </div>
         <ul>
-          <li>Five seconds is fast enough. Call Stellar directly.</li>
+          <li>One call has to use several Stellar contracts. A session reaches them only with a commit.</li>
           <li>Real money. This is an unaudited prototype on testnet.</li>
           <li>Secrets. The operator can read every record and call.</li>
           <li>One record is over 4&nbsp;KB. Split it, or commit a summary.</li>
@@ -114,7 +120,7 @@
       <section id="next">
         <h2>Templates</h2>
         <pre data-name="In the repository"><code>npm run new -- garden --from dice</code></pre>
-        <p class="onward"><a href="/docs/templates/">See the templates</a></p>
+        <p class="onward"><a href="/docs/templates/">See the templates</a> or <a href="/docs/quickstart/">start a session</a></p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>

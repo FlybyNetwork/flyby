@@ -180,4 +180,5 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 ## More
 
 [Docs](https://flyby.network/docs/), [your first app](https://flyby.network/docs/first-app/),
-[security](https://flyby.network/security/), [explorer](https://flyby.network/explorer/)
+[security](https://flyby.network/security/), [explorer](https://flyby.network/explorer/),
+[changelog](https://flyby.network/docs/changelog/): read it before you update a copy, as anything can still change

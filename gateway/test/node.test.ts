@@ -77,6 +77,26 @@ for (const copied of ["index-before", "index-old", ""])
   assert(records(killed).length > before && existsSync(join(killed, `orphan-${orphan}`)));
 });
 
+test("a start on saved blocks says that they are read back first, and a first start does not", { timeout: 200_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-again-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const said = t.mock.method(console, "warn", () => {});
+  const start = async () => {
+    node = await startNode({ dir, operator, port: 9650, blockMs: 50 });
+  };
+  await start();
+  assert.equal(said.mock.callCount(), 0);
+  await sleep(1000);
+  await node!.stop();
+  await start();
+  assert.match(String(said.mock.calls[0]?.arguments[0]), /reads back its \d+ blocks/);
+});
+
 test("an engine with a damaged index starts from a copy of it, and without one if that is damaged too", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-index-"));
   const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);

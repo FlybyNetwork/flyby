@@ -257,13 +257,13 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const stock = stocked(dollar, STOCK);
-    // From test accounts, each of which starts with 10,000.
-    const coins = stocked(xlm, XLM_STOCK, () => refill(options.stellar, keys.owner.publicKey(), XLM_STOCK + 500n * TOKEN));
     const give = (token: typeof dollar, receiver: ContractAddress, amount: bigint) =>
       run(wallet, ERC20.v0_1.transfer.invocation(token.engine, gas(), { receiver, amount }));
     const filling = setInterval(fill, 600_000);
     // Whoever asks the faucet first must not find it empty.
     await stock.ready();
+    // After the dollars, as Stellar takes one transaction of an account at a time. From test accounts, each of which starts with 10,000.
+    const coins = stocked(xlm, XLM_STOCK, () => refill(options.stellar, keys.owner.publicKey(), XLM_STOCK + 500n * TOKEN));
     const stop = async () => {
       clearInterval(filling);
       stock.stop();

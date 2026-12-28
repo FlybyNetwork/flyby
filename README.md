@@ -6,7 +6,8 @@ Stellar closes a ledger about every five seconds, which is too slow for a game o
 a piece of its state for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
 
 It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#what-youre-trusting).
-See it at <https://flyby.network>.
+We run a public one at <https://flyby.network>, and you can [run your own](https://flyby.network/docs/operator/) without
+asking us. For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
 ## Run it
 
@@ -49,7 +50,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 [`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
 `contracts/stellar/flyby_hub.wasm` byte for byte.
 
-<!-- Replace these and the hub above with transactions of the final session. -->
+<!-- Replace these and the hub above when the public session moves to a new hub. -->
 
 | App | Transaction | What it shows |
 |---|---|---|
@@ -169,7 +170,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.
 
-Holdfast's page isn't here, because its bought models may not be passed on as files.
+Some of Holdfast's models, moves and sounds are bought and may not be passed on as files, so they aren't here. Without them, plain
+shapes stand in for its soldiers and guns.
 
 ### Tests
 
@@ -182,6 +184,17 @@ npm run check:templates        # makes, builds and tests an app from every templ
 
 `gateway/test/crash.test.ts` kills the gateway five times and counts every token after. In `gateway/test/council.test.ts` the
 operator lies. CI doesn't prove that a built contract came from its source, but [you can check](evidence/).
+
+## Versions
+
+There are no numbered releases yet, and any part can still change. The [changelog](https://flyby.network/docs/changelog/)
+lists changes by day, with those that affect your code first. A hub on Stellar can't be upgraded, so a new version is a
+new hub. [What's missing for real money](https://flyby.network/docs/project/#real-money) has no date.
+
+## Contributing
+
+Open an issue for a bug, with the commit you're on and what the gateway printed. Send changes as pull requests, after
+running the tests above. If you change a contract, run `npm run contracts` and commit what it builds.
 
 ## Docs
 

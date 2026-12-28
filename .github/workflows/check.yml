@@ -32,6 +32,15 @@ jobs:
       - if: matrix.chain == 'engine'
         run: BUILT=1 cargo test --locked -p holdfast full_room
         working-directory: engine
+  # The rules that Holdfast's page and its computer players run.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # If this fails, run `npm run rules -w apps/holdfast` and commit what it builds.
+      - run: sh apps/holdfast/page/rules/sources.sh | diff apps/holdfast/page/rules/built.txt -
+      - run: cargo test --locked --release --features bots --no-fail-fast
+        working-directory: apps/holdfast/page/rules
   # What needs the session's engine and a Stellar network of its own.
   session:
     runs-on: ubuntu-latest

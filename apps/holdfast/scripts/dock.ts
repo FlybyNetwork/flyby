@@ -1,18 +1,20 @@
 // Writes contract/src/dock.rs: Holdfast's dock as the contract keeps it. Run by hand when the dock changes:
-//   node apps/holdfast/scripts/dock.ts <Holdfast's src folder>
+//   node apps/holdfast/scripts/dock.ts
 
 import { writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dockBodyOnly, dockBoxes, dockSolids } from "../page/src/sim/dock.ts";
 
-const src = process.argv[2];
-if (!src) throw new Error("Say where Holdfast's src folder is");
-// Its imports leave out the `.ts`.
-registerHooks({
-  resolve: (name, context, next) => next(/^\..*\/[^.]+$/.test(name) ? `${name}.ts` : name, context),
-});
-const { dockBodyOnly, dockBoxes, dockSolids, DOCK_STARTS } = await import(pathToFileURL(resolve(src, "sim/dock.ts")).href);
+/** Where players come in, in the dock's metres: x, z and the way they face, in degrees (0 is -z, 90 is -x). So many, and so spread
+ * out, that eight enemies anywhere leave four out of sight and reach. */
+const STARTS: [number, number, number][] = [
+  [-61, -41, -120], [-61, -6.5, -30], [-61, 6, -90], [-44.5, 39, 0], [-35, -40, 135], [-1.5, -42, 180],
+  [16, -43, 180], [42, -42, 135], [-12, 28.5, 180], [15.5, 41, -30], [45, 24.9, 150], [53.5, -30.5, 105],
+  [57.5, 32, 75], [54, -2, 0], [-21.5, -0.5, -105], [33, 0, 105], [-55, 39, 45], [-3, 37, 105],
+  [-31.5, 41.5, 90], [13.5, -10, 105], [-17.5, 21.5, 75], [-49, 17, -75], [34, 26.5, -150], [28.5, -23, -90],
+  [-32.5, -31.5, 105], [-22.5, 41.5, -90], [20, -33.5, -165], [19, 24, 180], [39, -15.5, -15], [-48, -4, -105],
+  [7, 40.5, 15], [6.5, -28, 165], [-13, -33, -165], [31, 11, 150], [53, 7, 180], [56.5, -21, 135],
+  [-33, 27.5, -90], [-57, 29, 165], [-23, -35, -165], [-41, 29, -120], [-2.5, 21.5, 0],
+];
 
 /** Low x, y, z and high x, y, z in the contract's centimetres, and whether only bodies meet it. */
 type Box = [number, number, number, number, number, number, boolean];
@@ -124,7 +126,7 @@ const packed = boxes.map((b, n) => {
 /** Where each cell's part of a list begins, and where the last one ends. */
 const ends = (lengths: number[]) => lengths.reduce((all, n) => [...all, all.at(-1)! + n], [0]);
 
-const starts = DOCK_STARTS.map(([x, z, turn]: [number, number, number]) =>
+const starts = STARTS.map(([x, z, turn]: [number, number, number]) =>
   `(${Math.round(x * 100)}, ${Math.round(z * 100)}, ${Math.round((turn / 360) * 65536) & 65535})`);
 
 function list(name: string, about: string, type: string, values: (string | number | bigint)[], perLine: number) {

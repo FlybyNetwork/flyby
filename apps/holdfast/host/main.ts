@@ -1,7 +1,7 @@
 // Usage: npm run host -- [--gateway http://127.0.0.1:8787] [--dir data/local]
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -32,13 +32,10 @@ const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({
 fill();
 setInterval(fill, 600_000);
 
-/** The computer players come with the game's own page, as they think by its rules. */
-const PLAYERS = fileURLToPath(new URL("../game/bots/port/bots/main.ts", import.meta.url));
-let players: ChildProcess | undefined;
+const PLAYERS = fileURLToPath(new URL("../page/bots/main.ts", import.meta.url));
+let players: ChildProcess;
 let stopping = false;
 function play() {
-  // It finds the SDK and the app's code from here.
-  process.env.FLYBY = fileURLToPath(new URL("../../../", import.meta.url));
   players = spawn(process.execPath, ["--import", ORPHANED, PLAYERS, "--room", resolve(room), "--gateway", values.gateway], { stdio: ["pipe", "inherit", "inherit"] });
   players.once("exit", (code) => {
     if (stopping) return;
@@ -46,12 +43,12 @@ function play() {
     setTimeout(play, 5000);
   });
 }
-if (existsSync(PLAYERS)) play();
+play();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     stopping = true;
-    players?.kill();
+    players.kill();
     stop();
     process.exit(0);
   });
