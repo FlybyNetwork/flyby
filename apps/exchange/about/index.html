@@ -59,7 +59,7 @@
         <div>
           <p>Stellar has one built in. This one is on a session because of three things:</p>
           <ul class="facts">
-            <li>A trade has its answer in milliseconds, and the page shows how many after each order. From a home, a call to our session took 76 ms at the median, measured on Tapline, another app of ours. On Stellar an order waits for the next ledger, which closes about every five seconds.</li>
+            <li>A trade is answered in milliseconds, and the page shows how many. In our test from a home, a call took 76 ms at the median. We measured that on Tapline, another app of ours. On Stellar an order waits for the next ledger, and one closes about every five seconds.</li>
             <li>You pay no fee to place or cancel an offer, and no wallet asks you each time. On Stellar each of these is a transaction that you sign and pay for.</li>
             <li>A cancelled offer is gone as soon as the session has your call. On Stellar it can still be taken until the ledger closes.</li>
           </ul>
@@ -70,22 +70,24 @@
       <section id="record" hidden>
         <h2>The record on Stellar</h2>
         <div>
-          <p>The market saves itself on Stellar about once a minute while people trade, and every ten minutes when somebody is there but nobody trades. With nobody there it waits. After trades a save takes a block for itself, so an order may go in one block later. Another contract on Stellar can call <code>market()</code> and gets:</p>
+          <p>The market saves its record on Stellar about once a minute while people trade. If somebody is there but nobody trades, that's every ten minutes. With nobody there it waits. A save after trades takes a block of its own, so your order may go in one block later.</p>
+          <p>Another contract on Stellar can call <code>market()</code> and gets:</p>
           <ul class="facts">
             <li>The last price and when that was, the best offers and the number of trades so far.</li>
-            <li>The highest price, the lowest and the volume, and since when they are counted. Read that time too: a save without trades doesn't move it, and a save that the next one overtook never reaches Stellar.</li>
+            <li>The highest and lowest price, the volume, and the time they're counted from. Always read that time. A save without trades doesn't change it, and a save never reaches Stellar if the next one overtakes it.</li>
             <li>The XLM and TESTUSD that the market holds, and what its open offers would take back.</li>
           </ul>
-          <p>Stellar has the operator's word for all this, and no proof. Don't settle anything by the last price either: one person with two accounts can set it with a small trade.</p>
+          <p>Stellar has the operator's word for all this, and no proof. Don't settle anything by the prices or the volume either: one person with two accounts can set them with small trades and offers.</p>
+          <p>Each new session starts a new record at a new address, and the old one goes on answering with what it had. So check how old the save is, and look the address up here again.</p>
         </div>
       </section>
 
       <section>
         <h2>Your money</h2>
         <div>
-          <p>The exchange keeps no balances and charges no fee. An offer hands over exactly what it promises. You're paid in the step in which it trades, and get it straight back when you cancel.</p>
+          <p>The exchange keeps no balance for you and charges no fee. When you place an offer, it takes exactly what you offer. You're paid the moment it trades. If you cancel, you get it straight back.</p>
           <p class="equation"><span>Tokens the contract holds</span><b>≥</b><span>What every open offer would pay out</span></p>
-          <p>Anything over that pays for the contract's storage, or is test dollars that came with it.</p>
+          <p>Anything above that pays for the contract's storage, or is test dollars the contract started with.</p>
         </div>
       </section>
 
@@ -93,7 +95,7 @@
         <h2>Logging in</h2>
         <div>
           <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM. A key in your browser then signs each order, so nothing asks you again.</p>
-          <p>You can cash out at any time, and only to the account you logged in with. Deposit brings another 1,000 test XLM from there. The key stays in this browser, so come back with the same browser and account.</p>
+          <p>You can cash out at any time, and only to the account you logged in with. Deposit brings another 1,000 test XLM from there. The key stays in this browser, so come back with the same browser and account. If you clear the browser's data, what you have here is lost.</p>
         </div>
       </section>
 
@@ -114,7 +116,7 @@
       <section>
         <h2>Limits</h2>
         <dl>
-          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back. A promise 0.1% away from the best price counts for half, 0.2% away for a third, and so on.</dd></div>
+          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the smallest goes, and its owner gets the money back. An offer counts as smaller the further it is from the best price: half its size at 0.1% away, a third at 0.2%, and so on.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
           <div><dt>0.2%</dt><dd>How far a market order may go past the last offer it would take, if the best offers move first. The worst price on the page has it in already.</dd></div>
           <div><dt>1</dt><dd>Call in a block that can change the book. All orders and cancellations wait for a block of their own.</dd></div>
@@ -128,7 +130,7 @@
           <li>It also holds your money while that is on the session, and signs every cash-out. Stellar doesn't check its work, but never pays out more of a token than was deposited.</li>
           <li>If it goes silent or the session is cleared, your balance and your offers are stuck.</li>
           <li>The operator, the market maker and this page are all ours. Nearly every offer in the book is from our own program.</li>
-          <li>This is an unaudited prototype on a test network.</li>
+          <li>This is an unaudited prototype on a test network. Use test money only.</li>
           <li>TESTUSD is a token we made up. You can cash it out to Stellar, where it's worth nothing, but you can't deposit it here again.</li>
         </ul>
       </section>

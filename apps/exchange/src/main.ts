@@ -4,6 +4,7 @@ import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { patient } from "../../patient.ts";
 import { past } from "../../past.ts";
 import { able, choices, guesses, whyNot } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
@@ -15,7 +16,7 @@ import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
-import { changeOf, count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, startSince, worth, xlmOf } from "./amount.ts";
+import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
 import { foresee, forget, inTheWay, isMakers, type Level, limit, meet, type Offer, rejoin, rows, stillCosts, type Trade, withNew } from "./book.ts";
 import { add, type Candle, candlesOf, earlier, finder, inParallel, joined, type Point, type Range } from "./candles.ts";
 import { Chart, clock, SHOWN } from "./chart.ts";
@@ -24,7 +25,7 @@ import { Exchange, exchange } from "./exchange.ts";
 import { agoOf, type Kept, readKept, rowsOf } from "./kept.ts";
 import { FEED, fromFeed, LEAST, LOT, LOTS_PER_XLM } from "./market.ts";
 import { startSounds } from "./sounds.ts";
-import { type NewOrder, START, steps, Trader } from "./trader.ts";
+import { type NewOrder, START, Trader } from "./trader.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const COUNTED = 200;
@@ -63,10 +64,17 @@ let trader: Trader | undefined;
 /** The test money that everybody starts with is on its way. */
 let arriving = false;
 let money = { xlm: 0n, dollars: 0n };
-/** The deposit is here, and the exchange may take what is traded. */
+/** They have money here, and the exchange may take what is traded. */
 let ready = false;
 let isBookRead = false;
+/** The exchange is being let take it. */
 let settingUp = false;
+/** This tab asks for a deposit, or waits for one. */
+let isBringing = false;
+/** A deposit is on its way, from this tab or any other. Until it is here nobody is asked for one. */
+const isComing = () => isBringing || !!trader?.isComing;
+/** The head of what is said of it, which goes once it is here. */
+const DEPOSITING = "Depositing";
 /** What was pressed by somebody who could not trade yet. */
 let wanted: NewOrder | undefined;
 
@@ -83,13 +91,12 @@ const signIn = startSignIn({
       ...given,
       bring: async (...how) => {
         arriving = true;
-        since.forget();
         try {
           await given.bring(...how);
         } finally {
           arriving = false;
         }
-        await moneyMoved();
+        await look();
       },
     };
   },
@@ -100,7 +107,7 @@ const signIn = startSignIn({
       money.xlm >= TOKEN ? `${count(units(money.xlm), 2)} XLM` : "",
       money.dollars >= TOKEN ? `${count(units(money.dollars), 2)} TESTUSD` : "",
       mine.length ? (mine.length > 1 ? `${mine.length} open offers` : "an open offer") : "",
-      trader?.isComing || trader?.isMoreComing ? "a deposit on its way" : "",
+      trader?.isComing ? "a deposit on its way" : "",
     ].filter(Boolean);
     return parts.length ? parts.join(", ").replace(/, ([^,]*)$/, " and $1") : undefined;
   },
@@ -423,7 +430,6 @@ function moved(lots: number, dollars: number) {
 async function press(order: NewOrder, cost?: number) {
   wanted = undefined;
   if (signIn.who && ready) return place(order, cost);
-  if (settingUp) return say("One moment", "Your deposit is still on its way.");
   try {
     if (!signIn.who) await signIn.need(JSON.stringify(order));
     await look();
@@ -436,6 +442,7 @@ async function press(order: NewOrder, cost?: number) {
 
 /** Has them get test money if they have none to trade with, and goes on with the last order that they pressed meanwhile. */
 async function supply(order: NewOrder, money: typeof signIn.money) {
+  if (!ready && (settingUp || isComing())) return say(DEPOSITING, "Your deposit is still on its way.");
   wanted = order;
   if (!ready) {
     say("One moment", "Your test XLM is on its way.");
@@ -474,7 +481,7 @@ async function pressedBefore() {
 function goOn() {
   const order = wanted;
   wanted = undefined;
-  if (!order) return say("Ready to trade", "Your deposit is here.");
+  if (!order) return say("Ready to trade", "The exchange can take what you trade now.");
   const cost = stillCosts(order, prices.at(-1)!.price, order.buy ? asks : bids, mine);
   if (cost === undefined) return say("Ready to trade", "The price moved past yours, so nothing was traded. Press again if you still want it.");
   void place(order, cost);
@@ -579,9 +586,8 @@ function keeping(job: () => Promise<void>, pause = 0) {
   };
 }
 
-/** Whether this page has gone on with a deposit already, which it does once by itself. */
-let isResumed = false;
-let isMoreResumed = false;
+/** Whether this page has let the exchange take what is traded, which it does once by itself. */
+let isFinished = false;
 
 async function look() {
   const player = trader, { mark } = guess;
@@ -592,7 +598,6 @@ async function look() {
   // Whoever made the guess reads again.
   if (guess.isOld(mark)) return;
   money = { xlm, dollars };
-  if (due === "look") due = "price";
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
   });
@@ -600,28 +605,12 @@ async function look() {
   const isHere = xlm > 0n || dollars > 0n || mine.length > 0;
   ready = !settingUp && allowed >= BigInt(START) * TOKEN && isHere;
   drawMine();
-  if (!ready && !isResumed && !arriving && (isHere || player.isComing)) {
-    void bring(true);
-  }
   isLooked = true;
-  if (!settingUp && !arriving && !isMoreResumed && player.isMoreComing) {
-    isMoreResumed = true;
-    void addMore(true);
-  }
-  showWorth();
+  if (!ready && !isFinished && !arriving && isHere) void finish();
+  if (player.isComing) void bring();
   showCards();
 }
 
-/** What the comparison still needs to begin anew. */
-let due: "look" | "price" | undefined;
-
-/** To call once money came or went. What was asked before is too old. */
-function moneyMoved() {
-  due = "look";
-  guess.begin();
-  guess.end();
-  return look().catch(() => void showMine());
-}
 const showMine = keeping(look);
 /** The block the last price came in, and how many of them there were in a second. */
 function showChain() {
@@ -637,14 +626,14 @@ let isLooked = false;
 /** What they have, and the way to bring more once they have no XLM left. */
 function showCards() {
   const { who } = signIn;
-  $("bring").classList.toggle("busy", settingUp);
   // Without XLM they can still buy some, but may rather bring more.
-  $("bring").hidden = !who || !(settingUp || (isLooked && !arriving && !isAdding && (ready || trader?.wasHere) && money.xlm < TOKEN && !mine.length));
+  $("bring").hidden = !who || !isLooked || arriving || settingUp || isComing() || !(ready || trader?.wasHere) || money.xlm >= TOKEN || mine.length > 0;
   $("purse").hidden = !who || !isLooked;
-  $("more").hidden = $("brings").hidden = !ready || !$("bring").hidden;
+  $("brings").hidden = !ready || !$("bring").hidden;
+  $("more").hidden = $("brings").hidden && !isComing();
+  put("more", trader?.isComing ? "On its way" : "Deposit");
+  able($("more"), !isComing());
   $("holds").hidden = !ready;
-  // What they pressed goes in after the deposit, so there is nothing to choose meanwhile.
-  $("ticket").hidden = settingUp;
   const isWaiting = isIdle && !!who && !isLooked;
   if (isWaiting) say("One moment", "Looking up what you have here.");
   isIdle ||= isWaiting;
@@ -652,9 +641,8 @@ function showCards() {
   const held = document.activeElement;
   $("cash").hidden = !ready || !money.xlm;
   $("cash-dollars").hidden = !ready || !money.dollars;
-  if (held instanceof HTMLElement && held.hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
+  if (held?.closest("[hidden]")) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
   if (!who || $("bring").hidden) return;
-  $("bringing").textContent = settingUp ? "Setting up" : "Deposit again to trade on";
   $("from").textContent = brief(who.address);
   $("signs").textContent = `${who.how === "wallet" ? "Your wallet" : "Your device"} asks you to approve exactly this, once.`;
   action = `Deposit ${START.toLocaleString("en")} test XLM`;
@@ -678,7 +666,7 @@ function prepare() {
     await signIn.who!.signer().catch(console.warn);
     isPrepared = true;
     button.textContent = action;
-    able(button, !settingUp);
+    able(button, true);
   })());
 }
 
@@ -693,17 +681,9 @@ function amountIn(id: string, amount: bigint) {
 
 /** What the player has in all at the price now, in the dollar's smallest unit. */
 const all = () => worth({ lots: Number(money.xlm) / LOT, dollars: Number(money.dollars) }, staying(), prices.at(-1)?.price ?? NaN);
-/** Only this browser knows it. */
-const since = startSince(() => trader?.sinceAt);
 function showWorth() {
   const now = all();
   put("all", Number.isFinite(now) ? `$${dollarsOf(now)}` : "–");
-  if (due === "price" && Number.isFinite(now)) {
-    due = undefined;
-    since.begin(now);
-  }
-  const change = isAdding || due || trader?.isMoreComing ? undefined : since.change(now);
-  put("change", change === undefined ? "" : `${changeOf(change)} since your last deposit or cash-out`);
 }
 
 /** Shows `money` and `mine`. */
@@ -785,113 +765,86 @@ function explorer(flyby: Flyby, kind: string, id: string) {
   if (onTestnet(flyby)) return `https://testnet.steexp.com/${kind}/${id}`;
 }
 
-/** Moves the deposit from the player's own account, and then goes on with what they had pressed. With `isResuming` it finishes
- * one from before a reload, and asks for nothing. */
-async function bring(isResuming = false) {
-  const { who } = signIn;
-  if (settingUp || !who || !trader) return;
-  settingUp = isResumed = isIdle = true;
-  const button = $<HTMLButtonElement>("deposit");
-  const at = (step: number) => ($("said").textContent = $("step").textContent = steps(who.how)[step] ?? "");
-  const began = performance.now();
-  $("spent").textContent = "";
-  const counting = setInterval(() => ($("spent").textContent = `${Math.round((performance.now() - began) / 1000)} s`), 1000);
-  since.forget();
-  let isDone = false;
-  at(0);
-  showCards();
-  const flyby = await session;
-  const sent = (hash: string) => log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
-  try {
-    await prepare();
-    able(button, false);
-    for (;;) {
-      try {
-        await (isResuming ? trader.finish(who, at, sent) : trader.bring(who, at, sent));
-        isDone = true;
-        break;
-      } catch (e) {
-        if (!isFaucetEmpty(e)) throw e;
-        $("said").textContent = "The faucet is empty. This page tries again every 30 seconds.";
-        for (let left = 30; left; left--) {
-          $("step").textContent = `The faucet is empty. Your XLM is safe. Next try in ${left} s`;
-          await new Promise((done) => setTimeout(done, 1000));
-        }
-      }
-    }
-  } catch (e) {
+/** Lets the exchange take what they trade, if the page closed before that, and goes on with what they had pressed. */
+async function finish() {
+  const { who } = signIn, player = trader;
+  if (settingUp || !who || !player) return;
+  settingUp = isFinished = true;
+  say("One moment", "Letting the exchange take what you trade.");
+  await patient(() => player.finish(who), (text) => say("One moment", `${text}.`)).catch((e) => {
     console.error(e);
-    if (!(isResuming && (e instanceof WalletError || e instanceof TooLittle))) say("Not finished", whyNot(e));
-  }
-  clearInterval(counting);
+    // They have no XLM here, and nobody asked for any.
+    if (e instanceof WalletError || e instanceof TooLittle) isIdle = true;
+    else say("Not finished", whyNot(e));
+  });
   settingUp = false;
-  able(button, true);
-  // One without an answer may still come, and would look like a gain.
-  await (isDone ? moneyMoved() : look().catch(() => void showMine()));
-  if (!ready) {
-    // It was hidden meanwhile, and lost the keyboard its place.
-    if (!isResuming && document.activeElement === document.body) button.focus({ preventScroll: true });
-    return;
-  }
-  if (document.activeElement === button || document.activeElement === document.body) $("send").focus({ preventScroll: true });
-  goOn();
+  await look().catch(() => void showMine());
+  if (ready) goOn();
 }
-/** A further deposit has left Stellar or is about to, and is not in the balance yet. */
-let isAdding = false;
 
-/** Brings more from Stellar to one who can trade already, and lets them trade meanwhile. With `isResuming` it goes on with a
- * deposit from before a reload. */
-async function addMore(isResuming = false) {
-  const { who } = signIn;
-  if (isAdding || !who || !trader) return;
-  isAdding = true;
-  const button = $<HTMLButtonElement>("more");
-  able(button, false);
-  const HEAD = "Depositing";
+/** Brings more from Stellar, and lets them trade meanwhile. If a deposit is on its way, from this tab or any other, it goes on
+ * with that one and asks for nothing. */
+async function bring() {
+  const { who } = signIn, player = trader;
+  if (isBringing || !who || !player) return;
+  const isNew = !player.isComing;
+  isBringing = true;
   /** Not over what they did meanwhile. */
   const go = (head: string, text: string) => {
-    if (isIdle || $("head").textContent === HEAD) say(head, text);
+    if (isIdle || $("head").textContent === DEPOSITING) say(head, text);
   };
+  isIdle ||= isNew;
+  const sum = `${START.toLocaleString("en")} test XLM`;
+  go(DEPOSITING, `${sum} from your account on Stellar.`);
+  showCards();
   const flyby = await session;
-  isIdle ||= !isResuming;
+  const { network, tokens } = flyby.status;
+  let line: Node | undefined;
   try {
-    go(HEAD, "Getting your account on Stellar ready.");
-    if (!isResuming) await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, (text) => go(HEAD, `${text}.`));
-    if (!isResuming) go(HEAD, `Approve ${START.toLocaleString("en")} test XLM ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`);
-    let line: Node | undefined;
-    const isMine = await trader.bringMore(who, (hash) => {
+    const isMine = await player.bring(who, (hash) => {
       line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
-      go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
-    }, moneyMoved, isResuming);
+      go(DEPOSITING, "Stellar has it. It's in your balance in a few seconds.");
+      showCards();
+    }, isNew ? async () => {
+      await payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`));
+      go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`);
+    } : undefined);
     if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
-    if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
+    // What was asked before is too old.
+    guess.begin();
+    guess.end();
+    await look().catch(() => void showMine());
+    if (ready && wanted) goOn();
+    else if (isMine) go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
   } catch (e) {
     console.warn(e);
-    if (!(isResuming && e instanceof WalletError)) go("Not finished", whyNot(e));
+    // One that is still kept may come, and the next look goes on with it.
+    if (!player.isComing && (isNew || !(e instanceof WalletError))) go("Not finished", whyNot(e));
   }
-  isAdding = false;
-  // It ended without a word: another tab saw it through, or nobody was asked.
-  if ($("head").textContent === HEAD) isIdle = true;
-  able(button, true);
+  isBringing = false;
+  // Another tab saw it through.
+  if (!player.isComing && $("head").textContent === DEPOSITING) isIdle = true;
   showCards();
-  showWorth();
 }
-$("more").onclick = () => {
-  if ($("more").ariaDisabled !== "true") void addMore();
-};
-$("deposit").onclick = () => {
-  if ($("deposit").ariaDisabled === "true") return;
-  void (trader?.isMoreComing ? addMore() : bring());
-};
+for (const id of ["more", "deposit"]) {
+  $(id).onclick = () => {
+    if ($(id).ariaDisabled !== "true") void bring();
+  };
+}
 // The keyboard scrolls the list, which has no bar to scroll it back.
 $("trades").addEventListener("focusout", (e) => {
   if (!$("trades").contains(e.relatedTarget as Node | null)) $("trades").scrollTop = 0;
 });
 signIn.onChange(() => void showMine());
-// Money came or went in another tab.
+// Another tab may have brought or taken money.
 addEventListener("storage", (e) => {
-  if (e.key && e.key === trader?.sinceAt) void showMine();
+  if (e.key?.startsWith("exchange-more-")) void showMine();
 });
+for (const seen of ["visibilitychange", "focus"]) {
+  addEventListener(seen, () => {
+    if (!document.hidden) void showMine();
+  });
+}
 showCards();
 
 // What Stellar has of the market
@@ -939,8 +892,6 @@ function showSaved() {
   const text = agoOf(engineNow() / 1000 - Number(market.at));
   if (at.textContent !== text) at.textContent = text;
 }
-
-const isFaucetEmpty = (e: unknown) => /Too many faucet|session tokens/.test(String(e));
 
 // From the start: a page from before a new session must not go on with it.
 whenMoved("/market.json", () => location.reload());
@@ -1095,7 +1046,6 @@ async function open() {
     if (buttons.some((b) => b.ariaDisabled === "true") || (isXlm ? money.xlm : money.dollars) <= 0n) return;
     for (const b of buttons) able(b, false);
     let isSending = false;
-    let isKnown = false;
     try {
       const who = await signIn.need();
       await payable(status.network, who, status.tokens.find((t) => t.symbol === symbol)!.stellar, (text) => say("Cashing out", `${text}.`));
@@ -1108,21 +1058,18 @@ async function open() {
       let line: Node | undefined;
       let sent = 0n;
       guess.begin();
-      since.forget();
       try {
         sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
         money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
       } finally {
         guess.end();
       }
-      isKnown = true;
       const sum = `${count(units(sent), 2)} ${symbol}`;
       line = log(`${sum} on its way back to Stellar`, account);
       say("Cashing out", `${sum} is on its way to ${brief(who.address)} on Stellar.`);
       drawMine();
     } catch (e) {
       console.error(e);
-      isKnown = isSending && (!!refusal(e) || e instanceof NotTaken);
       say(
         "Not cashed out",
         e instanceof NotTaken || e instanceof WalletError ? whyNot(e) : !isSending
@@ -1133,7 +1080,7 @@ async function open() {
       );
     } finally {
       for (const b of buttons) able(b, true);
-      void (isKnown ? moneyMoved() : showMine());
+      void showMine();
     }
   };
   $("cash").onclick = () => void cashOut("XLM");
@@ -1150,6 +1097,9 @@ async function open() {
     // An offer whose time is over leaves without an event.
     if (!document.hidden) void readBook();
   }, 1000);
+  setInterval(() => {
+    if (!document.hidden && isComing()) void showMine();
+  }, 3000);
 }
 
 showForm();
@@ -1157,6 +1107,6 @@ let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
     ? "This browser doesn't let the site keep your key, so you can't trade. Allow site data and reload."
-    : silent(failure, "The exchange isn't running");
+    : silent(failure, "The session isn't answering");
   await new Promise((done) => setTimeout(done, 3000));
 }

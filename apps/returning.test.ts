@@ -8,6 +8,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import * as trust from "./trust.ts";
+import { WalletError } from "./wallet.ts";
 import { fromFeed } from "./exchange/src/market.ts";
 import { Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
@@ -26,7 +27,7 @@ Object.assign(globalThis, {
   fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)) }) }),
 });
 
-const XLM = toBase58(address(8)), app = toBase58(address(1));
+const XLM = toBase58(address(8)), DOLLAR = toBase58(address(9)), app = toBase58(address(1));
 /** What came of each time that the faucet was asked. */
 let gifts: number[] = [];
 let made: ReturnType<typeof session>;
@@ -99,10 +100,12 @@ async function trade(visit: number) {
   await wait(100);
   for (const tick of ticks) tick();
 }
-const shown = () => ["xlm", "dollars", "change"].map((id) => element(id).textContent);
+const shown = () => ["xlm", "dollars", "all"].map((id) => element(id).textContent);
 const press = (id: string) => (element(id).onclick as () => void)();
 const place = (start: string) => Object.keys(localStorage).find((key) => key.startsWith(start))!;
-const LEVEL = "+$0.00 since your last deposit or cash-out";
+/** The two buttons for more. */
+const off = () => element("more").ariaDisabled === "true" && element("bring").hidden;
+const ONE = ["1,000.00", "0.00", "$100.00"];
 
 test("exchange: what a tab shows while money comes and goes, here and in another tab", async (t) => {
   // Whoever opened it above, as a page's keys are of one player only.
@@ -114,53 +117,80 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => ({ value: 6n, stateBlockHeight: 1n }) });
   Object.assign(made.flyby, { paidOut: async () => {}, record: async () => {} });
 
-  made.balances[XLM] = 1000n * sdk.TOKEN;
-  await trade(11);
-  assert.deepEqual(shown(), ["1,000.00", "0.00", ""]);
-
-  // Another tab brought more, and compares with the 200 dollars that are here now.
-  made.balances[XLM]! += 1000n * sdk.TOKEN;
-  const key = new Trader(made.flyby, address(1)).sinceAt;
-  localStorage.setItem(key, String(200n * sdk.TOKEN));
-  window.dispatchEvent(Object.assign(new Event("storage"), { key }));
-  await wait(50);
-  assert.deepEqual(shown(), ["2,000.00", "0.00", LEVEL]);
-
-  // A deposit lands while a cash-out is on its way.
   const { deposit, withdraw } = made.flyby;
+  const isKept = () => place("exchange-more-") !== undefined;
   let lands = () => {};
-  made.flyby.deposit = async (...given) => {
+  const held: typeof deposit = async (...given) => {
     given[4]!.set("signed");
     await new Promise<void>((done) => (lands = done));
     return deposit(...given);
   };
+  made.balances[XLM] = 1000n * sdk.TOKEN;
+  await trade(11);
+  assert.deepEqual([shown(), off()], [ONE, false]);
+
+  // Declined in the wallet.
+  made.flyby.deposit = async () => { throw new WalletError("You said no"); };
+  press("more");
+  await wait(100);
+  assert.deepEqual([shown(), off(), element("head").textContent], [ONE, false, "Not finished"]);
+
+  // Another tab has one on its way, and is closed: this one sees it through. What is pressed meanwhile makes no other.
+  made.flyby.deposit = held;
+  const key = new Trader(made.flyby, address(1))["deposit"].place;
+  localStorage.setItem(key, "signed");
+  window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+  await wait(100);
+  assert.deepEqual([shown(), off()], [ONE, true]);
+  press("more");
+  press("deposit");
+  lands();
+  await wait(100);
+  assert.deepEqual([shown(), off(), isKept(), made.asked.deposits.length], [["2,000.00", "0.00", "$200.00"], false, false, 1]);
+
+  // Money left in another tab, and this one is looked at again.
+  made.balances[XLM] = 1000n * sdk.TOKEN;
+  window.dispatchEvent(new Event("visibilitychange"));
+  await wait(50);
+  assert.deepEqual(shown(), ONE);
+
+  // A deposit lands while a cash-out is on its way.
   made.flyby.withdraw = async (...given) => {
     const sent = await withdraw(...given);
     lands();
-    await wait(400);
+    await wait(200);
     return sent;
   };
   press("more");
-  await wait(200);
-  assert.equal(localStorage.getItem(place("exchange-more-")), "signed");
+  await wait(100);
+  assert.deepEqual([isKept(), off()], [true, true]);
   press("cash");
-  await wait(1200);
-  assert.deepEqual(shown(), ["1,000.00", "0.00", LEVEL]);
-  assert.equal(place("exchange-more-"), undefined);
+  await wait(500);
+  assert.deepEqual([shown(), off(), isKept()], [ONE, false, false]);
 
-  // The page closes on a signed deposit, and everything else was cashed out.
-  made.flyby.deposit = async (...given) => {
-    given[4]!.set("signed");
-    throw new Error("The page is gone");
-  };
+  // The page closes on a signed deposit, and everything else was cashed out. An order pressed then brings no other money.
   press("more");
-  await wait(200);
+  await wait(100);
   made.balances[XLM] = 0n;
-  Object.assign(made.flyby, { deposit, withdraw });
   const before = made.asked.deposits.length;
   await trade(12);
-  await wait(500);
-  for (const tick of ticks) tick();
-  assert.deepEqual([shown(), made.asked.deposits.length - before, gifts.length], [["1,000.00", "0.00", LEVEL], 1, 0]);
-  assert.equal(place("exchange-more-"), undefined);
+  assert.deepEqual([shown()[0], off()], ["0.00", true]);
+  press("higher");
+  element("amount").value = "10";
+  (element("ticket").onsubmit as (e: object) => void)({ preventDefault() {} });
+  await wait(100);
+  assert.equal(element("notice").textContent, "Your deposit is still on its way.");
+  lands();
+  await wait(200);
+  assert.deepEqual([shown(), isKept(), made.asked.deposits.length - before, gifts.length], [ONE, false, 1, 0]);
+
+  // The same for one who has dollars left, and can trade with those meanwhile.
+  press("more");
+  await wait(100);
+  [made.balances[XLM], made.balances[DOLLAR]] = [0n, 5n * sdk.TOKEN];
+  await trade(13);
+  assert.deepEqual([shown(), off(), element("more").textContent], [["0.00", "5.00", "$5.00"], true, "On its way"]);
+  lands();
+  await wait(200);
+  assert.deepEqual([shown(), off(), isKept(), gifts.length], [["1,000.00", "5.00", "$105.00"], false, false, 0]);
 });

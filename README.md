@@ -190,6 +190,8 @@ The main limits are here, and all that we know of on the [security page](https:/
 - History is never trimmed: about 2 GB a day idle ([measured](evidence/at-rest.txt)), 4 GB an hour in use, more with
   many calls. At full speed, [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
+- Each new session starts a new record of Exchange's market at a new address on Stellar, and the old one goes on answering. Readers
+  have to check its `at`, and look the address up again.
 - Tapline and Exchange are for test money. Single bets and offers stay on the session, and only totals reach Stellar. Tapline's odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
   every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.

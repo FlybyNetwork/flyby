@@ -184,11 +184,7 @@ input { flex: 1; min-width: 0; height: 100%; padding: 0 0.6rem; font-size: 1rem;
 #bring h2 { font-size: 1.125rem; letter-spacing: -0.02em; color: var(--ink); }
 #from { white-space: nowrap; font-family: var(--mono); color: var(--ink); }
 #then { color: var(--ink); }
-#then:empty, .busy p, .busy #deposit { display: none; }
-#bring #steps { display: flex; align-items: baseline; gap: 0.7rem; color: var(--ink); }
-#bring:not(.busy) #steps { display: none; }
-#steps::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--hot); animation: waits 1.2s ease-in-out infinite alternate; }
-#spent { margin-left: auto; font-family: var(--mono); font-size: 0.8125rem; color: var(--soft); white-space: nowrap; }
+#then:empty { display: none; }
 @keyframes waits { to { opacity: 0.35; } }
 
 #offers li { display: grid; grid-template-columns: 2.2rem 1fr 1fr auto; align-items: center; min-height: 2.25rem; font-size: 0.75rem; color: var(--text); white-space: nowrap; }
@@ -198,7 +194,6 @@ input { flex: 1; min-width: 0; height: 100%; padding: 0 0.6rem; font-size: 1rem;
 #offers button:hover { color: var(--ink); }
 #holds { font-size: 0.8125rem; }
 #all { font-size: 1rem; }
-#change { display: block; color: var(--text); font-size: 0.75rem; }
 #ways { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
 #ways button { flex: 1; min-height: 2.25rem; padding: 0 0.5rem; font-size: 0.8125rem; white-space: nowrap; }
 #kept { display: grid; gap: 0.5rem; font-size: 0.75rem; }

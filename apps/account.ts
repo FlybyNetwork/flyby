@@ -22,9 +22,10 @@ export const COMES_MS = 120_000;
 const SLOW_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
-/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
-export const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
-  if (navigator.locks) return navigator.locks.request(name, work);
+/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. With `ifFree` it does
+ * nothing if another tab is at it. */
+export const inTurn = (name: string, work: () => Promise<void>, ifFree = false): Promise<void> => {
+  if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => { if (lock) await work(); });
   const mine = last.then(work);
   last = mine.catch(() => {});
   return mine;

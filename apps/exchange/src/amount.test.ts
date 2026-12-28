@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeOf, farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startSince, worth } from "./amount.ts";
+import { farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, worth } from "./amount.ts";
 import { meet, type Offer } from "./book.ts";
 import { LEAST } from "./market.ts";
 import { START } from "./trader.ts";
@@ -88,24 +88,6 @@ test("what offers hold still counts as the player's", () => {
   assert.equal(all, 16_000_000);
   assert.equal(worth({ lots: 900, dollars: 5_000_000 }, [{ id: 1n, buy: false, price: 12_000, lots: 100 }], 11_000), all);
   assert.equal(worth({ lots: 1000, dollars: 5_000_000 - 100 * 10_000 }, [{ id: 1n, buy: true, price: 10_000, lots: 100 }], 11_000), all);
-});
-
-test("a change counts from what was put in, and is not known after a page closed while money moved", () => {
-  const kept = new Map<string, string>();
-  const storage = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
-  const since = startSince(() => "place", storage);
-  assert.equal(since.change(100), undefined);
-  since.begin(100);
-  assert.deepEqual([since.change(100), since.change(110), since.change(90)], [0, 10, -10]);
-  since.begin(1000);
-  assert.equal(since.change(1010), 10, "it begins anew");
-  assert.equal(since.change(Number.NaN), undefined, "no price, so no change");
-  since.begin(0);
-  assert.equal(since.change(500), undefined, "there was nothing");
-  since.begin(500);
-  since.forget();
-  assert.equal(since.change(500), undefined);
-  assert.deepEqual([12_300_000, -4_000, 0, -12_300_000].map(changeOf), ["+$1.23", "+$0.00", "+$0.00", "−$1.23"]);
 });
 
 test("a limit price far through the market says so, and one beside it does not", () => {

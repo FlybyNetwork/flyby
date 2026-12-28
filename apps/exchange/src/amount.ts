@@ -93,30 +93,3 @@ export function shortOf(buy: boolean, wanted: number, cost: number, has?: Has, f
 /** What a player has in all, in the dollar's smallest unit: their balances and what their offers hold. */
 export const worth = (has: Has, offers: Offer[], price: number) =>
   offers.reduce((sum, o) => sum + o.lots * (o.buy ? o.price : price), has.dollars + has.lots * price);
-
-/** Compares what a player has with what they had once money last came or went. Only the tab that moved it says so, as another
- * one may still show what was there before. */
-export function startSince(place: () => string | undefined, storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> = () => localStorage) {
-  return {
-    change(now: number) {
-      const at = place();
-      const kept = at === undefined ? null : storage().getItem(at);
-      return !Number(kept) || !Number.isFinite(now) ? undefined : now - Number(kept);
-    },
-    /** With nothing left it notes that, which the other tabs hear of too, and nothing is compared. */
-    begin(now: number) {
-      const at = place();
-      if (at !== undefined) storage().setItem(at, String(now));
-    },
-    /** Before money moves: a page that closes in the middle of it compares nothing afterwards. */
-    forget() {
-      const at = place();
-      if (at !== undefined) storage().removeItem(at);
-    },
-  };
-}
-
-export function changeOf(dollars: number) {
-  const cents = Math.round(dollars / (Number(TOKEN) / 100)) || 0;
-  return `${cents < 0 ? "−" : "+"}$${count(Math.abs(cents) / 100, 2)}`;
-}

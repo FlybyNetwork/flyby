@@ -2,30 +2,21 @@ import { type ContractSigner, engineAddress, type Flyby, gas, openRpc, refill, r
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, inTurn, TooLittle } from "../../account.ts";
+import { Account, inTurn } from "../../account.ts";
 import type { Arrival } from "../../arrival.ts";
 import type { SignedIn } from "../../signin.ts";
+import { fund } from "../../storage.ts";
 import { WalletError } from "../../wallet.ts";
 import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
 
-export const steps = (how: SignedIn["how"]) => [
-  "Getting your account ready",
-  `Approve ${START.toLocaleString("en")} test XLM ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
-  `Depositing ${START.toLocaleString("en")} test XLM`,
-  "Letting the exchange take what you trade",
-];
-
 /** Signs nothing, for what goes on by itself. */
 function silent(signer: StellarSigner | ContractSigner): StellarSigner | ContractSigner {
   const no = () => Promise.reject(new WalletError("Nobody was there to approve it"));
   return "payer" in signer ? { ...signer, approve: no } : { ...signer, signTransaction: no };
 }
-
-type At = (step: number) => void;
-type Sent = (hash: string) => void;
 
 export interface NewOrder {
   buy: boolean;
@@ -47,11 +38,6 @@ export class Trader extends Account {
     const dollar = token("TESTUSD");
     super(flyby, app, { name: "exchange", start: BigInt(START) * TOKEN, spends: [token("XLM"), dollar] });
     this.dollar = dollar;
-  }
-
-  /** Where this browser keeps what they had when money last came or went: for this exchange only, as another one starts from nothing. */
-  get sinceAt() {
-    return `exchange-put-in-${toBase58(this.app)}-${toBase58(this.address)}`;
   }
 
   dollars() {
@@ -79,16 +65,11 @@ export class Trader extends Account {
     return {
       ...given,
       isHere: async () => {
-        if (!(this.isComing || this.isMoreComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
+        if (!(this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
         this.had();
         return true;
       },
     };
-  }
-
-  /** Whether a deposit of whoever signed in was approved, and has not been seen on the session yet. */
-  get isComing() {
-    return !!this["kept"](this.account).get();
   }
 
   /** Whether they had test money here before. */
@@ -96,8 +77,8 @@ export class Trader extends Account {
     return localStorage.getItem(this["given"]) !== null;
   }
 
-  /** Not among the deposits that `balance` forgets once there is money: there may be some already. */
-  private get more() {
+  /** The deposit on its way. Not among those that `balance` forgets once there is money: there may be some already. */
+  private get deposit() {
     const { hub, operator } = this.flyby.status;
     // Another amount is another deposit.
     const place = `exchange-more-${START}-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
@@ -108,30 +89,37 @@ export class Trader extends Account {
     };
   }
 
-  /** Whether `bringMore` was approved, and has not been seen on the session yet. */
-  get isMoreComing() {
-    return !!this.more.get();
+  /** Whether a deposit was approved, in any tab, and has not been seen on the session yet. */
+  get isComing() {
+    return !!this.deposit.get();
   }
 
-  /** Deposits once more, for one who has money here. The transaction is kept until the session has it: pressing again, or
-   * after a reload, goes on with that one and makes no second. With `isResuming` it asks for nothing. Tabs do it one after the
-   * other, so `came` hears of each deposit once. Returns whether this tab saw one through. */
-  async bringMore(who: SignedIn, sent: Sent, came: () => Promise<void>, isResuming = false, fill = refill) {
+  /** Brings more from the account that signed in, which `ask` gets ready to approve it. The transaction is kept until the session
+   * has it. Without `ask` it only goes on with the one that is kept, once no other tab is at it, and so it does if another tab
+   * is when this is called. Returns whether this tab saw one through. */
+  async bring(who: SignedIn, sent: (hash: string) => void, ask?: () => Promise<void>, fill = refill): Promise<boolean> {
     const signer = await who.signer();
     const { network, tokens } = this.flyby.status;
-    const { more } = this;
-    let isDone = false;
-    await inTurn(more.place, async () => {
-      if (isResuming && !more.get()) return;
-      if (!more.get() && !("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
-      const hash = await this.flyby.deposit(isResuming ? silent(signer) : signer, tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, more);
+    const { deposit } = this;
+    let [isFree, isDone] = [false, false];
+    await inTurn(deposit.place, async () => {
+      isFree = true;
+      if (!ask && !deposit.get()) return;
+      if (ask) {
+        await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
+        // It is test money, so nobody has to go and find some.
+        if (!("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
+        await ask();
+      }
+      const hash = await this.flyby.deposit(ask ? signer : silent(signer), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
       sent(hash);
       await this.arrives(hash);
-      await came();
-      more.set();
+      // It is kept until their balance shows it, too.
+      await this.balance();
+      deposit.set();
       isDone = true;
-    });
-    return isDone;
+    }, !!ask);
+    return isFree ? isDone : this.bring(who, sent);
   }
 
   /** Waits until the session has the deposit that Stellar has in this transaction. */
@@ -153,22 +141,9 @@ export class Trader extends Account {
     return this.cashOut(to, paid, this.dollar);
   }
 
-  /** Moves the deposit from the account that signed in, which has to approve it, and lets the exchange take what is traded. */
-  async bring(who: SignedIn, at: At, sent: Sent, fill = refill) {
-    const signer = await who.signer();
-    try {
-      await this.start(at, sent, signer);
-    } catch (e) {
-      if (!(e instanceof TooLittle)) throw e;
-      // It is test money, so nobody has to go and find some.
-      await fill(this.flyby.status.network, who.address, 2n * BigInt(START) * TOKEN);
-      await this.start(at, sent, signer);
-    }
-  }
-
-  /** Goes on with what `bring` had begun when the page was closed. It asks for no approval, as nobody pressed anything. */
-  async finish(who: SignedIn, at: At, sent: Sent) {
-    await this.start(at, sent, silent(await who.signer()));
+  /** Lets the exchange take what is traded, if the page closed before that. It asks for no approval, as nobody pressed anything. */
+  async finish(who: SignedIn) {
+    await this.start(() => {}, () => {}, silent(await who.signer()));
   }
 
   protected override async inPlay() {

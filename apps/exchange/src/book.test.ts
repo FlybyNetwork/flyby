@@ -26,7 +26,7 @@ test("an order that waited for a sign-in goes in only if the price it was presse
 test("an order goes no further past the offers shown than the page says", () => {
   assert.equal(limit(true, 5000), 5010);
   assert.equal(limit(false, 5000), 4990);
-  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /worst price already allows 0\.2%/);
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /worst price includes 0\.2%/);
 });
 
 test("an order meets the player's offers on the other side, at its price or better", () => {

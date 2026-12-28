@@ -12,6 +12,7 @@ import { Exchange } from "./exchange.ts";
 import { START, Trader } from "./trader.ts";
 
 const none = () => {};
+const ask = async () => {};
 const offers = (asks: object[]) =>
   mock.method(Exchange.v0_1.orders, "view", async () => ({ value: { bids: [], asks }, stateBlockHeight: 1n }) as never);
 const [XLM, DOLLAR] = [toBase58(address(8)), toBase58(address(9))];
@@ -46,28 +47,15 @@ test("the deposit comes from the account that signed in, and all XLM goes back t
   const { flyby, asked, balances } = session();
   offers([]);
   const { who, trader } = signedIn(flyby);
-  await trader.bring(who, none, none);
+  await trader.bring(who, none, ask);
   assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
   // It was all dollars for a while, and then they bought more than they brought.
   [balances[XLM], balances[DOLLAR]] = [0n, 200n * TOKEN];
-  await trader.bring(who, none, none);
+  await trader.bring(who, none, ask);
   await assert.rejects(trader.cashOut(second), /only to/);
   assert.deepEqual(asked.exits, []);
   await trader.cashOut(who.address);
   assert.deepEqual([asked.exits, balances[XLM]], [[first], 0n]);
-});
-
-test("an account with too little for the deposit is filled up, and then asked once", async () => {
-  const entry = { balance: 5n * TOKEN, numSubEntries: 0 };
-  const { flyby, asked } = session(entry);
-  offers([]);
-  const { who, trader } = signedIn(flyby);
-  const filled: string[] = [];
-  await trader.bring(who, none, none, async (_net, account) => {
-    filled.push(account);
-    entry.balance = 10_000n * TOKEN;
-  });
-  assert.deepEqual([filled, asked.deposits], [[first], [first]]);
 });
 
 test("a deposit that was approved before the page closed is finished by the next one, which asks for nothing", async () => {
@@ -76,7 +64,7 @@ test("a deposit that was approved before the page closed is finished by the next
   const { who, trader } = signedIn(flyby);
   assert.equal(trader.isComing, false);
   const open = closing(flyby);
-  await assert.rejects(trader.bring(who, none, none), /gone/);
+  await assert.rejects(trader.bring(who, none, ask), /gone/);
   open();
   const next = new Trader(flyby, address(1));
   assert.equal(next.isComing, true);
@@ -86,8 +74,11 @@ test("a deposit that was approved before the page closed is finished by the next
     await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), WalletError);
     return deposit(...args);
   };
-  await next.finish(who, none, none);
-  assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
+  // There is money here by now, so a look at the balance must not forget it.
+  balances[XLM] = 400n * TOKEN;
+  await next.balance();
+  assert.equal(await next.bring(who, none), true);
+  assert.deepEqual([asked.deposits, balances[XLM]], [[first], (400n + BigInt(START)) * TOKEN]);
   assert.equal(next.isComing, false);
 });
 
@@ -115,9 +106,9 @@ test("the first test money comes once, and not to one who has dollars or offers,
   offers([{}]);
   assert.deepEqual(await andStays(() => offers([])), [true, true]);
   const open = closing(flyby);
-  await assert.rejects(trader.bring(who, none, none), /gone/);
+  await assert.rejects(trader.bring(who, none, ask), /gone/);
   open();
-  assert.deepEqual(await andStays(() => trader["kept"](first).set()), [true, true]);
+  assert.deepEqual(await andStays(() => trader["deposit"].set()), [true, true]);
   await trader.arrival({} as HTMLElement).bring(none);
   assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
   balances[XLM] = 0n;
@@ -128,53 +119,29 @@ test("the first test money comes once, and not to one who has dollars or offers,
   assert.deepEqual(asked.exits, [first]);
 });
 
-const came = async () => {};
-
 test("a further deposit is done once the session has it, and one that is late is waited for again", async (t) => {
   const { flyby, asked } = session();
   offers([]);
   const { who, trader } = signedIn(flyby);
-    let next = 5n;
+  let next = 5n;
   Object.assign(FlybyPort.v0_1.nextArrival, { view: async () => ({ value: next, stateBlockHeight: 1n }) });
   t.mock.method(Date, "now", ((now) => () => (now += 40_000))(Date.now()));
-  let count = 0;
-  const once = async () => void count++;
-  await assert.rejects(trader.bringMore(who, none, once), /not arrived/);
-  assert.deepEqual([count, trader.isMoreComing], [0, true]);
+  await assert.rejects(trader.bring(who, none, ask), /not arrived/);
+  assert.equal(trader.isComing, true);
   next = 6n;
-  assert.equal(await trader.bringMore(who, none, once), true);
-  assert.deepEqual([count, trader.isMoreComing, asked.deposits.length], [1, false, 2]);
+  const { balance } = flyby;
+  flyby.balance = async () => { throw new Error("no answer"); };
+  await assert.rejects(trader.bring(who, none), /no answer/);
+  assert.equal(trader.isComing, true);
+  flyby.balance = balance;
+  assert.equal(await trader.bring(who, none), true);
+  assert.deepEqual([trader.isComing, asked.deposits.length], [false, 3]);
   t.mock.restoreAll();
   // One server of Stellar may not know yet what another one said.
   let asks = 0;
   mock.method(rpc.Server.prototype, "getTransaction", async () => (asks++ ? { status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) } : { status: "NOT_FOUND" }));
-  assert.equal(await trader.bringMore(who, none, once), true);
-  assert.deepEqual([count, asks], [2, 2]);
-});
-
-test("a further deposit comes on top of what they have, and a reload in between makes no second one", async () => {
-  const { flyby, asked, balances } = session();
-  offers([]);
-  const { who, trader } = signedIn(flyby);
-  balances[XLM] = 400n * TOKEN;
-  const sent: string[] = [];
-  await trader.bringMore(who, (hash) => sent.push(hash), async () => void sent.push("came"));
-  assert.deepEqual([balances[XLM], asked.deposits, sent, trader.isMoreComing], [(400n + BigInt(START)) * TOKEN, [first], ["hash", "came"], false]);
-  const open = closing(flyby);
-  await assert.rejects(trader.bringMore(who, none, came), /gone/);
-  open();
-  const next = new Trader(flyby, address(1));
-  // There is money here, so a look at the balance must not forget it.
-  await next.balance();
-  assert.deepEqual([next.isMoreComing, next.isComing], [true, false]);
-  const { deposit } = flyby;
-  flyby.deposit = async (...args) => {
-    assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
-    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), WalletError);
-    return deposit(...args);
-  };
-  await next.bringMore(who, none, came, true);
-  assert.equal(next.isMoreComing, false);
+  assert.equal(await trader.bring(who, none, ask), true);
+  assert.equal(asks, 2);
 });
 
 test("a wallet with too little for a further deposit is filled up first", async () => {
@@ -182,7 +149,7 @@ test("a wallet with too little for a further deposit is filled up first", async 
   offers([]);
   const { who, trader } = signedIn(flyby);
   const filled: [string, bigint | undefined][] = [];
-  await trader.bringMore(who, none, came, false, async (_net, account, below) => void filled.push([account, below]));
+  await trader.bring(who, none, ask, async (_net, account, below) => void filled.push([account, below]));
   assert.deepEqual(filled, [[first, 2000n * TOKEN]]);
 });
 
@@ -196,18 +163,21 @@ test("each coin leaves by itself, and only to the account that signed in", async
   assert.deepEqual([asked.exits, balances[XLM], balances[DOLLAR]], [[first], 30n * TOKEN, 0n]);
 });
 
-test("two tabs that both go on with a further deposit count it once, and leave the next one alone", async () => {
+test("two tabs see one deposit through together, and a press in the second while the first asks makes no other", async () => {
   const { flyby, asked } = session();
   offers([]);
   const { who, trader } = signedIn(flyby);
+  const tabs = [trader, new Trader(flyby, address(1))] as const;
   const open = closing(flyby);
-  await assert.rejects(trader.bringMore(who, none, came), /gone/);
+  await assert.rejects(trader.bring(who, none, ask), /gone/);
   open();
-  const sent: string[] = [];
-  const tabs = [trader, new Trader(flyby, address(1))];
-  const mine = await Promise.all(tabs.map((tab) => tab.bringMore(who, none, async () => void sent.push("came"), true)));
-  assert.deepEqual([mine, sent, asked.deposits.length], [[true, false], ["came"], 1]);
-  // Pressed in both: these are two, one after the other.
-  await Promise.all(tabs.map((tab) => tab.bringMore(who, none, async () => void sent.push("came"))));
-  assert.deepEqual([sent.length, asked.deposits.length, trader.isMoreComing], [3, 3, false]);
+  assert.deepEqual(await Promise.all(tabs.map((tab) => tab.bring(who, none))), [true, false]);
+  assert.equal(asked.deposits.length, 1);
+  let approve = () => {};
+  const one = tabs[0].bring(who, none, () => new Promise((done) => (approve = done)));
+  await new Promise((done) => setTimeout(done, 20));
+  const other = tabs[1].bring(who, none, () => assert.fail("nobody is asked twice"));
+  await new Promise((done) => setTimeout(done, 20));
+  approve();
+  assert.deepEqual([await one, await other, asked.deposits.length, trader.isComing], [true, false, 2, false]);
 });
