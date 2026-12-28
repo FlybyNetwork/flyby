@@ -123,6 +123,8 @@ async function begin(of: number) {
   result = undefined;
   sight.begin(of, life.call, life.wish);
   painter.cut();
+  // Such as where a cash-out went, which would lie on the arena.
+  notice("", 0);
   // The name of somebody in the list, whose card would lie on the arena.
   document.querySelector<HTMLElement>(".sign-card")?.hidePopover?.();
   play("in");
@@ -322,9 +324,9 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
   // It is taken off the ground, or taken over.
   if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
   const more = gain(worth), change = `${more < 0 ? "−" : "+"}${money(Math.abs(more))}`;
-  result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"} ate you`, line: "You had your stake in it." }
+  result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"}${bots.includes(eater ?? "") ? " (bot)" : ""} ate you`, line: `You lost your ${STAKE / Number(TOKEN)} XLM.` }
     : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: more > 0 };
-  if (why === "eaten") result.line = `Your cell was worth ${money(most)} XLM at its biggest.`;
+  if (why === "eaten" && most) result.line += ` Your cell was worth ${money(most)} at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
   play(why === "eaten" ? "eaten" : why === "left" ? "out" : "over");
   if (why === "left") void standings();
@@ -443,10 +445,13 @@ $("home").onclick = async () => {
   button.disabled = true;
   try {
     const who = await signIn.need();
-    await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, (text) => notice(text, 0));
+    // Who plays on meanwhile only hears that it is there.
+    const say = (text: string) => isPlaying() || notice(text, 0);
+    await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
     if (owed) await me!.collect();
-    notice(`Cashing out to ${brief(who.address)}`, 0);
-    notice(await cashOut(me!, flyby, purse), 15_000);
+    say(`Cashing out to ${brief(who.address)}`);
+    const arrived = await cashOut(me!, flyby, purse);
+    notice(arrived, isPlaying() ? 2500 : 15_000);
   } catch (e) {
     if (!(e instanceof NotSignedIn)) notice(whyNot(e), 6000);
   } finally {
@@ -479,10 +484,8 @@ async function standings() {
   const { flyby, contracts } = await joined;
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
-  $("best").hidden = !all.length;
-  const people = all.filter(({ name }) => !contracts.bots.includes(name));
-  $("none").hidden = !!people.length;
-  $("standings").replaceChildren(...people.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
+  $("none").hidden = !!all.length;
+  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
 /** For whoever wants no motion the example is a picture, of the moment when the first is caught. */

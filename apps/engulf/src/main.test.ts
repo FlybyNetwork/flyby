@@ -167,6 +167,29 @@ test("whoever was eaten or paid while the page had no connection is told, and ca
   assert.equal(part("title").textContent, "bob ate you");
 });
 
+test("whoever a bot ate is told so, and what it cost", async () => {
+  await reconnect([[3, { name: "robot", life: 1, isIn: true }]]);
+  await press();
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  on.out!({ seat: 0, name: ME, why: "eaten", by: 3, worth: STAKE });
+  assert.deepEqual([part("title").textContent, part("line").textContent], ["robot (bot) ate you", "You lost your 5 XLM."]);
+  game.sitters[0] = undefined;
+});
+
+test("where a cash-out went doesn't lie on the arena of who plays on", async () => {
+  await reconnect([]);
+  part("notice").textContent = "98.2 XLM has arrived";
+  await press();
+  assert.equal(part("notice").textContent, "98.2 XLM has arrived");
+  game.sitters[0]!.isIn = true;
+  on.seats!();
+  await settled();
+  assert.deepEqual([part("panel").hidden, part("notice").textContent], [true, ""]);
+  out("left");
+});
+
 test("a page opened anew in the middle of getting out goes on with it", async () => {
   calls.length = 0;
   kept = { life: 7, call: 40, wish: { ...STILL, splits: 2, leaves: true } };
@@ -363,21 +386,18 @@ test("a hidden page still says that its player is there", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("the table leaves our bots out, and its names can still change when they are known", async () => {
-  standing = [{ name: "robot", worth: 5 * STAKE }, { name: BOB, worth: 2 * STAKE }, { name: ME, worth: STAKE }];
+test("the table is the one on Stellar, and its names can still change when they are known", async () => {
+  standing = [{ name: BOB, worth: 2 * STAKE }, { name: ME, worth: STAKE }];
   on.round!({ ...game.round, isOver: true });
   await settled();
   const rows = part("standings").children as Part[];
   assert.deepEqual(rows.map((li) => ((li.children[1] as Part).children[0] as { player?: string }).player), [BOB, ME]);
   assert.deepEqual(rows.map((li) => (li.children[0] as Part).textContent), ["1", "2"]);
-  assert.deepEqual([part("best").hidden, part("none").hidden], [false, true]);
-  for (const [rows, isHidden] of [[[{ name: "robot", worth: STAKE }], false], [[], true]] as const) {
-    standing = [...rows];
-    on.round!({ ...game.round, isOver: true });
-    await settled();
-    assert.deepEqual([part("standings").children.length, part("best").hidden], [0, isHidden], "the link to the contract stays while that has any");
-    assert.equal(part("none").hidden, false);
-  }
+  assert.equal(part("none").hidden, true);
+  standing = [];
+  on.round!({ ...game.round, isOver: true });
+  await settled();
+  assert.deepEqual([part("standings").children.length, part("none").hidden], [0, false]);
 });
 
 test("while nobody is in, the page says that what it shows is an example", async () => {
