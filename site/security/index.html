@@ -36,7 +36,7 @@
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it. The operator sets a cap. For test XLM there is none here</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible</td></tr>
-            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. In Roulette they aren't, but it knows each number early. For other values it can drop the call, or ask first if players share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
+            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. In Roulette they aren't, but it knows each number early. In Coin flip it could let whoever joins a waiting player win. For other values it can drop the call, or ask first if players share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
             <tr><td>Read a sealed bid early</td><td><b class="yes">Yes, in our auction</b></td><td>The program that opens the bids is its own, and has the key to them</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>On Stellar too, and a council doesn't check prices. An honest operator <a href="/docs/prices/#sources">stops when other sources disagree</a></td></tr>
             <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>With a council it can run late, but not over five seconds ahead</td></tr>
@@ -73,7 +73,7 @@
         </p>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
-          <li>The counter, dice and Roulette keep what they had before.</li>
+          <li>The counter, dice, Roulette and Coin flip keep what they had before.</li>
           <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> refuse it, so their record could be stranded.</li>
           <li>Up or down, Overgrow, Holdfast, Tapline and the oracle store it unread, so it would replace what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
