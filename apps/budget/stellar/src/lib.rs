@@ -4,7 +4,9 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env,
+    contract, contracterror, contractimpl, contracttype,
+    xdr::{FromXdr, ToXdr},
+    Address, Bytes, BytesN, Env,
 };
 
 #[cfg(test)]
@@ -25,6 +27,8 @@ pub enum Error {
     NoBudget = 3,
     BadLimit = 4,
     BadTime = 5,
+    /// The session's contract holds the money, so it cannot be paid with it.
+    BadPayee = 6,
 }
 
 #[contracttype]
@@ -33,6 +37,8 @@ pub struct Budget {
     pub owner: Address,
     /// The program's key on the session.
     pub agent: BytesN<32>,
+    /// The only one on the session that it can pay.
+    pub to: BytesN<32>,
     /// The most it can spend at once. That much comes back over a minute.
     pub per_minute: i128,
     /// The seconds it runs, once money is put in on the session.
@@ -54,8 +60,10 @@ enum Key {
     Owner,
     /// The operator and the contract on its session that holds the money.
     Session,
-    Budgets,
-    Budget(u64),
+    /// How many an owner has had. Each counts their own, so that two who open one at the same time do not
+    /// stand in each other's way.
+    Budgets(Address),
+    Budget(Address, u64),
 }
 
 #[contract]
@@ -78,12 +86,13 @@ impl Budgets {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Lets `agent` spend on the session for `time` seconds, and returns the budget's
-    /// number. The money is added there.
+    /// Lets `agent` pay `to` on the session for `time` seconds, and returns the number that
+    /// the budget has among its owner's. The money is added there.
     pub fn open(
         env: Env,
         owner: Address,
         agent: BytesN<32>,
+        to: BytesN<32>,
         per_minute: i128,
         time: u64,
         from: BytesN<32>,
@@ -97,24 +106,31 @@ impl Budgets {
         }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
-        let id = Self::budgets(env.clone());
-        env.storage().instance().set(&Key::Budgets, &(id + 1));
+        if to == engine_app {
+            return Err(Error::BadPayee);
+        }
+        let id = Self::budgets(env.clone(), owner.clone());
+        let count = Key::Budgets(owner.clone());
+        env.storage().persistent().set(&count, &(id + 1));
+        let key = key(&env, &owner, id);
         let mut data = Bytes::from(from.clone());
         data.append(&Bytes::from(agent.clone()));
+        data.append(&Bytes::from(to.clone()));
         data.extend_from_array(&per_minute.to_be_bytes());
         data.extend_from_array(&time.to_be_bytes());
         data.append(&owner.clone().to_xdr(&env));
         let session = hub(&env).delegate(
             &env.current_contract_address(),
-            &key(&env, id),
+            &key,
             &Bytes::new(&env),
             &operator,
             &engine_app,
             &data,
         );
         let budget = Budget {
-            owner,
+            owner: owner.clone(),
             agent,
+            to,
             per_minute,
             time,
             from,
@@ -123,37 +139,42 @@ impl Budgets {
             over: false,
             spent: None,
         };
-        env.storage().persistent().set(&Key::Budget(id), &budget);
+        let place = Key::Budget(owner, id);
+        env.storage().persistent().set(&place, &budget);
         Ok(id)
     }
 
     /// Ends a budget early. The rest of the money comes back as if its time were up.
-    pub fn end(env: Env, id: u64) -> Result<u32, Error> {
-        Self::budget(env.clone(), id)?.owner.require_auth();
-        Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
+    pub fn end(env: Env, owner: Address, id: u64) -> Result<u32, Error> {
+        owner.require_auth();
+        Self::budget(env.clone(), owner.clone(), id)?;
+        let key = key(&env, &owner, id);
+        Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key))
     }
 
     /// Ends a budget whose session did not answer `end`. This brings back no money.
-    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
-        Self::budget(env.clone(), id)?.owner.require_auth();
-        let state = hub(&env).rollback(&env.current_contract_address(), &key(&env, id));
-        close(&env, id, &state)
+    pub fn rollback(env: Env, owner: Address, id: u64) -> Result<(), Error> {
+        owner.require_auth();
+        let key = key(&env, &owner, id);
+        let state = hub(&env).rollback(&env.current_contract_address(), &key);
+        close(&env, owner, id, &state)
     }
 
-    /// How many budgets there have been. The next one gets this number.
-    pub fn budgets(env: Env) -> u64 {
-        env.storage().instance().get(&Key::Budgets).unwrap_or(0)
+    /// How many budgets an owner has had. The next one gets this number.
+    pub fn budgets(env: Env, owner: Address) -> u64 {
+        let count = env.storage().persistent().get(&Key::Budgets(owner));
+        count.unwrap_or(0)
     }
 
-    pub fn budget(env: Env, id: u64) -> Result<Budget, Error> {
-        let budget = env.storage().persistent().get(&Key::Budget(id));
+    pub fn budget(env: Env, owner: Address, id: u64) -> Result<Budget, Error> {
+        let budget = env.storage().persistent().get(&Key::Budget(owner, id));
         budget.ok_or(Error::NoBudget)
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
-        close(&env, u64::from_be_bytes(id.to_array()), &state)
+        let (owner, id) = <(Address, u64)>::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
+        close(&env, owner, id, &state)
     }
 }
 
@@ -165,18 +186,19 @@ fn hub(env: &Env) -> HubClient<'_> {
     HubClient::new(env, &address)
 }
 
-fn key(env: &Env, id: u64) -> Bytes {
-    Bytes::from_array(env, &id.to_be_bytes())
+fn key(env: &Env, owner: &Address, id: u64) -> Bytes {
+    (owner.clone(), id).to_xdr(env)
 }
 
 /// `state` is what was spent, or nothing if the budget comes back as it went.
-fn close(env: &Env, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut budget = Budgets::budget(env.clone(), id)?;
+fn close(env: &Env, owner: Address, id: u64, state: &Bytes) -> Result<(), Error> {
+    let mut budget = Budgets::budget(env.clone(), owner.clone(), id)?;
     budget.over = true;
     if !state.is_empty() {
         let spent: BytesN<16> = state.clone().try_into().map_err(|_| Error::BadState)?;
         budget.spent = Some(i128::from_be_bytes(spent.to_array()));
     }
-    env.storage().persistent().set(&Key::Budget(id), &budget);
+    let place = Key::Budget(owner, id);
+    env.storage().persistent().set(&place, &budget);
     Ok(())
 }

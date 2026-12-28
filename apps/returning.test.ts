@@ -56,11 +56,11 @@ const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
 const later = setTimeout;
 modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => later(...given).unref());
-// What Vite does for the exchange.
+// What Vite does for these two.
 register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
   if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
   const found = await next(url, context);
-  return url.includes("/exchange/src/main.ts") ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
+  return ["exchange", "budget"].some((app) => url.includes("/" + app + "/src/main.ts")) ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
 }`)}`);
 modules.method(Trader.prototype, "orders", async () => ({ asks: [], bids: [] }));
 modules.module("./trust.ts", { namedExports: { ...trust, payable: async () => {} } });
