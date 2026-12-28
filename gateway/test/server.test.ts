@@ -1258,7 +1258,7 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
   }
 });
 
-test("eight players of Holdfast behind one address fit what it may do", async (t) => {
+test("behind one address fit eight players of Holdfast with our engine, and three with Thruput's release", async (t) => {
   const page = readFileSync(new URL("../../apps/holdfast/page/src/link/link.ts", import.meta.url), "utf8");
   const [steps, shots] = [1000 / Number(page.match(/STEP_MS = (\d+)/)![1]), 1000 / SHOT_MS];
   const sizes: number[] = [];
@@ -1275,12 +1275,14 @@ test("eight players of Holdfast behind one address fit what it may do", async (t
   await player.step(7, 1000, Array(8).fill(at), 3, 1, 1, Date.now()).catch(() => {});
   await player.fire(7, [at], { x: 15_000, y: -3, z: 20 }, Date.now(), 1).catch(() => {});
   const [step, shot] = sizes as [number, number];
-  const [calls, bytes] = [8 * (steps + shots), 8 * (steps * step + shots * shot)];
   assert(step > 500 && shot > 500);
-  assert(calls + bytes / BYTES_A_CALL < LIMITS.callsPerSecond, `${calls} calls`);
-  assert(bytes < KEPT_BYTES, `${bytes} bytes`);
+  const [calls, bytes] = [steps + shots, steps * step + shots * shot];
   // Each is held until its receipt is there, for which a busy session may take 200 ms.
-  assert(calls * 0.2 < MAX_HELD_EACH);
+  const fits = (players: number, counts: number, held: number) =>
+    players * (calls * counts + bytes / BYTES_A_CALL) < LIMITS.callsPerSecond && players * bytes < KEPT_BYTES && players * calls * 0.2 < held;
+  assert(fits(8, 1, MAX_HELD_EACH), `${8 * calls} calls and ${8 * bytes} bytes`);
+  // As the README says of an engine that does not tell of its blocks.
+  assert.deepEqual([3, 4].map((players) => fits(players, 3, MAX_HELD_ASKING)), [true, false]);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {
