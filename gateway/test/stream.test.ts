@@ -72,9 +72,9 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   t.after(() => gateway.close());
   // Another browser of the first payer's finds theirs on Stellar.
   const me = new Payer(await openFlyby("http://127.0.0.1:9689", { background: true }), { home: home.options.contractId, app: toBase58(app) });
-  await me.find(one.publicKey());
+  await until("the session to have it", async () => !(await me.find(one.publicKey())));
   const first = me.place!.session;
-  await me.find(two.publicKey());
+  await until("the session to have it", async () => !(await me.find(two.publicKey())));
   const second = me.place!.session;
   assert.notEqual(first, second);
 
