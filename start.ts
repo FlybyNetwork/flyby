@@ -223,7 +223,8 @@ if (!live) {
 }
 
 // The session goes by the same numbers, but says so only once everything is installed.
-const { bavail, bsize } = statfsSync(root);
+// Its folder can be on a disk of its own.
+const { bavail, bsize } = statfsSync([join(root, "gateway/data"), root].find((dir) => existsSync(dir))!);
 const freeGb = Math.floor((bavail * bsize) / 1e9);
 if (freeGb < 2 && !existsSync(session)) {
   console.error(`Only ${freeGb} GB of disk are free. A session takes nothing but cash-outs below 2 GB, so a new one can't start. Make room, best over 10 GB, and start again.`);
