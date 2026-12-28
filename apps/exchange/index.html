@@ -3,80 +3,130 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Exchange: an order book you can tap, on Stellar</title>
-    <meta name="description" content="Trade test XLM against a test dollar on a live order book, with a Stellar wallet or a passkey made in one tap. Every offer and every trade is a contract call." />
-    <meta name="theme-color" content="#e4e9f5" />
+    <title>Exchange: a live order book on Stellar</title>
+    <meta name="description" content="Buy and sell test XLM for test dollars on a live order book. Log in with a Stellar wallet or a passkey." />
+    <meta name="theme-color" content="#08090a" />
+    <meta name="color-scheme" content="dark" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Exchange" />
-    <meta property="og:title" content="Exchange: an order book you can tap, on Stellar" />
-    <meta property="og:description" content="Trade XLM against a test dollar on a live order book, with test money." />
+    <meta property="og:title" content="Exchange: a live order book on Stellar" />
+    <meta property="og:description" content="Buy and sell test XLM for test dollars on a live order book." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An order book beside its price line, with offers to sell in red and to buy in blue" />
+    <meta property="og:image:alt" content="A chart of XLM's price beside an order book, with offers to sell above the price and offers to buy below it" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2312163a'/><path d='M5 9h13v5H5z' fill='%23ff6fa5'/><path d='M5 18h22v5H5z' fill='%237d92ff'/></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><g stroke-width='1.6'><path stroke='%23e0686f' d='M11 6v20'/><path stroke='%2345b082' d='M21 6v20'/></g><rect x='8' y='10' width='6' height='11' fill='%23e0686f'/><rect x='18' y='9' width='6' height='11' fill='%2345b082'/></svg>" />
+    <style>html { background: #08090a; }</style>
   </head>
   <body>
     <header>
       <h1>Exchange</h1>
-      <p id="price" aria-live="off"></p>
-      <p id="pitch">A live order book, with test money</p>
-      <div id="have" hidden>
-        <p><b id="xlm">–</b> XLM</p>
-        <p title="A test token worth nothing"><b id="dollars">–</b> TESTUSD</p>
-      </div>
-      <button id="cash" class="line" type="button" hidden>Cash out XLM</button>
+      <p id="pair">XLM / TESTUSD</p>
+      <p id="last" title="XLM's average price on five exchanges">–</p>
+      <dl id="stats">
+        <div><dt id="span">Change</dt><dd id="moved">–</dd></div>
+        <div><dt>High</dt><dd id="high">–</dd></div>
+        <div><dt>Low</dt><dd id="low">–</dd></div>
+      </dl>
+      <dl id="have" hidden>
+        <div><dt>XLM</dt><dd id="xlm">–</dd></div>
+        <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
+      </dl>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
-    <main>
-      <canvas
-        id="chart" tabindex="0" role="application"
-        aria-label="XLM's price and the offers around it. Arrow keys choose a price, Enter leaves an offer there."
-      ></canvas>
-      <p id="said" role="status"></p>
-      <section id="start" class="card" hidden>
-        <h2>Trade on a live order book. Tap a price to leave an offer.</h2>
-        <p>XLM against TESTUSD, a test dollar worth nothing. Offers sit in a contract that always holds what they promise.</p>
-        <button id="play" class="solid" type="button">Start trading</button>
-      </section>
-      <section id="bring" class="card" aria-labelledby="bringing" hidden>
-        <h2 id="bringing">One deposit, then you trade</h2>
-        <p id="what">This moves 1,000 test XLM from your account <span id="from"></span> to the exchange. They are test money, worth nothing, and you can cash out to the same account at any time.</p>
-        <p id="signs"></p>
-        <p id="then"></p>
-        <ol id="steps"></ol>
-        <button id="deposit" class="solid" type="button"></button>
-      </section>
-      <p id="notice" role="status"></p>
-      <p id="closed" role="status"></p>
-    </main>
-    <aside>
-      <section aria-label="Trade">
-        <div id="amounts" role="radiogroup" aria-label="How much XLM"></div>
-        <div id="now">
-          <button id="buy" type="button" disabled>Buy<span>–</span></button>
-          <button id="sell" type="button" disabled>Sell<span>–</span></button>
+    <main data-view="Price">
+      <div id="tabs" role="radiogroup" aria-label="Show"></div>
+      <section id="pricing" aria-label="Price">
+        <div class="bar">
+          <h2>XLM price</h2>
+          <div id="every" role="radiogroup" aria-label="Time of a candle"></div>
+          <p id="ohlc"></p>
         </div>
-        <p class="hint">These trade at once with the best offers. If those move first, you may pay more or get less: up to 0.2% past the worst price in the quote. To name your own price, tap the chart: below the price buys, above it sells.</p>
+        <canvas id="chart" tabindex="0" role="application" aria-label="Candles of XLM's price. Left and right arrow keys read them out."></canvas>
+        <p id="closed" role="status">Opening the book</p>
       </section>
-      <section id="open" hidden>
-        <h2>Your offers</h2>
-        <ul id="offers"></ul>
+      <section id="depths" aria-label="Depth">
+        <div class="bar">
+          <h2>Depth</h2>
+          <p id="reading"></p>
+        </div>
+        <canvas id="depth" tabindex="0" role="application" aria-label="All that is wanted and offered up to each price. Left and right arrow keys say what an order that far would cost."></canvas>
       </section>
-      <section>
-        <h2>Latest trades</h2>
-        <ul id="trades"></ul>
-        <p id="share" class="hint"></p>
-      </section>
-    </aside>
+      <div id="middling">
+        <section id="book" aria-label="Order book">
+          <h2>Order book</h2>
+          <p class="columns" aria-hidden="true"><span>Price</span><span>XLM</span><span>Total</span></p>
+          <div id="asks" class="side" role="group" aria-label="Offers to sell"></div>
+          <p id="between"><b id="middle">–</b><span id="spread"></span></p>
+          <div id="bids" class="side" role="group" aria-label="Offers to buy"></div>
+          <p id="whose" class="hint">Most offers here are our own market maker's.</p>
+        </section>
+        <section id="tape" aria-label="Latest trades">
+          <h2>Latest trades</h2>
+          <p id="share" class="hint"></p>
+          <ul id="trades"></ul>
+        </section>
+      </div>
+      <aside>
+        <form id="ticket" aria-label="Trade" novalidate>
+          <div id="side" role="radiogroup" aria-label="Buy or sell"></div>
+          <div id="kind" role="radiogroup" aria-label="Kind of order"></div>
+          <div id="priced" class="field" hidden>
+            <label for="price">Price</label>
+            <input id="price" inputmode="decimal" autocomplete="off" enterkeyhint="done" maxlength="24" aria-describedby="short" />
+            <button id="lower" type="button" aria-label="Lower price">−</button>
+            <button id="higher" type="button" aria-label="Higher price">+</button>
+          </div>
+          <div class="field">
+            <label for="amount">Amount</label>
+            <input id="amount" inputmode="decimal" autocomplete="off" enterkeyhint="done" maxlength="24" value="100" aria-describedby="short" />
+            <span>XLM</span>
+          </div>
+          <div id="parts"></div>
+          <dl id="terms">
+            <div><dt id="pays"></dt><dd id="total">–</dd></div>
+            <div><dt id="average"></dt><dd id="averaged">–</dd></div>
+            <div><dt id="worst"></dt><dd id="limit">–</dd></div>
+            <div><dt>Fee</dt><dd>None</dd></div>
+          </dl>
+          <p id="short" aria-live="polite"></p>
+          <button id="send" type="submit"></button>
+          <p id="rule" class="hint">If offers move first: up to 0.2% past the worst price in the quote.</p>
+        </form>
+        <section id="state" hidden>
+          <p id="head"></p>
+          <p id="notice" role="status"></p>
+          <p id="detail"></p>
+        </section>
+        <section id="bring" aria-labelledby="bringing" hidden>
+          <h2 id="bringing">Your deposit</h2>
+          <p id="what">1,000 test XLM from your account <span id="from"></span>. You can cash out to it at any time. This lets the exchange take what you trade, up to 1,000,000 of each token.</p>
+          <p id="signs"></p>
+          <p id="then"></p>
+          <p id="steps"><span id="step"></span><span id="spent"></span></p>
+          <button id="deposit" type="button"></button>
+        </section>
+        <section id="open" hidden>
+          <h2>Your open offers</h2>
+          <ul id="offers"></ul>
+        </section>
+        <section id="holds" hidden>
+          <h2>Your money</h2>
+          <p><b id="all"></b> in all <span id="change"></span></p>
+          <button id="cash" type="button">Cash out XLM</button>
+        </section>
+      </aside>
+    </main>
     <footer>
-      <span id="speed">XLM price from five exchanges</span>
+      <span>XLM price from five exchanges</span>
+      <span id="chain"></span>
+      <ul id="log"></ul>
       <a href="/about/">How it works</a>
       <a href="http://localhost:5172">Built on Flyby</a>
-      <ul id="log"></ul>
     </footer>
+    <p id="said" role="status"></p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

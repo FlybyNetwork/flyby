@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as fitted from "./fitted.ts";
+import { PAIRS } from "./market.ts";
 import * as odds from "./odds.ts";
 import { isSold, LOOKS, type Market, multiplier, price, whyUnsold } from "./odds.ts";
 
+/** What the odds were fitted on, as `backtest/model.py` has it. */
+const FITTED = { row: 500_000_000n, more: 0n };
 const read = (path: string) => readFileSync(new URL(`../contract/${path}`, import.meta.url), "utf8");
 /** The numbers in each constant of a file of the contract. */
 const constants = (path: string) =>
@@ -28,19 +31,20 @@ test("squares are priced as the contract prices them", () => {
     const [now, fast, slow, low, high] = n as [number, number, number, number, number];
     const [starts, wait, row, pays] = n.slice(11) as [number, number, number, number];
     const market = { price: now, fast, slow, low, high, then: n.slice(5, 11) };
-    const got = price(market, starts / 5, wait, row);
+    const got = price(market, starts / 5, wait, row, FITTED);
     assert.equal(got.pays, pays, line);
     assert.ok(got.chance * got.pays < 100 / 1.015, `${line} pays more than its chance`);
-    assert.equal(multiplier(market, starts / 5, wait, row), pays);
+    assert.equal(multiplier(market, starts / 5, wait, row, FITTED), pays);
   }
 });
 
-test("squares of another pair, with a row and a margin of its own, are priced as the contract prices them", () => {
-  const squares = read("tests/xlm.txt").trim().split("\n").map((line) => line.split(" ").map(Number));
+for (const pair of ["btc", "xlm"] as const) test(`squares of the ${pair} market, with a row and a margin of its own, are priced as the contract prices them`, () => {
+  const squares = read(`tests/${pair}.txt`).trim().split("\n").map((line) => line.split(" ").map(Number));
   assert.ok(squares.length >= 100);
   for (const n of squares) {
     const [now, fast, slow, low, high] = n as [number, number, number, number, number];
     const [starts, wait, row, height, more, pays] = n.slice(11) as [number, number, number, number, number, number];
+    assert.equal(BigInt(height), PAIRS[pair].row, "write them anew: backtest/replay.ts");
     const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more) });
     assert.equal(got, pays, n.join(" "));
   }
@@ -48,7 +52,7 @@ test("squares of another pair, with a row and a margin of its own, are priced as
 
 /** A price in the middle of a row, that moves so many dollars on average and went nowhere. */
 const market = (dollars: number): Market => {
-  const now = 6_000_250_000_000;
+  const now = 6_000_500_000_000;
   return { price: now, fast: dollars * 1e8, slow: dollars * 1e8, low: now, high: now, then: LOOKS.map(() => now) };
 };
 
@@ -59,7 +63,7 @@ test("squares are priced as the contract prices them where some of the past is n
     const [now, fast, slow, low, high] = n.map(Number) as [number, number, number, number, number];
     const [starts, wait, row, pays] = n.slice(11).map(Number) as [number, number, number, number];
     const then = n.slice(5, 11).map((p) => (p === "-" ? undefined : Number(p)));
-    assert.equal(multiplier({ price: now, fast, slow, low, high, then }, starts / 5, wait, row), pays, n.join(" "));
+    assert.equal(multiplier({ price: now, fast, slow, low, high, then }, starts / 5, wait, row, FITTED), pays, n.join(" "));
   }
 });
 
@@ -70,8 +74,8 @@ test("no square pays more than its chance for a past that is not known", () => {
     const then = calm.then.map((p, i) => (i < 2 ? p : Math.round(calm.price - least * Number(odds.UNKNOWN[i - 2]!) * part)));
     const some = then.map((p, i) => (i < known ? p : undefined));
     for (const wait of [2500, 9000, 16_000, 36_000]) for (const row of [-3, -1, 0, 1, 2, 5]) {
-      const { chance } = price({ ...calm, then }, odds.ORDINARY, wait, 12_000 + row);
-      const { pays } = price({ ...calm, then: some }, odds.ORDINARY, wait, 12_000 + row);
+      const { chance } = price({ ...calm, then }, odds.ORDINARY, wait, 6_000 + row);
+      const { pays } = price({ ...calm, then: some }, odds.ORDINARY, wait, 6_000 + row);
       assert.ok(chance * pays < 100, `$${dollars}, ${known} known, ${part} of the most, ${wait} ms, row ${row}: ${chance * pays}`);
     }
   }
@@ -79,13 +83,13 @@ test("no square pays more than its chance for a past that is not known", () => {
 
 test("nothing is sold right after a gap, when others may know which way the price went", () => {
   const rests = market(3);
-  assert.ok(multiplier(rests, 121, 9000, 12_002) > 0);
-  for (const look of [0, 1]) assert.equal(multiplier({ ...rests, then: rests.then.map((p, i) => (i === look ? undefined : p)) }, 121, 9000, 12_002), 0);
+  assert.ok(multiplier(rests, 121, 9000, 6_002) > 0);
+  for (const look of [0, 1]) assert.equal(multiplier({ ...rests, then: rests.then.map((p, i) => (i === look ? undefined : p)) }, 121, 9000, 6_002), 0);
 });
 
 test("nothing is sold while the price races", () => {
-  assert.ok(multiplier(market(40), 121, 9000, 12_002) > 0);
-  assert.equal(multiplier(market(41), 121, 9000, 12_002), 0);
+  assert.ok(multiplier(market(80), 121, 9000, 6_002) > 0);
+  assert.equal(multiplier(market(81), 121, 9000, 6_002), 0);
 });
 
 test("it says why nothing is sold just after an hour, and only then", () => {

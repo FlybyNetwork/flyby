@@ -187,8 +187,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const bets = choose();
     for (let tries = 0; tries < 3 && isOpen(); tries++) {
       try {
-        const salt = randomBytes(8).readBigUInt64BE();
-        await run(players[player]!, bet.invocation(at.address, gas(), { round: BigInt(round), bets, salt }), bet);
+        await run(players[player]!, bet.invocation(at.address, gas(), { round: BigInt(round), bets }), bet);
         break;
       } catch (e) {
         failed(`bet on ${round}`, e);

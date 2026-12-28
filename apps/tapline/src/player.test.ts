@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { type Flyby, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { address, localStorage, session } from "../../pretend.ts";
+import { address, session } from "../../pretend.ts";
 import { DOLLAR, inUnits, STAKES } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
@@ -28,6 +27,7 @@ function fresh() {
     done.gifts++;
     done.tokens.push(tokens);
     balances[DOLLARS]! += 1000n * DOLLAR;
+    return false;
   };
   return { flyby, asked, balances, done };
 }
@@ -41,6 +41,18 @@ test("a new player gets dollars and lets the game take them once, however many t
   assert.deepEqual([done.gifts, done.leaves, balances[DOLLARS]], [1, 1, 1000n * DOLLAR]);
   // Fewer tokens for storage, so that more players behind one address get in.
   assert(done.tokens[0]! < 20);
+});
+
+test("the sign-in brings the dollars once, together with a tap, and none to one who can still tap", async () => {
+  const { flyby, balances, done } = fresh();
+  const player = new Player(flyby, address(1));
+  const arrival = player.arrival({} as HTMLElement);
+  assert.equal(await arrival.isHere(), false);
+  const places: number[] = [];
+  await Promise.all([arrival.bring((place) => places.push(place)), player.ready()]);
+  assert.deepEqual([places, done.gifts, done.leaves, balances[DOLLARS]], [[0, 1], 1, 1, 1000n * DOLLAR]);
+  balances[DOLLARS] = inUnits(STAKES[0]!);
+  assert.equal(await arrival.isHere(), true);
 });
 
 test("a player who ran out gets more and is told so, and one who lost only the leave is not", async () => {
@@ -112,27 +124,18 @@ test("a faucet that refuses is asked again by the next tap, and one that is out 
   let asked = 0;
   balances[DOLLARS] = 0n;
   await player.funds();
-  flyby.faucet = async () => void asked++;
+  flyby.faucet = async () => !asked++ && false;
   await assert.rejects(player.ready(), NotTaken);
   assert.equal(asked, 3);
 });
 
-test("dollars go to the account the player named, and XLM from before to the one it came from", async () => {
-  const { flyby, asked, balances } = fresh();
-  const [wallet, mine] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
-  localStorage.setItem("tapline-account-hub", wallet);
-  balances[XLMS] = 87n * DOLLAR;
+test("one who cashed out gets new dollars with the next tap", async () => {
+  const { flyby, balances } = fresh();
   const player = new Player(flyby, address(1));
-  assert.equal(player.payee, undefined);
   await player.ready();
-  player.payee = mine;
-  const reopened = new Player(flyby, address(1));
-  assert.equal(await reopened.cashOutDollars(reopened.payee!), 1000n * DOLLAR);
-  assert.deepEqual([balances[XLMS], balances[DOLLARS]], [87n * DOLLAR, 0n]);
-  assert.equal(await reopened.cashOut(reopened.account), 87n * DOLLAR);
-  assert.deepEqual(asked.exits, [mine, wallet]);
-  // The next tap brings new dollars, though they were cashed out and not lost.
-  assert.equal(await reopened.ready(), true);
+  assert.equal(await player.cashOutDollars(), 1000n * DOLLAR);
+  assert.equal(balances[DOLLARS], 0n);
+  assert.equal(await player.ready(), true);
 });
 
 /** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. */

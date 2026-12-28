@@ -8,6 +8,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
+import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
@@ -81,6 +82,10 @@ const LANE_POLL_MS = 50;
 const BEHIND_MS = 10_000;
 /** One that no line is left for is let alone for this long. */
 const REST_MS = 60_000;
+/** Names asked for at once, and new ones an hour: of one player, and from one place, where many may play. */
+const MAX_NAMES = 100;
+const RENAMES = 5;
+const RENAMES_EACH = 300;
 const ALIVE_MS = 25_000;
 /** Every stream is told this often that the session goes on, as long as it makes blocks. */
 const BEAT_MS = 500;
@@ -130,9 +135,10 @@ export interface ServerOptions {
   isFull: () => boolean;
   /** What may still be called then. */
   waysOut: () => WaysOut;
+  names: Names;
   /** Funds an engine account, and a Stellar one if given. */
   /** `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
-  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number) => Promise<void>;
+  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -165,6 +171,8 @@ export async function startServer(options: ServerOptions) {
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const exiting = allowance(EXITS, EXITS_BURST);
+  const renames = allowance(RENAMES / 3600, RENAMES);
+  const renamesFrom = allowance(RENAMES_EACH / 3600, RENAMES_EACH, here);
   const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
   const held = tally();
   const asked = tally();
@@ -315,7 +323,7 @@ export async function startServer(options: ServerOptions) {
       await route(request, response);
     } catch (e) {
       if (hasLeft(response)) return;
-      const known = e instanceof Refusal;
+      const known = e instanceof Refusal || e instanceof NotNamed;
       if (!known) options.onError(e);
       if (response.headersSent) return void response.destroy();
       // The rest of an unread request would be taken for the caller's next one.
@@ -373,7 +381,7 @@ export async function startServer(options: ServerOptions) {
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
-        const { engine, stellar, tokens } = await read(who, request);
+        const { engine, stellar, tokens, xlm } = await read(who, request);
         const to = parseAddress(engine);
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
@@ -381,13 +389,27 @@ export async function startServer(options: ServerOptions) {
         if (tokens !== undefined && !(Number.isInteger(tokens) && tokens >= 1 && tokens <= GIFT)) {
           throw new Refusal(400, `Ask for 1 to ${GIFT} tokens`);
         }
+        if (xlm !== undefined && !(Number.isInteger(xlm) && xlm >= 1 && xlm <= MOST_XLM)) {
+          throw new Refusal(400, `Ask for 1 to ${MOST_XLM} XLM`);
+        }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isOurs(who), tokens);
-        return json(who, response, {});
+        return json(who, response, { xlm: !!(await options.faucet(to, stellar, isOurs(who), tokens, xlm)) });
       }
+      case "GET /names": {
+        const accounts = (url.searchParams.get("of") ?? "").split(",");
+        if (accounts.length > MAX_NAMES) throw new Refusal(400, `Ask for ${MAX_NAMES} names at most`);
+        return json(who, response, { names: options.names.of(accounts), at: Date.now() });
+      }
+      case "POST /names":
+        return json(who, response, {
+          name: await options.names.set(await read(who, request), (account) => {
+            if (!renamesFrom(who)) return "There are too many new names from your network. Try again in an hour.";
+            if (!renames(account)) return "You've changed your name a few times already. Try again in an hour.";
+          }),
+        });
       default:
         throw new Refusal(404, "Not found");
     }
@@ -628,6 +650,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
   };
 }
 
+/** Test XLM that one request may have on the session at once. */
+const MOST_XLM = 1000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
 /** Fewer count as this many, as the test dollars that come with them stay the same. */

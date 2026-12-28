@@ -14,6 +14,10 @@ import { Tapline, tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
 import { onStellar } from "./stellar.ts";
 
+/** What the market says it was made with. */
+let rules = { row: PAIRS.btc.row, lead: 1n };
+Object.assign(Tapline.v0_1.config, { view: async () => ({ value: rules }) });
+
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
 /** A tap or its result as the contract logs it. */
@@ -147,8 +151,10 @@ test("a square is settled as soon as its own pair's price is in it, in the colum
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const app = toBase58(address(1));
   const column = Math.floor(Date.now() / 5000) + 1000;
-  for (const pair of [PAIRS.btc, PAIRS.xlm]) {
-    const file = join(dir, `${pair.name}.json`);
+  // A market keeps the height it was made with, whatever new ones get.
+  for (const [pair, row] of [[PAIRS.btc, PAIRS.btc.row], [PAIRS.xlm, PAIRS.xlm.row], [PAIRS.btc, PAIRS.btc.row / 2n], [PAIRS.xlm, 1000n]] as const) {
+    rules = { ...rules, row };
+    const file = join(dir, `${pair.name}-${row}.json`);
     writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
     let stream: { connected: () => void; take: (events: unknown[]) => void };
     const flyby = {
@@ -162,19 +168,19 @@ test("a square is settled as soon as its own pair's price is in it, in the colum
     t.after(keeper.stop);
     stream!.connected();
     for (let i = 0; !keeper.openTaps() && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
-    const quote = (row: bigint, second: number) => {
+    const quote = (at: bigint, second: number) => {
       const data = new CxsWriter();
-      data.writeUint64(row * pair.row + 1n);
+      data.writeUint64(at * row + 1n);
       data.writeUint64(BigInt(column * 5 + second) * 1_000_000_000n);
       stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
     };
     const settled = () => tried.filter((job) => job.startsWith("settle"));
     for (const second of [-1, 0]) quote(11_999n, second);
     await new Promise((done) => setTimeout(done, 50));
-    assert.deepEqual(settled(), [], `${pair.name}: one row below`);
+    assert.deepEqual(settled(), [], `${pair.name}, ${row}: one row below`);
     quote(12_000n, 0);
     await new Promise((done) => setTimeout(done, 50));
-    assert.equal(settled().length, 1, `${pair.name}: in it`);
+    assert.equal(settled().length, 1, `${pair.name}, ${row}: in it`);
   }
   t.after(() => rmSync(dir, { recursive: true }));
 });

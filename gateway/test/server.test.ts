@@ -17,10 +17,12 @@ import {
   type Flyby,
   fund,
   gas,
+  nameMessage,
   NETWORKS,
   NotTaken,
   openFlyby,
   openWallet,
+  playerOf,
   run,
   type StreamEvent,
   toEngine,
@@ -35,6 +37,7 @@ import { ContractType } from "@thruputchain/protocol";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
+import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
@@ -87,7 +90,8 @@ before(async () => {
     isLow: () => false,
     isFull: () => false,
     waysOut: () => new Map(),
-    faucet: async (to, _, own) => (askers.push(own ? "own" : "stranger"), void (await fund(operator, to, 20n * TOKEN))),
+    names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
+    faucet: async (to, _, own, _tokens, xlm) => (askers.push(own ? "own" : "stranger"), await fund(operator, to, 20n * TOKEN), !!xlm && xlm < 1000),
   };
   stop.unshift(await startServer(options));
   flyby = await openFlyby(url);
@@ -123,7 +127,7 @@ test("an app that runs low on storage is given more, and only then", async () =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }),
   );
   const held = async () => (await options.client.getBalance({ address: app })).rawBalance;
-  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => {}) };
+  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => false) };
   await topUp(gateway, app);
   const filled = await held();
   assert(filled > 200n * TOKEN);
@@ -868,7 +872,28 @@ test("answers behind another on their connection are counted out when the caller
   assert.equal(await large(), 200);
 });
 
-test("the faucet and the calls are limited per caller", async () => {
+test("a name is set by its player, read with others in one request, and refused in a sentence", async () => {
+  const signer = Ed25519Signer.fromSeed(randomBytes(32));
+  const key = toBase58(signer.publicKey.ed25519), account = playerOf(signer.publicKey.ed25519);
+  const ask = async () => (await fetch(`${url}/names?of=${account},${toBase58(randomBytes(32))}`)).json();
+  const { names, at } = await ask();
+  assert.deepEqual(names, {});
+  assert(Math.abs(at - Date.now()) < 5000);
+  const send = async (name: string, i: number, from?: string) => {
+    const signed = await signer.sign(nameMessage(name, at + i)) as { ed25519: Uint8Array };
+    const answer = await call("/names", { key, name, at: at + i, signature: toBase58(signed.ed25519) }, from);
+    return [answer.status, answer.ok ? await answer.json() : await answer.text()];
+  };
+  assert.deepEqual(await send("Ash  B", 1), [200, { name: "Ash B" }]);
+  assert.deepEqual((await ask()).names, { [account]: "Ash B" });
+  assert.deepEqual(await send("Admin", 2), [422, "That name isn't possible here. Pick another one."]);
+  // From wherever they come, a key gets five an hour.
+  for (let i = 3; i < 7; i++) assert.equal((await send(`Ash ${i}`, i, `4.4.4.${i}`))[0], 200);
+  assert.deepEqual(await send("Ash 7", 7, "4.4.4.7"), [429, "You've changed your name a few times already. Try again in an hour."]);
+  assert.equal((await fetch(`${url}/names?of=${",".repeat(100)}`)).status, 400);
+});
+
+test("the faucet and the calls are limited per caller", async (t) => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];
   askers.length = 0;
@@ -887,11 +912,14 @@ test("the faucet and the calls are limited per caller", async () => {
   for (let i = 0; i < 4; i++) full.push((await call("/faucet", { engine, stellar }, "6.6.6.7")).status);
   assert.deepEqual(full, [200, 200, 200, 429]);
   for (const tokens of [0, 0.5, 21, -1, "1", null]) assert.equal((await call("/faucet", { engine, tokens }, "7.7.7.7")).status, 400);
-  const stopStrict = await startServer({
+  for (const xlm of [0, 0.5, 1001, -1, "1", null]) assert.equal((await call("/faucet", { engine, xlm }, "7.7.7.7")).status, 400);
+  const gave = async (xlm?: number) => (await (await call("/faucet", { engine, tokens: 1, xlm }, "7.7.7.8")).json()).xlm;
+  assert.deepEqual([await gave(100), await gave(1000), await gave()], [true, false, false], "it says whether the XLM came");
+  t.after(await startServer({
     ...options,
     port: 9745,
     limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
-  });
+  }));
   // Allowed twice the rate at once, which is less than one whole call here.
   const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
   assert.equal((await fetch("http://127.0.0.1:9745/status", visitor)).status, 429);
@@ -901,15 +929,13 @@ test("the faucet and the calls are limited per caller", async () => {
     assert.equal(asked.status, 200);
   }
   // Strangers get less, as what they store fills the engine's memory.
-  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3).fill("stranger"), ...Array(3).fill("own")]);
-  await stopStrict();
+  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3 + 3).fill("stranger"), ...Array(3).fill("own")]);
   // A large body takes as long as many calls, and is charged like them.
-  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });
+  t.after(await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
   const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
   assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
   await sleep(2500);
   assert.equal((await fetch("http://127.0.0.1:9627/status", visitor)).status, 429);
-  await stopNext();
 });
 
 test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {

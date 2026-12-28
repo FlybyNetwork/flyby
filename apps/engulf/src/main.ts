@@ -5,6 +5,7 @@ import { cashOut } from "../../cash.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { xlm } from "../../money.ts";
 import { whenMoved } from "../../moved.ts";
+import { nameOf, nameTag } from "../../names.ts";
 import { patient } from "../../patient.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -18,8 +19,6 @@ import { type Shown, Sight } from "./sight.ts";
 import { startSounds } from "./sounds.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
-const FIRST = ["Bold", "Cold", "Dark", "Far", "Fast", "High", "Late", "Lone", "Low", "Odd", "Prime", "Quiet", "Sharp", "Still", "Thin", "Wide"];
-const LAST = ["Array", "Beacon", "Carrier", "Cipher", "Delta", "Lattice", "Mesh", "Node", "Orbit", "Phase", "Prism", "Pulse", "Relay", "Sector", "Vector", "Vertex"];
 /** Between two calls that say where one steers, and at most between two that say that one is still there. */
 const PACE_MS = 50;
 const PULSE_MS = 1000;
@@ -39,15 +38,15 @@ let bots: string[] = [];
 const money = (worth: number) => (worth / Number(TOKEN)).toFixed(2);
 const signIn = startSignIn({
   app: "engulf", name: "Engulf", line: `You get ${START} test XLM to play with.`,
+  arrival: async () => {
+    await joined;
+    return me!.arrival($("purse"));
+  },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => (balance + owed + BigInt(seat() < 0 ? 0 : worthOf(seat())) ? `${xlm(balance + owed + BigInt(seat() < 0 ? 0 : worthOf(seat())))} XLM` : undefined),
 });
 
-function called(address: string) {
-  const [a, b, c] = engineAddress(address);
-  return `${FIRST[a! % 16]} ${LAST[b! % 16]} ${c! + 1}`;
-}
 /** Only what has changed: most of this is asked for in every frame. */
 function put(id: string, text: string) {
   if ($(id).textContent !== text) $(id).textContent = text;
@@ -71,7 +70,7 @@ const game = new Game({
     if (!round.isOver) return isPlaying && play("in");
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
-    else if (winner) notice(`${called(winner.name)} won the round with ${money(winner.worth)}`, 5500);
+    else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
   },
 });
 const seat = () => game.seatOf(me?.name);
@@ -194,7 +193,7 @@ function left({ name, why, by, worth }: Gone) {
     if (why === "eaten" && isPlaying && eater === me?.name) {
       play("ate", { size: worth / STAKE });
       if (followed) painter.wave(followed, radius(STAKE), 3 * radius(STAKE), { text: `+${money(worth)}`, isHot: true });
-      notice(`You ate ${called(name)}`, 1800);
+      notice(`You ate ${nameOf(name)}`, 1800);
     }
     return;
   }
@@ -203,7 +202,7 @@ function left({ name, why, by, worth }: Gone) {
   // It is taken off the ground, or taken over.
   if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
   const gain = worth - STAKE, change = `${gain < 0 ? "−" : "+"}${money(Math.abs(gain))}`;
-  result = why === "eaten" ? { title: `${eater ? called(eater) : "Someone"} ate you`, line: "You had your stake in it." }
+  result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"} ate you`, line: "You had your stake in it." }
     : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: gain > 0 };
   if (why === "eaten") result.line = `Your cell was worth ${money(most)} XLM at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
@@ -243,7 +242,7 @@ function show() {
     start.disabled = !me || !game.isRead || isFull || isSeated;
     put("play", isFull ? `All ${SEATS} places taken` : isSeated ? (isIn ? "Playing in another window" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
-  $("purse").hidden = !signIn.who || !(balance + owed);
+  $("purse").hidden = !signIn.who;
   put("balance", `${xlm(balance + owed)} XLM`);
 }
 
@@ -316,7 +315,7 @@ $("home").onclick = async () => {
 function row(place: string, name: string, worth: string) {
   const li = document.createElement("li"), who = document.createElement("span");
   li.classList.toggle("me", name === me?.name);
-  who.textContent = called(name);
+  who.textContent = nameOf(name);
   const tag = name === me?.name ? "you" : bots.includes(name) ? "bot" : "";
   if (tag) who.append(" ", Object.assign(document.createElement("small"), { textContent: tag }));
   li.append(Object.assign(document.createElement("em"), { textContent: place }), who, Object.assign(document.createElement("b"), { textContent: worth }));

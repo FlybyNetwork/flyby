@@ -1,6 +1,7 @@
 import { type ContractSigner, engineAddress, type Flyby, gas, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "../../account.ts";
+import type { Arrival } from "../../arrival.ts";
 import type { SignedIn } from "../../signin.ts";
 import { WalletError } from "../../wallet.ts";
 import { answers } from "./book.ts";
@@ -9,10 +10,10 @@ import { Exchange } from "./exchange.ts";
 export const START = 1000;
 
 export const steps = (how: SignedIn["how"]) => [
-  "Look up your account on Stellar",
-  `Deposit ${START.toLocaleString("en")} test XLM, which you approve ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
-  "Wait for it to reach the exchange",
-  `Let the exchange take what you trade, up to ${(START * 1000).toLocaleString("en")} of each`,
+  "Getting your account ready",
+  `Approve ${START.toLocaleString("en")} test XLM ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
+  `Depositing ${START.toLocaleString("en")} test XLM`,
+  "Letting the exchange take what you trade",
 ];
 
 type At = (step: number) => void;
@@ -40,6 +41,11 @@ export class Trader extends Account {
     this.dollar = dollar;
   }
 
+  /** Where this browser keeps what the player put in: for this exchange only, as another one starts from nothing. */
+  get putInAt() {
+    return `exchange-put-in-${toBase58(this.app)}-${toBase58(this.address)}`;
+  }
+
   dollars() {
     return this.flyby.balance(this.dollar, this.address, this.since);
   }
@@ -57,6 +63,12 @@ export class Trader extends Account {
       if (stateBlockHeight >= this.since) return value;
       if (Date.now() > end) throw new Error("The session does not show the last order yet");
     }
+  }
+
+  /** Not for one who holds dollars or offers alone, or whose own deposit is on its way. */
+  override arrival(beside: HTMLElement): Arrival {
+    const given = super.arrival(beside);
+    return { ...given, isHere: async () => this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()) };
   }
 
   /** Whether a deposit of whoever signed in was approved, and has not been seen on the session yet. */
@@ -90,13 +102,14 @@ export class Trader extends Account {
     return bids.length + asks.length > 0;
   }
 
+  /** What became of the order, and the block it was matched in. */
   place({ buy, price, lots, rest }: NewOrder) {
     const { place } = Exchange.v0_1;
     const orders = [{ buy, price: BigInt(price), lots: BigInt(lots), rest, until: 0n }];
     return this.inTurn(async () => {
       const { receipt } = await run(this.wallet, place.invocation(this.app, gas(), { orders, replace: false }), place);
       this.changed(receipt.blockHeight);
-      return answers(receipt)[0]!;
+      return { ...answers(receipt)[0]!, block: receipt.blockHeight };
     });
   }
 

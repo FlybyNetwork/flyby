@@ -14,11 +14,12 @@ mod test;
 
 /// Longest title, in bytes.
 const TITLE: u32 = 80;
-/// Shortest and longest time for bidding, in milliseconds. Showing bids takes
-/// as long again. Both have to fit in what is left of a session, or a deposit
-/// could be stuck in one that has ended.
+/// Shortest and longest time for bidding, in milliseconds. It has to fit in what is
+/// left of a session, or a deposit could be stuck in one that has ended.
 const SHORTEST: u32 = 10_000;
 const LONGEST: u32 = 3_600_000;
+/// The lowest top price, 1 XLM, as in `apps/auction/contract`.
+const LEAST: i128 = 10_000_000;
 /// Most lots in one answer.
 const PAGE: u64 = 20;
 
@@ -31,6 +32,7 @@ pub enum Error {
     NoLot = 3,
     BadTitle = 4,
     BadTime = 5,
+    BadTop = 6,
 }
 
 #[contracttype]
@@ -38,6 +40,8 @@ pub enum Error {
 pub struct Lot {
     pub seller: Address,
     pub title: String,
+    /// The most a bid can be, and what every bidder puts down.
+    pub top: i128,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The auction's number on that session.
@@ -78,21 +82,31 @@ impl Auction {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Puts something up for sale and returns its number. Bids are taken for
-    /// `phase_ms` milliseconds and can then be shown for as long again.
-    pub fn open(env: Env, seller: Address, title: String, phase_ms: u32) -> Result<u64, Error> {
+    /// Puts something up for sale and returns its number. Bids of at
+    /// most `top` are taken for `time_ms` milliseconds.
+    pub fn open(
+        env: Env,
+        seller: Address,
+        title: String,
+        top: i128,
+        time_ms: u32,
+    ) -> Result<u64, Error> {
         seller.require_auth();
         if title.is_empty() || title.len() > TITLE {
             return Err(Error::BadTitle);
         }
-        if !(SHORTEST..=LONGEST).contains(&phase_ms) {
+        if !(SHORTEST..=LONGEST).contains(&time_ms) {
             return Err(Error::BadTime);
+        }
+        if top < LEAST {
+            return Err(Error::BadTop);
         }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         let id = Self::lots(env.clone());
         env.storage().instance().set(&Key::Lots, &(id + 1));
-        let mut data = Bytes::from_array(&env, &phase_ms.to_be_bytes());
+        let mut data = Bytes::from_array(&env, &time_ms.to_be_bytes());
+        data.extend_from_array(&top.to_be_bytes());
         data.append(&seller.clone().to_xdr(&env));
         let auction = hub(&env).delegate(
             &env.current_contract_address(),
@@ -105,6 +119,7 @@ impl Auction {
         let lot = Lot {
             seller,
             title,
+            top,
             operator,
             auction,
             over: false,

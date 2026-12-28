@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Stream: get paid by the second, on Stellar</title>
-    <meta name="description" content="Set a rate and an end. The pay builds up by the second, and can go to a Stellar account at any moment." />
+    <meta name="description" content="Pay test money by the second. Set a rate and an end, and send what's earned to a Stellar account at any time." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Stream" />
     <meta property="og:title" content="Stream: get paid by the second, on Stellar" />
-    <meta property="og:description" content="Set a rate and an end. The pay builds up by the second, and can go to a Stellar account at any moment." />
+    <meta property="og:description" content="Pay test money by the second. Set a rate and an end, and send what's earned to a Stellar account at any time." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -46,7 +46,8 @@
       <form>
         <label class="plan">XLM a second <input id="rate" type="number" inputmode="decimal" min="0" step="any" value="0.25" /></label>
         <label class="plan">Seconds <input id="time" type="number" inputmode="numeric" min="1" max="259000" step="1" value="120" /></label>
-        <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Empty for your own" /></label>
+        <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Empty for your own" aria-describedby="wrong" /></label>
+        <p id="wrong" class="small plan wide" role="status"></p>
         <button id="open" class="solid" disabled>Start paying</button>
         <button id="fund" type="button" class="solid" disabled hidden>Add the money</button>
         <button id="end" type="button" disabled hidden>End it now</button>
@@ -69,22 +70,22 @@
     <article>
       <section>
         <h2>Between payouts</h2>
-        <p>Nothing is sent every second. The contract knows the rate and when it last did the sum. This page counts on from there, and so does the contract when someone asks. A payout is one call on the session, then one transaction on Stellar.</p>
+        <p>The contract knows the rate and when it last counted. When someone asks, it counts on from there, and so does this page. A payout is one call on the session, then one transaction on Stellar.</p>
       </section>
       <section>
         <h2>The end</h2>
-        <p>A timer ends it on time, even if both of you closed the page. If over a thousand streams run at once, yours may get none: then a button here ends it.</p>
-        <p>Ending it early goes through Stellar and takes a few seconds, or longer if the session is away or its operator holds it back. The worker earns until the session acts on it. Only the rest comes back to you.</p>
+        <p>A timer ends it on time, even if you both closed the page. If over a thousand streams run at once, yours may get no timer: then a button here ends it.</p>
+        <p>Ending it early goes through Stellar and takes a few seconds, or longer if the session is away or its operator holds it back. The worker earns until the session acts on it. You get the rest back.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session and holds the money while it's there. Stellar doesn't check its work. If it goes silent or the session is cleared, the money is stuck.</p>
+        <p>One operator runs the session and holds the money while it's there. Stellar doesn't check its work. If the operator goes silent or the session is cleared, the money is stuck.</p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>Stellar has the terms you signed: who earns, how much a second, and until when. Normally the payout button is on the worker's screen. Here you can press it too.</p>
-        <p>This page is a template, for rent, wages or a parking meter. <a href="http://localhost:5172/docs/templates/stream/">Read how it works</a>, or copy it:</p>
+        <p>Stellar has the terms you signed: who earns, how much a second and for how long. The payout button belongs on the worker's screen. Here you can press it too.</p>
+        <p>This page is a template. <a href="http://localhost:5172/docs/templates/stream/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- payday --from stream</code></pre>
       </section>
     </article>

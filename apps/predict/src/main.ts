@@ -1,12 +1,12 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { $, buttons, guesses } from "../../buttons.ts";
+import { countUp } from "../../arrival.ts";
+import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
-import { typed, xlm } from "../../money.ts";
-import { patient } from "../../patient.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
@@ -27,7 +27,7 @@ const joined = join();
 const signIn = startSignIn({
   app: "predict",
   name: "Up or down",
-  line: `You get ${START} test XLM to play with.`,
+  arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => {
@@ -57,9 +57,7 @@ let balance = 0n;
 let ready = false;
 /** What whoever is signed in has was read once. */
 let isLooked = false;
-/** The test XLM to begin with, on their way. */
-let coming: Promise<void> | undefined;
-const deposit = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).finally(() => { coming = undefined; }));
+let isRead = false;
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
@@ -106,8 +104,9 @@ function chart() {
   head.classList.toggle("late", x > 60);
   head.classList.toggle("below", y > 50);
   if (scene && scene !== from && !isStill.matches) {
-    document.querySelector(".chart")!.animate([{ translate: `100% calc(${wasAt} - 50%)` }, {}], { duration: 600, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-    $("sides").animate([{ opacity: 0, translate: "25%" }, {}], { duration: 600, easing: "ease-out" });
+    const box = document.querySelector<HTMLElement>(".chart")!;
+    const translate = `${box.clientWidth}px ${((parseFloat(wasAt) - 50) / 100) * box.clientHeight}px`;
+    for (const one of [box.querySelector("svg")!, head]) one.animate([{ translate }, {}], { duration: 600, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   }
   scene = from;
 }
@@ -128,13 +127,25 @@ function promise(isUp: boolean, { pots, mine }: typeof stakes) {
   if (bet < LEAST) return "Bet at least 0.1 XLM";
   if (!has && ready && bet > balance) return `You have ${xlm(balance)} XLM`;
   const what = has ? `Your ${xlm(bet)}` : xlm(bet);
-  if (!pots[isUp ? 1 : 0]) return `${has ? `${what}. ` : ""}Nobody on ${isUp ? "down" : "up"} yet. Our computer may take it`;
-  return `${what} gets ${xlm(has ? worth(pots, mine, isUp) : worth(add(pots, isUp, bet), add([0n, 0n], isUp, bet), isUp))} if it ${isUp ? "rises" : "falls"}`;
+  const [ours, theirs] = isUp ? pots : [pots[1], pots[0]];
+  // The other side follows within a few blocks, and the page hears of it later.
+  if (has && theirs < ours && left() < CLOSED_MS + 2000) return `${what}, ${xlm((has * theirs) / ours)} of it covered so far`;
+  return `${what} gets ${xlm(2n * bet)} if it ${isUp ? "rises" : "falls"}`;
 }
+
+/** The side they pressed for a round that had closed by then. It takes one more press, as what it gets may differ. */
+let carried: boolean | undefined;
 
 const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
 /** What the notice said of the last round, which has a colour as long as it is there. */
 let ended = { text: "", how: "" };
+
+/** What the contract refuses, in words. */
+const REFUSED = {
+  Closed: "Bets on that round have closed, so nothing was taken. Press again to bet on the next one.",
+  BadAmount: "The round can't take that amount, so nothing was taken. Try a smaller one.",
+  NotOver: "That round isn't over yet. Try again in a few seconds.",
+};
 
 const { on, say, draw } = buttons(() => [
   ...(balance + toCollect() >= TOKEN ? ["out"] : []),
@@ -142,7 +153,7 @@ const { on, say, draw } = buttons(() => [
   ...(owed.length ? ["claim"] : []),
 ], () => {
   $("balance").hidden = !signIn.who;
-  $("has").textContent = !isLooked || (coming && !ready) ? "–" : xlm(balance);
+  if (isLooked) countUp($("has"), balance + toCollect(), TOKEN, xlm);
   $("price").textContent = price === undefined ? "–" : dollars(price);
 
   const isNow = !!market && open() === Number(market.open), { pots, mine } = isNow ? riding : NOTHING;
@@ -150,7 +161,7 @@ const { on, say, draw } = buttons(() => [
   const ends = start && price !== undefined ? (price === start ? down : worth(pots, mine, price > start)) : down;
   document.querySelector("main")!.dataset.side = down ? both(mine) : "";
   document.querySelector("main")!.dataset.how = ends > down ? "won" : ends < down ? "lost" : "";
-  $("running").textContent = !market ? "" : !start ? "Waiting for the start price"
+  $("running").textContent = !market ? (isRead ? "No rounds right now. This page keeps looking" : "") : !start ? "Waiting for the start price"
     : down ? `You bet ${both(mine)}. As it stands you ${ends ? `get ${xlm(ends)} back` : "lose it"}` : `This round started at ${dollars(start)}`;
 
   const closes = Math.ceil((left() - CLOSED_MS) / 1000);
@@ -159,17 +170,23 @@ const { on, say, draw } = buttons(() => [
   const taking = isNow ? stakes : NOTHING, most = Number(taking.pots[0] > taking.pots[1] ? taking.pots[0] : taking.pots[1]) || 1;
   for (const [i, side] of ["up", "down"].entries()) {
     $(side).textContent = xlm(taking.pots[i]!);
-    $(`if${side}`).textContent = market ? promise(!i, taking) : "";
+    const isCarried = carried === !i;
+    $(`if${side}`).textContent = market ? `${isCarried && closes > 0 ? "Press to confirm: " : ""}${promise(!i, taking)}` : "";
+    $(`stake${side}`).classList.toggle("carried", isCarried);
     $(`stake${side}`).classList.toggle("mine", taking.mine[i]! > 0n);
     $(`stake${side}`).style.setProperty("--pot", String(Number(taking.pots[i]) / most));
     $(`stake${side}`).style.setProperty("--met", String(Number(taking.pots[1 - i]) / most));
   }
   const due = toCollect();
-  $("claim").hidden = !due;
+  const isOut = !!signIn.who && isLooked && balance + due < TOKEN && !down;
+  $("tip").textContent = isOut && !(taking.mine[0] + taking.mine[1]) ? `You have no test XLM. Your next bet gets you ${START}.`
+    : market && !(taking.pots[0] + taking.pots[1]) ? "No bets on the next round yet. Our computer covers up to 200 XLM."
+    : "Press Up or Down to bet on the next round.";
+  $("claim").hidden = !due || !isStuck;
   $("claim").textContent = `Collect ${xlm(due)} XLM`;
   $("out").hidden = balance + due < TOKEN;
   $("notice").className = $("notice").textContent === ended.text ? ended.how : "";
-});
+}, REFUSED);
 
 /** How a round ended for this player, who `gained` that much or lost it. */
 function tell(round: bigint, gained: bigint) {
@@ -200,6 +217,7 @@ async function read() {
 function show({ mark, whose, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
   if (guess.isOld(mark)) return;
   [market, balance, owed, ready] = [now, held, [...due], approved && held >= TOKEN];
+  isRead = true;
   isLooked ||= !!signIn.who && whose === signIn.who;
   if (found) stakes = found;
   if (runs) riding = runs;
@@ -213,6 +231,25 @@ function show({ mark, whose, now, held, approved, due, found, runs, before, ende
   if (riding.mine[0] + riding.mine[1] > 0n && runsNow > toldOf && !awaited.some(({ round }) => round === runsNow)) awaited.push({ round: runsNow, mine: riding.mine });
   if (before) $("past").replaceChildren(...before);
   draw();
+  void collect();
+}
+
+let isCollecting = false;
+/** What was won did not come by itself, so there is a button for it. */
+let isStuck = false;
+async function collect() {
+  if (isCollecting || isStuck || !owed.length) return;
+  isCollecting = true;
+  const due = owed, had = balance, hope = had + toCollect();
+  [balance, owed] = [hope, []];
+  try {
+    await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
+  } catch (e) {
+    console.warn("Could not collect:", e);
+    isStuck = true;
+  } finally {
+    isCollecting = false;
+  }
 }
 
 async function past(open: bigint) {
@@ -235,7 +272,7 @@ on("out", "Cashing out", async () => {
   say(`Cashing out to ${brief(who.address)}`);
   const told = toldOf;
   const left = await me.collect();
-  const stays = left ? `${xlm(left)} XLM could not be collected and is still here. Cash out again to take it along.` : "";
+  const stays = left ? `${xlm(left)} XLM couldn't be collected and is still here. Cash out again to send it too.` : "";
   // Shown before the balance goes, and also if it cannot go.
   await again();
   if (left && balance < TOKEN) return `Nothing was sent. ${stays}`;
@@ -246,32 +283,26 @@ on("out", "Cashing out", async () => {
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;
 const stands = (round: bigint) => round === BigInt(open()) && left() > CLOSED_MS;
-const isLate = (round: bigint) => `You are in. Bets on ${named(round)} have closed, so nothing was placed. Press again for the next round.`;
+/** Leaves it to one more press. Gives what to say of it. */
+function carry(round: bigint, up: boolean) {
+  carried = up;
+  return `Bets on ${named(round)} have closed. Press ${up ? "Up" : "Down"} to bet on the next round.`;
+}
 
-/** A side was pressed by somebody who cannot stake yet, and that gets them what they need. */
-let isSeating = false;
-async function money() {
-  await deposit();
+/** A side was pressed by somebody who may not be able to stake yet, and that gets them what they need. */
+const sit = (pressed: Pressed) => seated(signIn, pressed, () => ready, again, async () => {
+  say("Getting your test money");
+  await signIn.money(say);
   await again();
-}
-async function sit(pressed: Pressed) {
-  isSeating = true;
-  try {
-    return await seated(signIn, pressed, () => ready, again, () => {
-      say("Getting your test money. Stellar takes about 10 seconds.");
-      return money();
-    });
-  } finally {
-    isSeating = false;
-  }
-}
+});
 
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
     if (!(await sit({ up, round: String(round), amount: $<HTMLInputElement>("amount").value }))) return "";
-    if (!stands(round)) return isLate(round);
-    if (amount > balance) throw new Error(`You have ${xlm(balance)} XLM`);
+    if (!stands(round)) return carry(round, up);
+    carried = undefined;
+    if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Bet less, or cash out: your next bet then starts with ${START} again.`);
     // Shown at once if it can go through, and put back if the session refuses.
     const was = { balance, stakes }, told = toldOf;
     const hope = { pots: add(stakes.pots, up, amount), mine: add(stakes.mine, up, amount) };
@@ -280,19 +311,20 @@ for (const up of [true, false]) {
       play(up ? "up" : "down");
       draw();
     }
-    await guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again);
-    // How a round ended says more.
-    return toldOf === told ? `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.` : "";
+    // The next bet needn't wait for the answer to this one.
+    guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again).then(
+      // How a round ended says more.
+      () => { if (toldOf === told) say(`${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`); },
+      (e) => { say(whyNot(e, REFUSED)); draw(); },
+    );
+    return "";
   });
 }
 on("claim", "Collecting", async () => {
-  const due = owed, had = balance, told = toldOf;
-  const hope = balance += due.reduce((sum, one) => sum + one.amount, 0n);
-  owed = [];
-  play("collected");
-  draw();
-  await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
-  return toldOf === told ? `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.` : "";
+  isStuck = false;
+  await collect();
+  if (isStuck) throw new Told("That didn't go through. It's still yours, so try again in a moment.");
+  return "";
 });
 
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
@@ -343,10 +375,7 @@ setInterval(() => {
   asked = performance.now();
   again().catch((e) => console.warn("Could not read the market:", e));
 }, 100);
-signIn.onChange(() => {
-  // A stake that waits for the sign-in gets the money itself.
-  if (!isSeating) again().then(() => (ready ? undefined : money())).catch(console.warn);
-});
+signIn.onChange(() => void again());
 $("notice").textContent = "";
 draw();
 chart();
@@ -355,9 +384,10 @@ chart();
 const pressed = signIn.wanted();
 if (pressed !== undefined) {
   const { up, round, amount }: Pressed = JSON.parse(pressed);
-  await again().catch(console.warn);
+  // They may be watching their first money come, or close that.
+  const isIn = await signIn.need().then(again).then(() => true, () => false);
   // After the wait, in which it could be changed.
   $<HTMLInputElement>("amount").value = amount;
-  if (ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
-  else say(ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to bet.");
+  if (isIn && ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
+  else say(isIn && ready ? carry(BigInt(round), up) : "You are in. Press Up or Down to bet.");
 }

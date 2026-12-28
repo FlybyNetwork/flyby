@@ -261,3 +261,75 @@ test("a deposit that another account has on its way is still known after this on
   await player.balance();
   assert.deepEqual([stored(place(first)), stored(place(second))], [null, "signed"]);
 });
+
+/** Who has just signed in, on a session whose faucet has test XLM at hand unless `has` says otherwise. */
+async function newcomer(has = () => true) {
+  const { Account: Signed, claim } = await page();
+  const made = session();
+  claim("app", first);
+  const gave: (number | undefined)[] = [];
+  const faucet = made.flyby.faucet;
+  made.flyby.faucet = async (engine, stellar, tokens, amount) => {
+    await faucet(engine, stellar, tokens);
+    // An older gateway knows nothing of it.
+    if (!amount || !has()) return false;
+    gave.push(amount);
+    await new Promise((done) => setTimeout(done, 20));
+    made.balances[toBase58(address(8))]! += BigInt(amount) * TOKEN;
+    return true;
+  };
+  const open = () => new Signed(made.flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  return { ...made, gave, open };
+}
+
+test("test XLM comes from the session's faucet at once, without Stellar, and leaves only to whoever signed in", async () => {
+  const { asked, gave, open } = await newcomer();
+  const player = open();
+  const steps: number[] = [];
+  await player.start((step) => steps.push(step), none, undefined, () => steps.push(-1));
+  assert.deepEqual([gave, asked.deposits, steps], [[100], [], [0, 3]]);
+  await assert.rejects(player.cashOut(second), /only to/);
+  await player.cashOut(player.account);
+  assert.deepEqual(asked.exits, [first]);
+});
+
+test("a faucet without XLM leaves it to Stellar, and tells so", async () => {
+  const { asked, gave, open } = await newcomer(() => false);
+  let far = 0;
+  await open().start(none, none, undefined, () => far++);
+  assert.deepEqual([gave.length, asked.deposits.length, far], [0, 1, 1]);
+});
+
+test("two tabs and a double press bring one gift, and so does a page that is opened again meanwhile", async () => {
+  const { asked, gave, open } = await newcomer();
+  const [tab, other] = [open(), open()];
+  await Promise.all([tab.start(none, none), tab.start(none, none), other.start(none, none)]);
+  assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
+});
+
+test("a gift whose answer was lost is waited for, and not asked for again", async () => {
+  const { flyby, balances, gave, open } = await newcomer();
+  const { faucet } = flyby;
+  flyby.faucet = async (...args) => {
+    setTimeout(() => void faucet(...args), 100);
+    throw new TypeError("Failed to fetch");
+  };
+  mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("Not found"); });
+  await assert.rejects(open().start(none, none), /Failed to fetch/);
+  flyby.faucet = faucet;
+  await open().start(none, none);
+  assert.deepEqual([gave, balances[toBase58(address(8))]], [[100], 100n * TOKEN]);
+});
+
+test("an account that had its starting money gets no more by itself, once it is spent", async () => {
+  const { balances, gave, open } = await newcomer();
+  const player = open();
+  const arrival = player.arrival({} as HTMLElement);
+  assert.equal(await arrival.isHere(), false);
+  const ways: string[] = [];
+  await arrival.bring((place, places) => ways.push(`${place} ${places[place]![0]}`));
+  assert.deepEqual(ways, ["0 Flyby", "1 Your balance"]);
+  balances[toBase58(address(8))] = 0n;
+  assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
+  assert.equal(gave.length, 1);
+});

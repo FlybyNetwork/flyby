@@ -53,6 +53,7 @@ const DOLLAR = "TESTUSD";
 /** What the faucet keeps, and what it gives each time. */
 const STOCK = 1_000_000n * TOKEN;
 const GIFT = 1000n * TOKEN;
+const XLM_STOCK = 9000n * TOKEN;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
@@ -242,24 +243,31 @@ export async function startSession(options: SessionOptions) {
     };
     fill();
     const dollar = tokens.find((t) => t.symbol === DOLLAR)!;
-    const dollars = () => balanceOf(client, dollar.engine, wallet.account.address);
-    /** The faucet's test dollars come from Stellar like anyone's, so they can go back there. */
-    const stock = startStock({
-      held: dollars,
+    const xlm = tokens.find((t) => t.symbol === "XLM")!;
+    /** What the faucet gives comes from Stellar like anyone's, so it can go back there. */
+    const stocked = (token: typeof dollar, amount: bigint, before = async () => {}) => startStock({
+      held: () => balanceOf(client, token.engine, wallet.account.address),
       order: async () => {
+        await before();
         const [from, player] = [keys.owner.publicKey(), wallet.account.address];
-        const args = { from, operator: saved.operator, token: dollar.stellar, player, amount: STOCK };
+        const args = { from, operator: saved.operator, token: token.stellar, player, amount };
         (await (await hub.deposit(args)).signAndSend()).result.unwrap();
       },
-      low: STOCK / 2n,
+      low: amount / 2n,
       onError: options.onError,
     });
+    const stock = stocked(dollar, STOCK);
+    const give = (token: typeof dollar, receiver: ContractAddress, amount: bigint) =>
+      run(wallet, ERC20.v0_1.transfer.invocation(token.engine, gas(), { receiver, amount }));
     const filling = setInterval(fill, 600_000);
     // Whoever asks the faucet first must not find it empty.
     await stock.ready();
+    // After the dollars, as Stellar takes one transaction of an account at a time. From test accounts, each of which starts with 10,000.
+    const coins = stocked(xlm, XLM_STOCK, () => refill(options.stellar, keys.owner.publicKey(), XLM_STOCK + 500n * TOKEN));
     const stop = async () => {
       clearInterval(filling);
       stock.stop();
+      coins.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
       payments.close();
@@ -287,8 +295,8 @@ export async function startSession(options: SessionOptions) {
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),
-      giveDollars: (receiver: ContractAddress) =>
-        run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
+      giveDollars: (receiver: ContractAddress) => give(dollar, receiver, GIFT),
+      giveXlm: (receiver: ContractAddress, amount: bigint) => give(xlm, receiver, amount),
       stop,
       onDemand: node.onDemand,
     };

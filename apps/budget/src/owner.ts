@@ -65,12 +65,12 @@ export class Owner extends Account {
   }
 
   /** Has whoever signed in sign the limits on Stellar, and waits until the session has them. What is left goes back to them.
-   * `ends` is in Unix time. */
-  async open(who: SignedIn, perMinute: bigint, ends: number) {
+   * It runs for `time` seconds from the first money. */
+  async open(who: SignedIn, perMinute: bigint, time: number) {
     const from = await who.signer();
     const key = this.#key;
     const home = this.#home(from);
-    const terms = { owner: who.address, agent: new Program(this.flyby, this.app, key).address, per_minute: perMinute, ends: BigInt(ends) };
+    const terms = { owner: who.address, agent: new Program(this.flyby, this.app, key).address, per_minute: perMinute, time: BigInt(time) };
     await this.flyby.hasRoom();
     const tx = await home.open(terms);
     this.#key = fresh();

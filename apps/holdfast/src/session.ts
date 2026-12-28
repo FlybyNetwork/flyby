@@ -1,8 +1,9 @@
 // A player's way into the arena from their browser: a key of their own, a seat, and a life.
 
-import { engineAddress, NoAnswer, NotTaken, openFlyby, pickRegion, refusal, type Region } from "@flyby/sdk";
+import { engineAddress, NoAnswer, NotTaken, openFlyby, pickRegion, refusal } from "@flyby/sdk";
 import { Alone } from "../../alone.ts";
 import { whenMoved } from "../../moved.ts";
+import { type Arena, keep, wanted, willed } from "./arenas.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
 
 const KEY = "holdfast-test-key";
@@ -20,25 +21,11 @@ function key() {
 const alone = new Alone("holdfast");
 
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
-/** An arena of its own. `site` has that region's copy of this page, which says what runs there. */
-export interface Arena extends Region { site: string }
-/** Those this page was built with. */
-export const ARENAS: Arena[] = JSON.parse(import.meta.env?.VITE_HOLDFAST_REGIONS || "[]");
 /** `region` is the name of the one played in, if `enter` was given a list. `unhear` ends the news to its `on`, and that of no other. */
 interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; region?: string; stop(): void; unhear(): void }
 
-const REGION = "holdfast-region";
 /** Those that did not let the player in, for the next try to find another. */
 const failed = new Set<string>();
-/** Keeps the region for this visit, and in the page's address, so that whoever is sent it comes to the same arena. */
-function keep(region: string) {
-  failed.clear();
-  sessionStorage.setItem(REGION, region);
-  const here = new URL(location.href);
-  here.searchParams.set("region", region);
-  history.replaceState(history.state, "", here);
-}
-
 const answers = ({ site }: Arena) => fetch(`${site}/game.json`, { cache: "no-store", signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
 /** Leaves `region` out of the next try, unless none of the others answers either: then it is the player's own line that is down. */
 async function giveUp(where: string | Arena[], region?: string) {
@@ -66,9 +53,12 @@ async function pick(where: string | Arena[]): Promise<{ gateway: string; site: s
   if (typeof where === "string") return { gateway: where, site: "" };
   // With nowhere else to go, this page is that of the one there is.
   if (where.length === 1) return { gateway: where[0]!.gateway, site: "" };
+  // Nobody is taken away from the region they picked.
+  const own = willed(where);
+  if (own) return own;
   if (where.every((r) => failed.has(r.name))) failed.clear();
   const left = where.filter((r) => !failed.has(r.name));
-  return pickRegion(left, [new URLSearchParams(location.search).get("region"), sessionStorage.getItem(REGION)]);
+  return pickRegion(left, wanted());
 }
 
 /** Lets another window play, and this one start afresh. */
@@ -174,7 +164,10 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     await giveUp(where, region);
     throw e;
   });
-  if (region) keep(region);
+  if (region) {
+    failed.clear();
+    keep(region, typeof where !== "string" && !willed(where));
+  }
   session.hear.add(on);
   return { match, player, seat, bots, region, stop, unhear: () => void session.hear.delete(on) };
 }

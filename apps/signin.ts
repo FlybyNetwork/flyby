@@ -4,7 +4,10 @@
 import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
+import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
+import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, signedIn, site, type Who, whoIs } from "./who.ts";
 
@@ -20,8 +23,11 @@ export interface SignIn {
   /** Who plays. Opens the dialog if nobody is signed in, and rejects with `NotSignedIn` if it is closed or somebody signs in
    * elsewhere. `wanted` says what for: if the page has to start over for whoever signs in, `wanted` below has it then. */
   need(wanted?: string): Promise<SignedIn>;
+  /** Brings what `arrival` gives, or waits for it if it is on its way. `say` is told how long an empty faucet takes. */
+  money(say?: (text: string) => void): Promise<void>;
   /** What was wanted just before the page started over for whoever signed in. Given once. */
   wanted(): string | undefined;
+  /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
   out(): void;
@@ -32,7 +38,9 @@ export interface SignInOptions {
   app: string;
   name: string;
   /** Of the app, for one who signs in for the first time. */
-  line: string;
+  line?: string;
+  /** What a new player starts with. Whoever signs in sees it come, and `need` is done once they can play with it. */
+  arrival?: () => Promise<Arrival>;
   network: () => Promise<StellarNetwork>;
   /** In the header. What it says is up to this. */
   button: HTMLElement;
@@ -57,10 +65,10 @@ const PATIENCE_MS = 10_000;
 const WANTED_MS = 30_000;
 
 const isTestnet = (net: StellarNetwork) => net.passphrase.startsWith("Test");
-const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is worth nothing.`;
+const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is test money.`;
 const WAYS = [
   { how: "wallet", label: "Connect Wallet", what: "Freighter, LOBSTR, xBull and others", now: "" },
-  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN. No app, no seed phrase", now: "Your device asks you to confirm" },
+  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN", now: "Your device asks you to confirm" },
   { how: "old", label: "Log In With Existing Passkey Wallet", what: "Made one before? Use it again", now: "Pick your passkey on your device" },
   { how: "test", label: "Use a Test Account", what: "This browser makes and keeps its key. For this private network only", now: "" },
 ] as const;
@@ -89,22 +97,22 @@ function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}
 function whyNoPasskey(net?: StellarNetwork) {
   if (net && !isTestnet(net)) return "Works on Stellar's test network only";
   if (/^[\d.]+$|:/.test(site())) return "Open this page by its name instead of its number: a passkey belongs to a name";
-  if (!("PublicKeyCredential" in window)) return "This browser cannot use passkeys. Try a newer one";
+  if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
 function whyNot(e: unknown, way: Way) {
-  if (e instanceof NoAccount) return "That passkey has no account on Stellar right now. Log in with it once more, and one is made.";
-  if (e instanceof NeedsMemo) return "Payments to that address need a memo, so what you win could not reach it. Use an account of your own, not an exchange's.";
+  if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
+  if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
-  if (e instanceof NoSession) return "The session does not answer right now. Try again in a moment.";
+  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
-    return way === "new" ? "Your device did not confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
+    return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
-  return way === "wallet" ? "The wallets did not load. Check your connection and try again." : "That did not work. Check your connection and try again.";
+  return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
-/** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. Gives what closes it. */
+/** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
 function ask({ name, line, network }: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
@@ -129,12 +137,13 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   const list = el("div", { className: "sign-list", role: "list", ariaLabel: "Wallets" });
   const back = el("button", { type: "button", className: "sign-round", ariaLabel: "Back", innerHTML: BACK, onclick: () => show(first, ways[0]!.button) });
   const first = el("div", { className: "sign-view" },
-    el("h2", { id: "sign-title" }, "Sign up or log in to get started"), el("p", { className: "sign-line" }, line),
+    el("h2", { id: "sign-title" }, "Sign up or log in to get started"), ...(line ? [el("p", { className: "sign-line" }, line)] : []),
     el("div", { className: "sign-ways" }, ...ways.map(({ button }) => button)));
   const second = el("div", { className: "sign-view" },
     el("h2", {}, back, "Connect Wallet"), el("p", { className: "sign-line" }, "Pick yours. It only tells us your address."), list);
+  const views = el("div", { className: "sign-views" }, first, second);
   const dialog: HTMLDialogElement = el("dialog", { id: "sign" },
-    el("div", { className: "sign-box" }, el("div", { className: "sign-views" }, first, second), fine,
+    el("div", { className: "sign-box" }, views, fine,
       el("button", { type: "button", className: "sign-round sign-close", ariaLabel: "Close", innerHTML: CROSS, onclick: () => dialog.close() })));
   dialog.setAttribute("aria-labelledby", "sign-title");
 
@@ -142,7 +151,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     begin();
     busy();
     say("");
-    for (const one of [first, second]) one.inert = one !== view;
+    for (const one of views.children) (one as HTMLElement).inert = one !== view;
     focus?.focus();
   }
 
@@ -283,7 +292,21 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }, () => {});
   loadWallets().catch(() => {});
   if (!whyNoPasskey()) loadPasskeys().catch(() => {});
-  return end;
+  return {
+    end,
+    say,
+    /** In place of the ways to sign in. */
+    put(view: HTMLElement) {
+      views.append(view);
+      show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
+    },
+    /** Says what is wrong. Done once they want it tried again, or the browser is online again. */
+    trouble: (text: string) => new Promise<void>((again) => {
+      say(text);
+      fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again() }, "Try again"));
+      addEventListener("online", () => again(), { once: true });
+    }),
+  };
 }
 
 /** As in signin.css. */
@@ -291,12 +314,8 @@ const WIDE = 288;
 
 /** The address, and the way out. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
-  const copy = el("button", { type: "button", onclick: () => {
-    navigator.clipboard.writeText(address).then(() => {
-      copy.textContent = "Copied";
-      setTimeout(() => { copy.textContent = "Copy address"; }, 1500);
-    }, () => { copy.textContent = "Select it above to copy"; });
-  } }, "Copy address");
+  const name = nameField();
+  const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = stays();
     if (!left) return out();
@@ -309,7 +328,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const actions = el("div", {}, copy, look, leave);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
@@ -317,6 +336,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     actions.hidden = false;
     sure.hidden = true;
     look.hidden = !isPublic();
+    name.show();
     // Below the button, and on the page also where that is narrow.
     const { bottom, right } = button.getBoundingClientRect();
     const wide = document.documentElement.clientWidth;
@@ -337,12 +357,14 @@ export function startSignIn(options: SignInOptions): SignIn {
   const { app, name, network, button } = options;
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
-  /** While the dialog is open. */
-  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; close: () => void; wanted?: string } | undefined;
+  /** From the first question until they can play and were asked for a name, or have closed the dialog. */
+  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask>; isIn?: SignedIn } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
   const later = `${app}-wanted`;
+  /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
+  const arriving = `${app}-arriving`;
 
   /** False if the account has keys of its own here, and the page has others. */
   function enter(kept: Who) {
@@ -376,8 +398,9 @@ export function startSignIn(options: SignInOptions): SignIn {
     const now = asking!;
     if (!enter(kept)) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return "This browser does not let the page remember you, and it has to for this account. Allow cookies and site data, then try again.";
+      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
+        if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
       } catch {
         // Then they press again.
@@ -385,25 +408,138 @@ export function startSignIn(options: SignInOptions): SignIn {
       location.reload();
       return;
     }
-    asking = undefined;
-    now.close();
     for (const tell of told) tell(who);
-    now.done(who!);
+    // Asked now, as they have a name of the usual kind before the money is there.
+    void settle(now, who!, offerName(() => now.dialog?.end()));
   }
 
-  function need(wanted?: string): Promise<SignedIn> {
-    if (who) return Promise.resolve(who);
-    if (asking) return asking.answer;
+  function begin(wanted?: string) {
     let done!: (who: SignedIn) => void;
     let fail!: (why: Error) => void;
     const answer = new Promise<SignedIn>((then, or) => ([done, fail] = [then, or]));
-    const close = ask(options, here, () => {
-      if (!asking) return;
-      asking = undefined;
-      fail(new NotSignedIn("The dialog was closed"));
-    });
-    asking = { answer, done, close, wanted };
-    return answer;
+    return (asking = { answer, done, fail, wanted } as NonNullable<typeof asking>);
+  }
+
+  function need(wanted?: string): Promise<SignedIn> {
+    if (asking) return asking.answer;
+    if (who) return Promise.resolve(who);
+    const now = begin(wanted);
+    now.dialog = ask(options, here, closed);
+    return now.answer;
+  }
+
+  /** What they wanted goes on if they are in and only the name was left. If not, just the money does, if it is on its way. */
+  function closed() {
+    const now = asking;
+    if (!now) return;
+    asking = undefined;
+    forget();
+    if (now.isIn) return now.done(now.isIn);
+    now.fail(new NotSignedIn("The dialog was closed"));
+    if (who) greet();
+  }
+
+  const forget = () => { try { sessionStorage.removeItem(arriving); } catch { /* Nothing was kept. */ } };
+
+  let coming: Promise<void> | undefined;
+  let reached: [place: number, places: Places] | undefined;
+  const onlookers = new Set<Onlooker>();
+  /** Brings the money, once however many ask. */
+  function bring() {
+    return (coming ??= (async () => {
+      const arrival = await options.arrival!();
+      const sign = small(arrival);
+      onlookers.add(sign);
+      reached = undefined;
+      try {
+        await patient(() => arrival.bring((...now) => {
+          reached = now;
+          for (const one of onlookers) one.reach(...now);
+        }), (text) => { for (const one of onlookers) one.say(text); });
+      } finally {
+        onlookers.delete(sign);
+        sign.remove();
+      }
+      for (const tell of told) tell(who);
+    })().finally(() => { coming = undefined; }));
+  }
+  async function money(say: (text: string) => void = () => {}, reach: Onlooker["reach"] = () => {}) {
+    const one = { say, reach };
+    onlookers.add(one);
+    try {
+      if (coming && reached) reach(...reached);
+      await bring();
+    } finally {
+      onlookers.delete(one);
+    }
+  }
+
+  /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
+  async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
+    const isOpen = () => asking === now;
+    const arrival = await options.arrival?.();
+    if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
+      try {
+        sessionStorage.setItem(arriving, String(Date.now()));
+      } catch {
+        // Then it is shown small if the page starts over.
+      }
+      const dialog = (now.dialog ??= ask(options, here, closed));
+      const { view, reach, land, stop } = scene(arrival, "Your test money");
+      dialog.put(view);
+      for (let isBack = false; !isBack && isOpen(); ) {
+        try {
+          await money(dialog.say, (...at) => {
+            dialog.say("");
+            reach(...at);
+          });
+          await land();
+          isBack = true;
+        } catch (e) {
+          console.warn(e);
+          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+        }
+      }
+      stop();
+    }
+    if (!isOpen()) return;
+    now.isIn = as;
+    if (!now.dialog) return closed();
+    if (offer) now.dialog.put(offer);
+    else now.dialog.end();
+  }
+
+  let greeting: AbortController | undefined;
+  /** Brings the money to one who is signed in already with the first sign that somebody is there. */
+  function greet() {
+    if (!options.arrival) return;
+    greeting?.abort();
+    const mine = (greeting = new AbortController()), { signal } = mine;
+    const seen = async () => {
+      if (document.hidden || signal.aborted) return;
+      mine.abort();
+      try {
+        if (!(await (await options.arrival!()).isHere())) await bring();
+      } catch (e) {
+        console.warn(e);
+        setTimeout(greet, 5000);
+      }
+    };
+    for (const sign of ["pointermove", "pointerdown", "keydown"]) addEventListener(sign, seen, { signal });
+    if (!matchMedia("(pointer: coarse)").matches) return;
+    // A finger gives no sign before it taps, so there someone who stays is enough.
+    const stays = () => void setTimeout(seen, 1000);
+    document.addEventListener("visibilitychange", stays, { signal });
+    stays();
+  }
+
+  /** The page started over while the money was on its way in the dialog, or just before. */
+  function isArriving() {
+    try {
+      return !!options.arrival && Date.now() - Number(sessionStorage.getItem(arriving)) < WANTED_MS;
+    } catch {
+      return false;
+    }
   }
 
   function wanted() {
@@ -428,8 +564,9 @@ export function startSignIn(options: SignInOptions): SignIn {
     if ((who && !isKept) || now?.address === who?.address) return;
     if (who || !now || !enter(now)) return location.reload();
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
-    asking?.close();
+    asking?.dialog?.end();
     for (const tell of told) tell(who);
+    greet();
   }
 
   const before = whoIs();
@@ -437,10 +574,16 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
     signedIn(before);
+    if (isArriving()) {
+      const now = begin();
+      now.answer.catch(() => {});
+      // After a turn, as above.
+      setTimeout(() => void settle(now, who!));
+    } else greet();
   }
   draw();
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: (say) => money(say), wanted, onChange: (tell) => void told.push(tell), out };
 }

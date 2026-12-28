@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, opendirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -121,10 +121,20 @@ const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
 
-function lastRecord(dir: string) {
+export function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
   if (!existsSync(outbox)) return;
-  return readdirSync(outbox).filter((f) => /^committed-\d+\.outbox$/.test(f)).sort().at(-1);
+  // One at a time: a long session has millions, and all at once they fill gigabytes.
+  const names = opendirSync(outbox);
+  let last: string | undefined;
+  try {
+    for (let entry; (entry = names.readSync()); ) {
+      if (/^committed-\d+\.outbox$/.test(entry.name) && !(last && entry.name < last)) last = entry.name;
+    }
+  } finally {
+    names.closeSync();
+  }
+  return last;
 }
 
 /** The engine saves a block's events and its state side by side. A stop between the two
@@ -224,6 +234,8 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
+  // Nothing else is said until it is done, which looks like a hang.
+  if (last >= 0n) console.warn(`The engine first reads back its ${last + 1n} blocks. The stock one takes 5 to 7 seconds for each 40,000, and several times as long on a busy machine`);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,

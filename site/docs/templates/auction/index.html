@@ -1,26 +1,27 @@
 <title>Sealed-bid auction</title>
-<meta name="description" content="How the auction template works: sealed bids with a deposit, a timer that ends the auction, and a seller who is paid on Stellar." />
+<meta name="description" content="How the auction template works: sealed bids that open by themselves, a timer that ends the auction, and a seller who is paid on Stellar." />
 <article>
   <h1>Sealed-bid auction</h1>
-  <p class="lede">Everyone bids without seeing the others. Then they show their bids, and the highest one buys.</p>
+  <p class="lede">Everyone bids without seeing the others. When the clock runs out all bids open, and the highest buys.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/auction</code></pre>
+  <pre data-name="In a second terminal"><code>npm run house -w @flyby/auction</code></pre>
   <p>Open the page in two browsers to bid against yourself.</p>
   <section id="phases">
     <h2>Phases</h2>
     <ol>
-      <li>The seller calls <code>open</code> on Stellar, which sends the auction to the session.</li>
-      <li>While bidding is open, each bidder sends one seal and a deposit.</li>
-      <li>For as long again, bidders show what they sealed.</li>
-      <li>At the end, a <a href="/docs/timers/">timer</a> pays the seller on Stellar and releases the record with the result.</li>
-      <li>Bidders take back their deposits, the buyer's less the price. If something sold, a bidder who didn't show loses a tenth.</li>
+      <li>The seller calls <code>open</code> on Stellar with a top price, which sends the auction to the session.</li>
+      <li>While bidding is open, each bidder sends one seal and puts down the top price.</li>
+      <li>When it is over, a program opens every bid. Whoever is outbid gets everything back in the same call.</li>
+      <li>The call that opens the last bid pays the seller on Stellar and releases the record with the result.</li>
     </ol>
+    <p>Bids can be opened for 15 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them, and <code>refund</code> gives those back whole.</p>
     <h3>Session downtime</h3>
-    <p>The timer looks every second. If it couldn't for over 3 seconds, it moves the end by as long, so nobody misses the time to show a bid. The end of bidding moves too, unless it has passed. That happens three times at most, as an auction has to end even without its timer.</p>
-    <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, bidders can lose time to show their bids.</p>
+    <p>The timer looks every second. After a gap of over 3 seconds it moves the end by as long, so there is still time to open every bid. The end of bidding moves too, unless it has passed. This happens three times at most, as an auction has to end even without its timer.</p>
+    <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, a bid can stay sealed. Its bidder gets everything back.</p>
   </section>
   <section id="seal">
     <h2>Seals</h2>
-    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount in a hash with the auction, the bidder and a secret salt.</p>
+    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount, in a hash with the auction, the bidder and a secret salt.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn seal(auction: u64, bidder: &amp;ContractAddress, amount: i128, salt: &amp;[u8; 32]) -> [u8; 32] {
     let mut bid = [0; 88];
     bid[..8].copy_from_slice(&amp;auction.to_be_bytes());
@@ -31,49 +32,51 @@
 }</code></pre>
     <ul>
       <li>The bidder is part of the hash, so nobody else can use a copied seal.</li>
-      <li>The page keeps the salt in the browser. If you lose it, you can't show your bid, and you lose a tenth of the deposit if someone else buys.</li>
+      <li>Everyone puts down the same, so what is paid in says nothing about a bid either.</li>
     </ul>
   </section>
-  <section id="show">
-    <h2>Concurrent bids</h2>
-    <p>The leader is an exclusive write, so when two bidders show at once, the second call runs again and sees the first.</p>
-    <pre data-src="apps/auction/contract/src/lib.rs"><code>if sale.best.is_none_or(|best| amount > best.amount) {
-    sale.best = Some(Best {
-        bidder,
-        buyer,
-        amount,
-    });
-    // Exclusive, so the higher of two bids in one block is not lost.
-    self.sales.at_mut(&amp;auction).set_exclusive(&amp;sale);
+  <section id="open">
+    <h2>Opening</h2>
+    <p>Anyone who knows the amount and the salt can open a bid once bidding is over, so its bidder need not be there. The page sends them along in a <a href="https://doc.libsodium.org/public-key_cryptography/sealed_boxes">sealed box</a> that only one key can read.</p>
+    <pre data-src="apps/auction/src/seal.ts"><code>export function copyFor(reader: Uint8Array, secret: Secret) {
+  const once = nacl.box.keyPair();
+  return new Uint8Array([...once.publicKey, ...nacl.box(pack(secret), nonce(once.publicKey, reader), reader, once.secretKey)]);
 }</code></pre>
+    <p><code>house/opener.ts</code> has that key. It opens all bids at the end, the lowest first. <code>npm run house</code> runs it, and two computers that bid. Without it each page opens its own bid, so it has to stay open.</p>
+    <h3>Bids that can't be read</h3>
+    <p>One person could seal ten bids from ten keys, wait for the others, and open only the cheapest that wins. So the program gives a bid back at once if its copy doesn't open its seal, and before it opens any other. Only whoever deployed the contract can do that.</p>
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn refuse(&amp;mut self, auction: u64, bidder: &amp;ContractAddress) {
+    self.check_opener();
+    let sale = self.running(auction);
+    self.sealed_bid(auction, bidder);
+    self.unseal(auction, bidder);
+    self.pay(bidder, sale.top);</code></pre>
+  </section>
+  <section id="best">
+    <h2>The highest bid</h2>
+    <p>Of equal bids, the first one sealed buys, whichever is opened first.</p>
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>let is_best = sale
+    .best
+    .is_none_or(|best| (amount, best.at, best.bidder) > (best.amount, at, *bidder));</code></pre>
+    <p>The leader is an exclusive write, so when two bids are opened at once, the second call runs again and sees the first.</p>
   </section>
   <section id="refused">
     <h2>Refused calls</h2>
-    <p>Refused calls are public too. A refused <code>show</code> has the bid in it, and a rival could go just above it. So bidding never reopens once its time is up, even if the session was away. The page also goes by the session's clock before it sends a <code>show</code>, as a browser's can be wrong.</p>
-    <pre data-src="apps/auction/contract/src/lib.rs"><code>if at &lt; sale.shows {
-    sale.shows = TimePoint::new(*sale.shows + gap);
+    <p>Refused calls are public too. A refused <code>open</code> has the bid in it, and a rival could go just above it. So bidding never reopens once its time is up, even if the session was away. The page and the program also go by the session's clock before they send an <code>open</code>, as a computer's can be wrong.</p>
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>if at &lt; sale.ends {
+    sale.ends = TimePoint::new(*sale.ends + gap);
 }
-sale.ends = TimePoint::new(*sale.ends + gap);</code></pre>
-  </section>
-  <section id="kept-back">
-    <h2>Unrevealed bids</h2>
-    <p><code>refund</code> keeps a tenth of the deposit of a bid that wasn't shown. Otherwise one person could seal ten bids from ten keys, wait for the others, and show only the cheapest that wins.</p>
-    <pre data-src="apps/auction/contract/src/lib.rs"><code>let kept_back = !shown &amp;&amp; sale.best.is_some() &amp;&amp; sale.stalls == 0;
-let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
-    <ul>
-      <li>It stays in the contract for good. If the seller got it, an operator could sell something, leave out the others' <code>show</code> calls and collect.</li>
-      <li>You lose nothing if nothing sold, or if the session was away for over 3 seconds during the sale.</li>
-      <li>A deposit is at least 1 XLM, as the contract pays to store each bid.</li>
-    </ul>
+sale.closes = TimePoint::new(*sale.closes + gap);</code></pre>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>The deposit is public and has to cover the bid, so it shows the most you could bid. Deposit more.</li>
-      <li>Someone can still seal many bids, pay the tenths and choose. Keep more than a tenth if that matters.</li>
-      <li>Until it's settled, the seller can call the sale off, even after bids were shown. Deposits go back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
-      <li>Delivering what was sold is up to you. The contract records the buyer's address on Stellar.</li>
-      <li>If the operator goes silent, the sale and the deposits wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
+      <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
+      <li>While the program is down, someone can still seal many bids and choose. It costs them nothing.</li>
+      <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
+      <li>You deliver what was sold. The contract records the buyer's address on Stellar.</li>
+      <li>If the operator goes silent, the sale and the money in it wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
+      <li>The top price is at least 1 XLM, as the contract pays to store each bid.</li>
     </ul>
   </section>
 </article>

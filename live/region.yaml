@@ -2,9 +2,10 @@
 # SESSION=https://session-us.flyby.network HOLDFAST=https://holdfast-us.flyby.network \
 #   docker compose -f live/compose.yaml -f live/region.yaml up -d --build
 # and after a change to the Caddyfile the same with `--force-recreate web` at the end.
-# Then add it to VITE_HOLDFAST_REGIONS in compose.yaml and build every region again from the same code.
+# Then add it to VITE_HOLDFAST_REGIONS in compose.yaml, with the title that players read, such as "US West", and build
+# every region again from the same code.
 # A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
-# changed and apps/holdfast/game is packed for it. live/check.ts tells if one stayed behind.
+# changed. Put apps/holdfast/game in place first, or its soldiers are plain shapes. live/check.ts tells if one stayed behind.
 x-names: &names
   VITE_GATEWAY: ${SESSION:?}
   VITE_HOLDFAST: ${HOLDFAST:?}

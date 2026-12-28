@@ -2,7 +2,7 @@
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 
-import { readFile } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
@@ -13,9 +13,10 @@ import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
+import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
-import { roomIn, shortOf } from "./space.ts";
+import { endsEarly, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
@@ -134,6 +135,16 @@ parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
 pace.spare(!!short.low);
+const { type } = await statfs(dir);
+let early: string | undefined;
+const checkBlocks = async () => {
+  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
+  if (why && why !== early) log({ kind: "warning", why });
+  early = why;
+};
+await checkBlocks();
+const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_000);
+parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
@@ -211,6 +222,19 @@ const count = async () => {
 void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
 parts.push(() => clearInterval(counting));
+const names = startNames(join(dir, "names.json"), onError);
+parts.push(names.stop);
+/** Names and accounts that the operator writes down while the session runs. */
+const checkNames = async () => {
+  const text = await readFile(join(dir, "banned-names.json"), "utf8").catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+    return "[]";
+  });
+  names.ban(JSON.parse(text));
+};
+await checkNames().catch(onError);
+const checkingNames = setInterval(() => void checkNames().catch(onError), 10_000);
+parts.push(() => clearInterval(checkingNames));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -224,6 +248,7 @@ const stopServer = await startServer({
   link: session.link,
   isLow: () => !!short.low,
   isFull: () => short.full,
+  names,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
   onError,
   status: {
@@ -240,13 +265,17 @@ const stopServer = await startServer({
     closing: values.closing,
   },
   here: 10,
-  faucet: async (engine, account, own, tokens) => {
+  faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
     await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
-    await session.giveDollars(engine).catch(onError);
+    const [, gave] = await Promise.all([
+      session.giveDollars(engine).catch(onError),
+      !!xlm && session.giveXlm(engine, BigInt(xlm) * TOKEN).then(() => true, (e) => (onError(e), false)),
+    ]);
+    return gave;
   },
 });
 parts.push(stopServer);

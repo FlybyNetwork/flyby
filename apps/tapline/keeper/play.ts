@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, PAIRS, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
@@ -20,6 +20,7 @@ const app = engineAddress(market.app);
 const feed = engineAddress(status.feeds[0]!.engine);
 const coin = engineAddress(dollarOf(flyby).engine);
 const view = { client, address: app };
+const { row: height } = (await Tapline.v0_1.config.view({ ...view, args: undefined })).value;
 const quote = async () => (await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined })).value;
 
 const made = { taps: 0, hits: 0, misses: 0, refunds: 0, staked: 0n, paid: 0n };
@@ -40,7 +41,7 @@ const unfollow = flyby.follow({
       const quote = flyby_engine.v0_1.PriceEvent.decode(e);
       if (quote) {
         const { price, at } = quote.fields;
-        const [low, high] = [last || price, price].map((p) => p / PAIRS.btc.row).sort((a, b) => Number(a - b)) as [bigint, bigint];
+        const [low, high] = [last || price, price].map((p) => p / height).sort((a, b) => Number(a - b)) as [bigint, bigint];
         last = price;
         const column = at / BigInt(COLUMN * 1_000_000_000);
         for (const tap of open.values()) if (tap.column === column && tap.row >= low && tap.row <= high) tap.touched ??= performance.now();
@@ -76,7 +77,7 @@ async function play() {
   while (!(await flyby.balance(coin, me))) await sleep(100);
   await flyby.approve(wallet, coin, app, 1000n * DOLLAR);
   while (Date.now() < end) {
-    const price = (await quote())!.price / PAIRS.btc.row;
+    const price = (await quote())!.price / height;
     const column = BigInt(columnAt(Date.now()) + 2 + Math.floor(Math.random() * (COLUMNS - 2)));
     const row = price - 6n;
     const args = { column, columns: 1n, row, rows: 13n };

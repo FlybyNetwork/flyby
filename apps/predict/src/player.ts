@@ -3,6 +3,7 @@
 import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
+import { Told } from "../../money.ts";
 import { Predict, type predict } from "./predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
@@ -51,7 +52,7 @@ export class Player extends Account {
   }
 
   async stake(round: bigint, up: boolean, amount: bigint) {
-    if (amount < LEAST) throw new Error("Bet at least 0.1 XLM");
+    if (amount < LEAST) throw new Told("Bet at least 0.1 XLM.");
     // Kept before it is sent, as a stake nobody remembers is never claimed.
     this.#keep(this.app, [...new Set([...this.#rounds(this.app), round])]);
     await this.call(stake.invocation(this.app, gas(), { round, up, amount }), stake);

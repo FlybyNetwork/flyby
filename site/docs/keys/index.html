@@ -2,20 +2,20 @@
 <meta name="description" content="Let a player act on a session without a wallet pop-up for each move." />
 <article>
 <h1>Session keys</h1>
-<p class="lede">The player approves once, on Stellar. After that a key in the page signs every move. It can't sign anything on Stellar.</p>
+<p class="lede">The player approves once, on Stellar, with <a href="/docs/client/#sign-in">a wallet or a passkey</a>. Then a key in the page signs every move. It can't sign anything on Stellar.</p>
 <section id="make-one">
 <h2>Create a key</h2>
 <pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address);</code></pre>
 <ul>
-<li>Any 32 random bytes will do. The faucet gives the key session tokens, which pay for storage and are worth nothing.</li>
-<li>Keep the bytes in <code>localStorage</code> so the player can come back.</li>
-<li>Always save them before a deposit. Nobody can move the key's tokens without them.</li>
+<li>The faucet gives the key session tokens, which pay for storage and are worth nothing.</li>
+<li>Keep the 32 bytes in <code>localStorage</code> so the player can come back.</li>
+<li>Save them before a deposit. Nobody can move the key's tokens without them.</li>
 </ul>
 </section>
 <section id="name-it">
 <h2>Name the key</h2>
-<p>The player signs this call, which locks the record, so nobody else can choose the key. Your contract passes it along as <code>data</code>.</p>
+<p>The player signs the call that locks the record, so nobody else can choose the key. Your contract passes it along as <code>data</code>.</p>
 <pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
 pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&lt;u64, Error&gt; {
     user.require_auth();
@@ -37,7 +37,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&
 </section>
 <section id="check-it">
 <h2>Check the key</h2>
-<p>Keep the key when the record arrives, and compare it with the caller of each move.</p>
+<p>Store the key when the record arrives, and compare it with the caller of each move.</p>
 <pre data-src="engine/counter/src/lib.rs"><code>fn only_player(&amp;self, delegation: u64) {
     let player = self.players.at(&amp;delegation).try_get().none_if_missing();
     ensure(
@@ -54,18 +54,18 @@ pub fn increment(&amp;mut self, delegation: u64) {
 </section>
 <section id="limit-it">
 <h2>Limit the key</h2>
-<p>On the session the key is a full account. Whoever steals it can call any contract, and spend or cash out all it holds.</p>
+<p>On the session the key is a full account. A thief can call any contract with it, and spend or cash out all it holds.</p>
 <ul>
-<li>Deposit what one sitting needs, and cash out when the player is done.</li>
+<li>Deposit what one sitting needs, and cash out after it.</li>
 <li>Have your contract take only what the player allowed with <code>flyby.approve</code>.</li>
 <li>To replace a key, release the record. The next lock names a new one.</li>
 <li>For a time limit, send an end time in <code>data</code> and refuse later moves. The <a href="/docs/templates/budget/">budget template</a> does this, and limits how fast the key spends.</li>
-<li>The counter and the dice game let the key release the record, so a thief can end a game early. To prevent that, let only the operator call <code>flyby_release</code>.</li>
+<li>In the counter and the dice game, the key can release the record, so a thief can end a game early. To prevent that, let only the operator call <code>flyby_release</code>.</li>
 </ul>
 </section>
 <section id="own-account">
 <h2>Account keys</h2>
-<p>Use this if your app has no record for each player, such as a chat. The player's Stellar account lends its name to the key by signing a text, which costs nothing.</p>
+<p>Use this if your app has no record for each player, such as a chat. The player's Stellar account signs a text, at no cost, that lets the key act in its name.</p>
 <pre data-name="Your page"><code>const { address } = await connect({});  // apps/wallet.ts, which also sets up the kit
 const { StellarWalletsKit } = await import("@creit.tech/stellar-wallets-kit");
 const owner = { address, signMessage: (text: string) =&gt; StellarWalletsKit.signMessage(text, { address }) };
@@ -77,20 +77,16 @@ Key: 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
 Session: operator 1 of CDLZ…CYSC
 Signed: 2026-12-24 09:05:00 UTC
 Until: 2026-12-31 09:05:00 UTC</code></pre>
-<p>Your contract asks who is calling. Give it the address <code>status.keys</code> when you deploy it.</p>
+<p>Your contract looks up the caller's account. Give it the address <code>status.keys</code> when you deploy it.</p>
 <pre data-name="Your session contract"><code>let account = config.keys.client().account(&amp;get_current_address(), &amp;get_caller());
 let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <ul>
-<li>Only the key itself can bring the signature, so nobody can make your player's key act for them.</li>
-<li>An account has one key at a time in each app. Signing in on another device ends the old key, so do that if you lose one.</li>
+<li>Only the key itself can hand in the signature, so nobody can make your player's key act for them.</li>
+<li>An account has one key at a time in each app. If a device is lost, sign in on another to end the old key.</li>
 <li><code>flyby.dropKey</code> signs out. An older signature never works again.</li>
 <li>A key lasts 30 days at most, and its signature has to arrive within 10 minutes.</li>
 <li>A contract account, such as one behind a passkey, can't sign a text. Name the key when you lock the record instead.</li>
 </ul>
-<p>Don't guard money with this alone. The operator runs the check, so on Stellar it's only their word. And it doesn't ask Stellar, so an account's first key counts even if its owner took its rights away there or shares them with other keys.</p>
-</section>
-<section id="one-approval">
-<h2>Wallets</h2>
-<p>A test account, a browser wallet or a passkey. <a href="/docs/client/#sign-in">How to offer all three</a>.</p>
+<p>Don't guard money with this alone. The operator runs the check, so on Stellar it's only their word. It also doesn't look at Stellar: an account's first key counts even if its owner took its rights away there, or shares them with other keys.</p>
 </section>
 </article>

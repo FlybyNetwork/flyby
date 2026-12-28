@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { close, DEFAULTS, edgeAt, type Funds, quotes, result, scarce, STOCK, worth } from "./quotes.ts";
 import { LOT } from "../src/market.ts";
 
@@ -12,13 +13,37 @@ const sides = (funds: Funds, move = 0, price = PRICE) => {
 
 test("offers sit on both sides of the fair price, best first, and never cross", () => {
   const [bids, asks] = sides(even);
-  assert.equal(bids.length, 5);
-  assert.equal(asks.length, 5);
+  assert.equal(bids.length, 8);
+  assert.equal(asks.length, 8);
   assert.ok(bids[0]!.price < PRICE && asks[0]!.price > PRICE);
-  for (let i = 1; i < 5; i++) {
+  for (let i = 1; i < 8; i++) {
     assert.ok(bids[i]!.price < bids[i - 1]!.price);
     assert.ok(asks[i]!.price > asks[i - 1]!.price);
   }
+});
+
+test("offers are close and small in the middle, and further apart and larger away from it", () => {
+  for (const side of sides(even)) {
+    const apart = side.map((o, i) => Math.abs(o.price - (i ? side[i - 1]!.price : PRICE)));
+    for (let i = 1; i < 8; i++) {
+      assert.ok(side[i]!.lots > side[i - 1]!.lots);
+      if (i > 1) assert.ok(apart[i]! >= apart[i - 1]!, `${apart}`);
+    }
+    assert.ok(apart[7]! > 3 * apart[1]!);
+    assert.ok(Math.abs(side[0]!.price / PRICE - 1) < 0.0007, "the best one is as near as it was");
+  }
+});
+
+test("all its offers fit in what the contract lets one account have", () => {
+  const most = Number(/const MINE: usize = (\d+);/.exec(readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8"))![1]);
+  for (const levels of [DEFAULTS.levels, 100]) assert.equal(quotes(PRICE, 0, even, { ...DEFAULTS, levels }).length, most);
+});
+
+test("it offers the part of its funds that it may, and no more", () => {
+  const [bids, asks] = sides(even);
+  const all = worth(even, PRICE);
+  const offered = [...bids, ...asks].reduce((sum, o) => sum + o.lots * PRICE, 0);
+  assert.ok(offered <= all * DEFAULTS.use && offered > all * DEFAULTS.use * 0.99);
 });
 
 test("it moves away from a price that jumps about", () => {
@@ -60,7 +85,7 @@ test("trading one way brings a refill before that side of the book goes empty", 
       const refill = () => scarce(price, funds, DEFAULTS, STOCK)[buy ? "quote" : "base"];
       for (let i = 0; i < 100 && !refill(); i++) {
         const taken = sides(funds, 0, price)[buy ? 0 : 1];
-        assert.equal(taken.length, 5, `$${dollars}, ${buy ? "bids" : "asks"} after ${i} rounds`);
+        assert.equal(taken.length, 8, `$${dollars}, ${buy ? "bids" : "asks"} after ${i} rounds`);
         for (const o of taken) {
           funds.base += buy ? o.lots : -o.lots;
           funds.quote += (buy ? -1 : 1) * o.lots * o.price;
@@ -85,6 +110,8 @@ test("small changes leave the offers alone, larger ones do not", () => {
   assert.ok(close(now, quotes(PRICE + 1, 0, even, DEFAULTS), PRICE, edge));
   assert.ok(!close(now, quotes(PRICE + 6, 0, even, DEFAULTS), PRICE, edge));
   assert.ok(!close(now, [], PRICE, edge));
+  const wider = edgeAt(PRICE, (PRICE * 1.1 * DEFAULTS.edge) / DEFAULTS.caution, DEFAULTS);
+  assert.ok(!close(now, quotes(PRICE, (PRICE * 1.1 * DEFAULTS.edge) / DEFAULTS.caution, even, DEFAULTS), PRICE, wider), "a price that moves a tenth more");
   assert.ok(!close(now.slice(1), now, PRICE, edge));
 });
 

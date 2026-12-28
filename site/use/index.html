@@ -19,6 +19,12 @@
         <p class="lede">Flyby suits apps that change with every tap and still settle on Stellar.</p>
       </div>
 
+      <section id="choose" class="choose">
+        <div><h2>Stellar directly</h2><p>Five seconds is fine for payments, savings, votes and most trading of real assets. There's nobody extra to trust, and it's ready for real money.</p></div>
+        <div><h2>Your own server</h2><p>Your users already trust you, and Stellar only needs the result. You build the settlement, and people take your word for the rules.</p></div>
+        <div><h2>A Flyby session</h2><p>Your app changes with every tap, and its rules should be public. You write two contracts, and your users trust an operator. Testnet only.</p></div>
+      </section>
+
       <section id="games" class="case">
         <div>
           <h2>Games</h2>
@@ -35,7 +41,7 @@
       <section id="markets" class="case">
         <div>
           <h2>Trading and prediction</h2>
-          <p>Orders have to land while the price still holds. A session has live BTC and XLM prices, and an order book there can match in the same block.</p>
+          <p>Orders have to land while the price still holds. A session has live BTC and XLM prices, and can match an order in the same block.</p>
           <p class="see">Try <a data-app="tapline">Tapline</a> or <a data-app="exchange">Exchange</a>. Start from <a href="/docs/templates/predict/">up or down</a></p>
         </div>
         <dl class="legs">
@@ -61,7 +67,7 @@
       <section id="payments" class="case">
         <div>
           <h2>Small, frequent payments</h2>
-          <p>People deposit once and pay as they go. The operator holds the tokens until they cash out, so keep the amounts small.</p>
+          <p>People deposit once and pay as they go. The operator holds the tokens until they cash out, so keep amounts small.</p>
           <p class="see">Start from <a href="/docs/templates/budget/">a budget for a program</a>, or read <a href="/docs/tokens/">how tokens move</a></p>
         </div>
         <dl class="legs">
@@ -74,7 +80,7 @@
       <section id="agents" class="case">
         <div>
           <h2>Bots and agents</h2>
-          <p>A program with its own key can call a contract many times a second. The contract limits how much it spends, how fast and until when.</p>
+          <p>A program with its own key can call a contract many times a second. The contract sets its spending limit and end time.</p>
           <p class="see">Try <a data-app="budget">Budget</a>, or start from <a href="/docs/templates/budget/">its template</a>. The <a data-app="exchange">Exchange</a>'s market maker has its loss limit in the program, not the contract</p>
         </div>
         <dl class="legs">
@@ -100,21 +106,21 @@
       <section id="not" class="could">
         <div>
           <h2>Poor fits</h2>
-          <p>Flyby adds an operator to trust and a second contract to write.</p>
+          <p>Most Stellar apps should call Stellar directly.</p>
         </div>
         <ul>
-          <li>Five seconds is fast enough. Call Stellar directly.</li>
+          <li>One call has to use several Stellar contracts. A session reaches them only with a commit.</li>
           <li>Real money. This is an unaudited prototype on testnet.</li>
-          <li>Secrets. The operator can read every record and call.</li>
+          <li>Secrets. Anyone can read every record and call.</li>
           <li>One record is over 4&nbsp;KB. Split it, or commit a summary.</li>
-          <li>Milliseconds decide between players on different continents. The session runs in one place, and distance adds to every tap.</li>
+          <li>Milliseconds decide between players on different continents. A session runs in one place, and distance adds to every tap.</li>
         </ul>
       </section>
 
       <section id="next">
         <h2>Templates</h2>
         <pre data-name="In the repository"><code>npm run new -- garden --from dice</code></pre>
-        <p class="onward"><a href="/docs/templates/">See the templates</a></p>
+        <p class="onward"><a href="/docs/templates/">See the templates</a> or <a href="/docs/quickstart/">start a session</a></p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>

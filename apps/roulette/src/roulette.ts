@@ -158,7 +158,6 @@ export namespace Roulette {
     export interface BetArgs {
       round: bigint;
       bets: __gh_codegen.roulette$v0_1$Bet[];
-      salt: bigint;
     }
     export type BetResult = void;
 
@@ -303,7 +302,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("bets"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Bet") }, args: [] } }, max_len: 4294967295n } } },
-            { name: __gh_s("salt"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -705,11 +703,6 @@ export const Roulette = {
           abiName: "bets",
           publicName: "bets",
           type: spec.interfaces[3]!.methods[2]!.args[1]!.ty,
-        },
-        {
-          abiName: "salt",
-          publicName: "salt",
-          type: spec.interfaces[3]!.methods[2]!.args[2]!.ty,
         },
       ],
       returnType: spec.interfaces[3]!.methods[2]!.return_type,

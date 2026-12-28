@@ -37,7 +37,7 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
-    client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
+    client: { getBalance: async () => ({ rawBalance: 0n }), getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
     status: {
       hub: "hub", operator: 1, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
       tokens: [

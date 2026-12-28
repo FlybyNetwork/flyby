@@ -28,7 +28,7 @@ fn world() -> World {
 impl World {
     fn open(&self) -> u64 {
         self.house
-            .open(&self.seller, &self.title("A lamp"), &10_000)
+            .open(&self.seller, &self.title("A lamp"), &LEAST, &10_000)
     }
 
     fn title(&self, title: &str) -> String {
@@ -111,11 +111,17 @@ fn lots_come_in_pages() {
 fn odd_lots_and_strangers_are_refused() {
     let w = world();
     let lamp = w.open();
-    let open = |title: &str, ms: u32| w.house.try_open(&w.seller, &w.title(title), &ms).is_err();
+    let offer = |title: &str, top: i128, ms: u32| {
+        let opened = w.house.try_open(&w.seller, &w.title(title), &top, &ms);
+        opened.is_err()
+    };
+    let open = |title: &str, ms: u32| offer(title, LEAST, ms);
     assert!(open("", 10_000));
     assert!(open(core::str::from_utf8(&[b'a'; 81]).unwrap(), 10_000));
     assert!(open("Too short", 9_999));
     assert!(open("Too long", 3_600_001));
+    assert!(offer("Too cheap", LEAST - 1, 10_000));
+    assert!(!offer("Just right", LEAST, 10_000));
     w.chain.set_auths(&[]);
     assert!(open("Not mine", 10_000));
     assert!(w.house.try_cancel(&lamp).is_err());

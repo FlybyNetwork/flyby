@@ -27,7 +27,7 @@ box.addEventListener("click", (e) => {
 
 input.addEventListener("input", () => {
   const found = search(parts, input.value);
-  status.textContent = !input.value.trim() ? "" : found.length ? `${found.length} places` : "Nothing says that. Try one word of it.";
+  status.textContent = !input.value.trim() ? "" : found.length ? `${found.length} results` : "Nothing found. Try a single word.";
   list.replaceChildren(
     ...found.slice(0, 12).map(({ to, page, part, around: [before, hit, after] }) => {
       const row = document.createElement("li");

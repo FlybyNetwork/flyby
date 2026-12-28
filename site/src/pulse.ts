@@ -86,7 +86,7 @@ export function onBlock(take: (block: string) => void, paused = () => still.matc
 }
 
 /** What to say of a session that cannot be shown. */
-export const outOfReach = (crowded?: boolean) => (crowded ? "Too many calls from your network. Trying again" : "The session is not answering");
+export const outOfReach = (crowded?: boolean) => (crowded ? "Too many calls from your network. Trying again" : "The session isn't answering");
 
 /** The session slows to 2 blocks a second when nobody uses it. */
 export const isResting = (s: Session) => s.perSecond !== undefined && s.perSecond < 3;

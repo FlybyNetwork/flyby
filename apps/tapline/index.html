@@ -27,10 +27,10 @@
           <svg id="way" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 9 8H1z" /></svg></p>
         <p id="changes"></p>
       </div>
-      <p id="balance"><span>Test balance</span> <b>–</b><i id="coming" aria-hidden="true"></i></p>
+      <p id="balance" hidden><span>Test balance</span> <b>–</b><i id="coming" aria-hidden="true"></i></p>
       <button id="cash" type="button" hidden>Cash out</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
-      <button id="sign" type="button" hidden>Sign up / Log in</button>
+      <button id="account" type="button" data-sign="out">Sign up / Log in</button>
     </header>
     <main>
       <canvas
@@ -38,6 +38,7 @@
         aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it, 1 to 3 pick the stake."
       ></canvas>
       <p id="said" role="status"></p>
+      <ul id="players" aria-label="Also playing"></ul>
       <div id="state">
         <p id="closed" role="status"></p>
         <p id="meanwhile" hidden><a href="/about/#practice">Play a practice round</a> until it is back.</p>
@@ -50,8 +51,8 @@
       </div>
       <div id="words">
         <div id="start">
-          <p><b>Tap a square. If the line touches it, you win.</b> <span id="square">Each is 5 seconds by $5 of Bitcoin's price, and the number is what it pays.</span> <span id="ahead"></span></p>
-          <p>Your first tap comes with 1,000 test dollars.</p>
+          <p><b>Tap a square. If the line touches it, you win.</b></p>
+          <p id="late"></p>
         </div>
         <p id="brief" aria-hidden="true"><b></b> <span></span></p>
         <p id="notice" role="status"></p>
@@ -66,21 +67,16 @@
     </section>
     <section id="out" role="dialog" aria-labelledby="sum" hidden>
       <h2 id="sum">Cash out</h2>
-      <button id="again" type="button" hidden></button>
-      <div id="new">
-        <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network. <span id="none">If you have none, your device makes one now.</span></p>
-        <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
-        <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
-        <button id="test" type="button" hidden>Use a test account</button>
-      </div>
+      <p>It goes to <span id="to"></span>, the account you logged in with.</p>
+      <button id="send" type="button">Send it</button>
       <button id="old" type="button" hidden></button>
       <p id="step" role="status"></p>
       <button id="stay" type="button">Keep playing</button>
     </section>
     <footer>
-      <p id="terms"><span>Test dollars, worth nothing. <span id="keeps">In our tests the pool kept about 4 of every 100 staked.</span></span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
+      <p id="terms"><span id="keeps">In our tests the pool kept about 4 of every 100 staked.</span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
       <ul id="log"></ul>
-      <p id="on">Each tap is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</p>
+      <p id="on">Built on <a href="http://localhost:5172">Flyby</a></p>
       <p id="speed"></p>
       <p id="trip" title="How long the page's calls to the session take, there and back"></p>
     </footer>
