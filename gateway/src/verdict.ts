@@ -1,0 +1,55 @@
+// What a witness ends with. "All right" only if nothing was left open, "differs" only for a proven contradiction,
+// and everything else is "couldn't check".
+
+/** For a script. Neither Node nor npm ends with these by itself. */
+export const ENDS = { right: 0, differs: 20, unchecked: 21 } as const;
+
+/** What is on Stellar is proven not to be what the session's blocks say. */
+export class Differs extends Error {}
+
+/** All that was compared up to a block. */
+export interface Compared {
+  block: number;
+  time: number;
+  commits: number;
+  actions: number;
+  cashOuts: number;
+  /** The last transaction that matches. */
+  last?: string;
+  /** Actions that ran and failed on Stellar. They match all the same, and it may be the app's own doing. */
+  failed: string[];
+  /** Transactions that no block explains so far. */
+  open: string[];
+  /** Those that landed a while before the block that explains them, so a clock is wrong. */
+  early: string[];
+  /** The blocks make commits or cash-outs, and not one is on Stellar. */
+  isUnheard: boolean;
+}
+
+export const clock = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z/, " UTC");
+export const number = (n: number) => n.toLocaleString("en");
+export const many = (n: number, what: string) => `${number(n)} ${what}${n === 1 ? "" : "s"}`;
+export const words = (e: unknown) => (e as { message?: string } | undefined)?.message || String(e);
+
+const NAMED = 5;
+const names = (all: string[]) => all.slice(0, NAMED).join(", ") + (all.length > NAMED ? ` and ${number(all.length - NAMED)} more` : "");
+
+export function describe({ block, time, commits, actions, cashOuts, last, failed, open, early, isUnheard }: Compared) {
+  return [
+    `block ${number(block)}, made at ${clock(time)}. On Stellar ${many(commits, "commit")}, ${many(actions, "action")} and ${many(cashOuts, "cash-out")} match${last ? `, the last in ${last}` : ""}`,
+    ...(failed.length ? [`${many(failed.length, "action")} of these failed there: ${names(failed)}`] : []),
+    ...(open.length ? [`Open, as no block explains ${open.length === 1 ? "it" : "them"} so far: ${names(open)}`] : []),
+    ...(early.length ? [`More than a minute before the block that explains ${early.length === 1 ? "it" : "them"}, so a clock may be wrong: ${names(early)}`] : []),
+    ...(isUnheard ? ["The blocks make commits or cash-outs, and none of them is on Stellar. Is this the operator that your app names?"] : []),
+  ].join(". ");
+}
+
+/** `why` is what ended it before it was done, if anything did. */
+export function verdict(done: Compared | undefined, why?: unknown): { code: number; text: string } {
+  if (why instanceof Differs) return { code: ENDS.differs, text: `DIFFERS: ${why.message}` };
+  const soFar = done ? `. It came to ${describe(done)}` : "";
+  if (why !== undefined) return { code: ENDS.unchecked, text: `COULDN'T CHECK: ${words(why)}${soFar}` };
+  if (!done) return { code: ENDS.unchecked, text: "COULDN'T CHECK: It ended before anything was compared" };
+  if (done.open.length || done.early.length || done.isUnheard) return { code: ENDS.unchecked, text: `COULDN'T CHECK everything${soFar}` };
+  return { code: ENDS.right, text: `ALL RIGHT up to ${describe(done)}` };
+}

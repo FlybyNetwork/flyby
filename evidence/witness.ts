@@ -1,6 +1,6 @@
 // A witness at work on Stellar testnet: it finds a session right, and then names the commit that the operator made up.
 // Usage: node evidence/witness.ts [port]
-// It takes about nine minutes. It needs the engine, which `npm start` installs, some 3 GB of memory, and 4 free ports from 9861 on.
+// It takes about 15 minutes. It needs the engine, which `npm start` installs, some 3 GB of memory, and 4 free ports from 9861 on.
 // One person runs all of it here, so it shows that the check works, and not that somebody independent did it.
 
 import { spawn } from "node:child_process";
@@ -9,11 +9,13 @@ import { once } from "node:events";
 import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { engineAddress, friendbot, gas, openFlyby, openHub, run, TOKEN } from "@flyby/sdk";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { hubCalls } from "../gateway/src/stellar.ts";
+import { ENDS } from "../gateway/src/verdict.ts";
 import { check, family, link, net, newCounter, say, txOf, until, server } from "./testnet.ts";
 
 const port = Number(process.argv[2] ?? 9861);
@@ -86,10 +88,10 @@ await until("the credit", async () => (await flyby.balance(coin, me)) === 50n * 
 const { receipt } = await flyby.withdraw(player, coin, friend.publicKey(), 20n * TOKEN);
 await flyby.paidOut(coin, receipt);
 say(`20 of 50 deposited XLM are cashed out to a friend\n${link(await newest("cashed_out"))}`);
-// What comes in the last minute is too close to the end to compare.
-const later = async (since: number) => until("a minute more of blocks", async () => Date.now() - since > 75_000, 120);
-await later(Date.now());
-check((await witness()) === 0, "the witness finds it right");
+/** Stellar says when a ledger closed in whole seconds, and the block that is named has to be after it. */
+const later = () => sleep(10_000);
+await later();
+check((await witness()) === ENDS.right, "the witness finds it right");
 
 say("\nThe operator commits a count that nobody tapped");
 // From here on this script is the operator, turned bad: it has the operator's keys.
@@ -103,8 +105,8 @@ await bad.commit({ app, commits: [{ key, delegation, after: commits, number: com
 await until("the false count", async () => (await onStellar()) === 1_000_000n);
 const wrong = await newest("committed");
 say(`${now()}  With its own right key, it commits 1,000,000. Stellar takes it, as nobody else has to sign\n${link(wrong)}`);
-await later(Date.now());
-check((await witness()) === 1, "the witness finds it wrong");
+await later();
+check((await witness()) === ENDS.differs, "the witness finds it wrong");
 say(`The transaction it names is the false one, ${wrong}. The count on Stellar is still ${(await onStellar()).toLocaleString("en")}: a witness shows a false commit, and doesn't undo it`);
 say(now());
 gateway.kill("SIGTERM");

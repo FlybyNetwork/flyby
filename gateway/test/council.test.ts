@@ -29,6 +29,8 @@ import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
 import { Refused, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
+import { type Compared, ENDS, verdict } from "../src/verdict.ts";
+import { witness } from "../src/witness.ts";
 
 const net = NETWORKS.local;
 const root = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -42,11 +44,13 @@ let wallet: Wallet;
 /** What the session's gateway shows, and what this one makes of it. */
 let shown = "";
 let tamper = (blocks: Block[]) => blocks;
+/** What its status says instead. */
+let altered: object = {};
 const server = createServer(async (request, response) => {
   const url = new URL(request.url!, "http://session");
   if (!session) return void response.writeHead(503).end();
   if (url.pathname.endsWith("/status")) {
-    return void response.end(JSON.stringify({
+    const status = {
       network: net,
       hub: session.hub.options.contractId,
       operator: session.operator,
@@ -56,12 +60,13 @@ const server = createServer(async (request, response) => {
       random: toBase58(url.pathname.startsWith("/swapped/") ? session.tasks : session.random),
       keys: toBase58(session.keys),
       tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
-      block: 1,
+      block: Number((await session.client.getChainTip()).blockHeight),
       blockMs: 10,
-    }));
+    };
+    return void response.end(JSON.stringify(url.pathname.startsWith("/altered/") ? { ...status, ...altered } : status));
   }
   const blocks = await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call")));
-  response.end(JSON.stringify(url.pathname === "/lies/blocks" ? tamper(blocks) : blocks));
+  response.end(JSON.stringify(["/lies/blocks", "/altered/blocks"].includes(url.pathname) ? tamper(blocks) : blocks));
 });
 
 const watch = (name: string, port: number, more: Partial<MemberOptions> = {}) =>
@@ -160,6 +165,53 @@ test("a record and tokens come home with the council's signatures", async () => 
   assert.equal(session.cashOuts().held, undefined);
   session.hold(false);
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
+});
+
+test("a witness finds a session right, and never one that alters an answer", async (t) => {
+  const honest = tamper;
+  t.after(() => ([altered, tamper] = [{}, honest]));
+  // Stellar's clock may be a little ahead of the block that is named.
+  await sleep(3000);
+  const upTo = Number((await session.client.getChainTip()).blockHeight) - 1;
+  let runs = 0;
+  const ending = async (path: string) => {
+    let done: Compared | undefined;
+    const dir = join(root, `witness-${runs++}`);
+    const lines: string[] = [];
+    const why = await witness({ session: shown + path, dir, port: 9670, stellar: net, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) }, t.signal)
+      .then(() => undefined, (e) => e);
+    rmSync(dir, { recursive: true, force: true });
+    return { ...verdict(done, why), done, lines };
+  };
+  const { code, text, done, lines } = await ending("altered/");
+  assert.equal(code, ENDS.right, `${text}\n${lines.join("\n")}`);
+  assert(done!.commits >= 1 && done!.actions === 1 && done!.cashOuts === 1, text);
+
+  const [token] = session.tokens;
+  const other = toBase58(session.wallet.account.address);
+  for (const lie of [
+    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other },
+    { tokens: [{ ...token, engine: other }] }, { tokens: [{ ...token, stellar: session.hub.options.contractId }] },
+    { network: NETWORKS.testnet }, { block: upTo }, { engine: "0.1.0" },
+  ]) {
+    altered = lie;
+    const { code, text } = await ending("altered/");
+    assert.notEqual(code, ENDS.right, `${JSON.stringify(lie)}: ${text}`);
+    t.diagnostic(`${Object.keys(lie)}: ${text.slice(0, 160)}`);
+  }
+  altered = {};
+  const second = (change: (b: Block) => Partial<Block>) => (blocks: Block[]) => blocks.map((b) => (b.height === 2 ? { ...b, ...change(b) } : b));
+  for (const lie of [
+    second((b) => ({ time: String(BigInt(b.time) + 60_000_000_000n) })),
+    second((b) => ({ eventsHash: b.storageHash })),
+    (blocks: Block[]) => blocks.map((b) => (b.calls.length && b.height > 2 ? { ...b, calls: [] } : b)),
+    (blocks: Block[]) => blocks.filter((b) => b.height !== 40),
+  ]) {
+    tamper = lie;
+    const { code, text } = await ending("altered/");
+    assert.notEqual(code, ENDS.right, text);
+    t.diagnostic(`blocks: ${text.slice(0, 160)}`);
+  }
 });
 
 test("nothing is paid while a member is away, and it picks up where it stopped", async () => {

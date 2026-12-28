@@ -84,13 +84,13 @@ can use a little more than the file says.
 
 `witness.ts` runs a session without a council, and then the command that [anybody can run](https://flyby.network/docs/council/#witness), twice.
 Between the two it takes the operator's keys from the session's folder and commits a count that nobody tapped. Stellar takes it, as the
-operator's signature is all it asks for there. The witness ends with 1 and names the transaction. We run both sides, so it shows that the
+operator's signature is all it asks for there. The witness ends with 20 and names the transaction. We run both sides, so it shows that the
 check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
 
-- **What it can't tell.** A commit in the last minute before the block it stops at may belong to the next one, so it leaves that open and says so.
-  It says nothing about calls that the operator left out, late clocks, wrong prices or random values held back.
-- **Trouble of its own.** If its engine stops, a server doesn't answer or Stellar's server is behind, it says that it couldn't check, and ends with 2.
-- **The speed.** The blocks were fetched before, so the network doesn't count there. Over a home's line our public session's were checked at 270 to 390 a second, on two of the PC's threads. Started again at block 506,482, it first read its own blocks back, which took about two minutes. Its folder had 4.7 GB then.
+- **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: calls that the operator left out, wrong clocks,
+  wrong prices and random values held back, for example.
+- **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says that it couldn't check, and ends with 21.
+- **The speed.** The blocks were fetched before, so the network doesn't count there. Over a home's line our public session's were checked at 270 to 390 a second, on two of the PC's threads. Started again at block 506,482, it first read its own blocks back, which took 25 s at most. Its folder had 4.7 GB then.
 
 ## What to know when you read them
 

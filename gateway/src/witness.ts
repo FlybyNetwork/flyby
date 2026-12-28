@@ -6,35 +6,42 @@ import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction,
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
 import { heardUpTo } from "./bridge.ts";
 import { type Claim, MOST_BODY, said } from "./council.ts";
-import { blocksIn, startMember } from "./member.ts";
+import { Contradiction, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
+import { clock, type Compared, describe, Differs, number, words } from "./verdict.ts";
+import { THRUPUT } from "./version.ts";
 
 /** How far the session's clock and Stellar's may be apart. */
 const APART_MS = 60_000;
-/** Transactions held while our engine has not come to their blocks. */
-const MOST_HELD = 1000;
+/** What no block says by then was never said, however wrong a clock is. */
+const LATE_MS = 300_000;
+/** Reading begins a few ledgers after the oldest one a server has, as that one is soon forgotten. */
+const SPARE = 10;
 const AT_ONCE = 4;
-/** Nothing has moved for this long, so somebody's server does not answer. */
+/** With nothing new for this long, somebody's server does not answer. One that follows a session waits longer once it has begun. */
 const STILL_MS = 300_000;
+const STILL_LATER_MS = 3_600_000;
 const SAY_MS = 60_000;
-/** After a server refused, as it may be busy. */
+/** After a server refused, as it may be busy, and while it's a ledger behind. */
 const REST_MS = 10_000;
-
-/** What is on Stellar is not what the blocks say. All other trouble is no verdict on the operator. */
-export class Differs extends Error {}
+const LEDGER_MS = 3000;
 
 type Stellar = Pick<rpc.Server, "getEvents" | "getHealth" | "getTransaction">;
 type Hub = Pick<ReturnType<typeof openHub>, "spec" | "options" | "parseEvent">;
+interface Engine {
+  seen: Pick<Seen, "saidIn" | "rest">;
+  timeOf(block: number): Promise<number>;
+}
 interface Landed {
   hash: string;
   at: number;
+  /** Its place among all that landed. */
+  order: number;
   claim: Claim;
 }
 
-const clock = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z/, " UTC");
-const number = (n: number) => n.toLocaleString("en");
-const many = (n: number, what: string) => `${number(n)} ${what}${n === 1 ? "" : "s"}`;
-const words = (e: unknown) => (e as { message?: string })?.message ?? String(e);
+/** Stellar's server did not answer, or not with all of it. Asking again may help. */
+class Busy extends Error {}
 
 /** What a transaction committed, as its events do not say which state it was. */
 export function commitIn(tx: Transaction, hub: string, operator: number): Claim {
@@ -49,122 +56,178 @@ export function commitIn(tx: Transaction, hub: string, operator: number): Claim 
   throw new Error("It reached the hub through another contract, which this check can't read");
 }
 
-/** Reads what reached the hub since the first block, and compares it. */
+/** Reads what reached the hub, and compares it. */
 export class OnStellar {
-  commits = 0;
-  actions = 0;
-  cashOuts = 0;
-  last?: { hash: string; at: number };
   readonly #hub: Hub;
   readonly #operator: number;
   readonly #stellar: Stellar;
-  readonly #from: number;
+  /** Transactions with a commit, which can have several events, over two pages too. */
   readonly #known = new Set<string>();
   /** Those of a page that is not whole yet, so that asking again gets further. */
   readonly #got = new Map<string, Claim>();
-  #held: Landed[] = [];
+  /** The commits of each delegation, as they landed. */
+  readonly #commits = new Map<bigint, { order: number; number: bigint }[]>();
+  readonly #matched: Landed[] = [];
+  readonly #early: Landed[] = [];
+  readonly #failed: { at: number; text: string }[] = [];
+  #open: Landed[] = [];
+  #count = 0;
+  /** It was read from where the operator was registered, before which it can't have sent anything. */
+  #isWhole = false;
   #cursor?: string;
   /** Everything up to then has been read. */
   #read = 0;
+  /** Everything there was has been read. */
+  #isNewest = false;
 
-  constructor(hub: Hub, operator: number, stellar: Stellar, from: number) {
+  constructor(hub: Hub, operator: number, stellar: Stellar) {
     this.#hub = hub;
     this.#operator = operator;
     this.#stellar = stellar;
-    this.#from = from;
   }
 
-  /** Compares what landed until `time`, by when our engine has run every block. Gives up to when it could, as the server may be behind. */
-  async compare(supports: (claim: Claim) => boolean, time: number) {
-    while (this.#read < time && this.#held.length < MOST_HELD) {
-      const [cursor, read] = [this.#cursor, this.#read];
-      await this.#page();
-      if (cursor === this.#cursor && read === this.#read) break;
+  /** Reads on to where the operator was registered. So a wrong operator, hub or server shows before the engine starts. */
+  async begin(stop: AbortSignal) {
+    while (!this.#isWhole && !stop.aborted) await this.#page();
+  }
+
+  /** Reads one more page if it's needed, and compares what landed up to `limit`. The engine has run every block
+   * up to `time`. Gives whether it got further. */
+  async step(engine: Engine, time: number, limit = time) {
+    const [cursor, read] = [this.#cursor, this.#read];
+    if (read < time || limit > time) await this.#page();
+    await this.#compare(engine, time, limit);
+    return cursor !== this.#cursor || read !== this.#read;
+  }
+
+  /** Whether all that landed by then was read, and all there is if `isAll`. */
+  isRead(time: number, isAll = false) {
+    return this.#read >= time && (!isAll || this.#isNewest);
+  }
+
+  /** What came of all that landed by `time`. */
+  upTo(time: number): Omit<Compared, "block" | "time" | "isUnheard"> {
+    const by = <T extends { at: number }>(all: T[]) => all.filter(({ at }) => at <= time);
+    const hashes = (all: Landed[]) => by(all).map(({ hash }) => hash);
+    const matched = by(this.#matched);
+    const bundles = matched.flatMap(({ claim }) => ("bundle" in claim ? [claim.bundle] : []));
+    const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
+    return {
+      commits: sum(bundles.map((b) => b.commits.length)),
+      actions: sum(bundles.map((b) => b.actions.length)),
+      cashOuts: matched.length - bundles.length,
+      last: matched.reduce<Landed | undefined>((a, b) => (a && a.order > b.order ? a : b), undefined)?.hash,
+      failed: by(this.#failed).map(({ text }) => text),
+      open: hashes(this.#open),
+      early: hashes(this.#early),
+    };
+  }
+
+  /** It goes by the time of the block that said it, so it's the same however far the engine is by now. */
+  async #compare({ seen, timeOf }: Engine, time: number, limit: number) {
+    const open: Landed[] = [];
+    for (const landed of this.#open) {
+      const block = landed.at > limit ? undefined : this.#saidIn(landed, seen);
+      const wait = (block === undefined ? time : await timeOf(block)) - landed.at;
+      if (landed.at <= limit && wait > LATE_MS) throw new Differs(`${tell(landed)}, and no block made by ${LATE_MS / 60_000} minutes later says so`);
+      (block === undefined ? open : wait > APART_MS ? this.#early : this.#matched).push(landed);
     }
-    const upTo = Math.min(time, this.#read);
-    this.#held = this.#held.filter((landed) => landed.at > upTo || !this.#fits(landed, supports));
-    const wrong = this.#held.find(({ at }) => at <= time - APART_MS);
-    if (wrong) throw new Differs(`${tell(wrong)}, and no block made by then says so`);
-    return upTo;
+    this.#open = open;
   }
 
-  /** How many landed so close to `time` that their block may still come. */
-  open(time: number) {
-    return this.#held.filter(({ at }) => at <= time).length;
-  }
-
-  #fits(landed: Landed, supports: (claim: Claim) => boolean) {
-    const { claim, hash, at } = landed;
+  #saidIn(landed: Landed, seen: Engine["seen"]) {
+    const { claim, order } = landed;
+    let block: number | undefined;
     try {
-      if (!supports(claim)) return false;
+      block = seen.saidIn(claim);
     } catch (e) {
-      throw new Differs(`${tell(landed)}. ${words(e)}`);
+      if (e instanceof Contradiction) throw new Differs(`${tell(landed)}. ${e.message}`);
+      throw e;
     }
-    if ("out" in claim) this.cashOuts++;
-    else {
-      this.commits += claim.bundle.commits.length;
-      this.actions += claim.bundle.actions.length;
+    // As a member does before it signs: else the record could be taken back as it was before what the action pays for.
+    const { app, actions } = "bundle" in claim && block !== undefined ? claim.bundle : { app: "", actions: [] };
+    for (const { number: action } of actions) {
+      const rest = seen.rest(app, action);
+      if (!rest) throw new Differs(`${tell(landed)}. Action ${action} rests on no commit`);
+      const isThere = this.#commits.get(rest.delegation)?.some((c) => c.order <= order && c.number >= rest.number);
+      if (!isThere) throw new Differs(`${tell(landed)}. Action ${action} rests on commit ${rest.number} of record ${rest.delegation}, which was not on Stellar by then`);
     }
-    if (at >= (this.last?.at ?? 0)) this.last = { hash, at };
-    return true;
+    return block;
   }
 
   async #page() {
     const contractId = this.#hub.options.contractId;
-    const topics = ["Committed", "ActionRan", "CashedOut"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
-    const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
     const cursor = this.#cursor;
-    const page = await this.#stellar.getEvents(cursor
+    const busy = (e: unknown) => {
+      throw new Busy(words(e));
+    };
+    const topics = ["OperatorRegistered", "Committed", "ActionRan", "CashedOut"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
+    const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
+    const page = await (async () => this.#stellar.getEvents(cursor
       ? { filters, cursor, limit: 100 }
-      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 });
-    const oldest = Number(page.oldestLedgerCloseTime) * 1000;
-    if (!cursor && !(oldest < this.#from)) {
-      throw new Error(`This Stellar server knows nothing from before ${clock(oldest)}, and the session began at ${clock(this.#from)}. Name one that does with --rpc`);
-    }
-    const found: Landed[] = [];
-    const commits = new Map<string, number>();
+      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + SPARE, limit: 100 }))().catch(busy);
+    const found: Omit<Landed, "claim">[] = [];
+    const claims = new Map<number, Claim>();
+    const failed: { at: number; text: string }[] = [];
+    let order = this.#count;
+    let isWhole = this.#isWhole;
+    const isNewest = heardUpTo(page.cursor) >= page.latestLedger;
     for (const { txHash: hash, ledgerClosedAt, topic, value } of page.events) {
       const at = Date.parse(ledgerClosedAt);
       const event = this.#hub.parseEvent(topic, value);
-      // One from before the first block is of an engine that this operator ran earlier.
-      if (at < this.#from || !event) continue;
-      if (event.name === "CashedOut") found.push({ hash, at, claim: { out: event.data as CashOut } });
-      else if (!this.#known.has(hash)) commits.set(hash, at);
+      if (!event) throw new Error(`The hub says something in ${hash} that this check can't read`);
+      isWhole ||= event.name === "OperatorRegistered";
+      if (event.name === "OperatorRegistered" || !isWhole) continue;
+      if (event.name === "ActionRan" && !event.data.ok) failed.push({ at, text: `${event.data.number} in ${hash}` });
+      if (event.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
+      else if (this.#known.has(hash) || found.some((f) => f.hash === hash)) continue;
+      found.push({ hash, at, order: order++ });
     }
-    const list = [...commits];
+    if (!isWhole && (isNewest || page.events.length)) {
+      throw new Error(`This Stellar server doesn't go back to where operator ${this.#operator} was registered, so something could be missing. Name one that does with --rpc`);
+    }
+    const list = found.filter((f) => !claims.has(f.order));
     for (let i = 0; i < list.length; i += AT_ONCE) {
-      found.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(async ([hash, at]) => ({ hash, at, claim: await this.#commit(hash) }))));
+      await Promise.all(list.slice(i, i + AT_ONCE).map(async ({ hash, order }) => {
+        const got = this.#got.get(hash) ?? await this.#ask(hash);
+        this.#got.set(hash, got);
+        claims.set(order, got);
+      }));
     }
-    for (const [hash] of list) this.#known.add(hash);
+    // From here on nothing can fail, so a page counts once.
+    for (const { hash } of list) this.#known.add(hash);
     this.#got.clear();
-    this.#held.push(...found);
+    this.#count = order;
+    this.#isWhole = isWhole;
+    this.#failed.push(...failed);
+    for (const f of found) {
+      const claim = claims.get(f.order)!;
+      this.#open.push({ ...f, claim });
+      for (const { delegation, number } of "bundle" in claim ? claim.bundle.commits : []) {
+        this.#commits.set(delegation, [...(this.#commits.get(delegation) ?? []), { order: f.order, number }]);
+      }
+    }
     const newest = page.events.at(-1);
-    if (heardUpTo(page.cursor) >= page.latestLedger) this.#read = Number(page.latestLedgerCloseTime) * 1000;
+    this.#isNewest = isNewest;
+    if (isNewest) this.#read = Number(page.latestLedgerCloseTime) * 1000;
     // More of its ledger may follow.
     else if (newest) this.#read = Date.parse(newest.ledgerClosedAt) - 1;
     this.#cursor = page.cursor;
   }
 
-  async #commit(hash: string) {
-    const got = this.#got.get(hash) ?? await this.#ask(hash);
-    this.#got.set(hash, got);
-    return got;
-  }
-
   async #ask(hash: string) {
-    const answer = await this.#stellar.getTransaction(hash);
-    if (answer.status !== "SUCCESS") throw new Error(`The Stellar server does not show transaction ${hash}`);
+    const answer = await this.#stellar.getTransaction(hash).catch((e: unknown) => {
+      throw new Busy(words(e));
+    });
+    if (answer.status !== "SUCCESS") throw new Busy(`The Stellar server does not show transaction ${hash}`);
     const tx = TransactionBuilder.fromXdr(answer.envelopeXdr.toXdr("base64"), this.#hub.options.networkPassphrase);
     try {
       return commitIn("innerTransaction" in tx ? tx.innerTransaction : tx, this.#hub.options.contractId, this.#operator);
     } catch (e) {
-      throw new Unreadable(`Transaction ${hash}: ${words(e)}`);
+      throw new Error(`Transaction ${hash}: ${words(e)}`);
     }
   }
 }
-
-/** Asking again does not help. */
-class Unreadable extends Error {}
 
 function tell({ claim, hash, at }: Landed) {
   const what = "out" in claim
@@ -182,92 +245,131 @@ export interface WitnessOptions {
   dir: string;
   port: number;
   stellar: StellarNetwork;
-  /** Ends once it has run this block. Without it, it goes on with each new one. */
+  /** Ends once all up to this block is compared. Without it, it goes on with each new one. */
   upTo?: number;
   say: (text: string) => void;
+  /** Told how far it came, after each step. */
+  onCompared: (compared: Compared) => void;
 }
 
-/** Ends when all of it was compared, or when told to. Throws `Differs`, or something else when it could not be checked. */
-export async function witness({ session, dir, port, stellar, upTo, say }: WitnessOptions, stop: AbortSignal) {
+/** Ends when all of it was compared, and throws why it did not get there. `verdict` says what that means. */
+export async function witness(options: WitnessOptions, stop: AbortSignal, start = startMember, onStellar?: OnStellar) {
+  const { session, dir, port, stellar, upTo, say } = options;
   const get = async (path: string, most: number) => {
     const answer = await fetch(new URL(path, session), { signal: AbortSignal.any([stop, AbortSignal.timeout(20_000)]) });
     if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
     return said(answer, most);
   };
-  const { block, hub, operator } = await get("status", MOST_BODY) as Status & { block: number };
-  if (upTo !== undefined && !(upTo >= 2 && upTo < block)) throw new Error(`The session is at block ${number(block)}, so name one from 2 to ${number(block - 1)}`);
-  const [first] = blocksIn(await get("blocks?from=2", 40_000_000));
-  if (first?.height !== 2) throw new Error("The session does not show its first blocks");
-  const from = Number(BigInt(first.time) / 1_000_000n);
-  say(`Running every block of ${session} again${upTo ? ` up to ${number(upTo)}` : ""}. It began at ${clock(from)} and is at ${number(block)}`);
+  const look = async () => await get("status", MOST_BODY) as Status;
+  const { block, hub, operator, engine } = await look();
+  if (engine && engine !== THRUPUT) throw new Error(`The session runs engine ${engine}, and this is a witness with ${THRUPUT}. Take the version of Flyby that the session runs`);
+  if (upTo !== undefined && !(Number.isInteger(upTo) && upTo >= 2 && upTo < block)) throw new Error(`The session is at block ${number(block)}, so name one from 2 to ${number(block - 1)}`);
+  say(`Running every block of ${session} again${upTo ? ` up to ${number(upTo)}` : ""}. It is at ${number(block)}`);
   say(`Hub ${hub}, operator ${operator}, read from ${new URL(stellar.rpcUrl).host}`);
+  const landed = onStellar ?? new OnStellar(hubOf(stellar, hub), operator, openRpc(stellar));
+  await landed.begin(stop);
 
   let ended: Error | undefined;
   let trouble = "";
-  const member = await startMember({
+  const member = await start({
     session, dir, port, stellar, host: "127.0.0.1",
     report: (event) => {
       const { kind, what, why, isOtherCode } = event as { kind: string; what?: string; why?: string; isOtherCode?: boolean };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
       if (kind === "stuck") ended ??= new Error(why);
-      if (kind === "disagrees") ended ??= isOtherCode ? new Error(`${why}. Take the version of Flyby that the session was opened with`) : new Differs(why);
+      if (kind === "disagrees") {
+        ended ??= isOtherCode
+          ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
+          : new Differs(`${why}. This is by engine ${THRUPUT}${engine ? "" : ", and the session doesn't say which one it runs. Ask before you believe it"}`);
+      }
     },
     onExit: (why) => void (ended ??= new Error(why)),
   });
-  const onStellar = new OnStellar(hubOf(stellar, hub), operator, openRpc(stellar), from);
-  const tellAll = (block: number, time: number) => {
-    const { commits, actions, cashOuts, last } = onStellar;
-    say(`All right up to block ${number(block)}, made at ${clock(time)}. ${many(commits, "commit")}, ${many(actions, "action")} and ${many(cashOuts, "cash-out")} on Stellar match${last ? `, the last ${last.hash}` : ""}`);
-  };
-  /** The last block up to which all was compared. */
-  let right: { block: number; time: number } | undefined;
-  /** What is to be compared next. It stays until Stellar's server has come to it. */
-  let next: { block: number; time: number } | undefined;
-  try {
-    let [spoke, moved] = [Date.now(), Date.now()];
+  let stopping: Promise<void> | undefined;
+  const end = () => (stopping ??= member.stop());
+  // At once, whatever is being waited for: the engine hears of a Ctrl-C too, and must not be started again.
+  const stopped = new Promise<void>((done) => {
+    if (stop.aborted) done();
+    stop.addEventListener("abort", () => done(), { once: true });
+  });
+
+  async function follow() {
+    /** The session's newest block as it was at the last look, and at the one before. */
+    let [tip, passed] = [block, block];
+    let [ranAt, readAt, spokeAt, lookedAt] = [Date.now(), Date.now(), Date.now(), Date.now()];
+    let ran = 0;
     let began: { block: number; at: number } | undefined;
+    /** What is compared next. It stays until Stellar's server has come to it. */
+    let next: { block: number; time: number } | undefined;
+    /** The block named with `upTo`. */
+    let goal: { block: number; time: number } | undefined;
+    let done: Compared | undefined;
     for (;;) {
+      if (stop.aborted) return;
       if (ended) throw ended;
-      if (stop.aborted) {
-        if (right) tellAll(right.block, right.time);
-        if (upTo || !right) throw new Error("It was stopped before the end. The same command goes on from here");
-        return;
-      }
       if (member.session && (member.session.hub !== hub || member.session.operator !== operator)) throw new Error(`${dir} belongs to another session. Name an empty folder with --dir`);
-      next ??= member.at;
-      const behind = next && await onStellar.compare(member.supports, next.time).then((upTo) => upTo < next!.time, (e) => {
-        if (e instanceof Differs || e instanceof Unreadable) throw e;
-        trouble = words(e);
-        return true;
-      });
-      if (next && !behind) {
-        if (next.block !== right?.block) [moved, trouble] = [Date.now(), ""];
-        right = next;
-        next = undefined;
-        if (upTo && right.block >= upTo) {
-          tellAll(right.block, right.time);
-          const open = onStellar.open(right.time);
-          if (open) say(`${many(open, "transaction")} landed within a minute of that block, too close to tell. Name a later block to compare ${open === 1 ? "it" : "them"}`);
-          return;
+      const { at } = member;
+      if (member.isStarting || (at && at.block !== ran)) [ran, ranAt] = [at?.block ?? 0, Date.now()];
+      began ??= at && { block: at.block, at: Date.now() };
+      let rest = 1000;
+      if (!at) readAt = Date.now();
+      else {
+        next ??= at;
+        if (upTo && next.block >= upTo) goal ??= { block: upTo, time: await member.timeOf(upTo) };
+        // The session has no more to give, so whatever is on Stellar has to be in what we ran.
+        const isThere = next.block >= passed - 1;
+        const isStill = isThere && Date.now() - ranAt > APART_MS;
+        const isAll = isStill || (!upTo && isThere);
+        const last = goal ?? next;
+        const limit = isAll ? Infinity : last.time;
+        try {
+          const isFurther = await landed.step(member, next.time, limit);
+          if (stop.aborted) return;
+          if (ended) throw ended;
+          if (isFurther) readAt = Date.now();
+          rest = isFurther ? 0 : LEDGER_MS;
+          if (landed.isRead(next.time, isAll)) {
+            readAt = Date.now();
+            trouble = "";
+            const found = landed.upTo(limit);
+            const isUnheard = !(found.commits || found.actions || found.cashOuts) && member.seen.hasSaid(last.block);
+            done = { ...last, ...found, isUnheard };
+            options.onCompared(done);
+            // What is open is settled within minutes. And what landed after a session's last block is not left out.
+            if (goal && (isStill || (next.time >= goal.time + APART_MS && !found.open.length))) return;
+            next = undefined;
+            rest = isAll ? LEDGER_MS : 1000;
+          }
+        } catch (e) {
+          if (!(e instanceof Busy)) throw e;
+          trouble = e.message;
+          rest = REST_MS;
         }
       }
-      const block = member.at?.block ?? 0;
-      began ??= member.at && { block, at: Date.now() };
-      const stillFor = Date.now() - moved;
-      // It reads its own blocks back first, and says nothing until then.
-      if (member.state !== "waiting" && stillFor > STILL_MS) {
-        const why = `Nothing could be compared for ${Math.round(stillFor / 60_000)} minutes, at block ${number(block)}${trouble && `: ${trouble}`}`;
-        if (upTo) throw new Error(why);
-        if (Date.now() - spoke > SAY_MS) say(why);
-      } else if (right && Date.now() - spoke > SAY_MS) {
-        const rate = (block - began!.block) / (Date.now() - began!.at) * 1000;
-        tellAll(right.block, right.time);
-        say(`  ${rate.toFixed(0)} blocks a second${upTo && upTo > block && rate > 0 ? `, about ${number(Math.ceil((upTo - block) / rate / 60))} min to go` : ""}`);
+      const now = Date.now();
+      const limit = done && !upTo ? STILL_LATER_MS : STILL_MS;
+      const because = trouble && `: ${trouble}`;
+      if (now - readAt > limit) throw new Error(`The Stellar server showed nothing more for ${limit / 60_000} minutes${because}`);
+      if (now - ranAt > limit) throw new Error(`${ran ? `No block after ${number(ran)} could be run` : "Not one block could be run"} for ${limit / 60_000} minutes${because}`);
+      if (now - spokeAt > SAY_MS) {
+        spokeAt = now;
+        const rate = began && (ran - began.block) / (now - began.at) * 1000;
+        const left = upTo && rate && upTo > ran ? `, about ${number(Math.ceil((upTo - ran) / rate / 60))} min to go` : "";
+        say(member.isStarting ? "The engine is still reading back its own blocks" : `${done ? `It came to ${describe(done)}` : "Nothing is compared yet"}. ${rate ? `The engine is at block ${number(ran)}, ${rate.toFixed(0)} a second${left}` : ""}`);
       }
-      if (Date.now() - spoke > SAY_MS) spoke = Date.now();
-      await sleep(trouble ? REST_MS : 1000, undefined, { signal: stop }).catch(() => {});
+      if (now - lookedAt > SAY_MS) {
+        lookedAt = now;
+        void look().then((s) => ([passed, tip] = [tip, s.block]), () => {});
+      }
+      if (rest) await sleep(rest, undefined, { signal: stop }).catch(() => {});
     }
+  }
+  try {
+    await Promise.race([follow(), stopped]);
+    if (ended) throw ended;
+    if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here`);
+    if (stop.aborted && trouble) throw new Error(`It was stopped while it waited: ${trouble}`);
   } finally {
-    await member.stop();
+    await end();
   }
 }

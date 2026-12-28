@@ -15,6 +15,8 @@ export interface Status {
   network: StellarNetwork;
   hub: string;
   operator: number;
+  /** The version of the engine it runs. Older gateways do not say. */
+  engine?: string;
   /** The account the operator acts with on the engine. */
   account: string;
   /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. */

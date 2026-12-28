@@ -1,32 +1,50 @@
 // Runs a session's blocks again and compares what reached Stellar with them. It ends with 0 if all is
-// right, with 1 if something differs, and with 2 if it couldn't be checked.
+// right, with 20 if something differs, and with 21 if it couldn't be checked.
 // Without --to it goes on with each new block. Stopped with Ctrl-C, it goes on from there the next time.
 // Usage: npm run witness -- --session https://… [--to 100000] [--network testnet|local]
 //   [--rpc https://…] [--dir data/witness] [--port 8792]
 
 import { parseArgs } from "node:util";
-import { NETWORKS } from "@flyby/sdk";
-import { Differs, witness } from "./witness.ts";
+import { type Compared, ENDS, verdict } from "./verdict.ts";
 
-const { values } = parseArgs({
-  options: {
-    session: { type: "string" },
-    to: { type: "string" },
-    network: { type: "string", default: "testnet" },
-    /** A Stellar server of its own choice, or it would see what the operator sees. */
-    rpc: { type: "string" },
-    dir: { type: "string", default: "data/witness" },
-    port: { type: "string", default: "8792" },
-  },
-});
-const { network, session, rpc, to, dir, port } = values;
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
+let compared: Compared | undefined;
+function end(why?: unknown): never {
+  const { code, text } = verdict(compared, why);
+  say(text);
+  process.exit(code);
+}
+process.on("uncaughtException", end);
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 const stop = new AbortController();
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => stop.abort());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    if (stop.signal.aborted) return;
+    say("Stopping");
+    stop.abort();
+    setTimeout(() => {
+      say("Its engine may still be running, and the next start ends that");
+      process.exit(ENDS.unchecked);
+    }, 40_000).unref();
+  });
+}
 
 try {
+  const { values: { network, session, rpc, to, dir, port } } = parseArgs({
+    options: {
+      session: { type: "string" },
+      to: { type: "string" },
+      network: { type: "string", default: "testnet" },
+      /** A Stellar server of its own choice, or it would see what the operator sees. */
+      rpc: { type: "string" },
+      dir: { type: "string", default: "data/witness" },
+      port: { type: "string", default: "8792" },
+    },
+  });
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   if (!session) throw new Error("Name the session with --session");
+  // Here, so that without `npm install` it ends as it says above.
+  const [{ NETWORKS }, { witness }] = await Promise.all([import("@flyby/sdk"), import("./witness.ts")]);
   await witness({
     session: session.replace(/\/*$/, "/"),
     dir,
@@ -34,14 +52,9 @@ try {
     stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
     upTo: to === undefined ? undefined : Number(to),
     say,
+    onCompared: (now) => (compared = now),
   }, stop.signal);
-  say(stop.signal.aborted ? "Stopped" : "Later blocks weren't checked");
-  process.exit(0);
 } catch (e) {
-  if (e instanceof Differs) {
-    say(`DIFFERS: ${e.message}`);
-    process.exit(1);
-  }
-  say(`COULDN'T CHECK: ${e instanceof Error ? e.message : e}`);
-  process.exit(2);
+  end(e);
 }
+end();

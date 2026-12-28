@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { Account, Contract, Keypair, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { test, type TestContext } from "node:test";
+import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Account, Address, Contract, Keypair, nativeToScVal, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
-import { Seen } from "../src/member.ts";
-import { commitIn, Differs, OnStellar } from "../src/witness.ts";
+import { Seen, type startMember } from "../src/member.ts";
+import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
+import { THRUPUT } from "../src/version.ts";
+import { commitIn, OnStellar, witness } from "../src/witness.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
 const [HUB, APP, TOKEN, FRIEND] = [contract(1), contract(2), contract(3), Keypair.random().publicKey()];
@@ -15,98 +22,183 @@ const FROM = Date.parse("2026-12-28T12:00:00Z");
 const MINUTE = 60_000;
 
 type Commit = { key: Buffer; delegation: bigint; after: bigint; number: bigint; state: Buffer; release: boolean };
-const commit = (number: bigint, count: number): Commit =>
+type Action = { number: bigint; contract: string; data: Buffer };
+const commit = (number: bigint, count = 5): Commit =>
   ({ key: Buffer.from("k"), delegation: 7n, after: number - 1n, number, state: Buffer.from([count]), release: false });
-const sent = (commits: Commit[], operator = 1, to = HUB) => new TransactionBuilder(new Account(Keypair.random().publicKey(), "1"), { fee: "100", networkPassphrase: NETWORKS.testnet.passphrase })
-  .addOperation(new Contract(to).call("commit", ...hub.spec.funcArgsToScVals("commit", { operator, app: APP, commits, actions: [], signatures: [] }))).setTimeout(0).build();
+const pays = (number: bigint): Action => ({ number, contract: APP, data: Buffer.from("pay") });
+const payer = new Account(Keypair.random().publicKey(), "1");
+const sent = (commits: Commit[], actions: Action[] = [], operator = 1, to = HUB) => new TransactionBuilder(payer, { fee: "100", networkPassphrase: NETWORKS.testnet.passphrase })
+  .addOperation(new Contract(to).call("commit", ...hub.spec.funcArgsToScVals("commit", { operator, app: APP, commits, actions, signatures: [] }))).setTimeout(0).build();
 
-/** What Stellar shows, a page of two events at a time, each in a ledger of its own. */
-type Shown = { hash: string; at: number } & ({ tx: Transaction } | { out: bigint });
-function shows(events: Shown[], { oldest = FROM - MINUTE, latest = FROM + 60 * MINUTE } = {}) {
+/** What Stellar shows, a page of `size` events at a time, each in a ledger of its own. */
+type Shown = { hash: string; at: number } & ({ tx: Transaction; fails?: bigint } | { out: bigint } | { registers: true });
+const REGISTERED: Shown = { hash: "registered", at: FROM - 5 * MINUTE, registers: true };
+function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = [REGISTERED] } = {}) {
+  const events = [...first, ...later];
   const latestLedger = events.length + 1;
   const place = (ledger: number) => `${(BigInt(ledger) << 32n) + 4096n}-0000000000`;
+  const envelopes = new Map<Transaction, object>();
   return {
     getHealth: async () => ({ oldestLedger: 1 }),
     getEvents: async ({ cursor }: { cursor?: string }) => {
       const from = cursor ? Number(BigInt(cursor.split("-")[0]!) >> 32n) : 0;
-      const page = events.slice(from, from + 2);
+      const page = events.slice(from, from + size);
       return {
         events: page.map((e) => ({ txHash: e.hash, ledgerClosedAt: new Date(e.at).toISOString(), topic: [], value: e })),
         cursor: page.length ? place(from + page.length) : `${(BigInt(latestLedger + 1) << 32n) - 1n}-4294967295`,
-        latestLedger, oldestLedgerCloseTime: String(oldest / 1000), latestLedgerCloseTime: String(latest / 1000),
+        latestLedger, latestLedgerCloseTime: String(latest / 1000),
       };
     },
     getTransaction: async (hash: string) => {
       const found = events.find((e) => e.hash === hash)!;
-      return { status: "tx" in found ? "SUCCESS" : "NOT_FOUND", envelopeXdr: "tx" in found && found.tx.toEnvelope() };
+      if (!("tx" in found)) return { status: "NOT_FOUND" };
+      if (!envelopes.has(found.tx)) envelopes.set(found.tx, found.tx.toEnvelope());
+      return { status: "SUCCESS", envelopeXdr: envelopes.get(found.tx) };
     },
   };
 }
-const reader = (stellar: ReturnType<typeof shows>) => new OnStellar({
+const reader = (stellar: object) => new OnStellar({
   options: hub.options, spec: hub.spec,
-  parseEvent: (_: unknown, e: Shown) => "out" in e
+  parseEvent: (_: unknown, e: Shown) => "registers" in e ? { name: "OperatorRegistered", data: {} } : "out" in e
     ? { name: "CashedOut", data: { token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total: e.out, amount: 1n } }
-    : { name: "Committed", data: {} },
-} as never, 1, stellar as never, FROM);
+    : e.fails ? { name: "ActionRan", data: { number: e.fails, ok: false } } : { name: "Committed", data: {} },
+} as never, 1, stellar as never);
 
-function engineSaid(t: { after: (done: () => void) => void }, commits: Commit[], exits: bigint[] = []) {
+type Bundle = { commits: Commit[]; actions?: Action[] };
+function engineSaid(t: TestContext, bundles: Bundle[], exits: bigint[] = []) {
   const root = mkdtempSync(join(tmpdir(), "flyby-witness-"));
   const seen = new Seen(join(root, "seen.db"));
   t.after(() => {
     seen.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const say = (commits: Commit[], exits: bigint[]) => seen.add(seen.height + 1, {
-    bundles: commits.map((c) => ({ app: APP, commits: [c], actions: [] })),
+  const say = (bundles: Bundle[], exits: bigint[] = []) => seen.add(seen.height + 1, {
+    bundles: bundles.map(({ commits, actions = [] }) => ({ app: APP, commits, actions: actions.map((a) => ({ ...a, delegation: 7n })) })),
     exits: exits.map((total) => ({ token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total, amount: 1n })),
   });
-  say(commits, exits);
-  return { say, supports: seen.supports.bind(seen) };
+  say(bundles, exits);
+  return { say, seen };
 }
+/** Block 2 is made at the start, and one more each minute. */
+const timeOf = async (block: number) => FROM + (block - 2) * MINUTE;
+/** Reads on until all is compared up to `time`. */
+async function compare(on: OnStellar, seen: Seen, time: number, isAll = false) {
+  for (let i = 0; i < 5000; i++) {
+    await on.step({ seen, timeOf }, time, isAll ? Infinity : time);
+    if (on.isRead(time, isAll)) return on.upTo(isAll ? Infinity : time);
+  }
+  throw new Error("It never gets there");
+}
+const differs = (what: RegExp) => (e: unknown) => e instanceof Differs && what.test(e.message);
+const isTrouble = (what: RegExp) => (e: unknown) => !(e instanceof Differs) && what.test((e as Error).message);
 
 test("a witness matches what the engine said, over pages and once it gets there", async (t) => {
-  const { say, supports } = engineSaid(t, [commit(1n, 5)]);
+  const { say, seen } = engineSaid(t, [{ commits: [commit(1n)] }]);
   const on = reader(shows([
-    { hash: "an earlier engine's", at: FROM - 1, tx: sent([commit(1n, 99)]) },
-    { hash: "a", at: FROM + MINUTE, tx: sent([commit(1n, 5)]) },
-    { hash: "b", at: FROM + 2 * MINUTE, tx: sent([commit(2n, 6), commit(3n, 7)]) },
+    { hash: "a", at: FROM + MINUTE, tx: sent([commit(1n)]) },
+    { hash: "b", at: FROM + 2 * MINUTE, tx: sent([commit(2n), commit(3n)]) },
     { hash: "c", at: FROM + 3 * MINUTE, out: 20n },
     { hash: "later", at: FROM + 11 * MINUTE, tx: sent([commit(4n, 99)]) },
   ]));
-  assert.equal(await on.compare(supports, FROM + 2 * MINUTE), FROM + 2 * MINUTE);
-  assert.deepEqual([on.commits, on.cashOuts, on.open(FROM + 2 * MINUTE)], [1, 0, 1]);
-  say([commit(2n, 6), commit(3n, 7)], [20n]);
-  await on.compare(supports, FROM + 10 * MINUTE);
-  assert.deepEqual([on.commits, on.cashOuts, on.last?.hash, on.open(FROM + 10 * MINUTE)], [3, 1, "c", 0]);
-  await assert.rejects(on.compare(supports, FROM + 12 * MINUTE), Differs);
+  assert.deepEqual(await compare(on, seen, FROM + 2 * MINUTE), { commits: 1, actions: 0, cashOuts: 0, last: "a", failed: [], open: ["b"], early: [] });
+  say([{ commits: [commit(2n), commit(3n)] }], [20n]);
+  assert.deepEqual(await compare(on, seen, FROM + 10 * MINUTE), { commits: 3, actions: 0, cashOuts: 1, last: "c", failed: [], open: [], early: [] });
+  await assert.rejects(compare(on, seen, FROM + 17 * MINUTE), differs(/later/));
+});
+
+test("an honest session of any length is right, read bit by bit or all at once after a restart", async (t) => {
+  for (const count of [999, 1000, 1001, 2500]) {
+    const commits = Array.from({ length: count }, (_, i) => commit(BigInt(i + 1)));
+    const { seen } = engineSaid(t, [{ commits }]);
+    const all = shows(commits.map((c, i) => ({ hash: `tx${i}`, at: FROM + i * 1000, tx: sent([c]) })), { size: 100, latest: FROM + 3000 * 1000 });
+    const end = FROM + (count - 1) * 1000;
+    for (const time of [end, end + 1, end + 2 * MINUTE]) {
+      assert.deepEqual(await compare(reader(all), seen, time), { commits: count, actions: 0, cashOuts: 0, last: `tx${count - 1}`, failed: [], open: [], early: [] });
+    }
+    const slow = reader(all);
+    for (let time = FROM; time < end; time += 7 * MINUTE + 1) assert.deepEqual((await compare(slow, seen, time)).open, []);
+    assert.equal((await compare(slow, seen, end)).commits, count);
+  }
 });
 
 test("a witness names a state, a commit and a cash-out that no block says", async (t) => {
-  const { supports } = engineSaid(t, [commit(1n, 5)], [20n]);
-  await assert.rejects(reader(shows([{ hash: "false", at: FROM + MINUTE, tx: sent([commit(1n, 6)]) }])).compare(supports, FROM + MINUTE),
-    (e) => e instanceof Differs && /Transaction false took commit 1 of record 7, with the state 06/.test(e.message));
+  const { seen } = engineSaid(t, [{ commits: [commit(1n)] }], [20n]);
+  await assert.rejects(compare(reader(shows([{ hash: "false", at: FROM + MINUTE, tx: sent([commit(1n, 6)]) }])), seen, FROM + MINUTE),
+    differs(/Transaction false took commit 1 of record 7, with the state 06/));
   for (const wrong of [{ tx: sent([commit(2n, 6)]) }, { out: 21n }]) {
     const on = reader(shows([{ hash: "made up", at: FROM + MINUTE, ...wrong }]));
-    await on.compare(supports, FROM + 1.9 * MINUTE);
-    await assert.rejects(on.compare(supports, FROM + 2 * MINUTE), (e) => e instanceof Differs && /made up/.test(e.message));
+    assert.deepEqual((await compare(on, seen, FROM + 6 * MINUTE)).open, ["made up"]);
+    await assert.rejects(compare(on, seen, FROM + 6 * MINUTE + 1), differs(/made up/));
+  }
+});
+
+test("an action needs the commit it rests on, with it or before it", async (t) => {
+  const { seen } = engineSaid(t, [{ commits: [commit(3n)], actions: [pays(1n)] }, { commits: [commit(4n), commit(2n)] }]);
+  const on = (...txs: Transaction[]) => compare(reader(shows(txs.map((tx, i) => ({ hash: `tx${i}`, at: FROM + i * 1000, tx })))), seen, FROM + 5 * MINUTE);
+  assert.equal((await on(sent([commit(3n)], [pays(1n)]))).actions, 1);
+  assert.equal((await on(sent([commit(4n)]), sent([], [pays(1n)]))).actions, 1);
+  const without = differs(/tx\d took .*Action 1 rests on commit 3 of record 7, which was not on Stellar by then/);
+  await assert.rejects(on(sent([], [pays(1n)])), without);
+  await assert.rejects(on(sent([commit(2n)], [pays(1n)])), without);
+  await assert.rejects(on(sent([], [pays(1n)]), sent([commit(3n)])), without);
+});
+
+test("what landed after the last block and what failed there is named", async (t) => {
+  const { seen } = engineSaid(t, [{ commits: [commit(1n)], actions: [pays(1n)] }]);
+  const on = reader(shows([
+    { hash: "a", at: FROM + MINUTE, tx: sent([commit(1n)], [pays(1n)]), fails: 1n },
+    { hash: "after", at: FROM + 20 * MINUTE, out: 4n },
+  ]));
+  assert.deepEqual(await compare(on, seen, FROM + 5 * MINUTE), { commits: 1, actions: 1, cashOuts: 0, last: "a", failed: ["1 in a"], open: [], early: [] });
+  assert.deepEqual((await compare(on, seen, FROM + 5 * MINUTE, true)).open, ["after"]);
+});
+
+test("nothing that landed before a session's blocks is left out", async (t) => {
+  const { seen } = engineSaid(t, [{ commits: [commit(1n)] }]);
+  const before = { hash: "before", at: FROM - 6 * MINUTE };
+  await assert.rejects(compare(reader(shows([{ ...before, tx: sent([commit(1n, 6)]) }])), seen, FROM), differs(/before took commit 1/));
+  await assert.rejects(compare(reader(shows([{ ...before, tx: sent([commit(2n)]) }])), seen, FROM), differs(/before took commit 2/));
+  const unread = isTrouble(/doesn't go back to where operator 1 was registered/);
+  const after = { hash: "a", at: FROM, tx: sent([commit(1n)]) };
+  for (const later of [[], [after]]) await assert.rejects(compare(reader(shows(later, { first: [] })), seen, FROM), unread);
+});
+
+test("the answer doesn't depend on how far the engine is by then, and a fast clock isn't called a lie", async (t) => {
+  const { seen, say } = engineSaid(t, []);
+  while (seen.height < 11) say([]);
+  say([{ commits: [commit(1n)] }], [20n]);
+  say([], [30n]);
+  const said = await timeOf(12);
+  for (const claim of [{ tx: sent([commit(1n)]) }, { out: 20n }, { out: 15n }]) {
+    for (const time of [said, said + 60 * MINUTE]) {
+      const at = (before: number) => compare(reader(shows([{ hash: "a", at: said - before, ...claim }], { latest: time })), seen, time);
+      assert.deepEqual((await at(MINUTE)).early, []);
+      const { early, open, commits, cashOuts } = await at(MINUTE + 1000);
+      assert.deepEqual({ early, open, commits, cashOuts }, { early: ["a"], open: [], commits: 0, cashOuts: 0 });
+      assert.deepEqual((await at(5 * MINUTE)).early, ["a"]);
+      await assert.rejects(at(5 * MINUTE + 1000), differs(/no block made by 5 minutes later/));
+    }
   }
 });
 
 test("a witness doesn't call it different when it can't tell", async (t) => {
-  const { supports } = engineSaid(t, []);
-  const isTrouble = (why: RegExp) => (e: unknown) => !(e instanceof Differs) && why.test((e as Error).message);
+  const { seen } = engineSaid(t, []);
   const end = FROM + 10 * MINUTE;
-  assert.equal(await reader(shows([], { latest: end - MINUTE })).compare(supports, end), end - MINUTE);
-  await assert.rejects(reader(shows([], { oldest: FROM + MINUTE })).compare(supports, end), isTrouble(/knows nothing from before 2026-12-28 12:01:00 UTC/));
-  const lost = shows([{ hash: "a", at: FROM + MINUTE, tx: sent([commit(1n, 5)]) }]);
+  const behind = reader(shows([], { latest: end - MINUTE }));
+  await behind.step({ seen, timeOf }, end);
+  assert.equal(behind.isRead(end), false);
+
+  const lost = shows([{ hash: "a", at: FROM + MINUTE, tx: sent([commit(1n)]) }]);
   const { getTransaction } = lost;
-  lost.getTransaction = async () => ({ status: "NOT_FOUND", envelopeXdr: false });
+  lost.getTransaction = async () => ({ status: "NOT_FOUND" });
   const on = reader(lost);
-  await assert.rejects(on.compare(supports, end), isTrouble(/does not show transaction a/));
+  await assert.rejects(compare(on, seen, end), isTrouble(/does not show transaction a/));
   lost.getTransaction = getTransaction;
-  await assert.rejects(on.compare(supports, end), Differs);
-  // A busy server refuses some of a page. What it gave isn't asked for again.
-  const busy = shows([1n, 2n].map((n) => ({ hash: `${n}`, at: FROM + Number(n), tx: sent([commit(n, 5)]) })));
+  await assert.rejects(compare(on, seen, end), Differs);
+
+  // A busy server refuses some of a page. What it gave isn't asked for again, and counts once.
+  const two = engineSaid(t, [{ commits: [commit(1n), commit(2n)] }]).seen;
+  const busy = shows([1n, 2n].map((n) => ({ hash: `${n}`, at: FROM + Number(n), tx: sent([commit(n)]) })));
   const asked: string[] = [];
   const { getTransaction: give } = busy;
   busy.getTransaction = async (hash) => {
@@ -114,9 +206,257 @@ test("a witness doesn't call it different when it can't tell", async (t) => {
     return give(hash);
   };
   const again = reader(busy);
-  await assert.rejects(again.compare(supports, FROM + MINUTE), isTrouble(/429/));
-  await again.compare(supports, FROM + MINUTE);
+  await assert.rejects(compare(again, two, end), isTrouble(/429/));
+  assert.equal((await compare(again, two, end)).commits, 2);
   assert.deepEqual(asked, ["1", "2", "2"]);
-  assert.throws(() => commitIn(sent([], 2), HUB, 1), isTrouble(/another contract/));
-  assert.throws(() => commitIn(sent([], 1, contract(5)), HUB, 1), isTrouble(/another contract/));
+
+  const broken = { rest: () => undefined, saidIn: () => { throw new Error("database is not open"); } };
+  await assert.rejects(compare(reader(busy), broken as never, end), isTrouble(/database is not open/));
+  assert.throws(() => commitIn(sent([], [], 2), HUB, 1), isTrouble(/another contract/));
+  assert.throws(() => commitIn(sent([], [], 1, contract(5)), HUB, 1), isTrouble(/another contract/));
+});
+
+test("it's all right only if nothing is open, and different only if that is proven", () => {
+  const done: Compared = { block: 1000, time: FROM, commits: 2, actions: 1, cashOuts: 0, last: "a", failed: [], open: [], early: [], isUnheard: false };
+  const { right, differs, unchecked } = ENDS;
+  const all: [Compared | undefined, unknown, number, RegExp][] = [
+    [done, undefined, right, /^ALL RIGHT up to block 1,000, made at 2026-12-28 12:00:00 UTC\. On Stellar 2 commits, 1 action and 0 cash-outs match, the last in a$/],
+    [{ ...done, failed: ["1 in a"] }, undefined, right, /1 action of these failed there: 1 in a/],
+    [{ ...done, open: ["x"] }, undefined, unchecked, /^COULDN'T CHECK everything.*Open, as no block explains it so far: x$/],
+    [{ ...done, early: ["y"] }, undefined, unchecked, /^COULDN'T CHECK everything.*a clock may be wrong: y$/],
+    [{ ...done, isUnheard: true }, undefined, unchecked, /^COULDN'T CHECK everything.*none of them is on Stellar/],
+    [undefined, undefined, unchecked, /^COULDN'T CHECK/],
+    [done, new Error("fetch failed"), unchecked, /^COULDN'T CHECK: fetch failed\. It came to block 1,000/],
+    [undefined, "odd", unchecked, /^COULDN'T CHECK: odd$/],
+    [done, new Differs("Block 9 comes out differently"), differs, /^DIFFERS: Block 9 comes out differently$/],
+  ];
+  for (const [done, why, code, text] of all) {
+    const is = verdict(done, why);
+    assert.equal(is.code, code);
+    assert.match(is.text, text);
+  }
+  // Those that Node, npm and shells use for trouble of their own.
+  for (const code of [differs, unchecked]) assert(code > 14 && code < 64);
+});
+
+const NONE = "11111111111111111111111111111111";
+/** A session that says it is at a block, and no more. */
+async function session(t: TestContext, block = 5000) {
+  const status = { network: NETWORKS.testnet, hub: HUB, operator: 1, account: NONE, port: NONE, tasks: NONE, random: NONE, keys: NONE, tokens: [], block };
+  return { url: await answers(t, () => status), status };
+}
+async function answers(t: TestContext, answer: (request: IncomingMessage) => unknown) {
+  const server = createServer(async (request, response) => void response.end(JSON.stringify(await answer(request))));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+}
+type Shape = { state?: string; isStarting?: boolean; at?: { block: number; time: number }; session?: object };
+/** Runs it with a member that is as `is`, which may change, and gives the verdict. */
+async function run(t: TestContext, is: Shape, { stellar = shows([]) as object, seen = engineSaid(t, []).seen, upTo, stop = new AbortController(), block }:
+  { stellar?: object; seen?: Seen; upTo?: number; stop?: AbortController; block?: number } = {}) {
+  const { url } = await session(t, block);
+  const lines: string[] = [];
+  let done: Compared | undefined;
+  let stops = 0;
+  let tell!: Parameters<typeof startMember>[0];
+  let begun!: () => void;
+  const begins = new Promise<void>((done) => (begun = done));
+  const start = async (options: Parameters<typeof startMember>[0]) => {
+    tell = options;
+    begun();
+    return Object.defineProperties({ seen, timeOf: async () => FROM + 5 * MINUTE, stop: async () => void stops++ }, Object.fromEntries(["state", "isStarting", "at", "session"].map((name) =>
+      [name, { get: () => is[name as keyof Shape] }])));
+  };
+  const ending = witness({ session: url, dir: "none", port: 1, stellar: NETWORKS.testnet, upTo, say: (text) => lines.push(text), onCompared: (now) => (done = now) },
+    stop.signal, start as never, reader(stellar)).then(() => verdict(done), (e) => verdict(done, e));
+  await Promise.race([begins, ending]);
+  return { ending, lines, report: (event: object) => tell.report(event), exit: (why: string) => tell.onExit(why), stops: () => stops, compared: () => done };
+}
+const until = async (what: () => unknown) => {
+  for (let i = 0; !what(); i++) {
+    assert(i < 200, "it takes too long");
+    await sleep(50);
+  }
+};
+
+test("a witness goes a minute past the block it was given, so that nothing up to there is left open", async (t) => {
+  const at = { block: 4000, time: FROM + 5 * MINUTE };
+  const is: Shape = { at };
+  const stellar = shows([{ hash: "near", at: at.time - 1000, out: 20n }]);
+  const { seen, say } = engineSaid(t, []);
+  const { ending, compared, stops } = await run(t, is, { stellar, seen, upTo: 4000 });
+  await until(() => compared()?.open.length);
+  say([], [20n]);
+  is.at = { block: 4500, time: at.time + MINUTE };
+  const { code, text } = await ending;
+  assert.equal(code, ENDS.right);
+  assert.match(text, /up to block 4,000, .*1 cash-out match/);
+  assert.equal(stops(), 1);
+
+  // It goes on until it's sure of what no block says.
+  is.at = { block: 4500, time: at.time + 4 * MINUTE };
+  const wrong = await run(t, is, { stellar, upTo: 4000 });
+  await until(() => wrong.compared()?.open.length);
+  is.at = { block: 4700, time: at.time + 5 * MINUTE };
+  assert.equal((await wrong.ending).code, ENDS.differs);
+});
+
+test("a cash-out signed after the session's last block is not all right", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const is = { at: { block: 4999, time: FROM + 5 * MINUTE } };
+  const stellar = shows([{ hash: "late", at: FROM + 30 * MINUTE, out: 20n }]);
+  for (const upTo of [undefined, 4999]) {
+    const stop = new AbortController();
+    const { ending, compared } = await run(t, is, { stellar, upTo, stop });
+    await until(compared);
+    t.mock.timers.tick(MINUTE + 1);
+    if (!upTo) {
+      await until(() => compared()!.open.length);
+      stop.abort();
+    }
+    const { code, text } = await ending;
+    assert.equal(code, ENDS.unchecked);
+    assert.match(text, /late/);
+  }
+  // The same without it.
+  const { ending, compared } = await run(t, is, { upTo: 4999 });
+  await until(compared);
+  t.mock.timers.tick(MINUTE + 1);
+  assert.equal((await ending).code, ENDS.right);
+});
+
+test("a witness gives up after five minutes without an answer, and not while its engine reads back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const is: Shape = { isStarting: true };
+  const waits = await run(t, is, { upTo: 4000 });
+  for (let i = 0; i < 2; i++) {
+    await sleep(1200);
+    t.mock.timers.tick(20 * MINUTE);
+  }
+  await until(() => waits.lines.some((l) => /reading back/.test(l)));
+  // The hub is asked for next, and nobody answers.
+  is.isStarting = false;
+  waits.report({ kind: "retrying", why: "fetch failed" });
+  await sleep(1200);
+  t.mock.timers.tick(4 * MINUTE);
+  await sleep(1200);
+  t.mock.timers.tick(MINUTE + 1);
+  const { code, text } = await waits.ending;
+  assert.equal(code, ENDS.unchecked);
+  assert.match(text, /Not one block could be run for 5 minutes: fetch failed/);
+
+  // Blocks go on, and Stellar's server doesn't answer.
+  let block = 3000;
+  const stellar = shows([], { latest: FROM });
+  const { getEvents } = stellar;
+  let asked = 0;
+  stellar.getEvents = async (query) => {
+    if (asked++) throw new Error("no route");
+    return getEvents(query);
+  };
+  const silent = await run(t, { get at() { return { block: block++, time: FROM + MINUTE }; } }, { stellar, upTo: 4000 });
+  await sleep(300);
+  t.mock.timers.tick(5 * MINUTE + 1);
+  const end = await silent.ending;
+  assert.equal(end.code, ENDS.unchecked);
+  assert.match(end.text, /The Stellar server showed nothing more for 5 minutes: no route/);
+});
+
+test("how a witness ends when it's stopped, its engine fails or the member finds something", async (t) => {
+  const at = { block: 3000, time: FROM + 5 * MINUTE };
+  for (const upTo of [undefined, 4000]) {
+    const stop = new AbortController();
+    const { ending, compared, stops } = await run(t, { at }, { upTo, stop });
+    await until(compared);
+    stop.abort();
+    const { code, text } = await ending;
+    assert.equal(code, upTo ? ENDS.unchecked : ENDS.right);
+    assert.match(text, upTo ? /stopped before block 4,000/ : /up to block 3,000/);
+    assert.equal(stops(), 1);
+  }
+  const other = { at, session: { hub: contract(9), operator: 1 } };
+  assert.match((await (await run(t, other)).ending).text, /^COULDN'T CHECK: none belongs to another session/);
+  const why = "Block 7 comes out differently";
+  for (const [event, code] of [
+    [{ kind: "disagrees", why }, ENDS.differs], [{ kind: "disagrees", why, isOtherCode: true }, ENDS.unchecked], [{ kind: "stuck", why }, ENDS.unchecked],
+  ] as const) {
+    const { ending, report } = await run(t, {});
+    report(event);
+    const is = await ending;
+    assert.equal(is.code, code);
+    assert.match(is.text, /Block 7 comes out differently/);
+  }
+  const crashed = await run(t, {});
+  crashed.exit("The engine stopped");
+  assert.equal((await crashed.ending).code, ENDS.unchecked);
+});
+
+test("a Stellar server that can't show all of it ends it before the engine starts", async (t) => {
+  const dead = { getHealth: async () => { throw new Error("no route"); } };
+  for (const [stellar, why] of [[shows([], { first: [] }), /where operator 1 was registered/], [dead, /no route/]] as const) {
+    const { ending, stops } = await run(t, {}, { stellar });
+    const { code, text } = await ending;
+    assert.equal(code, ENDS.unchecked);
+    assert.match(text, why);
+    assert.equal(stops(), 0);
+  }
+});
+
+const MAIN = join(import.meta.dirname, "../src/witness-main.ts");
+test("the command says what it couldn't do with a code of its own", async () => {
+  for (const args of [[], ["--sesion", "x"], ["http://127.0.0.1:1"], ["--session", "http://127.0.0.1:1"], ["--session", "x", "--network", "moon"]]) {
+    const { status, stdout } = spawnSync(process.execPath, [MAIN, ...args], { encoding: "utf8" });
+    assert.equal(status, ENDS.unchecked, args.join(" "));
+    assert.match(stdout, /COULDN'T CHECK: /);
+  }
+});
+
+test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps them", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-stop-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { url, status } = await session(t);
+  const spec = (name: string, value: xdr.ScVal) => [xdr.ScVal.scvSymbol(name), value] as const;
+  const event = {
+    type: "contract", ledger: 20, ledgerClosedAt: "2026-12-28T11:55:00Z", contractId: HUB, id: "0000000085899350016-0000000000", txHash: "00".repeat(32),
+    operationIndex: 0, transactionIndex: 1, inSuccessfulContractCall: true,
+    topic: spec("operator_registered", nativeToScVal(1, { type: "u32" })).map((v) => v.toXDR("base64")),
+    value: nativeToScVal({ owner: new Address(FRIEND) }).toXDR("base64"),
+  };
+  const stellar = await answers(t, async (request) => {
+    const { id, method } = JSON.parse(await text(request));
+    const page = { events: [event], cursor: event.id, latestLedger: 30, oldestLedger: 1, latestLedgerCloseTime: "0", oldestLedgerCloseTime: "0", ledgerRetentionWindow: 30 };
+    return { jsonrpc: "2.0", id, result: method === "getHealth" ? { status: "healthy", latestLedger: 30, oldestLedger: 1, ledgerRetentionWindow: 30 } : page };
+  });
+  // An engine that never gets there.
+  const [engine, dir, launches] = [join(root, "engine-bin"), join(root, "data"), join(root, "launches")];
+  mkdirSync(engine);
+  for (const name of ["thruput", "hog-devnode"]) {
+    writeFileSync(join(engine, name), `#!/bin/sh\n[ "$1" = --version ] && { echo "thruput ${THRUPUT} (none)"; exit; }\necho x >> "${launches}"\nexec sleep 60\n`);
+    chmodSync(join(engine, name), 0o755);
+  }
+  const kept = join(dir, "engine/chain/kept");
+  mkdirSync(join(dir, "engine/chain"), { recursive: true });
+  writeFileSync(kept, "");
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  const port = 9756;
+  const child = spawn(process.execPath, [MAIN, "--session", url, "--to", "4000", "--dir", dir, "--port", String(port), "--rpc", stellar],
+    { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FLYBY_ENGINE: engine } });
+  let said = "";
+  child.stdout.setEncoding("utf8").on("data", (more) => (said += more));
+  const code = new Promise((done) => child.once("close", done));
+  await until(() => existsSync(launches));
+  // A terminal tells all of them, and npm once more.
+  process.kill(-child.pid!, "SIGINT");
+  await sleep(100);
+  try {
+    process.kill(-child.pid!, "SIGINT");
+  } catch {}
+  assert.equal(await Promise.race([code, sleep(15_000, "still running", { ref: false })]), ENDS.unchecked);
+  assert.match(said, /stopped before block 4,000/);
+  assert.equal(readFileSync(launches, "utf8"), "x\n");
+  assert(existsSync(kept));
 });

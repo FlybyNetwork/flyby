@@ -86,9 +86,9 @@
     <table class="few">
       <thead><tr><th>It ends with</th><th>What it says</th></tr></thead>
       <tbody>
-        <tr><td>0</td><td>All right up to a block, with how many commits and cash-outs match</td></tr>
-        <tr><td>1</td><td>What differs, with the block, or with the transaction and the state in it</td></tr>
-        <tr><td>2</td><td>It couldn't check, and why: your engine stopped, say, or a server doesn't answer. That says nothing about the operator yet. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it, the operator made that deposit or record up</td></tr>
+        <tr><td>0</td><td>All right up to a block, with how many commits, actions and cash-outs match. Nothing was left out or open</td></tr>
+        <tr><td>20</td><td>What differs, with the block, or with the transaction and the state in it</td></tr>
+        <tr><td>21</td><td>It couldn't check all of it, and why. That says nothing about the operator yet, and it names each transaction that is still open. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
@@ -97,6 +97,18 @@
       1,000,000 that nobody had tapped. Stellar took it, and <a href="https://testnet.steexp.com/tx/c192c19b4a5726d9b7ba608524358309f29e8585b2b86f07de3f05abae5a12d8">the witness named the transaction</a>.
       To repeat that with new keys, run <code>node evidence/witness.ts</code>. It takes about nine minutes. We ran both sides, so this shows that the
       check works. It doesn't show that anybody independent does it.</p>
+    <h3>What it can't tell</h3>
+    <ul>
+      <li><b>Whether it's your session.</b> It prints the hub and the operator. Compare them with the ones that your app names.</li>
+      <li><b>What the operator left out.</b> Calls it never took aren't in its blocks. A commit or a cash-out that the blocks make and that
+        never reached Stellar isn't reported either, unless not one of them did.</li>
+      <li><b>Whether the blocks tell the right time.</b> It prints the time of the last one, and what landed on Stellar after that isn't
+        checked yet. If a transaction landed one to five minutes before the block that says it, a clock may be wrong, so that counts as "couldn't check".
+        After more than five minutes, or if no block says it by then, it counts as a difference.</li>
+      <li><b>Which engine the session runs, if it doesn't say.</b> Newer sessions name it in <code>/status</code>, and with another version the
+        witness doesn't start. Otherwise ask the operator before you believe that a block differs.</li>
+      <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
+    </ul>
     <h3>How long it takes</h3>
     <p>A session makes about 100 blocks a second in use, and 10 or fewer at rest. Our public one made 46 a second on average over its first 30 hours.
       One PC ran its blocks again <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">this fast</a>:</p>
@@ -115,8 +127,11 @@
         installs you don't catch up with a session in use. Check its first hours instead, with <code>--to</code>.</li>
       <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
-      <li>It always starts at the first block, and Stellar's servers forget after about seven days. So a session older than that can't be
-        checked from the start any more, except with a Stellar server that keeps more.</li>
+      <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
+        If the session or the Stellar server gives nothing new for five minutes, it ends with 21. Without <code>--to</code> it waits an hour,
+        once it has compared something.</li>
+      <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers forget after about seven days. So an
+        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more.</li>
     </ul>
   </section>
   <section id="what-it-does-not-do">

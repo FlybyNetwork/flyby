@@ -28,6 +28,8 @@ export interface NodeOptions {
   blockMs?: number;
   /** An engine that makes no block for this long hangs, and is ended. */
   stuckMs?: number;
+  /** Ends a start that is still under way, and nothing is tried again or repaired then. */
+  signal?: AbortSignal;
   /** The node stopped without being asked to. */
   onExit?: (log: string) => void;
 }
@@ -61,7 +63,7 @@ export async function startNode(given: NodeOptions) {
   try {
     return await launch(options);
   } catch (e) {
-    if (!died(e)) throw e;
+    if (!died(e) || options.signal?.aborted) throw e;
     why = e;
     // Its very first start was cut short, and it takes that folder for one that lost its keys.
     // Only while no session was opened on it is there nothing to lose.
@@ -76,7 +78,7 @@ export async function startNode(given: NodeOptions) {
       try {
         return await launch(options);
       } catch (again) {
-        if (!died(again)) throw again;
+        if (!died(again) || options.signal?.aborted) throw again;
         why = again;
       }
     }
@@ -95,6 +97,7 @@ export async function startNode(given: NodeOptions) {
       for (const old of from ? [aside] : [aside, before]) rmSync(old, { recursive: true, force: true });
       return node;
     } catch (e) {
+      if (options.signal?.aborted) break;
       if (from) console.warn("The engine does not start with the copy of its index either:", e);
       else console.warn("Nor does it without one:", e);
     }
@@ -228,7 +231,8 @@ function watchBlocks(url: string, stuckMs: number, stuck: () => void) {
   return () => clearInterval(timer);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+  signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
@@ -294,7 +298,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
     process.off("exit", interrupt);
     if (started && !stopping) onExit?.(log);
   });
-  while (child.exitCode === null && child.signalCode === null) {
+  while (child.exitCode === null && child.signalCode === null && !signal?.aborted) {
     // Until it has indexed a block of its own, its last events may be of a block that never was.
     // One that makes none unasked can only be as far as it was.
     if ((await indexedTo(url)) > (blockMs || last < 0n ? last : last - 1n)) {
