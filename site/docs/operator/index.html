@@ -52,7 +52,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
     <p>To build the same files yourself:</p>
     <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches</code></pre>
     <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> has our measurements with both builds.</p>
-    <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. From outside you can't prove which build or code it runs.</p>
+    <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. Our two public servers run the files of this download: on 28 December 2026 the hashes of their running programs were the same. From outside you can't prove which build or code they run.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>

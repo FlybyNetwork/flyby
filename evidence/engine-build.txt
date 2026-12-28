@@ -19,3 +19,9 @@ GNU ld (GNU Binutils for Ubuntu) 2.46
 rustc 1.93.0 (254b59607 2026-01-19)
 rustc 1.96.0 (ac68faa20 2026-05-25)
 rustc 1.97.0-nightly (f53b654a8 2026-04-30)
+
+The programs that ran on our two public servers, session.flyby.network and session-us.flyby.network, on 28 December 2026 at 20:11 UTC,
+hashed on each server from /proc/<pid>/exe. The same on both:
+
+8b563bb50315111608d052846ea5aceecafc32394db305ff0e02e8db899d1140  hog-devnode
+fbb9b86ba96a7c3b6b101c737878a0189a26be1161d36fcbfa01d5a62146b5ec  thruput
