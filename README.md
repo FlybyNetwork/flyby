@@ -90,7 +90,7 @@ wallet prompt:
 
 | App | What it is | What the session adds |
 |---|---|---|
-| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [66 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
+| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A tap lands in a fraction of a second, so a square stays open until one second before its time starts |
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
@@ -150,16 +150,16 @@ exchanges, checked against two other sources. These are stand-ins:
 
 ## On testnet
 
-A counter's trip on 27 December 2026. [Every app has such a transaction](evidence/README.md#transactions), and their hubs run
-`contracts/stellar/flyby_hub.wasm` byte for byte as of commit 4f2a6e8c, from before an operator could replace its keys. Hubs made since run
-the file as it is now.
+A counter's trip on 28 December 2026. [Every app has such a transaction](evidence/README.md#transactions), and
+[our session's hub](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X) runs `contracts/stellar/flyby_hub.wasm`
+byte for byte.
 
 | Transaction | What it shows |
 |---|---|
-| [9de006a0…](https://testnet.steexp.com/tx/9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e) | A record is locked for the session |
-| [e9969b00…](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f) | It's committed, and a call of a Stellar contract runs in that transaction |
-| [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for its release |
-| [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It's released, two ledgers later |
+| [08817ffa…](https://testnet.steexp.com/tx/08817ffa6808a344c6a478c0c5dd1f5d1342f42ac6be407020eb22ba7d7a85a4) | A record is locked for the session |
+| [22e208d6…](https://testnet.steexp.com/tx/22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559) | It's committed, and a call of a Stellar contract runs in that transaction |
+| [d9e6b982…](https://testnet.steexp.com/tx/d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d) | Its contract asks for its release |
+| [8b53d411…](https://testnet.steexp.com/tx/8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1) | It's released, two ledgers later |
 
 ### When the operator cheats or disappears
 
@@ -212,10 +212,10 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   disk is lost, deposits stay in the hub. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
-- **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 100000` runs the session's first 100,000 blocks again
-  on your own machine, and compares every commit and cash-out that reached Stellar by then. It doesn't stop a wrong one, it
-  [shows it afterwards](https://flyby.network/docs/council/#witness). With the engine that `npm start` installs, check a session's first hours,
-  as here. The page says how to follow a busy one.
+- **Or check it yourself.** After `npm ci`, `npm run witness -- --session https://session.flyby.network --to 10000` runs the session's first
+  10,000 blocks again on your own machine, and compares every commit and cash-out that reached Stellar by then. That took 15 minutes on a PC,
+  or 5 with `--dir /dev/shm/witness` on Linux. A larger number checks more. It doesn't stop a wrong one, it
+  [shows it afterwards](https://flyby.network/docs/council/#witness).
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
 - **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).

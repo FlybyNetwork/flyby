@@ -108,3 +108,18 @@ The engine first reads back its 506482 blocks. After a long session that can tak
 2026-12-28T16:14:25.146Z    355 blocks a second, about -0 min to go
 2026-12-28T16:15:32.239Z  All right up to block 553,841, made at 2026-12-27 17:18:11 UTC. 640 commits, 4 actions and 5 cash-outs on Stellar match, the last 5e470f9508990791b23bcf1e8847ec255542e3d4c66250451935bb45414860a2
 2026-12-28T16:15:32.490Z  Later blocks weren't checked
+
+
+3. The first 10,000 blocks of our present public session, checked while it ran
+Commit fa54f19c. We ran it ourselves, on a PC at home, and the session runs on our server. Thruput's release, up to 4 CPUs, beside other tests (load 11).
+npm run witness -- --session https://session.flyby.network --to 10000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm --dir /dev/shm/witness --port 8780
+2026-12-28T20:32:09.929Z  Running every block of https://session.flyby.network/ again up to 10,000. It is at 111,834
+2026-12-28T20:32:09.930Z  Hub CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X, operator 1, read from soroban-rpc.testnet.stellar.gateway.fm
+2026-12-28T20:32:11.693Z  Still trying: Request failed with status code 429
+2026-12-28T20:32:22.855Z  Still trying: Request failed with status code 429
+2026-12-28T20:33:33.578Z  It came to block 3,321, made at 2026-12-28 20:07:18 UTC. On Stellar 1 commit, 0 actions and 0 cash-outs match, the last in 7ed93a3f6397116dffe293f8a806e8608f5b7b3027012e2f2425dc0556b14517. The engine is at block 3,321, 59 a second, about 2 min to go
+2026-12-28T20:34:33.632Z  It came to block 6,621, made at 2026-12-28 20:08:58 UTC. On Stellar 13 commits, 2 actions and 1 cash-out match, the last in 17da23d94cfa2de6f61a23418974fc69a1b83c263738bbebdba107975df1a574. The engine is at block 6,621, 57 a second, about 1 min to go
+2026-12-28T20:35:33.680Z  It came to block 10,000, made at 2026-12-28 20:10:34 UTC. On Stellar 22 commits, 2 actions and 3 cash-outs match, the last in 9bf3838683722666c66f9a40a0e43e514701fea4a3b8e1af1a98b5dea47454b3. The engine is at block 10,181, 58 a second
+2026-12-28T20:36:33.713Z  It came to block 10,000, made at 2026-12-28 20:10:34 UTC. On Stellar 22 commits, 2 actions and 3 cash-outs match, the last in 9bf3838683722666c66f9a40a0e43e514701fea4a3b8e1af1a98b5dea47454b3. The engine is at block 14,101, 60 a second
+2026-12-28T20:37:00.434Z  ALL RIGHT up to block 10,000, made at 2026-12-28 20:10:34 UTC. On Stellar 22 commits, 2 actions and 3 cash-outs match, the last in 9bf3838683722666c66f9a40a0e43e514701fea4a3b8e1af1a98b5dea47454b3
+It ended with 0, after 291 s. With its folder on the disk instead, at 16 to 18 blocks a second, the same check took 870 s.

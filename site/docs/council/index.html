@@ -81,8 +81,12 @@
     <p>You don't have to be a member. Anybody can be a witness: this command runs a session's blocks again on your own engine, with the
       <a href="#what-a-member-checks">checks above</a>, and compares every commit and cash-out that reached Stellar with the result.
       Nobody has to name you, and you don't need a key.</p>
-    <pre data-name="In the repository, after npm start has installed the engine"><code>npm run witness -- --session https://session.flyby.network \
-  --to 100000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm</code></pre>
+    <pre data-name="In the repository, with Node and Rust"><code>npm ci
+npm run witness -- --session https://session.flyby.network \
+  --to 10000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm</code></pre>
+    <p>The first time, it installs the engine, which takes a few minutes. The check of these 10,000 blocks then took 15 minutes on a PC, or
+      5 with <code>--dir /dev/shm/witness</code>, which is a folder in memory on Linux. By then 22 commits, 2 actions and 3 cash-outs had reached
+      Stellar, and all of them match. A larger number checks more.</p>
     <p>The last address is a Stellar server. Name any that you trust and that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
       Ctrl-C, and it goes on from there the next time. It ends with a number that a script can read:</p>
     <table class="few">

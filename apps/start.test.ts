@@ -83,7 +83,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/install.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 

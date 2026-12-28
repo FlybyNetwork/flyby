@@ -30,7 +30,7 @@
         <div>
           <h1>How Exchange works</h1>
           <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
-          <p>From a home we placed an offer here in 66 ms and cancelled it in 65. <a href="#stellar">How we measured</a></p>
+          <p>From a home we placed an offer here in 65 ms and cancelled it in 68. <a href="#stellar">How we measured</a></p>
           <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
@@ -60,7 +60,7 @@
         <div>
           <p>Stellar has one built in. This one is on a session because of three things:</p>
           <ul class="facts">
-            <li>An offer is in the book in a fraction of a second. From a home on 28 December we placed and cancelled one 20 times, and timed each from before it was signed until its result was known. The medians were 66 and 65 ms. We sent the same offers to Stellar's order book in turn, where they land with the next ledger, about every five seconds: 4.1 and 3.5 seconds. Every transaction is in <code>evidence/offers.txt</code> in Flyby's repository.</li>
+            <li>An offer is in the book in a fraction of a second. From a home on 28 December we placed and cancelled one 20 times, and timed each from before it was signed until its result was known. The medians were 65 and 68 ms. Every transaction is in <code>evidence/offers.txt</code> in Flyby's repository.</li>
             <li>You pay no fee to place or cancel an offer, and no wallet asks you each time.</li>
             <li>A cancelled offer is gone as soon as the session has your call.</li>
           </ul>
