@@ -44,6 +44,7 @@ import { TORN } from "../src/server.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { load, save } from "../src/text.ts";
 import { stocked } from "./stocked.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
@@ -497,14 +498,18 @@ const giveAway = async (times: number) => {
 test("a session from before may hold more XLM from its next start, and one with a limit of its own keeps it, with room for its users", async () => {
   const next = join(dir, "next");
   const token = session.tokens[0]!.stellar;
-  const limit = async (cap: bigint) => {
+  const limit = async (cap: bigint, isOld = false) => {
     (await (await session.hub.set_cap({ operator: session.operator, token, cap })).signAndSend()).result.unwrap();
     await session.stop();
+    const file = join(next, "session.json");
+    if (isOld) save(file, { ...load(file), raised: undefined });
     session = await open(next);
     return (await xlmPool()).cap;
   };
   await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW);
-  assert.equal(await limit(1_000_000n * TOKEN), 100_000_000_000n * TOKEN);
+  assert.equal(await limit(1_000_000n * TOKEN, true), 100_000_000_000n * TOKEN);
+  // From then on it is one that the operator chose.
+  assert.equal(await limit(1_000_000n * TOKEN), 1_000_000n * TOKEN);
   const own = 30_000n * TOKEN;
   assert.equal(await limit(own), own);
   const { held } = await xlmPool();
@@ -512,6 +517,7 @@ test("a session from before may hold more XLM from its next start, and one with 
   // Long enough for an order, which would leave less than this deposit.
   await sleep(20_000);
   assert.equal((await xlmPool()).held, held);
+  assert.equal(errors.filter((e) => String(e).includes("The faucet brings no more XLM")).length, 1);
   const args = { from: user, operator: session.operator, token, player: wallet.account.address, amount: 5000n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
 });

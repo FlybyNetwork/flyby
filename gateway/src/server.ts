@@ -12,6 +12,7 @@ import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
+import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 import { within } from "./within.ts";
 
@@ -398,8 +399,16 @@ export async function startServer(options: ServerOptions) {
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
-        const more = xlm !== undefined && coins(who, xlm) ? xlm : undefined;
-        return json(who, response, { xlm: !!(await options.faucet(to, stellar, isOurs(who), tokens, more)) });
+        const range = rangeOf(who);
+        const more = xlm !== undefined && coins(range, xlm) ? xlm : undefined;
+        // What did not come is not counted. What may have is.
+        const giveBack = () => more && coins(range, -more, true);
+        const came = await options.faucet(to, stellar, isOurs(who), tokens, more).catch((e) => {
+          if (!(e instanceof Unsure)) giveBack();
+          throw e;
+        });
+        if (!came) giveBack();
+        return json(who, response, { xlm: !!came });
       }
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
@@ -655,7 +664,7 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
-/** And one address in an hour: 100 for each of 100 players. */
+/** And one address at once, and as much again over each hour: 100 for each of 100 players. */
 export const XLM_EACH = 10_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;

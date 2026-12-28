@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Networks } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
 import { raised } from "../src/session.ts";
-import { came, startStock, type StockOptions } from "../src/stock.ts";
+import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -138,22 +138,39 @@ test("a start does not wait forever for the first order", async (t) => {
   await stock.ready();
 });
 
-test("the faucet says whether a gift came, also when nobody answered", async () => {
+test("an order that Stellar has is not made again soon, whatever is said after that", async (t) => {
+  let made = 0;
+  stocked(t, {
+    order: async (queued) => {
+      made++;
+      queued();
+      throw { code: -32004, message: "busy" };
+    },
+    busyMs: 5,
+  });
+  await sleep(200);
+  assert.equal(made, 1);
+});
+
+test("a new session waits until its stock is full, and one that has some already does not", async (t) => {
+  let held = 0n;
+  let isReady = false;
+  const fresh = stocked(t, { held: async () => held, order: async () => ((held += 30n), 0n) });
+  void fresh.stock.ready().then(() => (isReady = true));
+  while (held < 30n) await sleep(1);
+  assert.equal(isReady, false);
+  await fresh.stock.ready();
+  assert.equal(held, 60n);
+  await stocked(t, { held: async () => 1n, order: () => new Promise(() => {}) }).stock.ready();
+});
+
+test("the faucet says whether a gift came, and that it does not know when nobody answered", async () => {
   const errors: unknown[] = [];
-  const gift = (e: unknown, ...balances: bigint[]) =>
-    came(async () => { if (e) throw e; }, async () => {
-      const now = balances.shift();
-      if (now === undefined) throw new Error("a block landed meanwhile");
-      return now;
-    }, (e) => errors.push(e));
-  const lost = new NoAnswer("No answer to the call");
-  assert.equal(await gift(undefined, 0n), true);
-  assert.equal(await gift(new Error("InsufficientBalance"), 0n), false);
+  const said = (gift: Promise<unknown>) => came(gift, (e) => errors.push(e));
+  assert.equal(await said(Promise.resolve()), true);
+  assert.equal(await said(Promise.reject(new Error("InsufficientBalance"))), false);
   assert.equal(errors.length, 1);
-  assert.equal(await gift(lost, 5n, 6n), true);
-  // It may still come, or nobody can look.
-  await assert.rejects(gift(lost, 5n, 5n), NoAnswer);
-  await assert.rejects(gift(lost), NoAnswer);
+  await assert.rejects(said(Promise.reject(new NoAnswer("No answer to the call"))), Unsure);
 });
 
 test("only the limit that every session had is raised, for test XLM only", () => {

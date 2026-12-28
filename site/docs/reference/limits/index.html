@@ -24,7 +24,7 @@
               <tr><td>Answers left unread</td><td>48 MB for each caller, for 30 seconds</td></tr>
               <tr><td>Event streams</td><td>50 for each caller, 1,000 in all. A contract that logs some 5,000 events in one read isn't followed for a minute</td></tr>
               <tr><td>All that a session's contracts store</td><td>55% of the engine's memory, which is 2 GB unless the operator gives it more. <a href="/docs/operator/#memory">From 35% the session is slow</a>. Past 55% it takes only cash-outs and the <a href="/docs/operator/#ways-out">ways out of apps</a> its operator lists (on the public session, our own apps'). Each caller gets one every two seconds, 16 in a burst, and everyone together 20 times that</td></tr>
-              <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. Each caller gets 30 requests an hour, or 100 if they ask for 6 tokens or fewer, and 10,000 test XLM an hour. A session that answers only on its own machine gives ten times that in all</td></tr>
+              <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. Each caller gets 30 requests an hour, or 100 if they ask for 6 tokens or fewer, and 10,000 test XLM at once, with as much again over each hour. IPv6 addresses with the same first three parts share the XLM. A session that answers only on its own machine gives ten times that in all</td></tr>
             </tbody>
           </table>
           </div>

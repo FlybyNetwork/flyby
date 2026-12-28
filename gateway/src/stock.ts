@@ -5,8 +5,8 @@ import { NoAnswer } from "@flyby/sdk";
 
 export interface StockOptions {
   held: () => Promise<bigint>;
-  /** Brings more, and returns the number of its arrival, or nothing if no more may come. */
-  order: () => Promise<bigint | undefined>;
+  /** Brings more, and returns the number of its arrival, or nothing if no more may come. Calls `queued` once Stellar has it. */
+  order: (queued: () => void) => Promise<bigint | undefined>;
   /** The number of the next arrival that the session takes in. */
   due: () => Promise<bigint>;
   /** The number of the newest arrival on Stellar. */
@@ -21,7 +21,7 @@ export interface StockOptions {
   onError: (error: unknown) => void;
 }
 
-/** Stellar did not queue it, so it cannot arrive as well: too much to do, or another call of the account took its number. */
+/** Why Stellar may not have queued it, which it then can soon: too much to do, or another call of the account took its number. */
 const isUntaken = (e: unknown) => /TRY_AGAIN_LATER|tx_bad_seq/.test(String(e)) || (e as { code?: unknown } | null)?.code === -32004;
 
 export function startStock({ held, order, due, newest, low, lostMs = 60_000, busyMs = 5000, roundMs = 2000, onError }: StockOptions) {
@@ -31,8 +31,10 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
   let coming: bigint | undefined;
   /** An order may be on its way that we have no number of, as after a restart. */
   let unsure = true;
+  /** Whether there was none when it started, as in a new session. */
+  let wasEmpty: boolean | undefined;
   let filled = () => {};
-  const some = new Promise<void>((done) => (filled = done));
+  const full = new Promise<void>((done) => (filled = done));
   const again = (e: unknown, ms: number): never => {
     // From now, as an order can take longer than this to fail.
     next = Date.now() + ms;
@@ -46,15 +48,17 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
         // Before the balance, which then has what arrived.
         const isHere = coming === undefined || (await due()) > coming;
         const has = await held();
-        if (has > 0n) filled();
+        wasEmpty ??= has === 0n;
+        if (!wasEmpty || has >= low) filled();
         if (!isHere || has >= low || Date.now() < next) return;
         coming = undefined;
         if (!unsure) break;
         coming = await newest().catch((e) => again(e, busyMs));
         unsure = false;
       }
-      coming = await order().catch((e) => {
-        unsure = !isUntaken(e);
+      let isQueued = false;
+      coming = await order(() => (isQueued = true)).catch((e) => {
+        unsure = isQueued || !isUntaken(e);
         return again(e, unsure ? lostMs : busyMs);
       });
       if (coming !== undefined) return;
@@ -69,25 +73,23 @@ export function startStock({ held, order, due, newest, low, lostMs = 60_000, bus
   void round();
   const timer = setInterval(round, roundMs);
   return {
-    /** Waits until there is some, but not forever: apps can do without. */
-    ready: () => Promise.race([some, sleep(lostMs)]),
+    /** Waits until an empty stock is full, but not forever: apps can do without. */
+    ready: () => Promise.race([full, sleep(lostMs)]),
     stop: () => clearInterval(timer),
   };
 }
 
-/** Whether a gift came. When nobody heard what became of it the balance tells, and if that has not
- * risen it may still come, so this throws. */
-export async function came(give: () => Promise<unknown>, held: () => Promise<bigint>, onError: (error: unknown) => void) {
-  const before = await held().catch(() => undefined);
+/** Nobody knows whether a gift came. It may still. */
+export class Unsure extends Error {}
+
+/** Whether a gift came. A balance that rose would not tell, as other money can arrive meanwhile. */
+export async function came(gift: Promise<unknown>, onError: (error: unknown) => void) {
   try {
-    await give();
+    await gift;
     return true;
   } catch (e) {
-    if (!(e instanceof NoAnswer)) {
-      onError(e);
-      return false;
-    }
-    if (before !== undefined && (await held()) > before) return true;
-    throw e;
+    if (e instanceof NoAnswer) throw new Unsure("Nobody knows whether the gift came", { cause: e });
+    onError(e);
+    return false;
   }
 }

@@ -33,6 +33,8 @@
     signers: Vec&lt;BytesN&lt;32>>,
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
+    <p>The hub limits how much of a token your session may hold, and your operator's key sets that with <code>set_cap</code>. On test networks a new session has no limit on XLM. One from before 28 December 2026 has its old limit of 1,000,000 lifted once, at its next start. Any other you set stays.</p>
+    <p>The faucet leaves half of each limit to your users' own deposits. When it stops for that, the log says so once.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>
