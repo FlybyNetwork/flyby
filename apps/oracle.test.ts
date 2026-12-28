@@ -437,4 +437,8 @@ test("the guard is renewed before Stellar archives it, also while it refuses", a
     await onTestnet({ home: files });
     assert.deepEqual(did, ["wake", ...done]);
   }
+  // Nor does it need the example.
+  [did, breaks] = [[], "deploy worth"];
+  await onTestnet({ home: { ...home, worth: undefined } });
+  assert.deepEqual(did, ["wake", "renew guard"]);
 });

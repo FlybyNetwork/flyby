@@ -11,7 +11,7 @@
 
 <section id="what-you-need">
 <h2>Requirements</h2>
-<p>Flyby isn't on npm or crates.io, so work in a copy of its repository.</p>
+<p>Flyby isn't on npm or crates.io, so work in a copy of <a href="https://github.com/FlybyNetwork/flyby">its repository</a>.</p>
 <ul>
 <li>For a session: Node 22.18 or newer and Rust, or only Docker. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
 <li>For your own contracts: also <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
@@ -20,7 +20,9 @@
 
 <section id="start-a-session">
 <h2>Start a session</h2>
-<pre data-name="In the repository"><code>npm start</code></pre>
+<pre data-name="In a terminal"><code>git clone https://github.com/FlybyNetwork/flyby
+cd flyby
+npm start</code></pre>
 <p>The first run installs what it needs, which takes a few minutes. When it prints <code>Ctrl-C stops everything</code>, open <code>http://localhost:5172/fly/</code> and try the counter.</p>
 <ul>
 <li>The session runs on your machine, and the Stellar contracts on testnet. A faucet pays.</li>

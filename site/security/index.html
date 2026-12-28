@@ -79,9 +79,10 @@
         <ul>
           <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
           <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
-          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, they keep what they had before. If it's right, it replaces what they show.</li>
+          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
+        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip, Roulette, Up or down and Exchange, read as empty. The oracle gives no price, and the counter can't be read. After any other commit they can't read, calls to all of these but the oracle fail.</p>
       </section>
 
       <section id="unfinished">
@@ -95,7 +96,7 @@
           <div><dt>Very busy apps</dt><dd>With over 200 of an app's transactions waiting, records it changed together may reach Stellar apart. With over 1,000 that have actions, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>
           <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 2&nbsp;GB a day at rest, far more in use, and more again with many calls. A restart reads it all back. After two to three days at full speed that takes an hour, long enough for users to take records back, so start a new session before then.</dd></div>
           <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger.</dd></div>
-          <div><dt>The oracle's owner</dt><dd>Our server's key can replace the <a href="/docs/prices/#from-a-contract-on-stellar">price oracle</a>'s code at the same address, and so its answers, or move it to another session. It can't change the <a href="/docs/prices/#guard">price guard</a>, or set or move its price. It can stop it by code that uses up the call's budget. And when only two of the three independent oracles agree, ours decides whether the guard answers with their price or not at all.</dd></div>
+          <div><dt>The oracle's owner</dt><dd>Our server's key can replace the <a href="/docs/prices/#from-a-contract-on-stellar">price oracle</a>'s code at the same address, and so its answers, or move it to another session. It can't change the <a href="/docs/prices/#guard">price guard</a>, or set or move its price. It can stop it by code that uses up the call's budget or gives an answer the guard can't read. And when only two of the three independent oracles agree, ours decides whether the guard answers with their price or not at all.</dd></div>
           <div><dt>The deposit cap is shared</dt><dd>One player can fill it and keep the others out until the operator raises it.</dd></div>
           <div><dt>Slow cash-outs</dt><dd>One goes out each ledger. <a href="/docs/reference/limits/">The longest waiting and the largest take turns</a>. There's no fee, so anyone can clog the queue.</dd></div>
           <div><dt>Slow apps</dt><dd>If an app doesn't answer for a record within nine seconds, that record and those behind it are released back to Stellar. Other apps' records don't wait.</dd></div>
@@ -121,7 +122,8 @@
         <p>The <a href="/explorer/">explorer</a> reads the hub's events straight from a Stellar node. To run our tests:</p>
         <pre data-name="In the repository"><code>(cd stellar && cargo test)
 (cd engine && cargo test)
-npm test    # needs `npm start -- --network local` once</code></pre>
+npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
+        <p>Stop your own session first. A private network uses the same ports.</p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
