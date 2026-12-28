@@ -106,13 +106,15 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
   const dir = await folder({ "apps/oracle/deploy.ts": FAILS, "apps/dice/deploy.ts": FAILS, "apps/auction/house/main.ts": FAILS });
   const { child, over, until, said } = run(dir, "--apps", "site,dice,auction,budget");
   await until("Ctrl-C stops everything");
+  // The list does not wait for the oracle.
+  await until("The oracle is left out");
   assert.doesNotMatch(said(), /^\s+at |throw new/m);
   for (const [title, what, where] of [["The oracle", "oracle setup failed", "cd site"], ["Dice", "dice setup failed", "cd apps/dice"], ["Auction", "auction stopped", "cd apps/auction"]]) {
     const lines = said().split("\n").filter((line) => line.startsWith(`${title} is left out`));
     assert.equal(lines.length, 1, title);
     assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!) === (title !== "The oracle"), lines[0]);
   }
-  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: .*(The oracle|Dice|Auction), .*, .*\nCtrl-C/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: (?=.*Dice)(?=.*Auction).*\nCtrl-C/);
   assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
   // The oracle is tried again by itself, and only something new is said of that.
   const ofOracle = () => said().split("\n").filter((line) => line.includes("oracle setup failed")).length;
