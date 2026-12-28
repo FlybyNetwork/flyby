@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { holdings } from "./holdings.ts";
 import { moves } from "./moves.ts";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
@@ -88,6 +89,11 @@ assert(!cashOuts.held, "Payouts are held: Stellar has less than the session owes
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
+// The gateway compares only the hub's books with what it owes. Other operators' tokens lie in the same balance.
+for (const { symbol, books, has } of await holdings((await height()) as never)) {
+  assert(has >= books, `The hub has ${has} ${symbol}, and its books say ${books}`);
+  console.log("ok", symbol, "is in the hub");
+}
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
   assert.equal(state, "watching", url);
