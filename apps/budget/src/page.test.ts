@@ -129,12 +129,14 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
     await does.end();
   };
   returned = async () => isSeen;
-  broke = async () => isBroken;
+  broke = async ({ session }: Place) => (compared.push(session), isBroken);
 } } });
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
 /** Whether Stellar says that more was spent than was signed. */
 let isBroken = false;
+/** The budgets that it was asked about. */
+const compared: bigint[] = [];
 let spending = 0;
 /** Whether the program that started last may pay now. */
 let mayPay = async () => false;
@@ -312,6 +314,18 @@ test("a session that spent more than was signed is named, once Stellar says so",
   await until(() => /noted/.test(text("state")));
   assert.match(text("state"), /It spent more than the limits you signed allow\. The session broke them, and Stellar has noted that\.$/);
   isBroken = false;
+});
+
+test("Stellar is asked about the budget that was read, also if another tab opens one meanwhile", async () => {
+  await visit(running(), mine);
+  now = over();
+  const read = await watch.read();
+  [now, place, compared.length] = [running(), { ...mine, session: 8n }, 0];
+  watch.show(read);
+  assert.deepEqual(compared, [7n]);
+  now = over();
+  await again();
+  assert.deepEqual(compared, [7n, 8n]);
 });
 
 test("money that is added takes away that the budget is spent", async () => {

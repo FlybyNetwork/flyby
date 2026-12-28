@@ -212,15 +212,15 @@ async function read() {
   if (watched) {
     const id = BigInt(watched);
     const found = isEarlier ? undefined : await me.look(id);
-    return { mine: 0n, approved: false, found: found && { ...found, id } };
+    return { mine: 0n, approved: false, found: found && { ...found, id }, place: undefined };
   }
-  if (!signIn.who) return { mine: 0n, approved: false, found: undefined };
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined };
   const place = me.place;
   const [mine, approved, found] = await Promise.all([me.balance(), me.approved(), place && me.look(place.session)]);
-  return { mine, approved, found: found && { ...found, id: place!.session } };
+  return { mine, approved, found: found && { ...found, id: place!.session }, place };
 }
 
-function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
+function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>) {
   // The list of another stream goes at once: finding this one's can take a while.
   if (found?.id !== now?.id) {
     $("payouts").replaceChildren();
@@ -234,7 +234,7 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
     if (!watched) me.put = put;
   }
   if (now && !now.paid) arrived.set(now.id, 0n);
-  if (now?.over && !watched && !checked.has(now.id)) void compare(me.place!);
+  if (now?.over && place && !checked.has(now.id)) void compare(place);
   if (isAsking && now && !now.over) {
     isAsking = false;
     $("steps").hidden = true;

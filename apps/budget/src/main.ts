@@ -278,7 +278,7 @@ function board(all: bigint, spent: bigint, can: number) {
 }
 
 async function read() {
-  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, session: undefined };
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined };
   const place = shown();
   const [mine, approved, found] = await Promise.all([
     me.balance(),
@@ -286,11 +286,11 @@ async function read() {
     place && me.look(place.session),
     findTab(),
   ]);
-  return { mine, approved, found, session: place?.session };
+  return { mine, approved, found, place };
 }
 
-function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof read>>) {
-  const ran = isOpen(), was = session;
+function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>) {
+  const ran = isOpen(), was = session, its = place?.session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
@@ -299,7 +299,7 @@ function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof
   if (isOn() && isElsewhere()) stop();
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
-  if (now?.over && !checked.has(session!)) void compare(shown()!);
+  if (now?.over && !checked.has(session!)) void compare(place!);
   // What was said of it while it ran is no longer so.
   if (ran && isOfBudget && (now?.over || session !== was)) say("");
   // An older one may still run that another browser opened.

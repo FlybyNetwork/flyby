@@ -87,6 +87,8 @@ let stellar = Promise.resolve();
 let unpaid = 0n;
 /** Whether Stellar says that more was paid than was signed. */
 let isBroken = false;
+/** The streams that it was asked about. */
+const compared: bigint[] = [];
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
 mock.module("./payer.ts", { namedExports: {
@@ -119,7 +121,7 @@ mock.module("./payer.ts", { namedExports: {
       if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
     };
     close = async () => {};
-    broke = async () => isBroken;
+    broke = async ({ session }: { session: bigint }) => (compared.push(session), isBroken);
     end = async () => {
       did.push("end");
       if (endFails) throw endFails;
@@ -357,7 +359,21 @@ test("a session that paid more than was signed is named, once Stellar says so", 
     assert.equal(part("state").textContent, is ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "");
   }
   isBroken = false;
+  // Another tab opens one while this page reads the last.
+  let answer = () => {};
+  read = new Promise((done) => { answer = done; });
+  [place, compared.length] = [{ id: 40n, session: 41n }, 0];
+  streams.set(41n, { ...stream, over: true }).set(43n, { ...stream, over: false });
+  const looks = look();
+  await settled();
+  place = { id: 42n, session: 43n };
+  answer();
+  await looks;
+  await settled();
+  assert.deepEqual(compared, [41n]);
+  streams.clear();
   [place, there, stream] = before;
+  await look();
 });
 
 test("a payout that is in the worker's account stays there when the next stream does not start", async (t) => {
