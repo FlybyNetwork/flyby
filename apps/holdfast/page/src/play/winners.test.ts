@@ -3,7 +3,7 @@ import { toBase58 } from "@thruputchain/client";
 import { EVERY_MS, LATE_MS, winnersOf } from "./winners.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
-const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], commit: "1", tx: undefined as string | undefined, until: undefined as Promise<void> | undefined, read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
+const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], sought: [] as boolean[], commit: "1", tx: undefined as string | undefined, until: undefined as Promise<void> | undefined, read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
 vi.mock("@flyby/sdk", () => ({
   openFlyby: async () => ({ status: { network: { passphrase: stellar.passphrase, rpcUrl: "https://rpc.example" } } }),
 }));
@@ -11,7 +11,7 @@ vi.mock("../link/kept.ts", () => ({
   readKept: async (_: unknown, home: string) => {
     stellar.asked.push(home);
     const best = (await stellar.read(home)).map(({ player, score }) => ({ name: toBase58(player), wins: score }));
-    return { best, commit: stellar.commit, tx: (async () => (await stellar.until, stellar.tx))() };
+    return { best, commit: stellar.commit, tx: async (isNew = false) => (stellar.sought.push(isNew), await stellar.until, stellar.tx) };
   },
 }));
 vi.mock("../../../../names.ts", () => ({ nameTag: (name: string) => name }));
@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("document", page);
   vi.stubGlobal("fetch", async (url: string) => Response.json({ home: url.includes("us") ? "C-US" : "C-EU", bots: [], ...(url.includes("us") ? {} : { since: "2026-12-28T12:00:00Z" }) }));
-  Object.assign(stellar, { passphrase: "Test", asked: [], commit: "1", tx: undefined, until: undefined, read: async () => [] });
+  Object.assign(stellar, { passphrase: "Test", asked: [], sought: [], commit: "1", tx: undefined, until: undefined, read: async () => [] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -117,6 +117,17 @@ it("reads once at a time after going back to a region, and not in a hidden page 
   winners.stop();
 });
 
+it("leaves out a region's bots, which an older contract still has in its table", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ home: "C-EU", bots: [toBase58(key(1))] }));
+  stellar.read = async () => [1, 2].map((n) => ({ player: key(n), score: 10 - n }));
+  const { box, winners } = shown();
+  winners.watch(EU);
+  await settle();
+  expect(box.text).not.toContain(toBase58(key(1)));
+  expect(box.text).toContain(`1 ${toBase58(key(2))} 8`);
+  winners.stop();
+});
+
 it("reads the contract of a new session, and leaves what is the same alone", async () => {
   let home = "C-OLD";
   vi.stubGlobal("fetch", async () => Response.json({ home, bots: [] }));
@@ -164,8 +175,11 @@ it("links no older transaction under the rows of a newer commit", async () => {
   expect(box.text).toContain(`${toBase58(key(1))} 2`);
   expect(box.links).toEqual(["https://explorer.example/C-EU"]);
   stellar.tx = "bb";
+  stellar.sought = [];
   await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(box.links).toEqual(["https://explorer.example/C-EU", "https://explorer.example/tx/bb"]);
+  // All of Stellar's past was looked through for it once, and that is enough.
+  expect(stellar.sought).toEqual([true]);
   // One of Stellar's servers that is behind answers in between.
   Object.assign(stellar, { commit: "1", tx: "aa" });
   await vi.advanceTimersByTimeAsync(EVERY_MS);

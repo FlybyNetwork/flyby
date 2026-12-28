@@ -1675,7 +1675,7 @@ export function settingsMenu(
       [across, down] = step;
     if (!t || !el.contains(t)) {
       e.preventDefault();
-      (page === "pause" ? stops(el)[0] : tabButtons[tab]).focus();
+      (page === "pause" ? stops(el)[0] : tabButtons[tab])?.focus();
       return;
     }
     if (page === "pause") {

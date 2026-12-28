@@ -37,12 +37,16 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
   const look = () => void player.winsOf().then((wins) => wins && wonRound(player.name), () => {});
   signing();
   playing();
+  net.keep?.();
+  // A shot ruled on while the line was down is not told of, so the last one known may not be the last.
+  net.block = undefined;
   const { flyby, match, player, seat, bots, home, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),
     round: (winner) => told?.round(winner),
     seats: () => told?.seats(),
     connected: () => {
+      net.block = undefined;
       told?.connected();
       look();
     },
@@ -56,7 +60,6 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     throw new KeptOut(why ? `${title} doesn't let you in. ${why}` : `Can't get into ${title} right now`, region.name);
   });
   look();
-  if (region !== net.region) net.block = undefined;
   net.region = region;
   net.me = player.name;
   bots.forEach((b) => machines.add(b));

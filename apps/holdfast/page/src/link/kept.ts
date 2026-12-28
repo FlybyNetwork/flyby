@@ -11,12 +11,12 @@ export interface Kept {
   best: { name: string; wins: number }[];
   /** Tells the commit that brought them from every other. None if they came with no session, or with the one that has them now. */
   commit?: string;
-  /** The transaction of that commit, if it was lately. It may take longer to find than the winners. */
-  tx: Promise<string | undefined>;
+  /** The transaction of that commit, as far back as Stellar's server goes, or only among the last ones. It takes longer than the winners. */
+  tx(isNew?: boolean): Promise<string | undefined>;
 }
 
 /** Stellar's servers look through 10,000 ledgers for one question. This is about half a day. */
-const BACK = 9000;
+export const BACK = 9000;
 const PER_PAGE = 1000;
 /** A winner's key and their wins, as stellar/standings/src/lib.rs reads them. */
 const WIN = 36;
@@ -25,10 +25,9 @@ const WIN = 36;
 export async function readKept({ status }: Session, home: string): Promise<Kept> {
   const { network, hub } = status;
   const read = await openHub(network, hub).record({ app: home, key: new TextEncoder().encode("room") });
-  const { latestLedger } = read.simulation as { latestLedger: number };
   if (!read.result) {
     const { result } = await new Standings({ ...readOptions(network), contractId: home }).standings();
-    return { best: result.unwrap().map(({ player, score }) => ({ name: toBase58(player), wins: score })), tx: Promise.resolve(undefined) };
+    return { best: result.unwrap().map(({ player, score }) => ({ name: toBase58(player), wins: score })), tx: async () => undefined };
   }
   const { state, delegation, commits } = read.result;
   const { buffer, byteOffset, length } = state;
@@ -36,25 +35,30 @@ export async function readKept({ status }: Session, home: string): Promise<Kept>
     name: toBase58(state.slice(n * WIN, n * WIN + 32)),
     wins: new DataView(buffer, byteOffset).getUint32(n * WIN + 32),
   }));
-  if (!commits) return { best, tx: Promise.resolve(undefined) };
+  if (!commits) return { best, tx: async () => undefined };
   // Without it the winners are still worth showing.
-  const tx = txOf(status, home, delegation, commits, latestLedger - BACK).catch((e) => void console.warn("Could not find the commit:", e));
+  const tx = (isNew = false) => txOf(status, home, delegation, commits, isNew).catch((e) => void console.warn("Could not find the commit:", e));
   return { best, commit: `${delegation} ${commits}`, tx };
 }
 
-async function txOf({ network, hub, operator }: Session["status"], home: string, delegation: bigint, number: bigint, startLedger: number) {
+async function txOf({ network, hub, operator }: Session["status"], home: string, delegation: bigint, number: bigint, isNew: boolean) {
   const server = openRpc(network),
     topics = [openHub(network, hub).spec.eventTopicFilter("Committed", { operator, app: home })],
     ask = { filters: [{ type: "contract" as const, contractIds: [hub], topics }], limit: PER_PAGE };
-  let page: rpc.Api.GetEventsResponse | undefined;
-  // Oldest first is the only order there is.
-  while (!page || page.events.length === PER_PAGE) {
-    page = await server.getEvents(page ? { ...ask, cursor: page.cursor } : { ...ask, startLedger });
-    const found = page.events.find(({ value }) => {
-      const its = scValToNative(value) as { delegation: bigint; number: bigint };
-      return its.delegation === delegation && its.number === number;
-    });
-    if (found) return found.txHash;
+  const { oldestLedger, latestLedger } = await server.getHealth();
+  for (let startLedger = latestLedger; startLedger > oldestLedger; ) {
+    startLedger = Math.max(oldestLedger, startLedger - BACK);
+    let page: rpc.Api.GetEventsResponse | undefined;
+    // Within a page, oldest first is the only order there is.
+    while (!page || page.events.length === PER_PAGE) {
+      page = await server.getEvents(page ? { ...ask, cursor: page.cursor } : { ...ask, startLedger });
+      const found = page.events.find(({ value }) => {
+        const its = scValToNative(value) as { delegation: bigint; number: bigint };
+        return its.delegation === delegation && its.number === number;
+      });
+      if (found) return found.txHash;
+    }
+    if (isNew) return;
   }
 }
 
@@ -68,7 +72,7 @@ export async function landed(session: Session, home: string, { name, wins }: Win
     await new Promise((done) => setTimeout(done, ASK_MS));
     if (isOver()) return;
     const kept = await readKept(session, home).catch((e) => void console.warn("Could not read the winners:", e));
-    const tx = kept?.best.some((one) => one.name === name && one.wins >= wins) && (await kept.tx);
+    const tx = kept?.best.some((one) => one.name === name && one.wins >= wins) && (await kept.tx(true));
     if (tx) return tx;
   }
 }

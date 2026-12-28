@@ -8,6 +8,7 @@ import { loadIsland } from "./world/land.ts";
 import * as THREE from "three/webgpu";
 import { autoDue, loadedFrom, visitTier, type SettingsStore } from "./core/settings.ts";
 import { lockPointer } from "./play/mouseLook.ts";
+import { noGpuPanel } from "./play/noGpuPanel.ts";
 import { CASCADE_ONLY, Engine, followWaterline } from "./render/engine.ts";
 import { frameClock } from "./render/noise.ts";
 import { loadGroundTextures } from "./render/ground.ts";
@@ -27,7 +28,7 @@ import { bakeIn, saltSets } from "./render/saltline/bake.ts";
 import { createYards } from "./play/dockYard.ts";
 import { TOWER, codeYardBoxes, dockBodyOnly, dockBoxes } from "./sim/dock.ts";
 import { updatedSinceLoad } from "./errors.ts";
-import { guarded, reloadButton, sayReload, showLoadFailed, showStopped } from "./loadFailed.ts";
+import { guarded, sayReload, showLoadFailed, showStopped } from "./loadFailed.ts";
 import { onPackBytes, onPackSpans, packsReady, servePacks, unpackIn } from "./core/packs.ts";
 import { dropHung, fetchAgain, onArrival } from "./core/download.ts";
 import { live } from "./core/live.ts";
@@ -49,7 +50,6 @@ import {
   fellToWebGL,
   nextFrame,
   noGpuLine,
-  noGpuScreen,
   pageShown,
   startGpu,
   tellLost,
@@ -644,33 +644,7 @@ function noWebGPU(door: Door | null, no: NoGpu): void {
   const el = document.getElementById("boot");
   if (!el) return;
   el.classList.remove("done");
-  const box = document.createElement("div"),
-    title = document.createElement("h1"),
-    step = document.createElement("p");
-  box.className = "hf-nogpu";
-  const screen = noGpuScreen(no, browserHere()),
-    code = document.createElement("p");
-  title.textContent = screen.title;
-  step.textContent = screen.step;
-  code.textContent = screen.code;
-  code.className = "hf-nogpu-code";
-  // A page not opened securely comes back the same: its words say what to open instead.
-  const again =
-    no.why === "insecure"
-      ? null
-      : reloadButton("Reload", (why) => {
-          step.textContent = why;
-        });
-  const about = document.createElement("p"),
-    link = document.createElement("a");
-  link.href = "/about/";
-  link.textContent = "See how it works";
-  link.style.color = "#f4c95d";
-  about.append(link, " meanwhile.");
-  box.append(title, step, ...(again ? [again] : []), code, about);
-  // Whatever keeps the game away, they see what it is.
-  void import("./play/film.ts").then(({ gameFilm }) => box.append(gameFilm()), (e: unknown) => console.warn(e));
-  el.replaceChildren(box);
+  el.replaceChildren(noGpuPanel(no));
   console.error(noGpuLine(no));
   loadBar?.stop();
   endLoad("failed");

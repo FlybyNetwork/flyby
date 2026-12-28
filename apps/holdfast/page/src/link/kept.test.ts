@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { nativeToScVal } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { ASK_MS, GIVE_UP_MS, landed, readKept } from "./kept.ts";
+import { ASK_MS, BACK, GIVE_UP_MS, landed, readKept } from "./kept.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
 type Row = [n: number, wins: number];
 type Record = { state: Uint8Array; delegation: bigint; commits: bigint };
-interface Event { tx: string; delegation: bigint; number: bigint }
+interface Event { tx: string; delegation: bigint; number: bigint; ledger: number }
 const stellar = vi.hoisted(() => ({ record: undefined as unknown, rows: [] as { player: Uint8Array; score: number }[], events: undefined as unknown, reads: 0, asks: [] as object[], onAsk: () => {} }));
 vi.mock("@flyby/sdk", () => ({
   readOptions: () => ({}),
@@ -14,17 +14,20 @@ vi.mock("@flyby/sdk", () => ({
     record: async ({ app, key }: { app: string; key: Uint8Array }) => {
       expect([app, new TextDecoder().decode(key)]).toEqual(["C", "room"]);
       stellar.reads++;
-      return { result: stellar.record, simulation: { latestLedger: 10_000 } };
+      return { result: stellar.record };
     },
     spec: { eventTopicFilter: () => [] },
   }),
   openRpc: () => ({
+    getHealth: async () => ({ oldestLedger: 1000, latestLedger: 50_000 }),
     getEvents: async (ask: { startLedger?: number; cursor?: string; limit: number }) => {
       stellar.asks.push(ask);
       stellar.onAsk();
       if (!stellar.events) throw new Error("busy");
-      const from = Number(ask.cursor ?? 0);
-      const events = (stellar.events as Event[]).slice(from, from + ask.limit).map(({ tx, ...value }) => ({
+      const all = stellar.events as Event[];
+      const from = ask.cursor ? Number(ask.cursor) : all.filter(({ ledger }) => ledger < ask.startLedger!).length;
+      // One question goes no further than this many ledgers.
+      const events = all.slice(from, from + ask.limit).filter(({ ledger }) => !ask.startLedger || ledger < ask.startLedger + 10_000).map(({ tx, ledger: _, ...value }) => ({
         txHash: tx,
         value: nativeToScVal(value, { type: { delegation: ["symbol", "u64"], number: ["symbol", "u64"] } }),
       }));
@@ -47,10 +50,10 @@ const record = (number: number, ...rows: Row[]): Record => {
   });
   return { state, delegation: 7n, commits: BigInt(number) };
 };
-const event = (tx: string, number: number, delegation = 7n): Event => ({ tx, delegation, number: BigInt(number) });
+const event = (tx: string, number: number, delegation = 7n, ledger = 49_990): Event => ({ tx, delegation, number: BigInt(number), ledger });
 const read = async () => {
   const { best, tx } = await readKept(flyby, "C");
-  return { best, tx: await tx };
+  return { best, tx: await tx() };
 };
 const row = (n: number, wins: number) => ({ name: toBase58(key(n)), wins });
 beforeEach(() => {
@@ -97,9 +100,25 @@ it("finds the commit behind more events than one answer holds", async () => {
   stellar.record = record(2500, [1, 4]);
   stellar.events = Array.from({ length: 2500 }, (_, n) => event(`tx ${n + 1}`, n + 1));
   expect((await read()).tx).toBe("tx 2500");
-  expect(stellar.asks).toMatchObject([{ startLedger: 1000 }, { cursor: "1000" }, { cursor: "2000" }]);
+  expect(stellar.asks).toMatchObject([{ startLedger: 50_000 - BACK }, { cursor: "1000" }, { cursor: "2000" }]);
   // With a cursor Stellar takes no ledger.
   expect(stellar.asks[1]).not.toHaveProperty("startLedger");
+});
+
+it("finds a commit from days ago, and looks no further back than Stellar's server does", async () => {
+  stellar.record = record(3, [1, 4]);
+  stellar.events = [event("own", 3, 7n, 50_000 - 3 * BACK - 1)];
+  expect((await read()).tx).toBe("own");
+  expect(stellar.asks).toHaveLength(4);
+  stellar.asks = [];
+  stellar.events = [];
+  expect((await read()).tx).toBe(undefined);
+  expect(stellar.asks.at(-1)).toMatchObject({ startLedger: 1000 });
+  expect(stellar.asks).toHaveLength(Math.ceil(49_000 / BACK));
+  // Whoever waits for a new one is not kept by all the old ones.
+  stellar.asks = [];
+  expect(await (await readKept(flyby, "C")).tx(true)).toBe(undefined);
+  expect(stellar.asks).toHaveLength(1);
 });
 
 it("a win's transaction is told once the table has the win, and is never that of the round before", async () => {

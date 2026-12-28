@@ -65,18 +65,18 @@ it("names the region that a player picked and that keeps them out, and none that
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
 });
 
-it("keeps the block of the last shot on getting in again, and forgets it in another region", async () => {
+it("forgets the block of the last shot on getting in or connecting again, as a later one may have gone unheard", async () => {
   const { contractLink } = await import("./open.ts");
   const { net } = await import("./chip.ts");
   refuse.why = "";
-  near.region = "eu";
   await contractLink({} as never);
   net.block = 41;
-  await contractLink({} as never);
-  expect(net.block).toBe(41);
-  near.region = "us";
-  await contractLink({} as never);
+  connects.now();
   expect(net.block).toBe(undefined);
+  net.block = 41;
+  const keep = (net.keep = vi.fn());
+  await contractLink({} as never);
+  expect([net.block, keep.mock.calls.length]).toEqual([undefined, 1]);
 });
 
 it("notes a win of a round that ended while the line was down, on getting in again and on connecting again", async () => {

@@ -29,14 +29,15 @@ async function read(arena: Arena) {
   const flyby = await openFlyby(arena.gateway, { background: true, expect: game });
   const { best, commit, tx } = await readKept(flyby, game.home);
   const onTest = flyby.status.network.passphrase.startsWith("Test");
-  return { best: best.slice(0, MOST), since: game.since, commit, page: onTest ? pageOf(game.home) : undefined, tx: onTest ? tx : undefined };
+  const people = best.filter(({ name }) => !game.bots.includes(name));
+  return { best: people.slice(0, MOST), since: game.since, commit, page: onTest ? pageOf(game.home) : undefined, tx: onTest ? tx : undefined };
 }
 
 const late = () => new Promise<never>((_, fail) => setTimeout(() => fail(new Error("No answer in time")), LATE_MS));
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
-  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; commit?: string; tx?: string } = {}, timer: ReturnType<typeof setTimeout> | undefined;
+  let at: Arena | undefined, turn = 0, shown = "", last: { page?: string; commit?: string; tx?: string; isSought?: boolean } = {}, timer: ReturnType<typeof setTimeout> | undefined;
   function draw(arena: Arena, { best, since, page, commit }: Omit<Awaited<ReturnType<typeof read>>, "tx">, tx?: string) {
     // It may not be found again later, but it stays true of the same rows.
     if (page !== last.page || commit !== last.commit) last = { page, commit };
@@ -63,9 +64,13 @@ export function winnersOf(box: HTMLElement): Winners {
         const { tx, ...kept } = await Promise.race([read(arena), late()]);
         if (mine !== turn) return;
         draw(arena, kept);
-        const found = await Promise.race([tx, late()]);
-        if (mine !== turn) return;
-        if (found) draw(arena, kept, found);
+        // It stays the same for these rows. One that is nowhere yet can only be new.
+        if (tx && !last.tx) {
+          const found = await Promise.race([tx(last.isSought), late()]);
+          if (mine !== turn) return;
+          last.isSought = true;
+          if (found) draw(arena, kept, found);
+        }
       } catch (e) {
         console.warn("Could not read the winners:", e);
       }

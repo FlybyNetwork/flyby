@@ -521,15 +521,19 @@ export class ContractLink implements Link {
     if (machines.has(winner)) return say(`${who} The table on Stellar is for players only.`);
     const { winners } = this.field,
       { number } = this.field.round;
-    // Without an answer nothing is said of Stellar.
-    const wins = await Promise.race([this.field.winsOf(winner), new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]).catch(() => undefined);
-    if (this.#closed) return;
-    const text = `${who}${wins ? " The win goes to Stellar." : wins === 0 ? ` Stellar keeps the ${WINNERS} players with the most wins.` : ""}`;
-    say(text, wins && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    // The link that heard of the round may have been replaced since, by one that hears of the next.
+    const isOver = () => [this, ...ContractLink.#links].some((l) => l.field.round.number !== number);
+    const answer = this.field.winsOf(winner).catch(() => undefined);
+    const textOf = (wins?: number) =>
+      `${who}${wins ? " The win goes to Stellar." : wins === 0 ? ` Stellar keeps the ${WINNERS} players with the most wins.` : ""}`;
+    // Without an answer nothing is said of Stellar yet.
+    const soon = await Promise.race([answer, new Promise<undefined>((done) => setTimeout(done, KEPT_MS))]);
+    if (isOver()) return;
+    say(textOf(soon), soon && winners ? { href: winners, text: "See it on Stellar" } : undefined);
+    const wins = soon ?? (await answer);
     if (!wins) return;
-    const isOver = () => this.#closed || this.field.round.number !== number;
     const href = await this.field.landed?.({ name: winner, wins }, isOver).catch((e) => void console.warn("Could not find the win's transaction:", e));
-    if (href && !isOver()) say(text, { href, text: "See the transaction" });
+    if (href && !isOver()) say(textOf(wins), { href, text: "See the transaction" });
   }
 
   /** Where the player is and looks, for the camera. */
@@ -639,13 +643,22 @@ export class ContractLink implements Link {
   #leave() {
     const ask = () => this.me.leave?.(this.seat).then(() => "", String);
     let answer = ask();
-    // Whoever was just hit has to stay for a while. Asked again only for a page that is on its way out: one that gets in again keeps its seat.
-    net.leave = async () => {
+    // Whoever was just hit has to stay for a while.
+    const again = async (goesOn: () => boolean, soon?: () => void) => {
       for (const until = performance.now() + HEAL_MS + SOON_MS; performance.now() < until; answer = ask()) {
         const why = await Promise.race([answer, new Promise((done) => setTimeout(done, SOON_MS))]);
         if (typeof why !== "string" || !why.includes("TooSoon")) return;
+        soon?.();
         await new Promise((done) => setTimeout(done, SOON_MS / 4));
+        if (!goesOn()) return;
       }
+    };
+    let stays = true;
+    void again(() => stays);
+    net.keep = () => (stays = false);
+    net.leave = (soon) => {
+      stays = false;
+      return again(() => true, soon);
     };
   }
 

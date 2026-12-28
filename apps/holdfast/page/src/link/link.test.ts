@@ -824,17 +824,17 @@ it("a player who was just hit is let go as soon as the contract allows it, and n
     asked.push(performance.now() - from);
     if (performance.now() - from < 4000) throw new Error("TooSoon");
   };
+  let soon = 0;
   const gone = async () => {
     let at: number | undefined;
-    void net.leave!().then(() => (at = performance.now() - from));
+    soon = 0;
+    void net.leave!(() => soon++).then(() => (at = performance.now() - from));
     await vi.advanceTimersByTimeAsync(8000);
     return at;
   };
   link.close();
-  // Not asked again for a page that stays.
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(asked).toEqual([0]);
   const at = await gone();
+  expect(soon).toBeGreaterThan(1);
   expect(at).toBeGreaterThanOrEqual(4000);
   expect(at).toBeLessThan(4500);
   const last = asked.length;
@@ -843,6 +843,8 @@ it("a player who was just hit is let go as soon as the contract allows it, and n
     then = performance.now() - from;
   other.link.close();
   expect((await gone())! - then).toBe(1000);
+  // Silence is no hit.
+  expect(soon).toBe(0);
   expect(asked).toHaveLength(last);
   // Hit again and again, they go in the end.
   me.leave = async () => {
@@ -852,6 +854,34 @@ it("a player who was just hit is let go as soon as the contract allows it, and n
     since = performance.now() - from;
   third.link.close();
   expect((await gone())! - since).toBeLessThan(6500);
+});
+
+it("a page that stays open gives up the seat of a player who was just hit, unless it gets in again", async () => {
+  const { open, me } = await rig();
+  let from = 0,
+    asked = 0,
+    left = false;
+  me.leave = async () => {
+    asked++;
+    if (performance.now() - from < 4000) throw new Error("TooSoon");
+    left = true;
+  };
+  const close = async () => {
+    const { link } = await open();
+    from = performance.now();
+    asked = 0;
+    link.close();
+  };
+  await close();
+  await vi.advanceTimersByTimeAsync(4500);
+  expect(left).toBe(true);
+  left = false;
+  await close();
+  await vi.advanceTimersByTimeAsync(1000);
+  net.keep!();
+  const before = asked;
+  await vi.advanceTimersByTimeAsync(8000);
+  expect([left, asked]).toEqual([false, before]);
 });
 
 it("a link that is not used leaves the seat to the one that is", async () => {
@@ -960,6 +990,24 @@ it("a win's own transaction is linked once it is on Stellar, unless a round has 
   await vi.advanceTimersByTimeAsync(100);
   expect(said).toHaveLength(3);
   link.close();
+});
+
+it("a win's transaction is still linked after a slow answer, and after the link was replaced", async () => {
+  const { open, field, fighters, told } = await rig(),
+    { name } = fighters.get(1)!;
+  const { link } = await open();
+  Object.assign(field, { round: { number: 5, starts: 0, ends: 1e9 } });
+  field.winsOf = () => new Promise((done) => setTimeout(() => done(3), 3000));
+  field.landed = async (_, isOver) => (isOver() ? undefined : "https://explorer.example/tx");
+  said.length = 0;
+  told().round(name);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(said).toEqual([[expect.stringMatching(/wins the round\.$/), undefined]]);
+  link.close();
+  const { link: next } = await open();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(said.slice(1)).toEqual([[expect.stringContaining("The win goes to Stellar."), { href: "https://explorer.example/tx", text: "See the transaction" }]]);
+  next.close();
 });
 
 it("nothing says that a bot's win goes to Stellar, or that the table was full", async () => {

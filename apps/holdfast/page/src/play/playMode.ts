@@ -157,7 +157,7 @@ import { casePort, viewPort } from "./spentCase.ts";
 import { actionKey, settingsMenu } from "./settingsMenu.ts";
 import { gameCursor, onceCalm } from "./gameCursor.ts";
 import { ARENAS, choose } from "../../../src/arenas.ts";
-import { loadAs } from "./visit.ts";
+import { departure } from "./depart.ts";
 import { otherRegion } from "./regionList.ts";
 import { SHADOW_ONLY } from "../render/engine.ts";
 import { gunSwitch } from "./gunSwitch.ts";
@@ -448,15 +448,13 @@ export async function playMode(
     choose(region);
     void depart({ play: true });
   };
-  const depart = async (to: Parameters<typeof loadAs>[0]) => {
-    if (left.signal.aborted) return;
-    left.abort();
-    session?.dispose();
-    const slow = setTimeout(() => menu.leaving(), 400);
-    await net.leave?.();
-    clearTimeout(slow);
-    loadAs(to);
-  };
+  const depart = departure(
+    () => {
+      left.abort();
+      session?.dispose();
+    },
+    () => menu.leaving(),
+  );
   const toDoor = (why?: "idle") => void depart(why ? { [why]: true } : {});
   document.body.append(menu.el);
   // A screen, the note box or the menu up is no play: no prompt, and its keys ask nothing.
