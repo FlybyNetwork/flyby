@@ -82,14 +82,14 @@
       <a href="#what-a-member-checks">checks above</a>, and compares every commit and cash-out that reached Stellar with the result.
       Nobody has to name you, and you don't need a key.</p>
     <pre data-name="In the repository, after npm start has installed the engine"><code>npm run witness -- --session https://session.flyby.network \
-  --to 100000 --rpc https://a.stellar.server</code></pre>
-    <p>Name a Stellar server that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
+  --to 100000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm</code></pre>
+    <p>The last address is a Stellar server. Name any that you trust and that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
       Ctrl-C, and it goes on from there the next time. It ends with a number that a script can read:</p>
     <table class="few">
       <thead><tr><th>It ends with</th><th>What that proves</th></tr></thead>
       <tbody>
         <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and cash-out that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
-        <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from those blocks, or a block's calls make something else than the block says. It names which</td></tr>
+        <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it, or a block's calls make something else than the block says. It names which</td></tr>
         <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived, which may be the line's fault. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
@@ -106,9 +106,13 @@
         never reached Stellar isn't reported either, unless not one of them did.</li>
       <li><b>Whether the blocks tell the right time.</b> It prints the time of the last one, and what landed on Stellar after that isn't
         checked yet. If a transaction landed one to five minutes before the block that says it, a clock may be wrong, so that counts as "couldn't check".
-        After more than five minutes, or if no block says it by then, it counts as a difference.</li>
-      <li><b>Which engine the session runs, if it doesn't say.</b> Newer sessions name it in <code>/status</code>, and with another version the
-        witness doesn't start. Otherwise ask the operator before you believe that a block differs.</li>
+        After more than five minutes it counts as a difference, even if a later block does say it. Otherwise an operator could make
+        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so.</li>
+      <li><b>Anything about a session of another version.</b> The hub, the contracts and the engine have to be the ones in your copy of the
+        repository. If they aren't, it says which one differs and ends with 21. Then take the version that the session was opened with. Older ones
+        may not have this command yet.</li>
+      <li><b>Whether the engine was updated while the session ran.</b> <code>/status</code> names only the present version. If older blocks came from another one
+        and differ, that ends with 20, and the message says that this may be why. If the session names no engine at all, it ends with 21.</li>
       <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
     </ul>
     <h3>How long it takes</h3>
@@ -124,7 +128,7 @@
       <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
-        If the session or the Stellar server gives nothing new for five minutes, it ends with 21. Without <code>--to</code> it waits an hour,
+        If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
         once it has compared something.</li>
       <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
         older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more.</li>

@@ -51,6 +51,8 @@ export interface MemberOptions {
   host: string;
   port: number;
   stellar: StellarNetwork;
+  /** How long it waits before it asks for new blocks again, for one that nobody waits for. */
+  lookMs?: number;
   report: (event: object) => void;
   /** It cannot go on, through no fault of the operator. Starting again carries on. */
   onExit: (why: string) => void;
@@ -74,12 +76,16 @@ interface Session {
 const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
 type OurName = (typeof OUR_NAMES)[number];
 
+/** Why a disagreement may be no lie: our `code` or engine is of another version, or the blocks came `garbled` over the line. */
+export type Doubt = "code" | "engine" | "garbled";
 /** The operator, or its engine, did something it could not have done honestly. */
-class Disagreement extends Error {}
-/** It may be another version of ours, which only a person can tell. */
-class OtherCode extends Disagreement {}
-/** The blocks as we got them can't be run or contradict themselves. It may be the line, and no lie. */
-class Garbled extends Disagreement {}
+class Disagreement extends Error {
+  readonly doubt?: Doubt;
+  constructor(message: string, doubt?: Doubt) {
+    super(message);
+    this.doubt = doubt;
+  }
+}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
 /** What is asked for is not what our own engine said. */
@@ -139,10 +145,8 @@ export async function startMember(options: MemberOptions) {
   let ran = false;
   /** The last block it ran and compared, and when the session says it was made. */
   let at: { block: number; time: number } | undefined;
-  /** When a block that it has run was made, by the block itself. */
-  let timeOf = async (block: number): Promise<number> => {
-    throw new Error(`Block ${block} has not been run yet`);
-  };
+  /** When a block was made, by the block itself, if our engine has run it. */
+  let timeOf = async (_block: number): Promise<number | undefined> => undefined;
   /** Its engine reads back its own blocks, which can take long. */
   let isStarting = false;
   const sessionFile = join(dir, "session.json");
@@ -212,7 +216,7 @@ export async function startMember(options: MemberOptions) {
     if (!session.code) {
       // Another hub could pay out whatever its maker likes, with our signature or without.
       if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
-        throw new OtherCode(`${session.hub} on Stellar is not our flyby_hub`);
+        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`, "code");
       }
       const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
@@ -275,8 +279,11 @@ export async function startMember(options: MemberOptions) {
     // It ends only by being stopped.
     stellar.keepUp(signal).catch(() => {});
     await take();
-    timeOf = async (block) => millis((await client.getBlockByHeight({ blockHeight: BigInt(block) }))!.blockTimepoint);
-    if (height > 1) at = { block: height, time: await timeOf(height) };
+    timeOf = async (block) => {
+      const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
+      return head ? millis(head.blockTimepoint) : undefined;
+    };
+    if (height > 1) at = { block: height, time: (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       if (blocks.length) {
@@ -295,7 +302,7 @@ export async function startMember(options: MemberOptions) {
           at = { block: height, time: millis(some.at(-1)!.time) };
         }
       } else {
-        await sleep(LOOK_MS, undefined, { signal });
+        await sleep(options.lookMs ?? LOOK_MS, undefined, { signal });
         coming = after(height);
       }
     }
@@ -388,7 +395,7 @@ export async function startMember(options: MemberOptions) {
     if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again.
     seen.spoiled = true;
-    options.report({ kind: "disagrees", why, isOtherCode: e instanceof OtherCode, isGarbled: e instanceof Garbled });
+    options.report({ kind: "disagrees", why, doubt: e.doubt });
   });
   return {
     url: `http://${options.host}:${options.port}/`,
@@ -408,6 +415,9 @@ export async function startMember(options: MemberOptions) {
     get isStarting() {
       return isStarting;
     },
+    get missing() {
+      return following?.stellar.missing;
+    },
     timeOf: (block: number) => timeOf(block),
     seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest">,
     stop: async () => {
@@ -424,9 +434,9 @@ export async function startMember(options: MemberOptions) {
 
 export function checkOrder(blocks: Block[], height: number, time = 0) {
   for (const { height: is, time: made } of blocks) {
-    if (is !== ++height) throw new Garbled(`Block ${height} is missing, and the session gives block ${is} instead`);
+    if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
     // Our engine would not make it, and say nothing.
-    if (millis(made) < time) throw new Garbled(`Block ${height} can't be run: it says that it was made ${time - millis(made)} ms before the block it follows`);
+    if (millis(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${time - millis(made)} ms before the block it follows`, "garbled");
     time = millis(made);
   }
 }
@@ -450,8 +460,8 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       // Whether our engine took every call then, nobody knows any more.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
       const why = failed ? ` (${failed.message})` : "";
-      if (head.txsHash !== block.txsHash) throw new Garbled(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`);
-      throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`);
+      if (head.txsHash !== block.txsHash) throw new Disagreement(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled");
+      throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine");
     }
   }
 }
@@ -473,7 +483,7 @@ async function checkCode(client: Client, contracts: (readonly [ContractAddress, 
   for (const [address, name] of contracts) {
     const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
     if (!found || text(found) !== ours[name]) {
-      throw new OtherCode(`${toBase58(address)} is not our ${name}`);
+      throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
     }
   }
 }
@@ -561,6 +571,8 @@ export class Arrivals {
   readonly #stellar: rpc.Server;
   readonly #report: (event: object) => void;
   #reading?: Promise<boolean>;
+  /** What the blocks take in and Stellar does not show, as long as that holds them up. */
+  missing?: bigint;
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void) {
     this.#seen = seen;
@@ -574,6 +586,7 @@ export class Arrivals {
   async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
+      this.missing = found ? undefined : arrival;
       if (found) return found;
       // They are read in order, so one with a later one here was gone before we came.
       if (this.#seen.isPast(arrival)) {
@@ -708,7 +721,10 @@ export class Seen {
       for (const { height, time, txsHash, eventsHash } of blocks) {
         past = digest([past, time, txsHash, eventsHash]);
         const before = known.get(height)?.digest;
-        if (before && before !== past) throw new Disagreement(`Block ${height}, or one before it, was another one before`);
+        if (before && before !== past) {
+          // It was kept as it came, and may have come garbled if it was never run.
+          throw new Disagreement(`Block ${height}, or one before it, was another one before`, height > this.height ? "garbled" : undefined);
+        };
         if (!before) put.run(height, past);
       }
       // Our engine can be far behind what we have seen, and has to know its own place too.

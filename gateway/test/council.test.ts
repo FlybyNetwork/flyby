@@ -29,6 +29,7 @@ import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
 import { bundleMessage, Refused, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
+import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
 
@@ -66,6 +67,7 @@ const server = createServer(async (request, response) => {
       tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
       block: Number((await session.client.getChainTip()).blockHeight),
       blockMs: 10,
+      engine: THRUPUT,
     };
     return void response.end(JSON.stringify(url.pathname.startsWith("/altered/") ? { ...status, ...altered } : status));
   }

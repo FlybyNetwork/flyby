@@ -1,19 +1,19 @@
 // A witness: runs a session's blocks again up to one of them, and compares every commit and cash-out that
 // reached Stellar by then with what its own engine says. It isn't on the hub, so it stops nothing.
 
-import { setTimeout as sleep } from "node:timers/promises";
+import timers from "node:timers/promises";
 import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction, type Operation } from "@stellar/stellar-sdk";
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
 import { heardUpTo } from "./bridge.ts";
 import { type Claim, MOST_BODY, said } from "./council.ts";
-import { Contradiction, type Seen, startMember } from "./member.ts";
+import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
 import { clock, type Compared, describe, Differs, number, words } from "./verdict.ts";
 import { THRUPUT } from "./version.ts";
 
 /** How far the session's clock and Stellar's may be apart. */
 const APART_MS = 60_000;
-/** What no block says by then was never said, however wrong a clock is. */
+/** What no block says by then differs, even if a later one does: else a block could be made up for it afterwards. */
 const LATE_MS = 300_000;
 /** Reading begins a few ledgers after the oldest one a server has, as that one is soon forgotten. */
 const SPARE = 10;
@@ -25,12 +25,14 @@ const SAY_MS = 60_000;
 /** After a server refused, as it may be busy, and while it's a ledger behind. */
 const REST_MS = 10_000;
 const LEDGER_MS = 3000;
+/** Between two questions for new blocks, once it has all. */
+const LOOK_MS = 1000;
 
 type Stellar = Pick<rpc.Server, "getEvents" | "getHealth" | "getTransaction">;
 type Hub = Pick<ReturnType<typeof openHub>, "spec" | "options" | "parseEvent">;
 interface Engine {
   seen: Pick<Seen, "saidIn" | "rest">;
-  timeOf(block: number): Promise<number>;
+  timeOf(block: number): Promise<number | undefined>;
 }
 interface Landed {
   hash: string;
@@ -38,6 +40,17 @@ interface Landed {
   /** Its place among all that landed. */
   order: number;
   claim: Claim;
+}
+
+/** The time that passed while it ran: a computer that slept does not look like a server that is silent. */
+function awake() {
+  let [sum, was] = [0, Date.now()];
+  return () => {
+    const now = Date.now();
+    sum += Math.min(now - was, SAY_MS);
+    was = now;
+    return sum;
+  };
 }
 
 /** Stellar's server did not answer, or not with all of it. Asking again may help. */
@@ -69,6 +82,8 @@ export class OnStellar {
   readonly #commits = new Map<bigint, { order: number; number: bigint }[]>();
   readonly #matched: Landed[] = [];
   readonly #early: Landed[] = [];
+  /** How many actions ran in each transaction. The hub leaves out one that had its turn before. */
+  readonly #ran = new Map<string, number>();
   readonly #failed: { at: number; text: string }[] = [];
   #open: Landed[] = [];
   #count = 0;
@@ -87,8 +102,24 @@ export class OnStellar {
   }
 
   /** Reads on to where the operator was registered. So a wrong operator, hub or server shows before the engine starts. */
-  async begin(stop: AbortSignal) {
-    while (!this.#isWhole && !stop.aborted) await this.#page();
+  async begin(stop: AbortSignal, say: (text: string) => void) {
+    const now = awake();
+    for (let since = 0; !this.#isWhole && !stop.aborted; ) {
+      try {
+        await this.#page();
+        since = now();
+      } catch (e) {
+        if (!(e instanceof Busy)) throw e;
+        if (now() - since > STILL_MS) throw new Error(`The Stellar server showed nothing for ${STILL_MS / 60_000} minutes: ${e.message}`);
+        say(`Still trying: ${e.message}`);
+        await timers.setTimeout(REST_MS, undefined, { signal: stop }).catch(() => {});
+      }
+    }
+  }
+
+  /** Whether nothing of the operator's was found so far, compared or not. */
+  get isEmpty() {
+    return !this.#count;
   }
 
   /** Reads one more page if it's needed, and compares what landed up to `limit`. The engine has run every block
@@ -110,11 +141,11 @@ export class OnStellar {
     const by = <T extends { at: number }>(all: T[]) => all.filter(({ at }) => at <= time);
     const hashes = (all: Landed[]) => by(all).map(({ hash }) => hash);
     const matched = by(this.#matched);
-    const bundles = matched.flatMap(({ claim }) => ("bundle" in claim ? [claim.bundle] : []));
+    const bundles = matched.flatMap(({ claim, hash }) => ("bundle" in claim ? [{ ...claim.bundle, ran: this.#ran.get(hash) ?? 0 }] : []));
     const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
     return {
       commits: sum(bundles.map((b) => b.commits.length)),
-      actions: sum(bundles.map((b) => b.actions.length)),
+      actions: sum(bundles.map((b) => b.ran)),
       cashOuts: matched.length - bundles.length,
       last: matched.reduce<Landed | undefined>((a, b) => (a && a.order > b.order ? a : b), undefined)?.hash,
       failed: by(this.#failed).map(({ text }) => text),
@@ -128,9 +159,15 @@ export class OnStellar {
     const open: Landed[] = [];
     for (const landed of this.#open) {
       const block = landed.at > limit ? undefined : this.#saidIn(landed, seen);
-      const wait = (block === undefined ? time : await timeOf(block)) - landed.at;
-      if (landed.at <= limit && wait > LATE_MS) throw new Differs(`${tell(landed)}, and no block made by ${LATE_MS / 60_000} minutes later says so`);
-      (block === undefined ? open : wait > APART_MS ? this.#early : this.#matched).push(landed);
+      // An engine that began again may not have come to it yet.
+      const made = block && await timeOf(block);
+      const wait = (made ?? time) - landed.at;
+      if (landed.at <= limit && wait > LATE_MS) {
+        throw new Differs(`${tell(landed)}, and ${!made
+          ? `no block made by ${LATE_MS / 60_000} minutes later says so`
+          : `the first block that says so, ${number(block!)}, was made ${Math.floor(wait / 60_000)} minutes later. The session's clock may be that far ahead, or the block was made for it`}`);
+      }
+      (!made ? open : wait > APART_MS ? this.#early : this.#matched).push(landed);
     }
     this.#open = open;
   }
@@ -169,6 +206,7 @@ export class OnStellar {
     const found: Omit<Landed, "claim">[] = [];
     const claims = new Map<number, Claim>();
     const failed: { at: number; text: string }[] = [];
+    const ran: string[] = [];
     let order = this.#count;
     let isWhole = this.#isWhole;
     const isNewest = heardUpTo(page.cursor) >= page.latestLedger;
@@ -178,6 +216,7 @@ export class OnStellar {
       if (!event) throw new Error(`The hub says something in ${hash} that this check can't read`);
       isWhole ||= event.name === "OperatorRegistered";
       if (event.name === "OperatorRegistered" || !isWhole) continue;
+      if (event.name === "ActionRan") ran.push(hash);
       if (event.name === "ActionRan" && !event.data.ok) failed.push({ at, text: `${event.data.number} in ${hash}` });
       if (event.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
       else if (this.#known.has(hash) || found.some((f) => f.hash === hash)) continue;
@@ -200,6 +239,7 @@ export class OnStellar {
     this.#count = order;
     this.#isWhole = isWhole;
     this.#failed.push(...failed);
+    for (const hash of ran) this.#ran.set(hash, (this.#ran.get(hash) ?? 0) + 1);
     for (const f of found) {
       const claim = claims.get(f.order)!;
       this.#open.push({ ...f, claim });
@@ -267,25 +307,27 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   say(`Running every block of ${session} again${upTo ? ` up to ${number(upTo)}` : ""}. It is at ${number(block)}`);
   say(`Hub ${hub}, operator ${operator}, read from ${new URL(stellar.rpcUrl).host}`);
   const landed = onStellar ?? new OnStellar(hubOf(stellar, hub), operator, openRpc(stellar));
-  await landed.begin(stop);
+  await landed.begin(stop, say);
 
   let ended: Error | undefined;
-  let trouble = "";
+  /** Why no block comes, and why Stellar's server shows nothing. */
+  let [trouble, busy] = ["", ""];
   const member = await start({
-    session, dir, port, stellar, host: "127.0.0.1",
+    session, dir, port, stellar, host: "127.0.0.1", lookMs: LOOK_MS,
     report: (event) => {
-      const { kind, what, why, isOtherCode, isGarbled } = event as { kind: string; what?: string; why?: string; isOtherCode?: boolean; isGarbled?: boolean };
+      const { kind, what, why, doubt } = event as { kind: string; what?: string; why?: string; doubt?: Doubt };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
       if (kind === "stuck") ended ??= new Error(why);
       if (kind === "disagrees") {
-        ended ??= isGarbled
-          ? new Error(`${why}. Try once more, with an empty folder and over another line`)
-          : isOtherCode ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
-          : new Differs(`${why}. This is by engine ${THRUPUT}${engine ? "" : ", and the session doesn't say which one it runs. Ask before you believe it"}`);
+        ended ??= doubt === "garbled" ? new Error(`${why}. Try once more, with an empty folder and over another line`)
+          : doubt === "code" ? new Error(`${why}. Take the version of Flyby that the session was opened with`)
+          : doubt === "engine" && !engine ? new Error(`${why}. This is by engine ${THRUPUT}, and the session doesn't say which one it runs`)
+          : new Differs(`${why}${doubt === "engine" ? `. This is by engine ${THRUPUT}, as the session runs now. If it was updated while it ran, that looks the same` : ""}`);
       }
     },
     onExit: (why) => void (ended ??= new Error(why)),
   });
+  const missing = () => (member.missing === undefined ? "" : `The next block takes in arrival ${member.missing}, and Stellar does not show it`);
   let stopping: Promise<void> | undefined;
   const end = () => (stopping ??= member.stop());
   // At once, whatever is being waited for: the engine hears of a Ctrl-C too, and must not be started again.
@@ -297,7 +339,8 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
   async function follow() {
     /** The session's newest block as it was at the last look, and at the one before. */
     let [tip, passed] = [block, block];
-    let [ranAt, readAt, spokeAt, lookedAt] = [Date.now(), Date.now(), Date.now(), Date.now()];
+    const time = awake();
+    let [now, ranAt, readAt, spokeAt, lookedAt] = [0, 0, 0, 0, 0];
     let ran = 0;
     let began: { block: number; at: number } | undefined;
     /** What is compared next. It stays until Stellar's server has come to it. */
@@ -308,18 +351,19 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
     for (;;) {
       if (stop.aborted) return;
       if (ended) throw ended;
+      now = time();
       if (member.session && (member.session.hub !== hub || member.session.operator !== operator)) throw new Error(`${dir} belongs to another session. Name an empty folder with --dir`);
       const { at } = member;
-      if (member.isStarting || (at && at.block !== ran)) [ran, ranAt] = [at?.block ?? 0, Date.now()];
-      began ??= at && { block: at.block, at: Date.now() };
+      if (member.isStarting || (at && at.block !== ran)) [ran, ranAt, trouble] = [at?.block ?? 0, now, ""];
+      began ??= at && { block: at.block, at: now };
       let rest = 1000;
-      if (!at) readAt = Date.now();
+      if (!at) readAt = now;
       else {
         next ??= at;
-        if (upTo && next.block >= upTo) goal ??= { block: upTo, time: await member.timeOf(upTo) };
+        if (upTo && next.block >= upTo) goal ??= { block: upTo, time: (await member.timeOf(upTo))! };
         // The session has no more to give, so whatever is on Stellar has to be in what we ran.
         const isThere = next.block >= passed - 1;
-        const isStill = isThere && Date.now() - ranAt > APART_MS;
+        const isStill = isThere && now - ranAt > APART_MS;
         const isAll = isStill || (!upTo && isThere);
         const last = goal ?? next;
         const limit = isAll ? Infinity : last.time;
@@ -327,31 +371,31 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
           const isFurther = await landed.step(member, next.time, limit);
           if (stop.aborted) return;
           if (ended) throw ended;
-          if (isFurther) readAt = Date.now();
+          if (isFurther) readAt = now;
           rest = isFurther ? 0 : LEDGER_MS;
           if (landed.isRead(next.time, isAll)) {
-            readAt = Date.now();
-            trouble = "";
+            readAt = now;
+            busy = "";
             const found = landed.upTo(limit);
-            const isUnheard = !(found.commits || found.actions || found.cashOuts) && member.seen.hasSaid(last.block);
+            const isUnheard = landed.isEmpty && member.seen.hasSaid(last.block);
             done = { ...last, ...found, isUnheard };
             options.onCompared(done);
-            // What is open is settled within minutes. And what landed after a session's last block is not left out.
-            if (goal && (isStill || (next.time >= goal.time + APART_MS && !found.open.length))) return;
+            // What is open is settled within minutes, or no block comes any more. And what landed after a session's last block is not left out.
+            if (goal && !missing() && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return;
             next = undefined;
             rest = isAll ? LEDGER_MS : 1000;
           }
         } catch (e) {
           if (!(e instanceof Busy)) throw e;
-          trouble = e.message;
+          busy = e.message;
           rest = REST_MS;
         }
       }
-      const now = Date.now();
+      now = time();
       const limit = done && !upTo ? STILL_LATER_MS : STILL_MS;
-      const because = trouble && `: ${trouble}`;
-      if (now - readAt > limit) throw new Error(`The Stellar server showed nothing more for ${limit / 60_000} minutes${because}`);
-      if (now - ranAt > limit) throw new Error(`${ran ? `No block after ${number(ran)} could be run` : "Not one block could be run"} for ${limit / 60_000} minutes${because}`);
+      const because = (why: string) => why && `: ${why}`;
+      if (now - readAt > limit) throw new Error(`The Stellar server showed nothing more for ${limit / 60_000} minutes${because(busy)}`);
+      if (now - ranAt > limit) throw new Error(`${ran ? `No block after ${number(ran)} could be run` : "Not one block could be run"} for ${limit / 60_000} minutes${because(missing() || trouble)}`);
       if (now - spokeAt > SAY_MS) {
         spokeAt = now;
         const rate = began && (ran - began.block) / (now - began.at) * 1000;
@@ -362,14 +406,14 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
         lookedAt = now;
         void look().then((s) => ([passed, tip] = [tip, s.block]), () => {});
       }
-      if (rest) await sleep(rest, undefined, { signal: stop }).catch(() => {});
+      if (rest) await timers.setTimeout(rest, undefined, { signal: stop }).catch(() => {});
     }
   }
   try {
     await Promise.race([follow(), stopped]);
     if (ended) throw ended;
-    if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here`);
-    if (stop.aborted && trouble) throw new Error(`It was stopped while it waited: ${trouble}`);
+    if (stop.aborted && upTo) throw new Error(`It was stopped before block ${number(upTo)} was done. The same command goes on from here${missing() && `. ${missing()}`}`);
+    if (stop.aborted && (missing() || busy)) throw new Error(`It was stopped while it waited: ${missing() || busy}`);
   } finally {
     await end();
   }

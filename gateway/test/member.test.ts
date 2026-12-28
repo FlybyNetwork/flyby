@@ -6,6 +6,7 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
@@ -112,9 +113,9 @@ test("a call our own engine had no room for is not held against the operator", a
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
-  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, /comes out differently: the calls .* are not the ones in its own hash/);
+  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
   block.txsHash = "other";
-  await assert.rejects(run, /comes out differently: its calls make something else/);
+  await assert.rejects(run, { message: /comes out differently: its calls make something else/, doubt: "engine" });
 });
 
 test("blocks that skip one or go back in time are named", () => {
@@ -146,7 +147,12 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
   await arrivals.find(5n, signal);
+  const found = arrivals.find(12n, signal);
+  await sleep(10);
+  assert.equal(arrivals.missing, 12n);
   left = [9, 10, 11, 12];
+  await found;
+  assert.equal(arrivals.missing, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
 });
@@ -205,9 +211,11 @@ test("a block that was seen cannot come back as another one", (t) => {
   assert.throws(() => seen.past(5), /not known/);
   assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
   for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
-    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), /was another one before/);
+    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), { message: /was another one before/, doubt: undefined });
   }
   seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
+  // Kept, and never run: what is wrong with it may be the line's fault.
+  assert.throws(() => seen.keep([block(5)], seen.past(4)), { message: /was another one before/, doubt: "garbled" });
 });
 
 test("a member that begins again far behind can be stopped on the way", (t) => {
