@@ -4,6 +4,8 @@ import * as sdk from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { budget } from "../apps/budget/src/budget.ts";
 import { address, session } from "../apps/pretend.ts";
+import { predict, Predict } from "../apps/predict/src/predict.ts";
+import { predict as rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
 import { stream } from "../apps/stream/src/stream.ts";
 
@@ -83,4 +85,54 @@ test("what Roulette says that it owes players has to be what its rounds that are
   says = 2n * 10_000_000n;
   await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe" });
   assert.match(said.find((line) => line.startsWith("OFF"))!, /^OFF roulette .* says that it owes 2\.0000000, and what is open comes to 38\.0000000$/);
+});
+
+test("what Up or down owes is twice every open bet, and what the contract before it owes are its stakes", async (t) => {
+  const { flyby } = session();
+  const [now, before] = [address(1), address(4)];
+  // One bet ended, and one of five XLM is open. Before it, somebody won 14 XLM and somebody's round isn't over.
+  const five = 5n * sdk.TOKEN, bets = [{ id: 11n, stake: 7n * sdk.TOKEN }, { id: 12n, stake: five }];
+  const stakes = [{ round: 1n, player: address(5), mine: [7n * sdk.TOKEN, 0n] }, { round: 2n, player: address(6), mine: [0n, five] }];
+  let has = 1010n * sdk.TOKEN, says = 2n * five;
+  const { bank, look, owed } = Predict.v0_1, { stakeOf, result } = Rounds.v0_1;
+  const to = (view: { viewRequest(o: never): object }, args?: object) => (view.viewRequest({ address: now, args } as never) as { method: object }).method;
+  const [askBank, askOwed, askLook] = [to(bank), to(owed), to(look, { player: address(2), after: 0n })];
+  const [askStake, askResult] = [to(stakeOf, { round: 1n, player: address(5) }), to(result, { round: 1n })];
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, {
+    getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
+    getEvents: async ({ filters }: { filters: { addresses: ContractAddress[]; kind?: string }[] }) => ({
+      events: (({ bet: bets, settle: bets.slice(0, 1), stake: stakes } as Record<string, object[]>)[filters[0]!.kind ?? ""] ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null,
+    }),
+    readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
+      const isRound = (n: number) => String(request.calldata) === String(stakeOf.viewRequest({ address: before, args: stakes[n]! }).request.calldata)
+        || String(request.calldata) === String(result.viewRequest({ address: before, args: stakes[n]! }).request.calldata);
+      const holds = toBase58(request.address) !== flyby.status.tokens[0]!.engine ? 0n : has;
+      const value = method === askBank ? 1000n * sdk.TOKEN : method === askOwed ? says : method === askLook ? { bets: bets.slice(1) }
+        : method === askStake ? stakes[isRound(0) ? 0 : 1]!.mine
+        : method === askResult ? (isRound(0) ? { outcome: 0n, up: 7n * sdk.TOKEN, down: 7n * sdk.TOKEN } : null) : holds;
+      return { kind: "return", value };
+    }) }),
+  });
+  for (const [event, kind] of [[predict.v0_1.BetEvent, "bet"], [predict.v0_1.SettleEvent, "settle"], [rounds.v0_1.StakeEvent, "stake"]] as const) {
+    t.mock.method(event as typeof predict.v0_1.BetEvent, "filter", ((options: object) => ({ ...options, kind })) as never);
+    t.mock.method(event as typeof predict.v0_1.BetEvent, "decode", ((one: object) => ({ topics: { player: address(2) }, fields: kind === "stake" ? one : { bet: one } })) as never);
+  }
+  t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
+  const said: string[] = [];
+  t.mock.method(console, "log", (...words: unknown[]) => void said.push(words.join(" ")));
+  t.mock.method(process, "exit", () => undefined as never);
+  const { argv } = process;
+  process.env.VITE_GATEWAY = "http://127.0.0.1:1";
+  t.after(() => { process.argv = argv; });
+  process.argv = ["node", "owed.ts", `predict=${toBase58(now)}`];
+  await import("./owed.ts?predict");
+  assert.match(said[0]!, /^ok predict .* holds 1,010\.0000000 XLM, owes 1,010\.0000000$/);
+  says = five;
+  await assert.rejects(import("./owed.ts?half"), { message: "1 count wrongly what they owe" });
+  said.length = 0;
+  has = 19n * sdk.TOKEN;
+  process.argv = ["node", "owed.ts", `rounds=${toBase58(before)}`];
+  await import("./owed.ts?rounds");
+  assert.match(said[0]!, /^ok rounds .* holds 19\.0000000 XLM, owes 19\.0000000$/);
 });
