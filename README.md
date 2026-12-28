@@ -14,7 +14,42 @@ it back when it's released.
   [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
-## Check it yourself
+## How to run
+
+In a clone of this repository:
+
+```sh
+npm start        # then open http://localhost:5172/fly/ and send the counter up
+```
+
+This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` stops everything.
+
+**Set-up.** Install Node 22.18 or newer and [Rust](https://rustup.rs). `npm start` gets the packages and the session's engine itself.
+With only Docker, use `docker compose up` instead.
+
+**Environment variables.** None needed. There's no key to get either: test accounts are made as it starts, and testnet's faucet pays
+for them. Two are optional: `FLYBY_ENGINE` names [an engine you built](#our-engine), and `ENGINE_MEMORY=8G` gives it more memory than 2 GB.
+
+**Time.** The first start takes a few minutes longer, to install the engine. On an Apple M1 Max it took under 5 minutes from a new clone to open
+pages (27 December, two apps fewer than now).
+
+| Where | What appears |
+|---|---|
+| The terminal | Each step, then the address of every page |
+| <http://localhost:5172/fly/> | A counter to lock, change and release, with a link to each transaction on Stellar |
+| <http://localhost:5172> | The site, its docs and the list of apps |
+| <http://localhost:5173> | Tapline. The other apps are on the ports the terminal prints |
+| <http://127.0.0.1:8787/status> | The hub, the operator and every contract of your session |
+
+The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays for what you do there.
+
+- It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
+- On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
+- `npm start -- --network local` uses a private Stellar network in Docker.
+- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Everything `npm audit` reports comes from the wallet kit that some apps use.
+
+### Check our session
 
 With Node 22.18 or newer:
 
@@ -27,24 +62,7 @@ This locks a counter for our public session, adds to it 120 times and releases i
 links each transaction on Stellar. On 28 December 2026 it took 22 seconds to install and 65 to run.
 [What it printed](evidence/example.txt).
 
-## Run it
-
-You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`.
-
-```sh
-npm start        # then open http://localhost:5172/fly/ and send the counter up
-```
-
-This starts a session on Stellar testnet, the site and eleven apps. A faucet pays for everything, and the apps ask you
-to sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
-
-- It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
-- On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
-- `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
-- Everything `npm audit` reports comes from the wallet kit that some apps use.
-
-While it runs, `npm run example` makes the same trip on your own session.
+While `npm start` runs, `npm run example` makes the same trip on your own session.
 
 ### Your own app
 
@@ -63,6 +81,64 @@ To build contracts you also need:
 - the [`stellar` tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer: `brew install stellar-cli`, or
   `cargo install stellar-cli --locked --root .tools`. On Linux, cargo first needs
   `sudo apt install pkg-config libdbus-1-dev libudev-dev`.
+
+## Who it's for
+
+Teams with a contract on Stellar, or a plan for one, whose users can't wait for a ledger between two actions. Nobody outside has built on
+Flyby yet.
+
+| You make | Start from | What it gives you | Don't use it if |
+|---|---|---|---|
+| A game with scores or prizes on Stellar | `dice` | Each move is a contract call, with random values. The score is committed | Players take turns and can wait five seconds |
+| A market on short price moves | `predict` | Bets that land while the price still holds, settled by a contract that reads the price itself | You trade real assets, or need Stellar's pools in the same call |
+| A shop or gallery that sells single items | `auction` | Sealed bids up to the last second. The buyer and the price end on Stellar | Bids come minutes apart, or our program mustn't see them early |
+| A program that buys data or services | `budget` | A total, a most at once and an end time, checked at every payment | It may only pay shops you approved. The template doesn't check whom it pays |
+| Paid work or a service by the minute | `stream` | Pay by the second that can be paused, paid out to a Stellar account | You pay once a month. A normal payment is cheaper and trusts nobody |
+
+`npm run new -- <name> --from dice` copies one: two Rust contracts of 180 to 490 lines each, their tests and a page.
+
+**What it costs**
+
+- **Stellar's fees** ([single transactions on testnet](evidence/fees.txt)): 0.018 to 0.043 XLM to lock a record, 0.0006 to 0.0075 for a commit,
+  0.0011 to 0.0025 for a release. Commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.
+- **Who pays them:** whoever locks pays for the lock, and the operator pays for commits and releases. On our public session that's us.
+- **A server of your own**, if you don't want to use ours. Ours has 8 cores. A session keeps about 2 GB a day when idle
+  ([measured](evidence/at-rest.txt)), and 4 GB an hour in use.
+- **Trust.** Your users [trust whoever runs the session](#trust), and money there has no way out without them. So it isn't for real money.
+
+## What's real, what's a stand-in
+
+| Part | Real | Stand-in |
+|---|---|---|
+| Stellar | The hub, every app's contract and every transaction, on testnet | Nothing is on mainnet |
+| Money | Test XLM moves through Stellar's own token contract | XLM from testnet's faucet, and test dollars that we issue. Neither is worth anything |
+| The session | Thruput's engine runs every contract call | One node and one operator, us. No other validators, and no council on the public session |
+| Prices | Bitcoin's from Binance, XLM's from five exchanges, checked against two other sources | |
+| Other players | Anyone can join | We run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker |
+| The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
+| Budget | The contract holds the limits | The program and the shop it buys from both run in the page |
+| Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
+| Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns, as we may not pass on the ones we bought |
+
+What isn't built is under [Unfinished](#unfinished).
+
+## What it uses of Stellar
+
+New in 2026:
+
+- **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13). The clients use
+  [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
+- **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
+  There's no seed phrase, and [the page pays the fees](apps/passkey.ts#L183) from a test key of its own.
+
+From before:
+
+- **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
+  commit stands.
+- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [An example](stellar/worth/src/lib.rs#L76) reads it and Reflector,
+  and refuses a price that's old or over 10% from the other. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
+- **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
+- **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 
 ## On testnet
 
