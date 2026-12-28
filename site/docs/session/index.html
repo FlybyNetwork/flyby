@@ -68,7 +68,7 @@ fn flyby_release(&amp;mut self, delegation: u64) {
 <ul>
 <li>To count, use a <code>Balance</code> and <code>increase</code>. Any number fit in one block.</li>
 <li>To change a value you've read, use <code>set_exclusive</code>. Of two such calls, one waits for a later block and sees what the other did.</li>
-<li>Use <code>set</code> only if the old value doesn't matter. If two calls read 4 and both <code>set</code> 5, both succeed and one is lost.</li>
+<li>Use <code>set</code> only if the old value doesn't matter. Two calls that <code>set</code> the same value both succeed, so if both read 4 and <code>set</code> 5, one is lost. If the values differ, one waits for a later block.</li>
 </ul>
 <p>From the dice game:</p>
 <pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.

@@ -4,6 +4,10 @@ use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/pairs.rs"]
+mod pairs;
+use pairs::every_two_in_one_block;
+
 const FUND: i128 = 1_000_000_000_000;
 const LOT: i128 = 100;
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -931,4 +935,48 @@ fn the_books_always_balance_2() {
 #[test]
 fn the_books_always_balance_3() {
     play(3);
+}
+
+#[test]
+fn whatever_two_calls_share_a_block_every_order_is_paid_for_once() {
+    every_two_in_one_block::<Market>(
+        &[
+            ("carol buys", |m| {
+                m.run("carol", || app().place(&vec![buy(110, 50)], false))
+            }),
+            ("dave sells", |m| {
+                m.run("dave", || app().place(&vec![sell(90, 80)], false))
+            }),
+            ("bob replaces his order", |m| {
+                m.run("bob", || app().place(&vec![sell(105, 70)], true))
+            }),
+            ("bob cancels it", |m| m.run("bob", || app().cancel(2))),
+            ("the record goes home", |m| {
+                m.run("operator", || {
+                    FlybyAppClient::new(&who("exchange")).flyby_release(ID)
+                })
+            }),
+        ],
+        || {
+            let m = Market::new();
+            m.receive(ID, HOME, vec![]).assert_success();
+            m.place("alice", buy(100, 60));
+            m.place("bob", sell(105, 60));
+            // Whose tokens are there to be lost, should bob be paid twice.
+            m.place("alice", sell(120, 200));
+            m
+        },
+        |m| m.env.advance_block(),
+        |m| {
+            for name in PLAYERS {
+                m.send(name, vec![], true).assert_success();
+            }
+            for token in [base, quote] {
+                let left: i128 = m
+                    .run("anyone", move || token().get_balance_of(&who("exchange")))
+                    .assert_return_as();
+                assert_eq!(left, 0, "with every order taken off");
+            }
+        },
+    );
 }
