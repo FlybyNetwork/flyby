@@ -26,7 +26,7 @@ modules.module("../../wallet.ts", { namedExports: {
 } });
 
 /** What the session has: a balance for each key, and each cash-out with where it went. */
-const world = { held: new Map<string, bigint>(), exits: [] as { of: string; to: string; amount: bigint }[], outside: 0n };
+const world = { held: new Map<string, bigint>(), exits: [] as { of: string; to: string; amount: bigint }[], outside: 0n, refusal: undefined as Error | undefined };
 const signs = (who: Who | undefined) => (who ? localStorage.setItem("flyby-signed-in", JSON.stringify(who)) : localStorage.removeItem("flyby-signed-in"));
 const wallet = (address: string): Who => ({ address, how: "wallet", id: "xbull" });
 
@@ -62,9 +62,10 @@ async function open(pay: (step: (text: string) => void) => Promise<void> = async
   const player = new Player(flyby, of(1));
   player.outside = async () => world.outside;
   player.bringBack = async (_from, sum) => {
+    if (world.refusal) throw world.refusal;
     world.outside -= sum;
     world.held.set(toBase58(player.address), (world.held.get(toBase58(player.address)) ?? 0n) + sum);
-    return { hash: "hash", sum };
+    return "hash";
   };
   const said: string[] = [];
   const lines: { textContent: string | null }[] = [];
@@ -95,6 +96,7 @@ beforeEach(() => {
   world.held.clear();
   world.exits.length = 0;
   world.outside = 0n;
+  world.refusal = undefined;
 });
 afterEach(leave);
 
@@ -246,4 +248,41 @@ test("dollars in the account on Stellar can come back, and with none there nothi
   assert.deepEqual(tab.lines.map(({ textContent }) => textContent), ["$50.00 on its way back"]);
   tab.show();
   assert.deepEqual([tab.$("cash").textContent, tab.$("back").hidden], ["Cash out", true]);
+});
+
+test("what kept dollars from coming back is told, and the sum is read anew", async () => {
+  const tab = await reopen(wallet(first));
+  const cases: [Error, RegExp][] = [
+    [new sdk.NotTaken("That account has fewer dollars by now, so nothing was sent"), /^That account has fewer dollars by now/],
+    [new Error("The wallet did not sign this transaction for G on this network"), /another account or network/],
+    [new WalletError("no"), /did not approve it/],
+    [new Error("the simulation failed"), /did not go through, and nothing was sent/],
+    [new Error("Stellar cannot say whether the transaction ab landed"), /Look at your balance before you send it again/],
+  ];
+  for (const [refusal, says] of cases) {
+    Object.assign(world, { outside: FIFTY, refusal: undefined });
+    await tab.cash.look();
+    Object.assign(world, { outside: 20n * DOLLAR, refusal });
+    await tab.send("back");
+    await turns();
+    assert.match(tab.said.at(-1)!, says);
+    assert.equal(tab.$("there").textContent, "$20.00");
+  }
+  Object.defineProperty(tab.player, "isComing", { value: true });
+  world.refusal = new sdk.NoAnswer("no answer");
+  await tab.send("back");
+  assert.match(tab.said.at(-1)!, /^No answer yet/);
+  assert.deepEqual(tab.lines, []);
+});
+
+test("a balance on Stellar that could not be read is known to be missing", async () => {
+  const tab = await reopen(wallet(first));
+  world.outside = FIFTY;
+  const { outside } = tab.player;
+  tab.player.outside = async () => { throw new Error("offline"); };
+  await assert.rejects(tab.cash.look());
+  assert.equal(tab.cash.isRead, false);
+  tab.player.outside = outside;
+  await tab.cash.look();
+  assert.deepEqual([tab.cash.isRead, tab.$("back").hidden], [true, false]);
 });

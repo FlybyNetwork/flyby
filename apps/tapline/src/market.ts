@@ -98,3 +98,17 @@ export async function marketIn(file: string) {
     // A server may answer with a page of its own instead of 404. What `answer.json()` throws then differs by browser.
   }
 }
+
+/** The bet that a result on the board leads to, with the market it was made in: a later one may have other rows. */
+export interface Asked { market: string; column: number; row: number; end?: string }
+
+export const linkTo = ({ market, column, row, end }: Required<Asked>, isXlm: boolean) =>
+  `/fair-play/?${new URLSearchParams({ ...(isXlm && { board: "xlm" }), market, column: String(column), row: String(row), end })}#check`;
+
+/** Undefined if an address names no bet. */
+export function askedIn(search: string): Asked | undefined {
+  const asked = new URLSearchParams(search);
+  const [column, row] = [Number(asked.get("column")), Number(asked.get("row"))];
+  if (!column || !Number.isSafeInteger(column) || !Number.isSafeInteger(row)) return;
+  return { market: asked.get("market") ?? "", column, row, end: asked.get("end") ?? undefined };
+}

@@ -25,7 +25,14 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
   const session = Promise.resolve({ client: {} } as Flyby);
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
-  assert.deepEqual(await look(session, app, async () => ({ totals, isLent: true })), { home, totals, note: undefined });
+  let settled = 1234n;
+  t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: settled } }));
+  const lent = () => look(session, app, async () => ({ totals, isLent: true }));
+  assert.deepEqual(await lent(), { home, totals, note: undefined });
+  settled = 1236n;
+  assert.match((await lent()).note!, /taken over none since, and the session says that it settled 2 more/);
+  totals.until = BigInt(Math.floor(Date.now() / 1000) - 60);
+  assert.equal((await lent()).note, undefined, "the next report is on its way");
   const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
     ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false }))],
     ["not lent", /does not have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false }))],

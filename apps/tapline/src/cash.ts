@@ -1,6 +1,6 @@
 // The way out: the button in the header, and what it opens.
 
-import { type Flyby, NotTaken, refusal } from "@flyby/sdk";
+import { type Flyby, NoAnswer, NotTaken, refusal } from "@flyby/sdk";
 import { xlm } from "../../money.ts";
 import { pageOf, type SignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -31,6 +31,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   const busy = (is: boolean) => (isBusy = send.disabled = old.disabled = back.disabled = is);
   /** The dollars in their own account on Stellar. */
   let away = 0n;
+  let isRead = false;
   let shown: Parameters<typeof show> = [undefined, 0n, false];
 
   /** `xlms` is what is left from when the game was played in XLM. `isOffered` is false for one who has hardly played. */
@@ -55,7 +56,9 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   /** Reads what their account on Stellar has. */
   async function look() {
     if (!signIn.who) return;
+    isRead = false;
     away = await me.outside();
+    isRead = true;
     show(...shown);
   }
 
@@ -65,13 +68,15 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
     try {
       const who = await signIn.need();
       step(who.how === "wallet" ? "Approve it in your wallet" : "Approve it with your passkey");
-      const { hash, sum } = await me.bringBack(await who.signer(), away);
+      const sum = away;
+      const hash = await me.bringBack(await who.signer(), sum);
       log(`${dollars(sum)} on its way back`, isTestnet ? `https://testnet.steexp.com/tx/${hash}` : undefined);
       out.hidden = true;
       away = 0n;
     } catch (e) {
       console.error(e);
-      say(e instanceof NotTaken || e instanceof WalletError ? whyNotReady(e) : "No answer yet. Press it again to go on: it isn't sent twice.");
+      say(me.isComing && !(e instanceof NotTaken || e instanceof WalletError) ? "No answer yet. Press it again to go on: it isn't sent twice." : whyNotReady(e, "That did not go through, and nothing was sent. Try again."));
+      look().catch(console.warn);
     } finally {
       busy(false);
       step("");
@@ -128,7 +133,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   send.onclick = () => void leave(false);
   old.onclick = () => void leave(true);
   back.onclick = () => void bring();
-  return { show, look, get isBusy() { return isBusy; } };
+  return { show, look, get isBusy() { return isBusy; }, get isRead() { return isRead; } };
 }
 
 function whyNotSent(e: unknown) {
@@ -137,9 +142,10 @@ function whyNotSent(e: unknown) {
   return "No answer to the cash-out. Your balance will show whether it went through.";
 }
 
-function whyNotReady(e: unknown) {
+function whyNotReady(e: unknown, otherwise = "Your account is not ready yet, and nothing was sent. Try again.") {
   if (e instanceof NotTaken) return `${e.message}.`;
   if (e instanceof WalletError) return "You did not approve it, so nothing was sent.";
+  if (e instanceof NoAnswer || String(e).includes("cannot say whether")) return "Stellar doesn't say whether that went through. Look at your balance before you send it again.";
   if (String(e).includes("did not sign this transaction")) return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with.";
-  return "Your account is not ready yet, and nothing was sent. Try again.";
+  return otherwise;
 }

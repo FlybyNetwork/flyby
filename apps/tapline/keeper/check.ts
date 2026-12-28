@@ -22,6 +22,7 @@ const { bars, end, commits, isWhole, isSoon } = await check(flyby, { feed, home,
 const price = (units: bigint) => (Number(units) / 1e8).toFixed(pair.digits);
 console.log(`The square: $${price(BigInt(row) * height)} up to $${price((BigInt(row) + 1n) * height)}`);
 for (const { second, low, high } of bars) console.log(new Date(second * 1000).toISOString(), high ? `$${price(low)} to $${price(high)}` : "no price");
+if (!end) throw new Error("The session has no prices of these five seconds, so there is nothing to compare. It keeps them for a week, and a new session starts without them");
 console.log(`By these prices it ${{ won: "was touched", lost: "was missed", back: "is returned, as most prices are missing" }[end]}.`);
 for (const { tx, ledger, from, until, hash, isSame } of commits) {
   console.log(`\nTransaction ${tx}, ledger ${ledger}\n  has the hash of ${until - from} seconds from ${new Date(from * 1000).toISOString()}: ${hash}\n  ${isSame ? "The session's prices give the same one." : "THE SESSION'S PRICES GIVE ANOTHER ONE."}`);

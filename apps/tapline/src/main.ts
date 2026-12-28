@@ -1,9 +1,10 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./style.css";
-import { engineAddress, NotTaken, openFlyby, refusal, type StellarNetwork } from "@flyby/sdk";
+import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarNetwork } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
+import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
@@ -14,7 +15,7 @@ import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { startCash } from "./cash.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -23,7 +24,7 @@ import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline, tapline } from "./tapline.ts";
-import { COSTS, START, Trial } from "./trial.ts";
+import { COSTS, ending, START, Trial } from "./trial.ts";
 import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -64,6 +65,8 @@ const trial = new Trial(pair.row);
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
 let lead = LEAD;
 let height = pair.row;
+/** The market's address, once it is open. */
+let marketApp = "";
 /** How long the page's own calls take, there and back, in milliseconds. */
 let trip = 0;
 /** A square closes here while a tap on it could still arrive in time. */
@@ -130,7 +133,7 @@ requestAnimationFrame(function frame() {
 });
 const panel = startPanel(
   (row) => `${chart.label(row)}–${chart.label(row + 1)}`,
-  ({ column, row, end }) => `/fair-play/?${pair === PAIRS.xlm ? "board=xlm&" : ""}column=${column}&row=${row}&end=${end}#check`,
+  ({ column, row, end }) => linkTo({ market: marketApp, column, row, end }, pair === PAIRS.xlm),
 );
 const LEAST = inUnits(Math.min(...STAKES));
 /** Less than any stake is left and nothing is on its way, so the next tap asks for test dollars. */
@@ -212,7 +215,7 @@ function practise(column: number, row: number, pays: number) {
 function practised(ended: ReturnType<Trial["price"]>) {
   for (const { mark, paid } of ended) {
     const state = mark.state as "won" | "lost" | "back";
-    told = { won: `Touched, ${paid.toFixed(2)} points back.`, lost: `Missed, ${mark.stake} points gone.`, back: "Too few prices came in, so your points are back." }[state];
+    told = ending(state, paid);
     play(state, { row: mark.row, times: paid / mark.stake });
     say(told);
   }
@@ -242,7 +245,7 @@ async function bring() {
 }
 
 async function tap(column: number, row: number) {
-  if (!player || (isIn() ? bets : trial.bets).has(column, row)) return;
+  if ((isIn() && !player) || (isIn() ? bets : trial.bets).has(column, row)) return;
   const pays = column < firstOnSale(engineNow(), closing()) ? 0 : payAt(board, column, row);
   if (!pays) {
     play("refused");
@@ -271,10 +274,10 @@ async function tap(column: number, row: number) {
   tapped();
   let ready = false;
   try {
-    await player.ready();
+    await player!.ready();
     ready = true;
     const from = performance.now();
-    await player.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
+    await player!.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
     landed.add(mark);
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
@@ -329,6 +332,8 @@ function log(text: string, link?: string) {
 }
 
 let balanceReads = 0;
+/** The last of them that ended with an answer. */
+let balanceRead = 0;
 /** Taps that were answered. The event that opens the square may come later. */
 const landed = new WeakSet<Mark>();
 /** Keeps asking until it knows, or until a later call does. */
@@ -350,6 +355,7 @@ async function showBalance() {
     }
     if (read !== balanceReads) return;
   }
+  balanceRead = read;
   // Taps on their way are not in it yet.
   const sending = [...bets.mine.values()].filter((mark) => mark.state === "sending" && !mark.dropped && !landed.has(mark)).reduce((sum, { stake }) => sum + inUnits(stake), 0n);
   money = answer.held > sending ? answer.held - sending : 0n;
@@ -468,11 +474,12 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
 
 /** Reads what the stream may have missed: the balance and this player's bets. */
 async function resync() {
+  if (!player) return;
   void showBalance();
   if (!cash?.isBusy) readOld().catch(console.warn);
-  if (!player!.hasTapped) return;
+  if (!player.hasTapped) return;
   const asked = performance.now();
-  const { taps, settlements, isWhole } = await player!.history();
+  const { taps, settlements, isWhole } = await player.history();
   for (const event of settlements) take(event);
   for (const event of taps) take(event);
   const gone = isWhole ? undone(bets.mine, taps, asked) : [];
@@ -544,6 +551,40 @@ function closed(why: string) {
 // Bitcoin's is made anew with every session, XLM's may not be.
 for (const file of new Set([PAIRS.btc.file, pair.file])) whenMoved(`/${file}`, () => location.reload());
 
+/** What belongs to the player: their keys, their dollars and the way out. */
+function startMoney(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
+  wins = missedWins(
+    localStorage,
+    ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
+    () => !document.hidden,
+  );
+  document.addEventListener("visibilitychange", wins.show);
+  player = new Player(flyby, app);
+  toldPlayer(player);
+  isBack = player.hasTapped;
+  const way = (cash = startCash(flyby, player, signIn, {
+    say: notice, log,
+    sent: () => play("cashed"),
+    done: () => void resync().catch(console.warn),
+  }));
+  // Dollars that they bring back from Stellar arrive by themselves, and no tap tells of them. A read that still waits goes on.
+  setInterval(() => void (document.hidden || !isIn() || balanceRead !== balanceReads || showBalance()), 10_000);
+  void showBalance();
+  setInterval(() => {
+    if (document.hidden) return;
+    readOld().catch(console.warn);
+    if (!way.isRead) way.look().catch(console.warn);
+  }, 15_000);
+  signIn.onChange(() => {
+    showMoney();
+    showWay();
+    void showBalance();
+    way.look().catch(console.warn);
+  });
+  way.look().catch(console.warn);
+  cameBack(signIn, notice);
+}
+
 async function open() {
   const market = await marketIn(pair.file);
   if (!market) {
@@ -554,6 +595,7 @@ async function open() {
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   toldNetwork(flyby.status.network);
+  marketApp = market.app;
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
@@ -564,53 +606,32 @@ async function open() {
   bets.height = trial.bets.height = Number(height);
   chart.step = Number(height) / 1e8;
   $("pairs").hidden = !other;
-  const elsewhere = other && new Player(flyby, engineAddress(other.app));
-  wins = missedWins(
-    localStorage,
-    ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
-    () => !document.hidden,
-  );
-  document.addEventListener("visibilitychange", wins.show);
+  const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
    * for the other. Who never tapped has no bets there. */
   const missed = async () => {
     if (!elsewhere?.hasTapped) return;
     wins!.add(otherPair.name, (await elsewhere.history()).settlements);
   };
-  player = new Player(flyby, app);
-  toldPlayer(player);
   whenClosing(flyby);
-  const me = player.address.join();
-  isBack = player.hasTapped;
+  // Without site data there are no keys, and only practice.
+  if (signIn) startMoney(flyby, app, signIn);
+  const me = player?.address.join();
   showWay();
-  cash = startCash(flyby, player, signIn!, {
-    say: notice, log,
-    sent: () => play("cashed"),
-    done: () => void resync().catch(console.warn),
-  });
-  // Dollars that they bring back from Stellar arrive by themselves, and no tap tells of them.
-  setInterval(() => void (document.hidden || !isIn() || showBalance()), 10_000);
-  void showBalance();
-  setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
   closed("");
-  signIn!.onChange(() => {
-    showMoney();
-    showWay();
-    void showBalance();
-    cash!.look().catch(console.warn);
-  });
-  cash.look().catch(console.warn);
-  cameBack(signIn!, notice);
 
+  const barsOf = async (seconds: number[]) => (await Promise.all(seconds.map(async (second) => {
+    const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(second), seconds: 1n } });
+    return value ? [{ second, low: Number(value.low), high: Number(value.high) }] : [];
+  }))).flat();
   /** The seconds of the running column, of which this page may have missed some. */
   const recall = async () => {
     const now = Math.floor(engineNow() / 1000);
     const from = columnAt(now * 1000) * COLUMN;
-    await Promise.all(Array.from({ length: now - from + 1 }, async (_, i) => {
-      const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(from + i), seconds: 1n } });
-      if (value && bets.recall(from + i, Number(value.low), Number(value.high)).length) showMoney();
-    }));
+    for (const { second, low, high } of await barsOf(Array.from({ length: now - from + 1 }, (_, i) => from + i))) if (bets.recall(second, low, high).length) showMoney();
   };
+  /** The same for the practice squares, which no contract settles meanwhile. */
+  const catchUp = async () => practised(trial.caughtUp(await barsOf(trial.missed(engineNow()))));
   /** What others have open. The newest taps are all it takes, as nobody taps further ahead than the board goes. */
   const seeOthers = async () => {
     const [now, wanted] = [columnAt(engineNow()), tapline.v0_1.TapEvent.filter({ addresses: [app] })];
@@ -626,7 +647,7 @@ async function open() {
   flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
     // Also after a silence, in which the line may have touched something.
-    connected: () => Promise.all([resync(), missed(), prices.length ? recall().then(seeOthers) : undefined]),
+    connected: () => Promise.all([resync(), missed(), catchUp(), prices.length ? recall().then(seeOthers) : undefined]),
     take: (events) => {
       let mine = false;
       for (const e of events) {
@@ -648,7 +669,7 @@ async function open() {
           continue;
         }
         const event = decodeTap(e);
-        if (event?.topics.player.join() !== me) {
+        if (!event || event.topics.player.join() !== me) {
           if (event?.name === "TapEvent" && e.contract === market.app) bets.see(event);
           continue;
         }

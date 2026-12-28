@@ -547,6 +547,46 @@ fn each_report_has_a_hash_of_the_prices_since_the_last() {
 }
 
 #[test]
+fn a_column_that_paid_early_is_hashed_to_its_end() {
+    let g = Game::kept();
+    g.open(2);
+    let start = (g.column + 2) * COLUMN;
+    let hit = ROW_NOW + 2;
+    for name in ["alice", "bob"] {
+        g.tap(name, 2, hit, 100, 0).assert_success();
+    }
+    g.price(9_500, PRICE);
+    g.price(12_100, PRICE + 2 * ROW);
+    // Both in one block.
+    g.settle("alice", 2, hit).assert_success();
+    g.settle("bob", 2, hit).assert_success();
+    g.next_block();
+    // The second that decided it is not over yet, so its price is not in this one.
+    let (_, until, _) = proof(&g.report());
+    assert_eq!(until, start + 2);
+    assert!(!g.is_told());
+    g.price(13_000, PRICE);
+    assert!(told(&g.report()).is_empty(), "the column still runs");
+    assert!(!g.is_told());
+    g.price(15_000, PRICE);
+    let (from, until, hash) = proof(&g.report());
+    assert_eq!((from, until), (start + 2, start + COLUMN));
+    assert_eq!(hash, g.hash(from, until));
+    assert!(g.is_told());
+    assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn a_release_hashes_again_what_a_report_beside_it_had() {
+    let g = Game::kept();
+    let (_, until, _) = proof(&g.report());
+    let (from, last, hash) = proof(&g.release("owner", 1));
+    assert_eq!((from, last), (until - PROVEN, until));
+    g.next_block();
+    assert_eq!(hash, g.hash(from, last));
+}
+
+#[test]
 fn the_same_goes_to_the_contract_on_stellar_to_be_checked() {
     let g = Game::kept();
     let sent = g.report();

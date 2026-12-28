@@ -53,3 +53,16 @@ test("points run out, and start again", () => {
   trial.again();
   assert.equal(trial.tap(C, SQUARE - 1, 200), true);
 });
+
+test("a square goes by the prices that a broken stream missed", () => {
+  const { trial, hold } = round();
+  for (const [column, row] of [[C, SQUARE], [C, SQUARE + 5], [C + 9, SQUARE]] as const) trial.tap(column, row, 340);
+  hold(-1, 1);
+  const seconds = trial.missed(into(7));
+  assert.deepEqual(seconds, [0, 1, 2, 3, 4].map((second) => C * COLUMN + second));
+  // Prices go on before the missing ones are here.
+  assert.deepEqual(hold(7, 9), []);
+  const ended = trial.caughtUp(seconds.map((second, i) => ({ second, low: FAR, high: i === 3 ? INSIDE : FAR })));
+  assert.deepEqual(ended.map(({ paid, mark }) => [paid, mark.state]).sort(), [[0, "lost"], [17, "won"]]);
+  assert.equal(trial.bets.running.length, 1);
+});

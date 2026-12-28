@@ -225,6 +225,8 @@ pub struct Tapline {
     told: Value<i128>,
     /// The second up to which prices were hashed for Stellar.
     proven: Value<u64>,
+    /// The second in which the latest column ends that paid a tap while it ran. All who write it in one block write the same.
+    early: Value<u64>,
 }
 
 fn starts(column: u64) -> u64 {
@@ -255,11 +257,24 @@ impl Tapline {
         place.try_get().none_if_missing() == Some(column)
     }
 
-    /// Hashes the prices since the last time, of `PROVEN` seconds at most. A second that is over does not change.
-    fn prove(&mut self) -> Proof {
+    fn proven(&self) -> u64 {
+        self.proven.try_get().none_if_missing().unwrap_or(0)
+    }
+
+    /// Whether Stellar was told of every settled tap, but maybe not of all prices of its column.
+    fn is_counted(&self) -> bool {
+        self.told.try_get().none_if_missing() == Some(self.settled.get())
+    }
+
+    /// The end of the latest column that paid a tap before it was over.
+    fn early(&self) -> u64 {
+        self.early.try_get().none_if_missing().unwrap_or(0)
+    }
+
+    /// Hashes the prices from second `last` on, of `PROVEN` seconds at most. A second that is over does not change.
+    fn prove(&mut self, last: u64) -> Proof {
         let feed = self.config.get().feed.client();
         let until = *get_block_timepoint() / SECOND;
-        let last = self.proven.try_get().none_if_missing().unwrap_or(0);
         let from = last.max(until.saturating_sub(PROVEN));
         let mut bytes = Vec::with_capacity((until - from) as usize * 16);
         for second in from..until {
@@ -550,7 +565,11 @@ impl Tapline {
             seen += 1;
             hit |= bar.high >= low && bar.low < low + config.row;
         }
-        ensure(hit || now >= starts(column + 1), TaplineError::TooEarly);
+        let is_over = now >= starts(column + 1);
+        ensure(hit || is_over, TaplineError::TooEarly);
+        if !is_over {
+            self.early.set(&(from + COLUMN));
+        }
         let paid = if hit {
             payout
         } else if seen < ENOUGH {
@@ -618,23 +637,27 @@ impl Tapline {
         self.book.try_get().none_if_missing()
     }
 
-    /// Whether a report would send nothing: no tap was settled since the last
-    /// one, and the owner moved no money.
+    /// Whether Stellar was told everything: no tap was settled since the last
+    /// report, the owner moved no money, and the prices of every column that
+    /// paid a tap were hashed to its end.
     pub fn is_told(&self) -> bool {
-        self.told.try_get().none_if_missing() == Some(self.settled.get())
+        self.is_counted() && self.early() <= self.proven()
     }
 
     /// Writes the totals and a hash of the latest prices to Stellar, unless they are told. The contract there checks
     /// them before it takes them over. Anyone may call this.
     pub fn report(&mut self) {
         let record = self.record().or_throw(TaplineError::WrongRecord);
-        if self.is_told() {
+        // With only prices left to tell, it waits for the end of their column.
+        let is_running = *get_block_timepoint() / SECOND < self.early();
+        if self.is_told() || (self.is_counted() && is_running) {
             return;
         }
         let totals = self.totals();
         self.told.set_exclusive(&totals.taps);
         let Book { port, home } = self.book.get();
-        let bytes = encode(&totals, &self.prove());
+        let proof = self.prove(self.proven());
+        let bytes = encode(&totals, &proof);
         let state = bytes.as_slice().try_into().ok();
         let data = bytes.as_slice().try_into().ok();
         let port = port.client();
@@ -672,7 +695,8 @@ impl FlybyApp for Tapline {
         );
         ensure(self.record() == Some(delegation), TaplineError::WrongRecord);
         self.record.delete_exclusive();
-        let bytes = encode(&self.totals(), &self.prove());
+        // Stellar may refuse a report that is on its way beside this, so its prices are hashed again.
+        let bytes = encode(&self.totals(), &self.prove(0));
         let state = bytes.as_slice().try_into().ok();
         port.client()
             .release(delegation, state.or_throw(TaplineError::WrongRecord));

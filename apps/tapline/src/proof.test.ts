@@ -38,8 +38,11 @@ const stellar = (...pages: unknown[][]) => {
   let page = 0;
   const cursor = () => `${(BigInt(page === pages.length ? 1000 : 900 + page) << 32n).toString()}-1`;
   return {
-    getLatestLedger: async () => ({ sequence: 1000 }),
-    getEvents: async () => ({ events: pages[page++] ?? [], cursor: cursor(), latestLedger: 1000 }),
+    getHealth: async () => ({ latestLedger: 1000, oldestLedger: 700 }),
+    getEvents: async ({ startLedger = 702 }) => {
+      if (startLedger < 702) throw new Error("startLedger must be within the ledger range");
+      return { events: pages[page++] ?? [], cursor: cursor(), latestLedger: 1000 };
+    },
   } as unknown as Parameters<typeof check>[4];
 };
 const look = (server: ReturnType<typeof stellar>, after = 60) => check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, START + 5 + after, server);
@@ -75,4 +78,17 @@ test("prices that Stellar has none or half of are not called checked", async (t)
   assert.deepEqual([none.commits.length, none.isWhole, none.isSoon], [0, false, true]);
   const half = await look(stellar([await accepted("half", -30, 2)]), 3600);
   assert.deepEqual([half.commits.length, half.isWhole, half.isSoon], [1, false, false]);
+});
+
+test("a bet from near the end of what Stellar keeps is still looked for", async (t) => {
+  feeding(t);
+  const found = await look(stellar([await accepted("mine", -30, 40)]), 7 * 86_400);
+  assert.equal(found.isWhole, true);
+});
+
+test("a session without the bet's prices gives no verdict, unless Stellar has the hash of none", async (t) => {
+  const none = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [i - 100, null]));
+  feeding(t, none);
+  for (const pages of [[[], []], [[await accepted("other", -30, 40)]]]) assert.equal((await look(stellar(...pages), 3600)).end, undefined);
+  assert.equal((await look(stellar([await accepted("none", -30, 40, none)]))).end, "back");
 });

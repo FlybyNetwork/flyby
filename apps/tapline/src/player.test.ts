@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
-import { type Flyby, NotTaken } from "@flyby/sdk";
+import { mock, test, type TestContext } from "node:test";
+import { type Flyby, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Account, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { address, session, signer } from "../../pretend.ts";
@@ -203,27 +204,71 @@ test("a balance read after a change is never from before it", async () => {
   assert.deepEqual(asked, [9n]);
 });
 
-test("dollars brought back are sent once, also if the page never heard the end of it", async () => {
+/** Stellar and an account on it that `held` dollars, and what became of a transaction that this page did not hear of. */
+function bringing(t: TestContext, held: bigint) {
   const { flyby } = fresh();
-  const player = new Player(flyby, address(1));
-  const sent: { from: string; token: string; to: string; amount: bigint }[] = [];
-  let hears = false;
-  flyby.deposit = async (from, token, to, amount, kept) => {
-    // As the SDK does: what is kept is finished, and nothing new is signed.
-    if (!kept!.get()) {
-      sent.push({ from: (from as { address: string }).address, token, to: toBase58(to), amount });
-      kept!.set("signed");
-    }
-    if (!hears) throw new Error("no answer");
-    return "hash";
+  Object.assign(flyby.status, { network: NETWORKS.local });
+  const world = { held, hears: true, found: { status: "NOT_FOUND", latestLedgerCloseTime: 1000 }, signed: [] as bigint[] };
+  const key = Keypair.random();
+  t.mock.method(rpc.Server.prototype, "getTransaction", async () => world.found);
+  t.mock.method(rpc.Server.prototype, "sendTransaction", async () => { throw new NoAnswer("no answer"); });
+  t.mock.method(rpc.Server.prototype, "getAccount", async () => new Account(key.publicKey(), "1"));
+  flyby.deposit = async (_from, token, to, amount, kept) => {
+    assert.deepEqual([token, toBase58(to), kept!.get()], ["TESTUSD", toBase58(address(2)), undefined]);
+    world.signed.push(amount);
+    const tx = new TransactionBuilder(new Account(key.publicKey(), "1"), { fee: "100", networkPassphrase: NETWORKS.local.passphrase, timebounds: { minTime: 0, maxTime: 1300 } })
+      .addOperation(Operation.bumpSequence({ bumpTo: "0" })).build();
+    tx.sign(key);
+    kept!.set(tx.toXdr());
+    if (!world.hears) throw new NoAnswer("no answer");
+    world.held -= amount;
+    return "new";
   };
-  const wallet = signer("GWALLET");
-  await assert.rejects(player.bringBack(wallet, 7n * DOLLAR), /no answer/);
-  hears = true;
-  // Their account shows less by now, and a reload forgot the press.
-  assert.deepEqual(await new Player(flyby, address(1)).bringBack(wallet, 3n * DOLLAR), { hash: "hash", sum: 7n * DOLLAR });
-  assert.deepEqual(sent, [{ from: "GWALLET", token: "TESTUSD", to: toBase58(player.address), amount: 7n * DOLLAR }]);
-  // That one is over, so the next is a new one.
-  assert.deepEqual(await player.bringBack(wallet, 3n * DOLLAR), { hash: "hash", sum: 3n * DOLLAR });
-  assert.equal(sent.length, 2);
+  /** As after a reload. */
+  const open = () => {
+    const player = new Player(flyby, address(1));
+    player.outside = async () => world.held;
+    return player;
+  };
+  return { world, open, wallet: signer("GWALLET") };
+}
+
+test("dollars brought back are sent once, also if the page never heard the end of it", async (t) => {
+  const { world, open, wallet } = bringing(t, 7n * DOLLAR);
+  world.hears = false;
+  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NoAnswer);
+  // Nobody knows yet, and nothing new is signed.
+  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NoAnswer);
+  assert.equal(open().isComing, true);
+  Object.assign(world, { hears: true, held: 0n, found: { status: "SUCCESS", latestLedgerCloseTime: 1010 } });
+  assert.match(await open().bringBack(wallet, 7n * DOLLAR), /^[0-9a-f]{64}$/);
+  assert.deepEqual(world.signed, [7n * DOLLAR]);
+  assert.equal(open().isComing, false);
+});
+
+test("one that landed long ago is not taken for the sum that is asked for now", async (t) => {
+  const { world, open, wallet } = bringing(t, 50n * DOLLAR);
+  world.hears = false;
+  await assert.rejects(open().bringBack(wallet, 50n * DOLLAR), NoAnswer);
+  // It landed, and they cashed out again since: another sum, and then the same.
+  Object.assign(world, { hears: true, held: 30n * DOLLAR, found: { status: "SUCCESS", latestLedgerCloseTime: 9000 } });
+  assert.equal(await open().bringBack(wallet, 30n * DOLLAR), "new");
+  assert.deepEqual([world.held, world.signed], [0n, [50n * DOLLAR, 30n * DOLLAR]]);
+});
+
+test("one that can't land any more is forgotten, and the sum asked for now is signed", async (t) => {
+  const { world, open, wallet } = bringing(t, 50n * DOLLAR);
+  world.hears = false;
+  await assert.rejects(open().bringBack(wallet, 20n * DOLLAR), NoAnswer);
+  Object.assign(world, { hears: true, found: { status: "NOT_FOUND", latestLedgerCloseTime: 1331 } });
+  assert.equal(await open().bringBack(wallet, 50n * DOLLAR), "new");
+  assert.deepEqual(world.signed, [20n * DOLLAR, 50n * DOLLAR]);
+  assert.equal(open().isComing, false);
+});
+
+test("what another tab brought back already is not signed for again", async (t) => {
+  const { world, open, wallet } = bringing(t, 0n);
+  await assert.rejects(open().bringBack(wallet, 7n * DOLLAR), NotTaken);
+  assert.deepEqual(world.signed, []);
+  assert.equal(open().isComing, false);
 });

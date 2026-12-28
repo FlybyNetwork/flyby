@@ -1,4 +1,4 @@
-import { type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, run, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, run, sendSurely, type StellarSigner } from "@flyby/sdk";
 import { Address, contract, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
@@ -138,20 +138,46 @@ export class Player extends Account {
     return result;
   }
 
-  /** Has that account send `amount` of them back here, which it has to sign. One that was signed before, and of which this
-   * page never heard the end, is finished instead, so a second press sends nothing twice. */
-  async bringBack(from: StellarSigner | ContractSigner, amount: bigint) {
+  private get backAt() {
     const { hub, operator } = this.flyby.status;
-    const place = `tapline-back-${hub}-${operator}-${this.account}-${toBase58(this.address)}`;
+    return `tapline-back-${hub}-${operator}-${this.account}-${toBase58(this.address)}`;
+  }
+
+  /** Whether dollars were sent back here and nobody heard yet what became of them. */
+  get isComing() {
+    return localStorage.getItem(this.backAt) !== null;
+  }
+
+  /** Has that account send `amount` of them back here, which it has to sign. What was signed before, and of which this
+   * page never heard the end, is finished first, so a second press sends nothing twice. */
+  async bringBack(from: StellarSigner | ContractSigner, amount: bigint) {
+    const place = this.backAt;
+    const { network } = this.flyby.status;
+    const read = () => JSON.parse(localStorage.getItem(place) ?? "null") as { xdr: string; amount: string } | null;
+    const keep = (sum: string) => ({
+      get: () => read()?.xdr,
+      set: (xdr?: string) => (xdr ? localStorage.setItem(place, JSON.stringify({ xdr, amount: sum })) : localStorage.removeItem(place)),
+    });
     const work = async () => {
-      const read = () => JSON.parse(localStorage.getItem(place) ?? "null") as { xdr: string; amount: string } | null;
-      const sum = BigInt(read()?.amount ?? amount);
-      const hash = await this.flyby.deposit(from, this.token, this.address, sum, {
-        get: () => read()?.xdr,
-        set: (xdr) => (xdr ? localStorage.setItem(place, JSON.stringify({ xdr, amount: String(sum) })) : localStorage.removeItem(place)),
-      });
+      const earlier = read();
+      let landed: string | undefined;
+      if (earlier) {
+        const signNone = async () => { throw new Error("The earlier one did not land"); };
+        landed = await sendSurely(network, signNone, keep(earlier.amount)).catch((e) => {
+          // It is forgotten once it can't land any more.
+          if (read()) throw e;
+          return undefined;
+        });
+        localStorage.removeItem(place);
+      }
+      // The page may show a sum from before that one, or from before another tab's.
+      if ((await this.outside()) < amount) {
+        if (landed && BigInt(earlier!.amount) === amount) return landed;
+        throw new NotTaken("That account has fewer dollars by now, so nothing was sent");
+      }
+      const hash = await this.flyby.deposit(from, this.token, this.address, amount, keep(String(amount)));
       localStorage.removeItem(place);
-      return { hash, sum };
+      return hash;
     };
     // Two tabs must not each have one signed.
     return navigator.locks ? await navigator.locks.request(place, work) : await work();

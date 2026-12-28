@@ -154,7 +154,8 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
         (
             Error::GoesBack,
             Totals {
-                from: 69,
+                from: 60,
+                until: 69,
                 ..next.clone()
             },
         ),
@@ -189,6 +190,26 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
     };
     assert!(w.commit(id, 2 + bad.len() as u64, &full));
     assert_eq!(w.book.totals(), Some(full));
+}
+
+#[test]
+fn a_report_beside_a_release_is_refused_and_the_release_has_its_prices() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6)));
+    let [report, release] = [
+        w.after(7),
+        Totals {
+            from: 0,
+            ..w.after(8)
+        },
+    ];
+    let (app, key) = (&w.book.address, &record(&w.chain));
+    let beside = Some((2, w.bytes(&report)));
+    assert!(w
+        .hub
+        .commit(app, key, id, 2, &w.bytes(&release), true, beside));
+    assert_eq!(w.book.totals(), Some(release));
 }
 
 #[test]

@@ -25,8 +25,8 @@ export interface Commit { tx: string; ledger: number; from: number; until: numbe
 export interface Checked {
   /** The bet's five seconds. */
   bars: Bar[];
-  /** What those prices make of the bet. */
-  end: "won" | "lost" | "back";
+  /** What those prices make of the bet. Undefined if the session has none of them, and Stellar no hash that says so. */
+  end?: "won" | "lost" | "back";
   /** The transactions that have them, mostly one, and whether the feed's prices still give each one's hash. */
   commits: (Commit & { isSame: boolean })[];
   /** Whether these cover all of the five seconds. */
@@ -60,16 +60,17 @@ export async function barsOf(client: Flyby["client"], feed: ContractAddress, fro
   return bars;
 }
 
-type Server = Pick<rpc.Server, "getEvents" | "getLatestLedger">;
+type Server = Pick<rpc.Server, "getEvents" | "getHealth">;
 
 /** The transactions in which the market's contract on Stellar took over prices of these seconds, oldest first. */
 export async function commitsOf({ network }: Flyby["status"], home: string, from: number, until: number, now: number, server: Server = openRpc(network)) {
   const topics = [new Home({ ...readOptions(network), contractId: home }).spec.eventTopicFilter("Accepted", {})];
   const filters = [{ type: "contract" as const, contractIds: [home], topics }];
-  const { sequence } = await server.getLatestLedger();
+  const { latestLedger, oldestLedger } = await server.getHealth();
   const found: Commit[] = [];
   let cursor: string | undefined;
-  const startLedger = Math.max(1, sequence - Math.ceil(Math.max(0, now - from) / LEDGER_SECONDS) - SPARE);
+  // The oldest is let go of any moment.
+  const startLedger = Math.max(1, oldestLedger + 2, latestLedger - Math.ceil(Math.max(0, now - from) / LEDGER_SECONDS) - SPARE);
   for (;;) {
     const page = await server.getEvents(cursor ? { filters, cursor, limit: 100 } : { filters, startLedger, limit: 100 });
     for (const { txHash: tx, ledger, value } of page.events) {
@@ -100,10 +101,12 @@ export async function check(
     return { low: Number(low), high: Number(high), complete: high > 0n };
   };
   const isWhole = bars.every(({ second }) => commits.some((commit) => commit.from <= second && second < commit.until));
+  const compared = await Promise.all(commits.map(async (commit) => ({ ...commit, isSame: (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash })));
+  const isKnown = bars.some(({ high }) => high > 0n) || (isWhole && compared.every(({ isSame }) => isSame));
   return {
     bars,
-    end: outcome(range, bet.column, bet.row * Number(height), Number(height)),
-    commits: await Promise.all(commits.map(async (commit) => ({ ...commit, isSame: (await hashOf(await barsOf(client, feed, commit.from, commit.until))) === commit.hash }))),
+    end: isKnown ? outcome(range, bet.column, bet.row * Number(height), Number(height)) : undefined,
+    commits: compared,
     isWhole,
     isSoon: !isWhole && now < until + SOON_SECONDS,
   };

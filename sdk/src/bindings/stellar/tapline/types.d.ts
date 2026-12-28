@@ -15,7 +15,7 @@ export declare const Error: {
         message: string;
     };
     /**
-     * The market says that it holds more dollars than there are in the hub.
+     * The market says that it holds more dollars than the hub has for all sessions.
      */
     4: {
         message: string;

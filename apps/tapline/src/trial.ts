@@ -9,10 +9,18 @@ import { COLUMN, inUnits } from "./market.ts";
 export const COSTS = 5;
 export const START = 100;
 
+/** What a square that ended says. */
+export const ending = (state: "won" | "lost" | "back", paid: number) =>
+  ({ won: `Touched, ${paid.toFixed(2)} points back.`, lost: `Missed, ${COSTS} points gone.`, back: "Too few prices came in, so your points are back." })[state];
+
 export class Trial {
   readonly bets: Bets;
   points = START;
   hasTapped = false;
+  /** The latest price's time. */
+  private at = 0;
+  /** Prices may be missing, so no square ends until they are here. */
+  private isBehind = false;
 
   constructor(row: bigint, clock?: () => number) {
     this.bets = new Bets(row, clock);
@@ -30,7 +38,27 @@ export class Trial {
   /** A price as the session has it. Returns the squares that ended with it, as the contract would have ended them. */
   price(price: number, at: number) {
     this.bets.price(price, at);
-    return this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
+    this.at = at;
+    return this.ended();
+  }
+
+  /** The stream broke. Returns the seconds so far of columns with open squares, for `caughtUp`. */
+  missed(now: number) {
+    this.isBehind = true;
+    const columns = [...new Set(this.bets.running.map(({ column }) => column))];
+    return columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => second * 1000 <= now);
+  }
+
+  /** What the feed has of those seconds. Returns the squares that ended meanwhile. */
+  caughtUp(bars: { second: number; low: number; high: number }[]) {
+    for (const { second, low, high } of bars) this.bets.recall(second, low, high);
+    this.isBehind = false;
+    return this.ended();
+  }
+
+  private ended() {
+    const { at } = this;
+    return this.isBehind ? [] : this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
   }
 
   /** New points, once none are left to play with. */

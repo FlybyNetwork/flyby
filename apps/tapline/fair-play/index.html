@@ -77,7 +77,7 @@
           <p>While people play, the market sends its totals to its contract on Stellar about once a minute, with <a href="#check">a hash of the prices</a>. That contract refuses them, and keeps the last good ones, if:</p>
           <ul>
             <li>open taps could win more than the market holds</li>
-            <li>the market says it holds more test dollars than there are in Flyby's hub on Stellar</li>
+            <li>the market says it holds more test dollars than there are in Flyby's hub on Stellar, for all sessions together</li>
             <li>a total is lower than before</li>
           </ul>
           <p>What the market holds and owes is still the session's word. The dollars in the hub are not.</p>
@@ -119,8 +119,8 @@
           <ul>
             <li><strong>What it shows:</strong> the prices that decided your bet weren't changed after they went to Stellar, and what they make of your square.</li>
             <li><strong>What it doesn't:</strong> that the operator read the exchange right in the first place, or posted every price.</li>
-            <li>The session keeps prices for a week, and Stellar's public servers keep the way to the transaction for about as long.</li>
-            <li>After a break in reports only the last two minutes are hashed, so a bet settled late can be missing.</li>
+            <li>The session keeps prices for a week, but only while it runs. A new session starts without them, and with a new market. Stellar's public servers keep the way to the transaction for about a week too.</li>
+            <li>After a break in reports only the last two minutes are hashed, and totals that are refused take their hash with them. So a bet can be missing. The contract on Stellar takes such a gap, and only this check shows it.</li>
           </ul>
         </div>
       </section>

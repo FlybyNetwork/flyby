@@ -20,7 +20,7 @@ pub enum Error {
     NotAllowed = 2,
     /// Open taps could win more than the market holds.
     OwesTooMuch = 3,
-    /// The market says that it holds more dollars than there are in the hub.
+    /// The market says that it holds more dollars than the hub has for all sessions.
     NotBacked = 4,
     /// A total fell, or prices that are here already came again.
     GoesBack = 5,
@@ -169,7 +169,8 @@ fn accept(env: &Env, hub: &Address, state: &Bytes) -> Result<(), Error> {
     Ok(())
 }
 
-/// `backing` is what the hub really has of the dollar, for every balance on the session.
+/// `backing` is what the hub really has of the dollar, for every session. What it has for this one alone only the hub
+/// knows, and Stellar lets no contract call one that is calling it.
 fn check(new: &Totals, last: Option<&Totals>, backing: i128) -> Result<(), Error> {
     if new.taps < 0 || new.staked < 0 || new.paid < 0 || new.owed < 0 || new.from > new.until {
         return Err(Error::BadState);
@@ -185,7 +186,7 @@ fn check(new: &Totals, last: Option<&Totals>, backing: i128) -> Result<(), Error
             || new.taps < last.taps
             || new.staked < last.staked
             || new.paid < last.paid
-            || new.from < last.until
+            || new.until < last.until
     });
     if goes_back {
         return Err(Error::GoesBack);
