@@ -189,9 +189,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   const showFrom = readFrom(client);
   /** The newest block we know of, and since when at least. By the clock that goes on while a computer sleeps. */
   let tip = { height: BigInt(status.block), at: asked };
-  const saw = (block: bigint, at = Date.now()) => {
-    showFrom(block);
-    if (block > tip.height) tip = { height: block, at };
+  const saw = (block: bigint | number, at = Date.now()) => {
+    const height = BigInt(block);
+    showFrom(height);
+    // An answer that was long on its way makes nothing older. Only a clock that was set back does.
+    if (height >= tip.height) tip = { height, at: Math.min(Math.max(at, tip.at), Date.now()) };
   };
   const hub = openHub(status.network, status.hub);
 
@@ -639,9 +641,12 @@ function follow(
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line.startsWith(": at ") && most !== BEATLESS_MS) {
-              most = BEATLESS_MS;
-              wait();
+            if (line.startsWith(": at ")) {
+              saw(BigInt(line.slice(5)));
+              if (most !== BEATLESS_MS) {
+                most = BEATLESS_MS;
+                wait();
+              }
             }
             if (/^(data|: at|: ready)/.test(line)) own(() => heard?.());
             if (line.startsWith(": ready")) {

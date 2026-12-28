@@ -544,9 +544,10 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   const now = Date.now.bind(Date);
   t.mock.method(Date, "now", () => now() + rested);
   /** The trips of a call after ten seconds without one, if a block was heard of then, so long after it was asked for. */
-  const trips = async (heard?: bigint, late = 0) => {
+  const trips = async (heard?: bigint | number, late = 0, before = () => {}) => {
     rested += 11_000;
     asked = [];
+    before();
     if (heard) flyby.saw(heard, Date.now() - late);
     await run(wallet, push);
     // Whether this is still the same engine is another question.
@@ -559,6 +560,45 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   assert(expiry >= 2950 && expiry < 3050, `and the blocks since it was asked for, not ${expiry}`);
   assert.deepEqual(await trips(2600n, 3200), ["getChainTip", "sendTransaction"], "a call signed for that one would be too late");
   assert(expiry >= 3300, String(expiry));
+  assert.deepEqual(await trips(3100), ["sendTransaction"], "a status has it as a number");
+  const heard = (block: number, ago: number) => () => flyby.saw(block, Date.now() - ago);
+  assert.deepEqual(await trips(3200, 100, heard(3200, 5000)), ["sendTransaction"], "it was still the newest");
+  assert.deepEqual(await trips(3301, 3000, heard(3300, 100)), ["sendTransaction"], "a late answer makes it no older");
+  assert(expiry >= 3601 && expiry < 3700, String(expiry));
+  rested -= 3_600_000;
+  assert.deepEqual(await trips(3400), ["sendTransaction"], "the clock was set back");
+});
+
+test("a page with a quiet stream takes no trip to ask for the newest block either", async (t) => {
+  const { url } = await gateway(t, (response) => {
+    response.writeHead(200);
+    response.write(": ready 1000\n\n");
+    setTimeout(() => response.write(": at 2000\n\n"), 100);
+  });
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", (at: string, request?: RequestInit) => {
+    if (!String(at).includes("/rpc")) return real(at, request);
+    const { id, method } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getChainTip: { blockHeight: "2000", blockHash: "1".repeat(32) },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const flyby = await openFlyby(url);
+  let rested = 0;
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + rested);
+  const beaten = Promise.withResolvers<void>();
+  let told = 0;
+  const stop = flyby.follow({ contracts: [contract], take() {}, heard: () => void (++told === 1 ? queueMicrotask(() => (rested = 11_000)) : beaten.resolve()) });
+  await beaten.promise;
+  await run(flyby.wallet(new Uint8Array(32).fill(7)), push).catch(() => {});
+  stop();
+  assert(asked.includes("sendTransaction") && !asked.includes("getChainTip"), asked.join());
 });
 
 test("a session that took long to open has its newest block asked for before the first call", async (t) => {
