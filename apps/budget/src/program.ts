@@ -1,12 +1,71 @@
-import { type Flyby, gas, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, needsTokens, refusal, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
-import { Budgets } from "./budget.ts";
+import { Budgets, budget } from "./budget.ts";
+import { since } from "./since.ts";
 
-const { pay } = Budgets.v0_1;
+const { budget: read, pay } = Budgets.v0_1;
+const { FundEvent } = budget.v0_1;
 
-/** A program that spends a budget. It holds only its own key, so it can run
- * anywhere: in Node as it does here in the page. */
+const MINUTE_MS = 60_000;
+/** The longest that a budget lives, with the wait for its first money, as `LONGEST` in stellar/src/lib.rs says. */
+export const LIFE_MS = 3 * 24 * 60 * MINUTE_MS;
+/** Between two payments, however much the budget still allows. */
+const PAUSE_MS = 50;
+/** It tries again after this long at the latest, as its clock may be wrong, and looks as often for a new budget. */
+const LONGEST_MS = 1000;
+
+/** How many milliseconds `amount` takes to come back, counted as `pay` in contract/src/lib.rs does. */
+const back = (amount: bigint, perMinute: bigint) => Number(amount * BigInt(MINUTE_MS)) / Number(perMinute);
+
+/** A budget as it stands on the session. */
+export async function look({ client }: Pick<Flyby, "client">, app: ContractAddress, id: bigint) {
+  return (await read.view({ client, address: app, args: { id } })).value ?? undefined;
+}
+
+/** What the contract says of a budget from which nothing more can be bought. */
+const DONE = ["NotEnough", "TooLate", "NotHere"];
+/** How long until `at`. One further off than it ever waits is from before the clock was set back, and is due. */
+const until = (at: number, now: number) => (at - now > LONGEST_MS ? 0 : Math.max(at - now, 0));
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Tries again each second what doesn't get through, as long as `isOn` says. Throws what the contract refuses. */
+export async function through<T>(work: () => Promise<T>, isOn = () => true) {
+  while (isOn()) {
+    try {
+      return await work();
+    } catch (e) {
+      if (DONE.includes((e as Error).message) || refusal(e) || needsTokens(e)) throw e;
+      console.warn("No answer, trying again:", e);
+      await sleep(LONGEST_MS);
+    }
+  }
+}
+
+/** What it knows of a budget that it spends. */
+interface Running {
+  id: bigint;
+  /** How long one payment takes to come back, and when all did, in milliseconds by the clock here. That starts as if all could be
+   * spent, as the contract's clock may be another, and the contract says "TooFast" if not. */
+  time: number;
+  fullAt: number;
+  /** When to try the next one. */
+  next: number;
+}
+type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
+
+/** What a program that spends all budgets it gets tells of. */
+export interface Told {
+  /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
+  ready(): void;
+  found(id: bigint, budget: Budget): void;
+  paid(id: bigint, order: bigint): void;
+  done(id: bigint, why: string): void;
+  trouble(e: unknown): void;
+}
+
+/** A program that spends budgets. It holds only its own key, so it can run
+ * anywhere: in Node with agent.ts as it does here in the page. */
 export class Program {
   readonly address: ContractAddress;
   #flyby: Flyby;
@@ -25,8 +84,99 @@ export class Program {
     return fund(this.#flyby, this.address);
   }
 
-  /** Pays for `order`. "TooFast" means wait, and any other refusal that this budget is done. */
-  async pay(id: bigint, to: ContractAddress, amount: bigint, order: bigint) {
-    await run(this.#wallet, pay.invocation(this.#app, gas(), { id, to, amount, order }), pay);
+  /** Pays for `order`. "TooFast" means wait, and those in `DONE` that this budget is. */
+  async pay(id: bigint, amount: bigint, order: bigint) {
+    await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
+  }
+
+  /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
+   * tried again. Throws what the contract refuses once the budget is done. */
+  async spend(id: bigint, amount: bigint, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+    const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
+    if (!budget) throw new Error("NotHere");
+    const one = running(id, amount, budget);
+    while (isOn()) {
+      await through(() => this.#once(one, amount, now), isOn);
+      await sleep(until(one.next, now()));
+    }
+  }
+
+  /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so that a slow
+   * one holds up no other. One is found by the money put into it. */
+  async work(amount: bigint, told: Told, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
+    const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
+    /** Those that got money and were not looked at yet. */
+    const fresh = new Set<bigint>();
+    const all = new Map<bigint, Running>();
+    let isReady = false;
+    for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
+      if (!until(looked + LONGEST_MS, now())) {
+        looked = now();
+        try {
+          // What its calls cost runs out after a long time.
+          if (Math.abs(now() - readied) >= MINUTE_MS) {
+            await this.ready();
+            readied = now();
+          }
+        } catch (e) {
+          told.trouble(e);
+        }
+        try {
+          for (const id of await funded()) if (!all.has(id)) fresh.add(id);
+          if (!isReady && readied > -Infinity) {
+            isReady = true;
+            told.ready();
+          }
+          for (const id of fresh) {
+            const budget = await look(this.#flyby, this.#app, id);
+            fresh.delete(id);
+            // The contract says whether its time is up, as the clock here may be wrong.
+            if (!budget || budget.over || budget.left < amount || budget.per_minute < amount) continue;
+            all.set(id, running(id, amount, budget));
+            told.found(id, budget);
+          }
+        } catch (e) {
+          told.trouble(e);
+        }
+      }
+      for (const one of all.values()) {
+        if (until(one.next, now())) continue;
+        try {
+          const order = await this.#once(one, amount, now);
+          if (order) told.paid(one.id, order);
+        } catch (e) {
+          const why = DONE.find((one) => one === (e as Error).message);
+          if (why) {
+            all.delete(one.id);
+            told.done(one.id, why);
+          } else {
+            one.next = now() + LONGEST_MS;
+            told.trouble(e);
+          }
+        }
+      }
+      const next = [looked + LONGEST_MS, ...[...all.values()].map((one) => one.next)];
+      await sleep(Math.max(Math.min(...next.map((at) => until(at, now()))), PAUSE_MS));
+    }
+  }
+
+  /** Pays once, notes when to try again, and gives the order's number if it was paid. */
+  async #once(one: Running, amount: bigint, now: () => number) {
+    const order = BigInt(Date.now()), from = now();
+    let isPaid = true;
+    try {
+      await this.pay(one.id, amount, order);
+      // No more than all of it can be on its way back, unless the clock was set back.
+      one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
+    } catch (e) {
+      if ((e as Error).message !== "TooFast") throw e;
+      isPaid = false;
+      one.fullAt = from + MINUTE_MS;
+    }
+    const at = now();
+    one.next = at + (isPaid ? Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS) : LONGEST_MS);
+    return isPaid ? order : undefined;
   }
 }
+
+const running = (id: bigint, amount: bigint, { per_minute }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity });
