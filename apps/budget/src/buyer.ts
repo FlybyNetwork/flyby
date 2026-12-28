@@ -1,10 +1,10 @@
-import { CLOSED_MS, clockOf, dollars, MOST_OPEN, PRICE, type Sign, type Sold } from "./shop.ts";
+import { CLOSED_MS, clockOf, dollars, MOST_OPEN, missedOf, purchases, settled, type Sign, type Sold } from "./shop.ts";
 
 /** So long after the last answer it says that some are missing, and sooner if nothing is paid for want of them. */
 const [WAITS_MS, STOPS_MS] = [15_000, 3000];
 /** So often it looks if the shop is open. */
 const SIGN_MS = 5000;
-/** A payment without an answer lands in this time or not at all. Its call is good for 3 s. */
+/** A payment whose own answer was lost lands in this time or not at all. Its call is good for 3 s. */
 const LANDS_MS = 5000;
 
 export const priceOf = ({ low, high }: { low: number; high: number }) => (low === high ? dollars(low) : `${dollars(low)} to ${dollars(high)}`);
@@ -13,12 +13,9 @@ export const priceOf = ({ low, high }: { low: number; high: number }) => (low ==
 export const all = ({ count, first, last, low, high }: Sold) =>
   (count === 1 ? `1 second, ${clockOf(first!)} UTC, ${priceOf({ low, high })}` : `${count.toLocaleString("en")} seconds between ${clockOf(first!)} and ${clockOf(last!)} UTC, from ${dollars(low)} to ${dollars(high)}`);
 
-/** How many payments these are, at least. */
-const purchases = (amount: bigint) => Math.max(0, Math.ceil(Number(amount) / Number(PRICE)));
-
 /** What a budget waits for. */
 interface Open {
-  /** The orders that the shop has not answered, and when it was lost if nobody knows whether one was paid. */
+  /** The orders that the shop has not answered, and when each was done with, paid or not. */
   orders: Map<string, number | undefined>;
   /** Since when it waits for an answer, and how bad that was told to be. */
   at: number;
@@ -27,6 +24,8 @@ interface Open {
   /** What was spent when it was found, until the shop has answered all that, and how many payments of it are missing. */
   before?: bigint;
   missing: number;
+  /** How many payments the shop has missed, as told. */
+  missed: number;
 }
 
 /** Collects what a program outside the page has paid for: the shop's answers, by the order that each was paid with. */
@@ -58,7 +57,7 @@ export class Buyer {
     if (spent && !one.orders.size) [one.before, one.missing] = [spent, purchases(spent)];
   }
   #of(budget: bigint) {
-    const one: Open = this.#open.get(budget) ?? { orders: new Map(), at: Date.now(), isDone: false, told: 0, missing: 0 };
+    const one: Open = this.#open.get(budget) ?? { orders: new Map(), at: Date.now(), isDone: false, told: 0, missing: 0, missed: 0 };
     this.#open.set(budget, one);
     return one;
   }
@@ -80,12 +79,12 @@ export class Buyer {
     one.isDone = false;
     one.orders.set(String(order), undefined);
   }
-  /** What became of it. One that nobody knows of is waited for until the shop has answered all that the budget spent. */
+  /** What became of it. One that was paid, or that nobody knows of, is waited for until the shop is done with all that the budget spent. */
   sent(budget: bigint, order: bigint, isPaid: boolean | undefined) {
     const orders = this.#open.get(budget)?.orders;
     if (isPaid === false) orders?.delete(String(order));
     // The shop may have been faster.
-    else if (isPaid === undefined && orders?.has(String(order))) orders.set(String(order), Date.now());
+    else if (orders?.has(String(order))) orders.set(String(order), Date.now());
   }
 
   /** Nothing more is paid from it. What was is still waited for. */
@@ -103,17 +102,19 @@ export class Buyer {
     await this.#lookIn(tried);
     for (const [id, one] of this.#open) {
       if (!one.orders.size && one.before === undefined && !one.isDone) continue;
-      const lost = [...one.orders].filter(([, at]) => at !== undefined && Date.now() - at > LANDS_MS);
+      const old = [...one.orders].filter(([, at]) => at !== undefined && Date.now() - at > LANDS_MS);
       // Before the shop's file, which then has all of this.
-      const spent = lost.length ? await tried(this.#spent(id)) : undefined;
+      const spent = old.length ? await tried(this.#spent(id)) : undefined;
       const before = failed.length, sold = await tried(this.#ask(id)), isRead = failed.length === before;
       for (const got of sold?.bought ?? []) {
         if (!one.orders.delete(got.order)) continue;
         [one.at, one.told] = [Date.now(), 0];
         this.#say(`Budget ${id}: got ${clockOf(got.second)} UTC, ${priceOf(got)}, for order ${got.order}`);
       }
-      const paid = BigInt(sold?.paid ?? 0);
-      if (spent !== undefined && paid >= spent) for (const [order] of lost) one.orders.delete(order);
+      const paid = settled(sold), missed = missedOf(sold);
+      if (missed > one.missed) this.#say(`Budget ${id}: ${missed} ${missed === 1 ? "payment was" : "payments were"} missed while the shop was away`);
+      if (isRead) one.missed = missed;
+      if (spent !== undefined && isRead && paid >= spent) for (const [order] of old) one.orders.delete(order);
       if (one.before !== undefined && isRead) {
         const missing = purchases(one.before - paid);
         if (missing < one.missing) [one.at, one.told] = [Date.now(), 0];

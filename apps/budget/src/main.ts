@@ -14,7 +14,7 @@ import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place, START } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
-import { CLOSED_MS, clockOf, exact, MOST_OPEN, PRICE, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
+import { CLOSED_MS, clockOf, exact, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -157,12 +157,13 @@ const { on, say, draw } = buttons(() => [
   // In full once it no longer grows, and rounded down until then.
   $("can").textContent = (can < most ? Math.floor(can / 1e5) / 100 : most / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
   $("now").textContent = open ? `of ${exact(limit)} XLM it can spend now` : "XLM it could spend at once";
-  $("got").textContent = sold?.count ? `This budget has bought ${all(sold)}.` : "";
+  const missed = missedOf(sold);
+  $("got").textContent = `${sold?.count ? `This budget has bought ${all(sold)}. ` : ""}${missed ? `${counted(missed)} ${missed === 1 ? "was" : "were"} missed while the shop was away, and ${missed === 1 ? "isn't" : "aren't"} paid back.` : ""}`.trim();
   $("none").textContent = isAsked && !isShopOpen() ? "The shop is closed right now. This page keeps looking."
     : (now?.spent ?? 0n) < PRICE ? `Nothing bought yet.${open ? "" : " The program starts by itself once a budget is open."}`
     : !isGivenUp() ? "The shop's answers aren't here yet."
     : sold ? `The shop didn't answer ${counted(unanswered())} of this budget. They aren't paid back.` : "The shop has no answers for this budget. It keeps them for four days.";
-  $("none").hidden = (!!sold?.count && isShopOpen() && !isGivenUp()) || !$("there").hidden;
+  $("none").hidden = ((!!sold?.count || missed > 0) && isShopOpen() && !isGivenUp()) || !$("there").hidden;
   board(amount, open ? now!.spent : 0n, can);
 
   // What makes no sense now is not there.
@@ -193,7 +194,7 @@ const isShopOpen = () => !!sign && Math.abs(clock.now() - sign.at) < CLOSED_MS;
 const canBuy = () => isShopOpen() && !isElsewhere();
 const counted = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "payment" : "payments"}`;
 /** How many payments of the budget on show the shop has not answered, as far as this page has read. */
-const unanswered = () => Math.ceil(Number((now?.spent ?? 0n) - BigInt(sold?.paid ?? 0)) / Number(PRICE));
+const unanswered = () => purchases((now?.spent ?? 0n) - settled(sold));
 /** When a payment or an answer was last seen here, or the shop opened. */
 let news = 0;
 const quiet = () => performance.now() - news;
@@ -380,7 +381,7 @@ async function collect() {
   while (now && session !== undefined && !isElsewhere() && unanswered() > 0 && !isGivenUp()) {
     const of = session;
     const got = await soldTo("", contracts.app, of).catch((e) => void console.warn("Could not read the shop's answers:", e));
-    if (of === session && got && got.paid !== sold?.paid) write(got);
+    if (of === session && got && settled(got) !== settled(sold)) write(got);
     if (quiet() > 10_000) break;
     await new Promise((done) => setTimeout(done, 500));
   }

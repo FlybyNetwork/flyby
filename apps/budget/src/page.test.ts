@@ -604,6 +604,12 @@ test("the page's program pays only while the shop is open and has answered all b
   passed += 60_000;
   await again();
   assert.match(text("pace"), /10 payments\. If that takes too long, end the budget to get the rest back\.$/);
+  // The shop can't answer them any more, and says so.
+  const paid = now!.spent;
+  sold[`/shop/${app}/7.json`] = { ...got(0), missed: String(paid) } as never;
+  while (!(await mayPay())) await again().then(() => wait(5));
+  assert.equal(text("got"), "10 payments were missed while the shop was away, and aren't paid back.");
+  assert.equal(part("none").hidden, true);
   sold[`/shop/${app}/7.json`] = got(1);
   // After a while it asks only now and then.
   while (!(await mayPay())) await again().then(() => wait(5));
@@ -788,7 +794,7 @@ test("a budget that they opened elsewhere meanwhile ends the one that waits for 
 test("money added beside a program in another tab doesn't tell them to start one", async () => {
   sessionStorage.removeItem(GOES_ON);
   held.add(`budget-${app}-7`);
-  await visit(running(), mine);
+  await visit({ ...running(), left: TOKEN }, mine);
   assert.equal(text("pace"), "The program runs in another tab of yours.");
   await part("add").click();
   assert.deepEqual([spending, text("notice")], [0, "The program has more to spend now."]);

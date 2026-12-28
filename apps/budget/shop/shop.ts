@@ -2,9 +2,13 @@
 
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { engineAddress, type Flyby } from "@flyby/sdk";
+import { blocksIn, engineAddress, type Flyby } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { save } from "../../saved.ts";
-import { type Payment, PRICE, type Sign, type Sold } from "../src/shop.ts";
+import { Budgets, budget } from "../src/budget.ts";
+import { LIFE_MS } from "../src/program.ts";
+import { type Payment, PRICE, settled, type Sign, type Sold } from "../src/shop.ts";
+import { since } from "../src/since.ts";
 
 export interface Range { low: number; high: number }
 /** Bitcoin's price on the session. */
@@ -68,6 +72,33 @@ export async function next(feed: Feed, { first, last }: Pick<Sold, "first" | "la
   return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);
 }
 
+/** What the session says an open budget had spent, up to and with this block. */
+export interface Standing { budget: bigint; spent: bigint; block: bigint }
+
+/** Reads how each open budget stands that pays `shop`. Whoever looks for payments after that finds all that this counts. */
+export function standing({ client, status }: Pick<Flyby, "client" | "status">, app: ContractAddress, shop: ContractAddress) {
+  const filters = [budget.v0_1.FundEvent.filter({ addresses: [app] })];
+  const funded = since(client, filters, (event) => budget.v0_1.FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), status.blockMs) });
+  const open = new Set<bigint>();
+  return async () => {
+    for (const id of await funded()) open.add(id);
+    const found: Standing[] = [];
+    let last = 0n;
+    for (const id of open) {
+      const { value, stateBlockHeight: block } = await Budgets.v0_1.budget.view({ client, address: app, args: { id } });
+      if (!value || value.over || toBase58(value.to) !== toBase58(shop)) open.delete(id);
+      else found.push({ budget: id, spent: value.spent, block });
+      if (block > last) last = block;
+    }
+    // The events can be behind.
+    for (const end = Date.now() + 10_000; found.length; await new Promise((done) => setTimeout(done, 50))) {
+      if ((await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } })).latestIndexedBlockHeight >= last) break;
+      if (Date.now() > end) throw new Error("The session's events are far behind");
+    }
+    return found;
+  };
+}
+
 export const nothing = (block = -1n): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: String(block), bought: [] });
 
 /** Answers payments in the order they came, each once, also after it was started again. */
@@ -106,6 +137,21 @@ export class Shop {
     // Only now, as a file that can't be read ends this early.
     const newest = paid.at(-1)?.block ?? -1n;
     if (newest > this.#seen) this.#seen = newest;
+  }
+
+  /** Counts as missed what a budget spent and nobody can tell the shop of any more, such as when more was paid while it was away than it
+   * reads. Not to be called while it answers, nor before it took all payments up to these blocks. */
+  settle(standings: Standing[]) {
+    for (const { budget, spent, block } of standings) {
+      const sold = this.#of(budget);
+      const waits = (this.#waiting.get(budget) ?? []).reduce((sum, one) => (one.block <= block ? sum + one.amount : sum), 0n);
+      const missed = spent - settled(sold) - waits;
+      if (missed <= 0n) continue;
+      const now = { ...sold, missed: String(BigInt(sold.missed ?? 0) + missed) };
+      this.#files.write(budget, now);
+      this.#sold.set(budget, now);
+      this.#files.show(budget);
+    }
   }
 
   /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
@@ -166,27 +212,34 @@ const OLD_MS = 4 * 24 * 60 * MINUTE_MS;
 
 /** Answers whatever `look` finds, as soon as it hears of a payment, until the function that it gives is called. */
 export function open(
-  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve">, look: () => Promise<Payment[]>,
+  { follow }: Pick<Flyby, "follow">, app: string, shop: Shop, files: Pick<Files, "serve">, look: () => Promise<Payment[]>, standing: () => Promise<Standing[]>,
   { report, alive }: { report(event: object): void; alive(at: number): void },
 ) {
   let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
   /** What `look` found and the shop could not take, as it gives most of it only once. */
   let found: Payment[] = [];
+  /** Whether it may have missed some, after a start or while the session was away. */
+  let isUnsure = true;
   async function act() {
     isWanted = true;
     if (isBusy) return;
     isBusy = true;
     while (isWanted) {
       isWanted = false;
+      const settles = isUnsure;
+      isUnsure = false;
       try {
+        const standings = settles ? await standing() : [];
         shop.take(found);
         found = await look();
         shop.take(found);
         found = [];
+        shop.settle(standings);
         await shop.answer();
         last = "";
         if (Date.now() - signed >= SIGN_MS) alive((signed = Date.now()));
       } catch (e) {
+        isUnsure ||= settles;
         trouble(e);
       }
     }
@@ -211,7 +264,7 @@ export function open(
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.
   alive(0);
-  const unfollow = follow({ contracts: [engineAddress(app)], connected: act, take: () => void act() });
+  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { isUnsure = true; return act(); }, take: () => void act() });
   const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(act, IDLE_MS), setInterval(tidy, MINUTE_MS)];
   void act();
   return () => {

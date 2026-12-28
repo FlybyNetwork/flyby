@@ -47,9 +47,17 @@ export interface Sold {
   paid: string;
   block: string;
   nth?: number;
+  /** All that was paid while the shop was away and that it can't answer any more, as text. */
+  missed?: string;
   /** The newest, oldest first. */
   bought: Bought[];
 }
+
+/** What the shop is done with, answered or missed. */
+export const settled = (sold?: Sold) => BigInt(sold?.paid ?? 0) + BigInt(sold?.missed ?? 0);
+/** How many payments these are, at least. */
+export const purchases = (amount: bigint) => Math.max(0, Math.ceil(Number(amount) / Number(PRICE)));
+export const missedOf = (sold?: Sold) => purchases(BigInt(sold?.missed ?? 0));
 
 /** Reads a file of the shop's. Nothing if there is none: some servers give a page for what they don't have. */
 async function read<T>(url: string): Promise<T | undefined> {

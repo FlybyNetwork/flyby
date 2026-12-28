@@ -57,7 +57,8 @@ test("a program outside the page spends the budget it was given, and Stellar pay
 
   // The shop, and the server of the page that has its answers.
   const page = join(dir, "page");
-  const shopkeeper = spawn("node", ["shop/main.ts", "--gateway", URL, "--dir", join(dir, "app"), "--page", page], { cwd: join(root, "apps/budget"), stdio: ["ignore", "ignore", "inherit"] });
+  const openShop = () => spawn("node", ["shop/main.ts", "--gateway", URL, "--dir", join(dir, "app"), "--page", page], { cwd: join(root, "apps/budget"), stdio: ["ignore", "ignore", "inherit"] });
+  let shopkeeper = openShop();
   const file = (name: string) => JSON.parse(readFileSync(join(page, name), "utf8"));
   const server = createServer(({ url }, answer) => {
     const from = join(page, url!);
@@ -122,16 +123,18 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const { total, broke } = (await home.budget({ owner: owner.address, id: 0n })).result.unwrap();
   assert.deepEqual([total, broke], [AMOUNT, false]);
 
-  // The other's program sends two payments in one transaction, twice, and the shop answers each.
+  // The other's program sends two payments in one transaction, twice, and the shop answers each, also what came while it was away.
   await me.fund(other.session, AMOUNT);
   await fund(flyby, program.account.address);
   const { pay } = Budgets.v0_1;
   for (const order of [1n, 3n]) {
     const calls = [order, order + 1n].map((order) => pay.call({ address: app, gasLimit: gas(), args: { id: other.session, amount: PRICE, order } }));
     await program.executeCallsAndWait({ calls, gasLimit: gas() });
+    if (order === 1n) shopkeeper.kill();
   }
+  shopkeeper = openShop();
   const has = await until("their answers", async () => { const has: Sold = file(`shop/${contracts.app}/${other.session}.json`); return has.count === 4 && has; });
-  assert.deepEqual([has.bought.map(({ order }) => order), has.paid], [["1", "2", "3", "4"], String(4n * PRICE)]);
+  assert.deepEqual([has.bought.map(({ order }) => order), has.paid, has.missed], [["1", "2", "3", "4"], String(4n * PRICE), undefined]);
 
   // The other owner ends theirs before its time.
   await me.end(another, other);
