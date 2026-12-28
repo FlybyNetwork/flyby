@@ -100,13 +100,12 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     if (!block || BigInt(block.blockTimepoint) < sale.ends) return SOON_MS;
     // Nor before all bids were heard of and read.
     if ((await hear()) < blockHeight - 1n || [...bids.values()].some((bid) => !bid.isRead)) return SOON_MS;
-    const sealed = [...bids.values()].filter(({ secret }) => secret).sort((a, b) => Number(a.secret!.amount - b.secret!.amount));
     let why: unknown;
-    for (const { bidder, secret } of sealed) {
-      const { amount, salt } = secret!;
+    await Promise.all([...bids.values()].map(async ({ bidder, secret }) => {
+      if (!secret) return;
       // The bidder's own page may have been first.
-      await send(open, { auction, bidder, amount, salt: bytes32(salt) }).catch((e) => { why = e; });
-    }
+      await send(open, { auction, bidder, amount: secret.amount, salt: bytes32(secret.salt) }).catch((e) => { why = e; });
+    }));
     const { value: now } = await saleOf.view({ ...at, args: { auction } });
     if (now && !now.over && Date.now() > Number(now.closes / 1_000_000n) + LATE_MS) await send(settle, { auction });
     if (now?.over) return 0;
