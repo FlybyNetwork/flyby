@@ -7,7 +7,7 @@ const { PayEvent } = budget.v0_1;
 /** What it asks for one look at the price. */
 export const PRICE = TOKEN / 20n;
 
-interface Payment {
+export interface Payment {
   budget: bigint;
   /** The payer's own number, so another budget may use the same one. */
   order: bigint;

@@ -30,13 +30,13 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   const { me, asked } = owner();
   const sender = Keypair.random();
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: sender }) } as unknown as SignedIn;
-  await assert.rejects(me.open(who, 5n, 2_000_000_000), /far enough/);
+  await assert.rejects(me.open(who, 5n, 40), /far enough/);
   const [{ source, args }] = asked as [(typeof asked)[0]];
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
-  assert.deepEqual(args.slice(2), [5n, 2_000_000_000n]);
+  assert.deepEqual(args.slice(2), [5n, 40n]);
   // Stellar was not asked to open that one, so the program that is ready stays.
-  await assert.rejects(me.open(who, 5n, 2_000_000_000), /far enough/);
+  await assert.rejects(me.open(who, 5n, 40), /far enough/);
   assert.deepEqual(asked[1]!.args[1], args[1]);
 });
 

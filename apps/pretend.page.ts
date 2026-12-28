@@ -58,7 +58,12 @@ Object.assign(globalThis, {
   HTMLElement: Element,
   location: { hostname: "localhost", reload: () => void page.reloads++ },
   addEventListener,
+  matchMedia: () => ({ matches: false }),
+  requestAnimationFrame: () => 0,
+  cancelAnimationFrame: () => {},
 });
+
+Object.defineProperty(navigator, "onLine", { value: true, writable: true, configurable: true });
 
 /** So that whatever waits for an answer has it. */
 export const turns = async () => { for (let i = 0; i < 40; i++) await null; };

@@ -44,11 +44,11 @@ export class Payer extends Account {
   }
 
   /** Has whoever signed in sign the terms on Stellar, and waits until the session has them. What nobody earns goes back to
-   * them. `ends` is in Unix time. */
-  async open(who: SignedIn, to: string, perSecond: bigint, ends: number) {
+   * them. It runs for `time` seconds from the first money. */
+  async open(who: SignedIn, to: string, perSecond: bigint, time: number) {
     const from = await who.signer();
     const home = this.#home(from);
-    const terms = { payer: who.address, to, per_second: perSecond, ends: BigInt(ends) };
+    const terms = { payer: who.address, to, per_second: perSecond, time: BigInt(time) };
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
     const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();
@@ -96,8 +96,9 @@ export class Payer extends Account {
   }
 }
 
-/** What it takes to pay the signed rate from `now`, in milliseconds, until the end. */
-export function needed({ per_second, ends }: stream.v0_1.Stream, now: number) {
+/** What it takes to pay the signed rate from `now`, in milliseconds, until the end. The first money pays for all of the time, which starts with it. */
+export function needed({ per_second, since, ends, left, owed, paid }: stream.v0_1.Stream, now: number) {
+  if (left + owed + paid === 0n) return (per_second * (ends - since)) / 1_000_000_000n;
   const seconds = Math.ceil((Number(ends / 1_000_000n) - now) / 1000);
   return per_second * BigInt(Math.max(1, seconds));
 }

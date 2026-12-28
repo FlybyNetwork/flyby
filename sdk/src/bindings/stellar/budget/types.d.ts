@@ -30,10 +30,6 @@ export interface Budget {
      */
     agent: Uint8Array;
     /**
-     * The second it ends, in Unix time.
-     */
-    ends: bigint;
-    /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */
     operator: number;
@@ -51,4 +47,8 @@ export interface Budget {
      * None while it runs, and if the session never said.
      */
     spent: bigint | null;
+    /**
+     * The seconds it runs, once money is put in on the session.
+     */
+    time: bigint;
 }

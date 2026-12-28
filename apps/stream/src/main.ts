@@ -1,5 +1,7 @@
 import { engineAddress, needsMemo, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { StrKey } from "@stellar/stellar-sdk";
+import { countUp } from "../../arrival.ts";
 import { $, buttons } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
@@ -34,7 +36,7 @@ const joined = join();
 const signIn = startSignIn({
   app: "stream",
   name: "Stream",
-  line: "You get 100 test XLM to pay with.",
+  arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "the pay that is running" : ""].filter(Boolean).join(" and ") || undefined,
@@ -45,9 +47,6 @@ const me = new Payer(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 const { CollectEvent } = stream.v0_1;
-/** The test XLM to begin with, on their way. */
-let coming: Promise<void> | undefined;
-const money = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).finally(() => { coming = undefined; }));
 
 /** Seconds until it ends. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -91,9 +90,10 @@ const { on, say, draw } = buttons(() => [
 ], () => {
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n;
   $("balance").hidden = !signIn.who;
-  $("has").textContent = coming && !ready ? "–" : xlm(balance);
+  countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? "" : isDry ? "Signed. It pays once the money is in" : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : "";
-  $("holds").textContent = now?.over ? "went back to you" : isOpen ? "still yours" : "to pay";
+  $("payer").textContent = now?.over ? "Returned" : "You pay";
+  $("holds").textContent = now?.over ? "on Stellar" : isOpen ? "still yours" : "to pay";
   $("paid").textContent = xlm(now?.paid ?? 0n);
   $("flow").classList.toggle("runs", left() > 0 && !isDry && total() < all());
   // What makes no sense now is not there.
@@ -195,6 +195,16 @@ on("out", "Cashing out", async () => {
   await payable(network, await signIn.need(), xlmOnStellar, say);
   return cashOut(me, flyby, again);
 });
+const isAddress = (text: string) => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
+const NO_ADDRESS = "That is not a Stellar address. One has 56 letters and digits, and starts with G or C";
+/** Says so as soon as it cannot become one, or once they are done with it. */
+function check(isDone: boolean) {
+  const text = value("to").trim();
+  $("wrong").textContent = !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : `${NO_ADDRESS}.`;
+}
+$("to").addEventListener("input", () => check(false));
+$("to").addEventListener("change", () => check(true));
+
 /** What is waited for between the press and the first coin, one after the other. */
 function reached(step: number) {
   $("steps").hidden = false;
@@ -207,6 +217,7 @@ async function start() {
   // The contract takes three days, by a clock that can be some seconds behind.
   if (time > 259_000) throw new Error("It runs for 259,000 seconds at most, just under three days");
   const named = value("to").trim();
+  if (named && !isAddress(named)) return `${NO_ADDRESS}.`;
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {
@@ -222,33 +233,36 @@ async function start() {
   reached(0);
   await again();
   if (!ready) {
-    say("Getting your test money. Stellar takes about 10 seconds.");
-    await money();
+    say("Getting your test money");
+    await signIn.money(say);
     await again();
   }
   if (rate * BigInt(time) > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next stream starts with 100 again`);
   if (named && (await needsMemo(network, named))) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");
-  await payable(network, who, xlmOnStellar, say);
-  await patient(() => me.prepare(), say);
+  // Side by side, as the device asks for a passkey only soon after the press.
+  await Promise.all([payable(network, who, xlmOnStellar, say), patient(() => me.prepare(), say)]);
   reached(1);
   if (isTooLate(who)) return READY;
   say(`Signing the terms on Stellar: ${confirm(who)}`);
-  const id = await me.open(who, named || who.address, rate, Math.floor(clock.now() / 1000) + time);
+  const id = await me.open(who, named || who.address, rate, time);
   reached(2);
   say("Signed. Putting the money in, then it pays");
   await again();
   await me.fund(id, clock.now());
   await again();
-  return "The pay is running.";
+  say("");
+  return "";
 }
 on("fund", "Adding the money", async () => {
   await me.fund(me.place!.session, clock.now());
   await again();
-  return "The money is in, and the pay is running.";
+  say("");
+  return "";
 });
 on("collect", "Sending it to Stellar", async () => {
   await me.collect(me.place!.session);
-  await again();
+  // What it changed is read while the next button works again.
+  void again();
   return "On its way to the worker's Stellar account. The pay keeps running.";
 });
 on("end", "Asking Stellar to end it", async () => {
@@ -260,13 +274,15 @@ on("end", "Asking Stellar to end it", async () => {
   const over = await ended(() => me.look(session));
   if (!over) return "Stellar has your request, but the session has not acted on it. Until it does, the worker goes on earning.";
   await again();
-  return `It is over. They earned ${xlm(over.paid)} XLM, and ${xlm(all() - over.paid)} XLM is on its way back to your Stellar account.`;
+  say("");
+  return "";
 });
 
 on("close", "Paying what was earned", async () => {
   await me.close(me.place!.session);
   await again();
-  return "What was earned is paid, and the rest is on its way back to you on Stellar.";
+  say("");
+  return "";
 });
 
 const { again } = flyby.watch({
@@ -284,11 +300,7 @@ const { again } = flyby.watch({
   },
 });
 
-signIn.onChange(() => {
-  // One that signed in elsewhere gets it there, or with the first press here.
-  if (!document.hidden) money().then(again).catch(console.warn);
-  void again();
-});
+signIn.onChange(() => void again());
 setInterval(draw, 250);
 $("notice").textContent = "";
 draw();
@@ -297,8 +309,9 @@ count();
 // The page started over for whoever signed in, so what they pressed is pressed again.
 const wanted = signIn.wanted();
 if (wanted !== undefined) {
-  await again();
+  // They may be watching their first money come, or close that.
+  const isIn = await signIn.need().then(again).then(() => true, () => false);
   FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
   if (now && !now.over) say(RUNS);
-  else $("open").click();
+  else if (isIn) $("open").click();
 }

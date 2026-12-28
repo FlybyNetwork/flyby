@@ -4,6 +4,7 @@ import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
+import type { SignInOptions } from "./signin.ts";
 import type { Who } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
@@ -33,7 +34,7 @@ const TESTNET = { rpcUrl: "", passphrase: "Test", friendbot: "" };
 
 let pages = 0;
 /** A page that was just opened, and plays with the keys it finds. */
-async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET, fresh = `keys of page ${pages + 1}`) {
+async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET, fresh = `keys of page ${pages + 1}`, more: Partial<SignInOptions> = {}) {
   const at = `?page=${++pages}`;
   // Its own copy, as the keys in use are the page's.
   const account = (await import(`./account.ts${at}`)) as typeof import("./account.ts");
@@ -41,7 +42,7 @@ async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET
   const { startSignIn, NotSignedIn } = (await import(`./signin.ts${at}`)) as typeof import("./signin.ts");
   module.restore();
   const button = new Element();
-  const signIn = startSignIn({ app: "app", name: "App", line: "", network, button: button as never });
+  const signIn = startSignIn({ app: "app", name: "App", line: "", network, button: button as never, ...more });
   const keys = account.playerKeys("app-test-keys", () => fresh);
   return { signIn, button, NotSignedIn, keys };
 }
@@ -59,8 +60,10 @@ beforeEach(() => {
   picks = async () => address;
 });
 afterEach(() => {
+  mock.timers.reset();
   leave();
   sessionStorage.removeItem("app-wanted");
+  sessionStorage.removeItem("app-arriving");
 });
 
 test("closing the dialog rejects, and changes nothing, also if an answer comes later", async () => {
@@ -308,4 +311,158 @@ test("each visit writes anew who is signed in, and has a passkey's account made 
     Object.assign(globalThis, { location: own });
     delete (document as { cookie?: string }).cookie;
   }
+});
+
+const WAY = [["Faucet", ""], ["Balance", ""]] as const;
+/** The starting money of an app, which comes when a test says so. */
+function money() {
+  const beside = new Element();
+  const it = { isHere: false, asked: 0, beside, come: () => {}, fail: (_: Error) => {} };
+  const arrival = async () => ({
+    amount: 100, text: (amount: number) => `${amount} XLM`, beside: beside as never,
+    isHere: async () => it.isHere,
+    bring: async (at: (place: number, places: typeof WAY) => void) => {
+      it.asked++;
+      at(0, WAY);
+      await new Promise<void>((done, fail) => Object.assign(it, { come: done, fail }));
+      it.isHere = true;
+      at(1, WAY);
+    },
+  });
+  return { it, open: () => open(undefined, undefined, { arrival }) };
+}
+/** Time goes on, a second at a time as whoever counts it down. */
+async function pass(seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    await turns();
+    mock.timers.tick(1000);
+  }
+  await turns();
+}
+const slowly = () => mock.timers.enable({ apis: ["setTimeout"] });
+
+test("the dialog shows the money come, and closes and goes on only once it is there", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  let isIn = false;
+  void signIn.need().then(() => (isIn = true));
+  await press("Create New Passkey Wallet");
+  assert.ok(says(/Your test money/));
+  // Whoever presses meanwhile waits for the same money.
+  void signIn.money();
+  void signIn.need();
+  await pass(30);
+  assert.deepEqual([isIn, it.asked, body.querySelectorAll("dialog").length], [false, 1, 1], "no timer ends it");
+  it.come();
+  await pass(3);
+  assert.deepEqual([isIn, it.asked, dialog()], [true, 1, undefined]);
+});
+
+test("an account that has money already sees the dialog close", async () => {
+  const { it, open } = money();
+  it.isHere = true;
+  const { signIn } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  assert.deepEqual([it.asked, dialog()], [0, undefined]);
+});
+
+test("closing the dialog while the money comes ends what was wanted, and not the money", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn, NotSignedIn } = await open();
+  let told = 0;
+  signIn.onChange(() => told++);
+  const need = signIn.need("a bet");
+  await press("Create New Passkey Wallet");
+  const before = told;
+  assert.equal(it.beside.children.length, 1, "small beside the balance");
+  buttonOf("Close").press();
+  await assert.rejects(need, NotSignedIn);
+  assert.equal(dialog(), undefined);
+  it.come();
+  await pass(3);
+  assert.deepEqual([it.asked, told, it.beside.children.length], [1, before + 1, 0]);
+  assert.equal((await signIn.need()).address, PASSKEY.address);
+});
+
+test("an empty faucet is waited for in the dialog, second by second", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  it.fail(new Error("Too many faucet requests; try again later"));
+  await pass(5);
+  assert.ok(says(/faucet is empty right now. Trying again in 1\d s/));
+  await pass(16);
+  assert.equal(it.asked, 2);
+  it.come();
+  await pass(3);
+  await need;
+});
+
+test("who is offline is told, and a press goes on from there", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  Object.assign(navigator, { onLine: false });
+  it.fail(new TypeError("Failed to fetch"));
+  await turns();
+  assert.ok(says(/You are offline/));
+  Object.assign(navigator, { onLine: true });
+  await press("Try again");
+  assert.deepEqual([it.asked, says(/You are offline/)], [2, false]);
+  it.come();
+  await pass(3);
+  await need;
+});
+
+test("a page that starts over meanwhile shows the money once more, and once", async () => {
+  slowly();
+  const { it, open } = money();
+  const first = await open();
+  void first.signIn.need("a bet").catch(() => {});
+  await press("Create New Passkey Wallet");
+  assert.ok(says(/Your test money/));
+  leave();
+  const second = await open();
+  await pass(1);
+  assert.ok(says(/Your test money/), "it is there again");
+  let isIn = false;
+  void second.signIn.need().then(() => (isIn = true));
+  it.come();
+  await pass(3);
+  assert.deepEqual([isIn, dialog()], [true, undefined]);
+  leave();
+  await open();
+  await pass(1);
+  assert.equal(dialog(), undefined, "and not on the page after that");
+});
+
+test("who comes signed in gets it with their first sign of being there, without a dialog", async () => {
+  slowly();
+  localStorage.setItem("flyby-signed-in", JSON.stringify(PASSKEY));
+  const { it, open } = money();
+  await open();
+  await pass(60);
+  document.hidden = true;
+  tell("pointermove");
+  await pass(1);
+  assert.equal(it.asked, 0, "nobody is at the page");
+  document.hidden = false;
+  tell("pointermove");
+  tell("keydown");
+  tell("pointerdown");
+  await pass(1);
+  assert.deepEqual([it.asked, it.beside.children.length, dialog()], [1, 1, undefined]);
+  it.come();
+  await pass(1);
+  tell("keydown");
+  await pass(1);
+  assert.deepEqual([it.asked, it.beside.children.length], [1, 0]);
 });

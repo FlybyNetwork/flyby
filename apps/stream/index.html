@@ -46,7 +46,8 @@
       <form>
         <label class="plan">XLM a second <input id="rate" type="number" inputmode="decimal" min="0" step="any" value="0.25" /></label>
         <label class="plan">Seconds <input id="time" type="number" inputmode="numeric" min="1" max="259000" step="1" value="120" /></label>
-        <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Empty for your own" /></label>
+        <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Empty for your own" aria-describedby="wrong" /></label>
+        <p id="wrong" class="small plan wide" role="status"></p>
         <button id="open" class="solid" disabled>Start paying</button>
         <button id="fund" type="button" class="solid" disabled hidden>Add the money</button>
         <button id="end" type="button" disabled hidden>End it now</button>
@@ -83,7 +84,7 @@
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>Stellar has the terms you signed: who earns, how much a second, and until when. Normally the payout button is on the worker's screen. Here you can press it too.</p>
+        <p>Stellar has the terms you signed: who earns, how much a second, and for how long. Normally the payout button is on the worker's screen. Here you can press it too.</p>
         <p>This page is a template, for rent, wages or a parking meter. <a href="http://localhost:5172/docs/templates/stream/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- payday --from stream</code></pre>
       </section>
