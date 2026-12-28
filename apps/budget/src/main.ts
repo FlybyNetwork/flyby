@@ -267,6 +267,8 @@ on("open", "", async () => {
   say(`Signing the limits on Stellar: ${confirm(who)}`);
   const id = await me.open(who, perMinute, time);
   say("Putting the money in");
+  // Shown already if the money fails to go in: it waits for that, and a second one is not needed.
+  await again();
   await me.fund(id, amount);
   await again();
   start(id);

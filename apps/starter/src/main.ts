@@ -1,5 +1,5 @@
 import { openFlyby } from "@flyby/sdk";
-import { able } from "../../buttons.ts";
+import { able, whyNot } from "../../buttons.ts";
 import { Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -9,7 +9,7 @@ const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts })
   .catch((e) => {
-    say(`The session is not there: ${e.message}`);
+    say("Can't reach the session. Start it, then reload the page.");
     throw e;
   });
 const trip = new Trip(flyby, contracts);
@@ -26,7 +26,7 @@ function on(id: string, doing: string, work: () => Promise<unknown>, next: strin
       say("");
       enable(next);
     } catch (e) {
-      say(`That did not work: ${(e as Error).message}`);
+      say(whyNot(e));
       enable(before);
     }
   });

@@ -175,7 +175,7 @@ export class Player extends Account {
     } catch (e) {
       if (!(e instanceof NotTaken)) throw e;
       localStorage.removeItem(this.askedFor);
-      throw new NoGift(e.message, { cause: e });
+      throw new NoGift("The faucet has no test dollars right now", { cause: e });
     }
   }
 
