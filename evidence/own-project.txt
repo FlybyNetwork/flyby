@@ -9,6 +9,9 @@ the crates from a copy that git was told to take for https://github.com/FlybyNet
   22 s  npm run dev, until its page was up. This deploys both contracts
  242 s  together
 
+The same install as in npm run setup, once more at 20:48 UTC on a machine with little else to do (a load of 2.8 just before): 56 s. AMD Ryzen 7
+9850X3D, limited to 12 of its 16 threads, Ubuntu 24.04.4 under WSL2. Its packages were there already too.
+
 Rust with both its versions was there already, and npm and cargo had many packages from before. The `stellar` tool here was 28.1.0, so npm run contracts first stopped after 2 s and said
 which it found, where, and that it needs 30. Version 30.1.0 then went into the project's .tools/bin.
 
