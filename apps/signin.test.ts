@@ -500,7 +500,7 @@ test("an empty faucet is waited for in the dialog, second by second", async () =
   const { signIn } = await open();
   const need = signIn.need();
   await press("Create New Passkey Wallet");
-  it.fail(new Error("Too many faucet requests; try again later"));
+  it.fail(new sdk.FaucetEmpty("Too many faucet requests; try again later"));
   await pass(5);
   assert.ok(says(/faucet is empty right now. Trying again in 1\d s/));
   await pass(16);

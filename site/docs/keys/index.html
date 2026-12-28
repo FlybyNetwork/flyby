@@ -8,9 +8,8 @@
 <pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address);</code></pre>
 <ul>
-<li>The faucet gives the key session tokens, which pay for storage and are worth nothing.</li>
-<li>Keep the 32 bytes in <code>localStorage</code> so the player can come back.</li>
-<li>Save them before a deposit. Nobody can move the key's tokens without them.</li>
+<li>The faucet gives the key session tokens, which pay for storage.</li>
+<li>Keep the 32 bytes in <code>localStorage</code>, and save them before a deposit. Nobody can move the key's tokens without them.</li>
 </ul>
 </section>
 <section id="name-it">
@@ -87,6 +86,6 @@ let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <li>A key lasts 30 days at most, and its signature has to arrive within 10 minutes.</li>
 <li>A contract account, such as one behind a passkey, can't sign a text. Name the key when you lock the record instead.</li>
 </ul>
-<p>Don't guard money with this alone. The operator runs the check, so on Stellar it's only their word. It also doesn't look at Stellar: an account's first key counts even if its owner took its rights away there, or shares them with other keys.</p>
+<p>Don't guard money with this alone. The operator runs the check, so Stellar has only their word for it. It doesn't look at the account's signers on Stellar either: its first key counts even if the owner took its rights away there, or shares them with other keys.</p>
 </section>
 </article>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { APPS, footed } from "./preview.ts";
 
 const text = (path: string): string =>
   // Each region serves Holdfast, and the rest is in one place.
@@ -27,6 +28,8 @@ test("every list of the apps has all of them", () => {
     [".github/workflows/check.yml", /-w apps\/(\w+)/g],
   ];
   for (const [path, what] of lists) assert.deepEqual(sorted(found(path, what)), apps, path);
+  const named = [...text("site/src/frame.ts").matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
+  assert.deepEqual(APPS, named, "apps/preview.ts");
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
@@ -66,4 +69,18 @@ test("they are counted right", () => {
     assert.ok(counts.length, path);
     for (const one of counts) assert.equal(one.toLowerCase(), word, path);
   }
+});
+
+test("every page of every app leads to Flyby, and to the next app until all were seen", () => {
+  const seen = new Set<string>();
+  for (let at = "tapline"; !seen.has(at); ) {
+    seen.add(at);
+    const html = footed(text(`apps/${at}/index.html`), `VITE_${at.toUpperCase()}`);
+    const next = /class="flyby"><a href="http:\/\/localhost:5172">Built on Flyby<\/a> <a href="http:\/\/localhost:(\d+)">/.exec(html)?.[1];
+    assert.ok(next, at);
+    at = [...ports].find(([, port]) => port === next)![0];
+  }
+  assert.deepEqual(sorted(seen), apps);
+  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_AUCTION: "https://auction.test" }), /<a href="https:\/\/auction\.test">Next app: Sealed bids</);
+  assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
 });

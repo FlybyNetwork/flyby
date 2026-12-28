@@ -10,6 +10,9 @@ import { Program } from "./program.ts";
 
 const { budget: read, fund, close } = Budgets.v0_1;
 export const START = 100;
+
+/** Whether an open budget still waits for its first money. Until that comes, its end is only that of the wait. */
+export const isWaiting = ({ left, spent }: { left: bigint; spent: bigint }) => left + spent === 0n;
 /** Of two budgets the one that was opened last. The other ends by itself. */
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
 
