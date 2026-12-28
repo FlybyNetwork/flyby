@@ -136,7 +136,7 @@ const signIn = {
   onChange() {},
 };
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
-mock.module("../../account.ts", { namedExports: { keys: () => (localStorage.setItem("dice-test-keys", "{}"), {}) } });
+mock.module("../../account.ts", { namedExports: { keys: (place: string) => (localStorage.setItem(place, "{}"), {}) } });
 mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { home: "HOME" }, flyby: { wallet() {}, status: { network: { passphrase: "Test" } } } }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
@@ -230,7 +230,8 @@ test("one who is in the table is asked once, and signs in and signs only if they
 
 test("a guest hears before they sign in that an account's own score takes the place of theirs", () => {
   assert.doesNotMatch(options.line, /stays here/);
-  localStorage.setItem("dice-keys-GOTHER", "{}");
+  const free = Object.keys(localStorage).find((place) => place.endsWith("-test-keys"))!;
+  localStorage.setItem(`${free.replace("test-", "")}-GOTHER`, "{}");
   assert.match(options.line, /go on with its own score, and the 122 you have now stays here until you log out/);
 });
 
