@@ -11,6 +11,8 @@ const STAKE = 5;
 const LEAD_MS = Number(PAIRS.btc.lead) * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Row height in dollars. */
+const ROW = Number(PAIRS.btc.row) / UNIT;
 const dollars = (n: number, digits = 0) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
@@ -77,7 +79,7 @@ export function startPractice() {
     marks.set(key, mark);
     play("tap", { row });
     hasTapped = true;
-    say(`${STAKE} points on ${dollars(row * 5)} to ${dollars(row * 5 + 5)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
+    say(`${STAKE} points on ${dollars(row * ROW)} to ${dollars(row * ROW + ROW)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
 
@@ -95,7 +97,7 @@ export function startPractice() {
   function settle() {
     for (const mark of marks.values()) {
       if (mark.state !== "open") continue;
-      const end = prices.outcome(mark.column, mark.row * 5 * UNIT, 5 * UNIT);
+      const end = prices.outcome(mark.column, mark.row * ROW * UNIT, ROW * UNIT);
       if (end) finish(mark, end);
     }
   }
