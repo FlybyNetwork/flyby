@@ -277,7 +277,7 @@ test("an answer that could not be written down is given again, and one that coul
 test("a copy keeps its file's date, and a page that is being swapped is not made", () => {
   const at = folder(), files = new Files(at.kept, at.page, at.served, app);
   files.write(1n, nothing());
-  const file = (root: string) => join(root, "shop", app, "1.json"), then = new Date(Date.now() - 50_000);
+  const file = (root: string) => join(root, "shop", app, "1.json"), then = new Date(Date.now() - 5000);
   utimesSync(file(at.kept), then, then);
   files.serve(60_000);
   assert.equal(Math.round(statSync(file(at.page)).mtimeMs / 1000), Math.round(then.getTime() / 1000));

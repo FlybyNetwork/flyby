@@ -5,6 +5,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
+import { broke } from "../../broke.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund as fundCalls } from "../../storage.ts";
@@ -30,7 +31,7 @@ interface Place {
 
 export class Payer extends Account {
   #contract: string;
-  /** What the next stream takes: with less than that a press brings more test money. */
+  /** What the last stream that needed more test money takes. With less than that a gift that was asked for is still on its way. */
   takes = TOKEN;
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
@@ -69,6 +70,12 @@ export class Payer extends Account {
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer: who.address }));
     await this.flyby.arrived(session).catch(unsure);
     return session;
+  }
+
+  /** Whether Stellar noted that more was earned than the payer signed for. */
+  broke({ id, payer = this.stellar.publicKey() }: Place) {
+    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+    return broke(async () => (await home.stream({ payer, id })).result.unwrap());
   }
 
   /** Adds enough to pay from `now`, in milliseconds, until the end. */

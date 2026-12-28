@@ -96,7 +96,7 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); color: var(--ink);
 footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
 
 @media (max-width: 64rem) {
-  main, [role="alert"] ~ main { grid-template: auto / minmax(0, 1fr); height: auto; }
+  main, [role="alert"] ~ main { grid-template: auto / minmax(0, 1fr); height: auto; min-height: 0; }
   main > section, main > :is(.terms, .works, .shop) { padding: 1.25rem 0; border: 0; }
   .works::before, .works::after { display: none; }
   /* Or it covers what is said below, and takes its presses. */
@@ -106,6 +106,8 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   main:has(.live:not([hidden])) .terms { order: -1; }
   .top h2 { font-size: 1.1875rem; }
   .works, main:has(.live:not([hidden])) .shop { order: -1; }
+  /* So that what the program does stays above a long notice. */
+  main:has(.live:not([hidden])) > :is(.terms, .works) { gap: 0.75rem; padding-block: 0.75rem; }
   /* While it spends, the newest purchases are right below. */
   main:has(.live:not([hidden])) #orders { max-height: 7.5rem; overflow: hidden; }
   main:has(.live:not([hidden])) .shop .small { display: none; }
@@ -116,6 +118,8 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   dl { grid-template-columns: repeat(3, 1fr); }
   dl div { display: block; }
   #said { order: 1; }
+  /* With nothing to say it would only cover the lines below it. */
+  #said:has(#notice:empty) { position: static; }
   .shop { order: 2; }
 }
 /* A phone on its side. */

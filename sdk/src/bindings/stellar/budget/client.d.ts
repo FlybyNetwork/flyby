@@ -11,7 +11,7 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
      * Lets `agent` pay `to` on the session for `time` seconds, and returns the number that
-     * the budget has among its owner's. The money is added there.
+     * the budget has among its owner's. The money is added there, `total` at most.
      */
     open(args: {
         owner: string | Address;
@@ -19,6 +19,7 @@ export interface Client {
         to: Uint8Array;
         per_minute: bigint;
         time: bigint;
+        total: bigint;
         from: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     budget(args: {

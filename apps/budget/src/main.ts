@@ -77,6 +77,8 @@ let paid: { id: bigint; at: number }[] = [];
 const LEDGER_S = 5;
 /** The budgets that are over, by their number on the session, and whether Stellar has paid back the rest. */
 const returned = new Map<bigint, "on its way" | "arrived" | "not seen">();
+/** Those that spent more than was signed, as Stellar says, and those it was asked about. */
+const broken = new Set<bigint>(), checked = new Set<bigint>();
 
 /** Seconds until the program has to stop. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -106,12 +108,13 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const MOST = 1n << 50n;
 /** What the contract refuses, in words. */
 const REFUSED = {
-  NotEnough: "Less is left than a purchase costs. Add to the budget, or open the next one once it ends.",
+  NotEnough: "Less is left than a purchase costs. Open the next budget once this one ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
   NotAllowed: "The first money has to come from the browser that opened the budget.",
   NotHere: "This budget is over. Open a new one.",
   TooFast: "The budget is at its limit. Wait a moment and try again.",
   NotOver: "The budget still runs. Try again in a few seconds.",
+  TooMuch: "That's more than you signed for, so nothing was added.",
   BadAmount: "The budget can't take that amount. Try a smaller one.",
 };
 
@@ -120,7 +123,7 @@ let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
-  ...(ready && left() > 0 && !isTheirs() && canBuy() ? ["add"] : []),
+  ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
   ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canBuy()) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
   ...(isOpen() ? ["end"] : []),
@@ -138,7 +141,7 @@ const { on, say, draw } = buttons(() => [
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
-    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}`;
+    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " It spent more than the limits you signed allow. The session broke them, and Stellar has noted that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !isElsewhere() || isTheirs();
@@ -167,15 +170,17 @@ const { on, say, draw } = buttons(() => [
   for (const part of document.querySelectorAll<HTMLElement>(".live")) part.hidden = !open;
   $("out").hidden = balance < TOKEN;
   $("open").hidden = open;
-  $("open").textContent = isAsking ? `Approve ${exact(limit)} XLM at once for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}, and put in ${exact(amount)}` : amount ? `Open a budget of ${exact(amount)} XLM` : "Open a budget";
+  $("open").textContent = isAsking ? `Approve ${exact(amount)} XLM in all, ${exact(limit)} at once, for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}` : amount ? `Open a budget of ${exact(amount)} XLM` : "Open a budget";
   $("end").hidden = !open;
-  $("add").hidden = !secs || isTheirs();
-  $("amount").parentElement!.hidden = isTheirs();
+  $("add").hidden = !secs || isTheirs() || !missing();
+  $("add").textContent = `Add the ${exact(missing())} XLM you signed for`;
   $("close").hidden = !late();
 }, REFUSED);
 
 /** Whether a budget is open. */
 function isOpen() { return !!now && !now.over; }
+/** How much of the total they signed was not put in. The contract takes no more than that. */
+function missing() { return isOpen() ? now!.total - now!.left - now!.spent : 0n; }
 /** Whether this tab's program spends it now. */
 function isOn() { return !!running && running.session === session; }
 /** The budget that this page shows, also if another tab opened one since: what its program spends, or else the last one here. */
@@ -221,7 +226,7 @@ function pace() {
   if (isWaiting(now)) return "";
   if (length) return count;
   if (left() <= 0) return "The budget's time is up.";
-  return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs. Add to the budget, or your program can't buy anything.` : "Your program has spent the budget.") : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
+  return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs, so your program can't buy anything more.` : "Your program has spent the budget.") : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
 }
 
 /** What they fill in before they press "open". */
@@ -273,7 +278,7 @@ function board(all: bigint, spent: bigint, can: number) {
 }
 
 async function read() {
-  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, session: undefined };
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined };
   const place = shown();
   const [mine, approved, found] = await Promise.all([
     me.balance(),
@@ -281,11 +286,11 @@ async function read() {
     place && me.look(place.session),
     findTab(),
   ]);
-  return { mine, approved, found, session: place?.session };
+  return { mine, approved, found, place };
 }
 
-function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof read>>) {
-  const ran = isOpen(), was = session;
+function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>) {
+  const ran = isOpen(), was = session, its = place?.session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
@@ -300,6 +305,7 @@ function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof
   if (isOn() && isElsewhere()) stop();
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
+  if (now?.over && !checked.has(session!)) void compare(place!);
   // What was said of it while it ran is no longer so.
   if (ran && isOfBudget && (now?.over || session !== was)) say("");
   // An older one may still run that another browser opened.
@@ -454,7 +460,7 @@ on("open", "", async () => {
   say(`Signing the limits on Stellar: ${confirm(who)}`);
   let opened: Place;
   try {
-    opened = await me.open(who, { perMinute, time, to, agent });
+    opened = await me.open(who, { perMinute, time, total: amount, to, agent });
   } catch (e) {
     if (!(e instanceof NoAnswer)) throw e;
     say("No answer yet. Looking if your budget is open");
@@ -479,8 +485,8 @@ on("open", "", async () => {
 });
 on("add", "Adding to the budget", async () => {
   isOfBudget = true;
-  const amount = typed(value("amount"));
-  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less.`);
+  const amount = missing();
+  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
   await sure(me.fund(shown()!.session, amount));
   // Such as that the budget was spent.
   stopped = undefined;
@@ -600,6 +606,13 @@ async function heard(id: bigint) {
 async function follow(id: bigint, over: NonNullable<typeof now>) {
   returned.set(id, "on its way");
   returned.set(id, await me.returned(id, over) ? "arrived" : "not seen");
+}
+/** Asks Stellar whether what it spent is within what they signed. */
+async function compare(place: Place) {
+  checked.add(place.session);
+  if (!(await me.broke(place))) return;
+  broken.add(place.session);
+  draw();
 }
 function link(id: string, kind: string, address: string) {
   $<HTMLAnchorElement>(id).href = `https://testnet.steexp.com/${kind}/${address}`;
