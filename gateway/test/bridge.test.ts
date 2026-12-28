@@ -690,6 +690,26 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
+test("payments that Stellar refuses hold up nobody, however often a little more is owed", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("bad1", 1n), cashOut("bad2", 1n)]));
+  t.after(() => payments.close());
+  for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
+  t.mock.timers.tick(3_600_000);
+  payments.owe([cashOut("small", 5n)]);
+  const went: string[] = [];
+  for (let turn = 0; turn < 8 && !went.includes("small"); turn++) {
+    t.mock.timers.tick(1000);
+    payments.owe([cashOut("bad1", BigInt(turn + 2), 1n), cashOut("bad2", BigInt(turn + 2), 1n), cashOut(`whale${turn}`, 1000n)]);
+    const out = payments.next(turn % 2 === 1)!;
+    went.push(out.to);
+    if (out.to.startsWith("bad")) payments.failed(out, true);
+    else payments.paid(out);
+  }
+  assert.deepEqual(went, ["small"]);
+  assert.ok(payments.health().seconds < 60, "a refusal long ago does not look like a payout that is stuck");
+});
+
 test("a payment that was too small for a new account goes at once when more is owed", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const payments = new Payments(owing([cashOut("new", 5n)]));
@@ -702,7 +722,7 @@ test("a payment that was too small for a new account goes at once when more is o
   payments.owe([cashOut("new", 5n)]);
   assert.equal(payments.next(false), undefined, "nothing more is owed");
   payments.owe([cashOut("new", 12n, 7n)]);
-  assert.deepEqual(payments.health(), { waiting: 1, seconds: 7200, failed: 0 });
+  assert.deepEqual(payments.health(), { waiting: 1, seconds: 0, failed: 0 });
   assert.equal(payments.unpaid().get("xlm"), 11n);
   const out = payments.next(false)!;
   assert.deepEqual(out, cashOut("new", 12n));
