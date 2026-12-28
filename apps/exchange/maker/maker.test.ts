@@ -22,11 +22,15 @@ let full = false;
 let looked = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
 
+/** Bids of others. An offer at their price or below takes them whole. */
+let theirs: { price: bigint; lots: bigint }[] = [];
+
 /** The book: new offers replace the old ones, whose tokens come back. */
 function replace(orders: Omit<Order, "id">[]) {
   puts++;
   for (const [token, amount] of open.map(locks)) balances[token]! += amount;
   if (orders.length) oldest = Math.max(oldest, Date.now() - pricedAt());
+  theirs = theirs.filter((bid) => !orders.some((o) => !o.buy && o.price <= bid.price));
   open = full ? [] : orders.map((o, id) => ({ ...o, id }));
   for (const [token, amount] of open.map(locks)) balances[token]! -= amount;
   return orders.map((o) => ({ open: full ? 0n : o.lots, traded: 0n }));
@@ -61,8 +65,6 @@ function trade(buy: boolean, price: bigint, lots: bigint) {
   const event = { topics: { maker: ME, taker: new Uint8Array(32) }, fields: { buy, price, lots } };
   trades.push({ blockHeight: ++height, event });
 }
-/** What others have in the book. */
-let theirs: { price: bigint; lots: bigint }[] = [];
 /** How long the list of trades takes. */
 let reading = 0;
 /** One trade a page. */
@@ -116,10 +118,10 @@ const flyby = {
 
 const book = { base: sdk.engineAddress(XLM), quote: sdk.engineAddress(DOLLAR), lot: BigInt(LOT), least: 100n };
 
-async function start(t: TestContext, more: object = {}, app?: string, watch?: MakerOptions["watch"]) {
+async function start(t: TestContext, more: object = {}, app?: string, isAlone?: MakerOptions["isAlone"]) {
   const said: string[] = [];
   const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
-    file: "", app, settings: DEFAULTS, stock: STOCK, watch, report: (e) => said.push((e as { kind: string }).kind),
+    file: "", app, settings: DEFAULTS, stock: STOCK, isAlone, report: (e) => said.push((e as { kind: string }).kind),
   });
   t.after(maker.stop);
   return { said, stop: maker.stop };
@@ -283,33 +285,40 @@ test("it does not quote on a book in other lots", async (t) => {
 test("with nobody there it takes its offers away, and has them back within a second of the first who comes", async (t) => {
   afresh();
   let rests = false;
-  let open_!: () => boolean;
-  const { said } = await start(t, {}, undefined, (open) => ((open_ = open), { rests: () => rests, stop: () => {} }));
+  const { said } = await start(t, {}, undefined, () => rests);
   await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
   rests = true;
   await until("sleep", () => !open.length && said.at(-1) === "asleep");
   const before = puts;
   await sleep(1000);
   assert.equal(puts, before, "it sends nothing while it sleeps");
-  assert.equal(open_(), false);
   rests = false;
   const from = Date.now();
   await until("offers again", () => open.length > 0);
   assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 
-test("it stays, and keeps the session awake, for as long as somebody else has an order in the book", async (t) => {
+test("an order left in the book does not keep it up, and still fills once its price comes, never at an old one", async (t) => {
   afresh();
-  theirs = [{ price: 1n, lots: 5n }];
-  t.after(() => (theirs = []));
-  let isOpen = () => false;
-  // As the session does: it rests unless it is told that something is open.
-  const { said } = await start(t, {}, undefined, (open) => ((isOpen = open), { rests: () => !open(), stop: () => {} }));
-  await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
-  const naps = said.filter((s) => s === "asleep").length;
+  t.after(() => ([theirs, priced, pricedAt] = [[], 40_000_000n, () => Date.now()]));
+  let rests = false;
+  const { said } = await start(t, {}, undefined, () => rests);
+  await until("offers", () => open.length === 16 && said.at(-1) === "quoting");
+  const cheapest = side(false).map((o) => o.price).reduce((a, b) => (a < b ? a : b));
+  theirs = [{ price: (cheapest * 993n) / 1000n, lots: 5n }];
+  rests = true;
+  await until("sleep", () => !open.length && said.at(-1) === "asleep");
+  const before = puts;
   await sleep(1500);
-  assert(isOpen() && open.length > 0);
-  assert.equal(said.filter((s) => s === "asleep").length, naps, "it does not doze off in between");
-  theirs = [];
-  await until("sleep", () => !open.length && said.at(-1) === "asleep" && !isOpen());
+  assert.deepEqual([puts, said.at(-1), theirs.length], [before, "asleep", 1]);
+  // The price is there now, in no jump, but it is from too long ago.
+  const at = Date.now() - 6000;
+  [priced, pricedAt] = [39_400_000n, () => at];
+  await until("no price", () => said.at(-1) === "no fresh price");
+  await sleep(1000);
+  assert.deepEqual([puts, theirs.length], [before, 1]);
+  [pricedAt, oldest] = [() => Date.now() - 1000, 0];
+  await until("the order filled", () => !theirs.length);
+  assert(oldest >= 1000 && oldest < 5000, `at a price ${oldest} ms old`);
+  await until("sleep again", () => !open.length && said.at(-1) === "asleep");
 });

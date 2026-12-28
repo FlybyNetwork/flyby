@@ -10,6 +10,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
+import { startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
@@ -147,41 +148,21 @@ const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_
 parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
+const { noticed, taken, stop: stopAlarm } = startAlarm(log, onError);
+parts.push(stopAlarm);
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
-  // A price that the contract refuses is no error to who posts it.
-  let taken = true;
-  const read = async () => {
-    if (!source.latest()) return;
+  taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    const now = !!value && Date.now() - Number(value.at / 1_000_000n) < CHECK_MS;
-    if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
-    taken = now;
-  };
-  const reading = setInterval(() => void read().catch(onError), CHECK_MS);
-  parts.push(() => clearInterval(reading));
+    return value ? Number(value.at / 1_000_000n) : undefined;
+  });
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
 const CHECK_MS = 60_000;
-/** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
-const AWAY_MS = 10_000;
-/** Says when what a price is compared with goes away, and when it is back. */
-const noticed = (name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") => {
-  let there = true;
-  let heard = Date.now();
-  const timer = setInterval(() => {
-    if (source.latest()) heard = Date.now();
-    const now = Date.now() - heard < AWAY_MS;
-    if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
-    there = now;
-  }, 1000);
-  parts.push(() => clearInterval(timer));
-  return source;
-};
 /** An exchange is quick, and Stellar Index, a slower average of many, has to agree. */
 const agreed = (name: string, quick: PriceSource, asset: string, code: string) => {
   const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];

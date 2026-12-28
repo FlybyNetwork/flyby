@@ -35,7 +35,7 @@ const maker = await startMaker(flyby, {
   app: values.app,
   settings,
   stock: STOCK,
-  watch: (open) => watchRest(values.gateway, open),
+  isAlone: watchRest(values.gateway).rests,
   report: log,
 });
 if (!values.app) {
