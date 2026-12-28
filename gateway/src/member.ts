@@ -24,6 +24,7 @@ import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
+import { hasTable } from "./payments.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
@@ -142,8 +143,8 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
 function remember(dir: string) {
   const [keyFile, seenFile] = [join(dir, "key.json"), join(dir, "seen.db")];
   const hasKey = existsSync(keyFile);
-  if (hasKey && !existsSync(seenFile)) {
-    throw new Error(`${keyFile} is here, but what it signed is not: ${seenFile} is missing. Put that back if you have it as it was last. If not, this key can't sign any more. For a new session start with an empty folder, which gets a new key`);
+  if (hasKey && !hasTable(seenFile, "said")) {
+    throw new Error(`${keyFile} is here, but what it signed is not: ${seenFile} is missing or empty. Put that back if you have it as it was last. If not, this key can't sign any more. For a new session start with an empty folder, which gets a new key`);
   }
   if (!hasKey && existsSync(join(dir, "session.json"))) throw new Error(`${keyFile} is missing. The session knows this member by it, so put it back from a copy`);
   // Before the key, so that a stop between the two leaves no key without it.

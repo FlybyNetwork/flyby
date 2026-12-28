@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { type AddressInfo } from "node:net";
@@ -407,6 +407,8 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   cpSync(join(dir, "key.json"), join(other, "key.json"));
   // More than once, as a start that is refused must leave nothing that lets the next one in.
   for (let i = 0; i < 2; i++) await assert.rejects(key(other), /what it signed is not.*a new key/);
+  writeFileSync(join(other, "seen.db"), "");
+  await assert.rejects(key(other), /what it signed is not/);
   rmSync(join(other, "key.json"));
   assert.notEqual(await key(other), first);
   // The hub knows the old key, so another one would never count.

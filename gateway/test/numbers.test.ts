@@ -1,12 +1,13 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
+import { Payments } from "../src/payments.ts";
 import { checkRecords, startSession } from "../src/session.ts";
 import { save } from "../src/text.ts";
 
@@ -158,7 +159,7 @@ test("a session without its records of money does not start, and any other does"
   check();
   // At work, also with numbers as an older version wrote them.
   save(session, { port: "P1" });
-  save(payments, "");
+  new Payments(payments).close();
   save(file, all);
   check();
   save(file, { [owner]: 5n, [payer]: 7n });
@@ -166,8 +167,12 @@ test("a session without its records of money does not start, and any other does"
 
   rmSync(payments);
   await assert.rejects(start(), /payments-P1\.db.* is missing.*doesn't start/);
+  // A copy that was cut short.
+  writeFileSync(payments, "");
+  await assert.rejects(start(), /payments-P1\.db.* not complete/);
+  rmSync(payments);
   assert(!existsSync(payments) && !existsSync(join(dir, "chain")));
-  save(payments, "");
+  new Payments(payments).close();
   save(file, { [owner]: 5n });
   await assert.rejects(start(), /numbers\.json.* not complete/);
   rmSync(file);

@@ -38,7 +38,7 @@ import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
-import { Payments } from "./payments.ts";
+import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
@@ -609,7 +609,7 @@ export function checkRecords(dir: string, accounts: string[]) {
   const known = existsSync(numbers) ? load(numbers) : {};
   const missing = [
     ...(accounts.every((account) => known[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
-    ...(existsSync(paymentsFile(dir, saved)) ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
+    ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
   ];
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);
