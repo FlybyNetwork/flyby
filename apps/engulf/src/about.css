@@ -1,0 +1,49 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+:root {
+  color-scheme: dark; --line: #212327; --edge-line: #34363c; --ink: #f7f8f8; --soft: #8a8f98; --hot: #7df07a;
+  font: 1.0625rem/1.55 "Geist Variable", system-ui, sans-serif; color: #b4b8c0; background: #08090a; -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+a { color: var(--ink); text-decoration-color: var(--edge-line); text-underline-offset: 0.25em; }
+a:hover { text-decoration-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+p { text-wrap: pretty; }
+header, main, footer { width: min(60rem, 100% - 2rem); margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; height: 3.5rem; font-size: 1rem; }
+.name { font-weight: 450; text-decoration: none; }
+.go { display: grid; place-items: center; min-height: 2.75rem; padding: 0 1.25rem; font-weight: 500; color: #08090a; background: var(--ink); text-decoration: none; border-radius: 7px; }
+.go:hover { background: #dcdee2; }
+h1, h2 { font-weight: 450; line-height: 1.1; color: var(--ink); }
+h1 { font-size: clamp(2.5rem, 6vw, 4rem); letter-spacing: -0.045em; margin-top: clamp(2.5rem, 8vw, 6rem); }
+h2 { font-size: 1.75rem; letter-spacing: -0.03em; margin-bottom: 1.25rem; }
+.lede { font-size: 1.25rem; line-height: 1.45; max-width: 36rem; margin-top: 1rem; }
+section { margin-top: clamp(3rem, 6vw, 4.5rem); padding-top: 1.5rem; border-top: 1px solid var(--line); }
+section > p { max-width: 40rem; }
+section > p + p { margin-top: 0.9rem; }
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 1.5rem; }
+.rules h2, .rules > p { grid-column: 1 / -1; margin: 0; }
+figure svg { display: block; width: 100%; margin-bottom: 0.9rem; border: 1px solid var(--line); }
+figcaption b { display: block; font-weight: 500; color: var(--ink); }
+.mine { fill: #173a1c; stroke: var(--hot); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.other { fill: url(#hatch); stroke: #8a8f98; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.way { fill: none; stroke: #6f747d; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.virus { fill: none; stroke: #b4b8c0; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.dot { fill: #b4b8c0; }
+figure text { font: 500 0.55px "Geist Mono Variable", monospace; text-anchor: middle; dominant-baseline: central; fill: var(--hot); }
+figure text.o { fill: var(--ink); }
+dl div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.2rem 2rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+dl div:first-child { border-top: 0; padding-top: 0; }
+dt { color: var(--ink); }
+dd { max-width: 38rem; }
+footer { display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: clamp(3.5rem, 8vw, 6rem); padding: 1rem 0 2rem; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 2.75rem; color: var(--soft); }
+footer span { margin-left: auto; }
+footer > .flyby { margin-left: 0; }
+@media (max-width: 44rem) {
+  .rules { grid-template-columns: minmax(0, 1fr); }
+  figure { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 1.1rem; align-items: start; }
+  figure svg { margin: 0; }
+  dl div { grid-template-columns: minmax(0, 1fr); }
+  footer span { margin-left: 0; }
+}
