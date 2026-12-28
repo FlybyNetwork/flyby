@@ -31,7 +31,7 @@ const BIDDERS = 150;
 let session: Awaited<ReturnType<typeof startSession>>;
 
 before(async () => {
-  session = await startSession({ dir, stellar: net, port: 9690, blockMs: 10, report: () => {}, onError: console.error });
+  session = await startSession({ dir, stellar: net, port: 9687, blockMs: 10, report: () => {}, onError: console.error });
 });
 after(async () => {
   await session?.stop();
