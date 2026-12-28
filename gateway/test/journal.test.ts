@@ -1,20 +1,26 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
+import { StrKey } from "@stellar/stellar-sdk";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { HttpTransport } from "@thruputchain/client/transport";
-import { connect, gas, openWallet } from "@flyby/sdk";
+import { connect, gas, NETWORKS, openHub, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
-import { runAgain, whole } from "../src/member.ts";
+import { runAgain, startMember, whole } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
+import { type Compared, ENDS, verdict } from "../src/verdict.ts";
+import { OnStellar, witness } from "../src/witness.ts";
+import { registered } from "./registered.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
 async function engines(t: TestContext) {
@@ -174,4 +180,161 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   assert.deepEqual(read.map((b) => b.calls.length), calls);
   assert(answers.length > 1, "all of it fit one answer");
   await runAgain(await connect(second.url), second.url, read);
+});
+
+test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], hub, is, options: { session, dir, port } } = await address(t);
+  await first!.make(Date.now() - 3_600_000, 400, 1000);
+  const answer = registered(hub);
+  const stellar = createServer(async (request, response) => void response.end(JSON.stringify(answer(await text(request))))).listen(0, "127.0.0.1");
+  await once(stellar, "listening");
+  t.after(() => void stellar.close());
+  /** Runs it until it asks for blocks from `from` on or later, and stops it as a terminal does. */
+  const run = async (from: number) => {
+    [is.asked, is.from] = [0, 0];
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../src/witness-main.ts"), "--session", session, "--to", "4000", "--dir", dir,
+      "--port", String(port), "--rpc", `http://127.0.0.1:${(stellar.address() as AddressInfo).port}`], { detached: true, stdio: "ignore" });
+    const ended = once(child, "exit");
+    for (let i = 0; !is.asked || is.from < from; i++) {
+      assert(i < 600 && child.exitCode === null, `it asked from ${is.from}`);
+      await sleep(50);
+    }
+    process.kill(-child.pid!, "SIGINT");
+    assert.deepEqual(await ended, [ENDS.unchecked, null]);
+    return is.first;
+  };
+  await run(390);
+  [is.lagMs, is.statusLagMs] = [10_000, 500];
+  const had = await run(2);
+  assert(had > 300, `it goes on from ${had}`);
+  [is.lagMs, is.statusLagMs] = [0, 0];
+  assert.equal(await run(2), had);
+});
+
+/** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */
+async function address(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-address-"));
+  const [account, NONE] = [toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519), "1".repeat(32)];
+  const chains = await Promise.all([9670, 9672].map(async (port) => {
+    mkdirSync(join(root, `${port}`));
+    const engine = await startNode({ dir: join(root, `${port}`), operator: account, port });
+    const journal = new Journal(join(root, `${port}.db`), engine.url);
+    const make = async (from: number, count: number, everyMs: number) => {
+      for (const { error } of await askAll(engine.url, Array.from({ length: count }, (_, i) =>
+        ["dev_produceBlock", { blockTimepoint: String(BigInt(from + i * everyMs) * 1_000_000n) }] as [string, object]))) assert.equal(error, undefined);
+    };
+    return { engine, journal, make };
+  }));
+  const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, refused: 0 };
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url!, "http://session");
+    if (url.pathname === "/status") {
+      await sleep(is.statusLagMs);
+      return void response.end(JSON.stringify({ network: NETWORKS.testnet, hub, operator: 1 + is.shown, block: 5000 }));
+    }
+    const from = Number(url.searchParams.get("from"));
+    const blocks = await chains[is.shown]!.journal.blocks(from, 100);
+    is.from = from;
+    if (!is.asked++) is.first = from;
+    is.given += blocks.length;
+    // The block that is wrong comes once, and then nothing from there on.
+    const wrong = blocks.find((b) => b.height === is.wrong);
+    if (is.refused || (wrong && from === is.wrong)) return void (is.refused++, response.writeHead(500).end());
+    if (wrong) wrong.eventsHash = wrong.storageHash;
+    await sleep(is.lagMs);
+    response.end(JSON.stringify(blocks));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    for (const { journal, engine } of chains) {
+      await journal.close();
+      await engine.stop();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const dir = join(root, "witness");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "session.json"), JSON.stringify({ hub, operator: 1, account, port: NONE, tasks: NONE, random: NONE, keys: NONE, tokens: [], signer: hub, code: {} }));
+  const session = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  return { chains, hub, is, options: { session, dir, port: 9676, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" } } };
+}
+
+/** What reached a hub, all of it in one transaction. */
+function reached(hub: string, events: [name: string, at: number][]) {
+  const { options, spec } = openHub(NETWORKS.testnet, hub);
+  return new OnStellar({ options, spec, parseEvent: (_: unknown, name: string) => ({ name, data: { token: hub, player: Buffer.alloc(32, 9), to: hub, total: 5n, amount: 5n } }) } as never, 1, {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async ({ cursor }: { cursor?: string }) => ({
+      events: cursor ? [] : events.map(([value, at]) => ({ txHash: "honest", ledgerClosedAt: new Date(at).toISOString(), topic: [], value })),
+      cursor: `${(100n << 32n) - 1n}-4294967295`, latestLedger: 99, latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)),
+    }),
+  } as never);
+}
+
+test("a block that came out differently is named if it's not given again", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], hub, is, options } = await address(t);
+  const began = Date.now() - 3_600_000;
+  await first!.make(began, 150, 1000);
+  is.wrong = 50;
+  let done: Compared | undefined;
+  const stop = new AbortController();
+  const ending = witness({ ...options, say: () => {}, onCompared: (now) => (done = now) }, stop.signal, startMember, reached(hub, [["OperatorRegistered", began - 60_000]]))
+    .then(() => verdict(done), (e) => verdict(done, e));
+  for (let i = 0; !is.refused || done?.block !== 41; i++) {
+    assert(i < 600, "it doesn't ask again");
+    await sleep(50);
+  }
+  stop.abort();
+  const { code, text } = await ending;
+  assert.equal(code, ENDS.unchecked, text);
+  assert.match(text, /Block 50 came out differently, and the session has not given it again since\. It came to block 41/);
+});
+
+test("a witness doesn't hold against a session what another one at its address leaves out", { timeout: 120_000 }, async (t) => {
+  const { chains: [first, second], hub, is, options } = await address(t);
+  const began = Date.now() - 24 * 3_600_000;
+  await first!.make(began, 300, 100);
+  await second!.make(Date.now() - 60_000, 400, 100);
+  // The first one paid out after its block 300, in a block that the witness never got.
+  const landed = reached(hub, [["OperatorRegistered", began - 60_000], ["CashedOut", began + 600_000]]);
+  let done: Compared | undefined;
+  const ending = witness({ ...options, upTo: 4000, say: () => {}, onCompared: (now) => {
+    done = now;
+    if (now.block > 290) is.shown = 1;
+  } }, new AbortController().signal, startMember, landed).then(() => verdict(done), (e) => verdict(done, e));
+  const { code, text } = await ending;
+  assert.equal(code, ENDS.unchecked, text);
+  assert.match(text, /Another session answers at .* operator 2 /);
+});
+
+test("a witness asks a session in use for its blocks about once a second, and a member at once", { timeout: 120_000 }, async (t) => {
+  const { chains: [first], is, options } = await address(t);
+  let made = 150;
+  await first!.make(Date.now() - 60_000, made, 1);
+  // A block or more is there at each answer.
+  is.lagMs = 200;
+  let isOver = false;
+  const goesOn = (async () => {
+    for (; !isOver; made++) {
+      await first!.make(Date.now(), 1, 0);
+      await sleep(100);
+    }
+  })();
+  // One that is far behind gets few blocks at a time too if they are large.
+  for (const [isWitness, tip] of [[true, () => made], [true, () => 1_000_000], [false]] as const) {
+    const member = await startMember({ ...options, host: "127.0.0.1", isWitness, tip, report: () => {}, onExit: (why) => assert.fail(why) });
+    for (const since = Date.now(); (member.at?.block ?? 0) < made - 20; await sleep(50)) assert(Date.now() - since < 30_000, "it doesn't catch up");
+    [is.asked, is.given] = [0, 0];
+    const { block } = member.at!;
+    await sleep(5000);
+    const { asked, given } = is;
+    await member.stop();
+    assert(member.at!.block > block && given > asked, `${asked} times for ${given} blocks`);
+    assert(tip?.() === made ? asked <= 7 : asked > 15, `${asked} times`);
+  }
+  isOver = true;
+  await goesOn;
 });

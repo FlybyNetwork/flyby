@@ -21,6 +21,7 @@ import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
+import { THRUPUT } from "./version.ts";
 
 const { values } = parseArgs({
   options: {
@@ -248,6 +249,7 @@ const stopServer = await startServer({
   onError,
   status: {
     ...where,
+    engine: THRUPUT,
     account: session.account,
     council: session.council,
     port: toBase58(session.port),
