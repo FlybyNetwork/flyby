@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
-import type { CashOut } from "./stellar.ts";
+import { type CashOut, NO_TRUSTLINE, TOO_LITTLE } from "./stellar.ts";
 
 type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number };
 
@@ -44,6 +44,9 @@ export class Payments {
         UPDATE payment SET since = due;
         DROP INDEX IF EXISTS new_by_due;
       `);
+    }
+    if (!this.#db.prepare("SELECT 1 FROM pragma_table_info('payment') WHERE name = 'why'").get()) {
+      this.#db.exec("ALTER TABLE payment ADD COLUMN why INTEGER NOT NULL DEFAULT 0");
     }
     this.#db.exec(`
       CREATE INDEX IF NOT EXISTS new_by_age ON payment (since) WHERE refusals = 0;
@@ -109,12 +112,13 @@ export class Payments {
     return !!this.#db.prepare("SELECT 1 FROM payment WHERE refusals = 0 LIMIT 1").get();
   }
 
-  /** How many wait and for how long the first of them, and how many Stellar has refused. */
+  /** How many wait and for how long the first of them, and how many Stellar has refused, with the two reasons that are the account's. */
   health() {
-    const { fresh, first, failed } = this.#db
-      .prepare("SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed FROM payment")
-      .get() as { fresh: number; first: number | null; failed: number };
-    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed };
+    const { fresh, first, failed, noTrustline, tooLittle } = this.#db
+      .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
+        COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle FROM payment`)
+      .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number };
+    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }) };
   }
 
   paid(out: CashOut) {
@@ -133,16 +137,16 @@ export class Payments {
 
   /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it, and
    * half a minute if Stellar or the council could not be reached. That says nothing about
-   * this payment, so it keeps its place. */
-  failed(out: CashOut, refused: boolean) {
+   * this payment, so it keeps its place. `why` is the number of the error it was refused with, if there was one. */
+  failed(out: CashOut, refused: boolean, why = 0) {
     const row = this.#find(out);
     const before = refused ? row?.refusals : row && row.tries - 1;
     // What came during a refused try may be enough, as in `owe`.
     const hasMore = refused && !!row && BigInt(row.total) > out.total;
     const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
-      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), Date.now() + wait, ...which(out));
+      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = CASE WHEN ? THEN ? ELSE why END, due = ? ${WHICH}`)
+      .run(Number(refused), Number(refused), Number(refused), why, Date.now() + wait, ...which(out));
   }
 
   close() {
