@@ -1,196 +1,151 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { TOKEN } from "@flyby/sdk";
+import { type Flyby, NoAnswer, NoTokens, TOKEN, TooFewTokens } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { claim } from "../../account.ts";
+import { DefaultWallet } from "@thruputchain/client/contracts";
 import { address, localStorage, session } from "../../pretend.ts";
-import { due } from "./bet.ts";
-import { Player } from "./player.ts";
-import { Predict, type predict } from "./predict.ts";
+import { Player, SettleEvent } from "./player.ts";
+import { Predict } from "./predict.ts";
+import { Predict as Rounds } from "./rounds.ts";
 
-const [app, before] = [toBase58(address(1)), toBase58(address(3))];
-const place = (of: string) => `predict-rounds-${of}-${toBase58(address(2))}`;
-const kept = (of: string) => JSON.parse(localStorage.getItem(place(of))!);
+const [app, before, me] = [toBase58(address(1)), toBase58(address(3)), toBase58(address(2))];
+const FIVE = 5n * TOKEN;
+const told = (id: bigint) => ({ id, player: address(2), up: true, stake: FIVE, start: 1n, since: id, ends: id + 10_000n });
 
-/** A player whose stakes are on `rounds`, and what was claimed for them. */
-function playing(of: string, rounds: string[]) {
-  const player = new Player(session().flyby, { app });
-  localStorage.setItem(place(of), JSON.stringify(rounds));
-  const mine: Record<string, [bigint, bigint]> = { 1: [10n, 0n], 2: [0n, 10n], 4: [10n, 0n] };
-  const up = { outcome: 0n, up: 30n, down: 10n };
-  const claimed: string[] = [];
-  mock.method(player, "market", async () => ({ open: 5n }));
-  mock.method(player, "stakes", async (round: bigint) => ({ pots: [0n, 0n], mine: mine[String(round)] ?? [0n, 0n] }));
-  // Won, lost, refused, running, and refused while still open.
-  mock.method(player, "result", async (round: bigint) => (round <= 2n ? up : undefined));
-  mock.method(Predict.v0_1.claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => `${toBase58(at)} ${round}`);
-  mock.method(player, "call" as never, async (call: string) => void claimed.push(call));
-  return { player, claimed };
+/** A player whose calls get these answers in turn, and what was sent for them. */
+function betting(...answers: (Error | bigint)[]) {
+  const { flyby, asked } = session(), sent: unknown[] = [];
+  const executeAndWait = async ({ invocation }: { invocation: unknown }) => {
+    sent.push(invocation);
+    const answer = answers.shift()!;
+    if (answer instanceof Error) throw answer;
+    return { receipt: { blockHeight: 1n, answer } };
+  };
+  Object.assign(flyby, { wallet: () => ({ account: { address: address(2) }, executeAndWait }) });
+  mock.method(Predict.v0_1.bet, "invocation", (at: ContractAddress, _gas: unknown, { up, amount }: { up: boolean; amount: bigint }) => `${toBase58(at) === app} ${up} ${amount}`);
+  mock.method(DefaultWallet.v0_1.execute, "decodeReceipt", ({ answer }: { answer: bigint }) => ({ value: [answer] }));
+  mock.method(Predict.v0_1.bet, "decodeReturn", (id: unknown) => told(id as bigint));
+  return { player: new Player(flyby, { app }), sent, asked };
 }
+const ONE = `true true ${FIVE}`;
 
-/** A player whose rounds each gave `amount` back, on a session that pays a claim once and only then. */
-function paying(rounds: string[], [amount, held]: [bigint, bigint]) {
-  const { flyby, balances: kept } = session();
-  const token = toBase58(address(8));
-  kept[token] = held;
-  const player = new Player(flyby, { app });
-  localStorage.setItem(place(app), JSON.stringify(rounds));
-  const staked = new Map(rounds.map((round) => [BigInt(round), round === "3" ? 2n * amount : amount]));
-  const balances = { claims: 0, refused: undefined as bigint | undefined, elsewhere: undefined as bigint | undefined, get sum() { return kept[token]!; } };
-  mock.method(player, "market", async () => ({ open: 5n }));
-  mock.method(player, "stakes", async (round: bigint) => ({ pots: [0n, 0n], mine: [staked.get(round) ?? 0n, 0n] }));
-  mock.method(player, "result", async () => ({ outcome: 2n, up: amount, down: 0n }));
-  mock.method(Predict.v0_1.claim, "invocation", (_at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => round);
-  mock.method(player, "call" as never, async (round: bigint) => {
-    if (round === balances.refused) throw new Error("Refused");
-    const due = staked.get(round);
-    if (!due) throw new Error("NothingToClaim");
-    staked.delete(round);
-    kept[token]! += due;
-    if (round === balances.elsewhere) throw new Error("NothingToClaim");
-    balances.claims++;
+test("a bet is one call, and gives what the session made of it", async () => {
+  const { player, sent } = betting(7n);
+  assert.deepEqual(await player.bet(true, FIVE), told(7n));
+  assert.deepEqual(sent, [ONE]);
+});
+
+test("a bet is sent again only if it surely was not taken for want of session tokens, and once", async () => {
+  const short = betting(new TooFewTokens("poor"), 8n);
+  assert.equal((await short.player.bet(true, FIVE)).id, 8n);
+  assert.deepEqual([short.sent, short.asked.funded.length], [[ONE, ONE], 1]);
+
+  const twice = betting(new TooFewTokens("poor"), new TooFewTokens("poor"), 8n);
+  await assert.rejects(twice.player.bet(true, FIVE), TooFewTokens);
+  assert.equal(twice.sent.length, 2);
+
+  for (const why of [new NoAnswer("lost"), new NoTokens("This account has no session tokens"), new Error("socket hang up")]) {
+    const { player, sent } = betting(why, 8n);
+    await assert.rejects(player.bet(true, FIVE), NoAnswer);
+    assert.deepEqual(sent, [ONE], why.message);
+  }
+});
+
+test("a press that another call held up is not sent at a later price", async (t) => {
+  const { player, sent } = betting(7n);
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const late = player.bet(true, FIVE);
+  now = 1600;
+  await assert.rejects(late, /took too long, so nothing was bet/);
+  assert.deepEqual(sent, []);
+  assert.equal((await player.bet(true, FIVE)).id, 7n);
+});
+
+test("the open bets that this browser knows of are kept for this player and contract", () => {
+  const { player } = betting();
+  player.open = [1n, 2n];
+  assert.deepEqual([player.open, localStorage.getItem(`predict-open-${app}-${me}`)], [[1n, 2n], '["1","2"]']);
+  assert.deepEqual(new Player(session().flyby, { app: before }).open, []);
+  player.open = [];
+  assert.equal(localStorage.getItem(`predict-open-${app}-${me}`), null);
+});
+
+test("all open bets are read, also with more of them than one answer has", async () => {
+  const { player } = betting();
+  for (const count of [0, 9, 10, 23]) {
+    const all = Array.from({ length: count }, (_, i) => told(BigInt(i + 1)));
+    const view = mock.method(Predict.v0_1.look, "view", async ({ args: { after } }: { args: { after: bigint } }) => ({ value: { is_open: true, most_up: 1n, most_down: 2n, bets: all.filter(({ id }) => id > after).slice(0, 10) } }));
+    assert.deepEqual(await player.look(), { is_open: true, most_up: 1n, most_down: 2n, bets: all });
+    assert.equal(view.mock.callCount(), Math.floor(count / 10) + 1);
+  }
+});
+
+test("how bets ended is found on whatever page of the past it is, and no further back than needed", async () => {
+  const { flyby } = session(), player = new Player(flyby, { app });
+  const pages = [[900_000n, 800_000n], [], [700_000n, 600_000n], [500_000n], [1n]].map((ids, i, all) => ({ events: ids.map((id) => ({ event: { bet: told(id), end: 2n, paid: 0n }, blockHeight: 1n })), nextCursor: i + 1 < all.length ? String(i + 1) : null }));
+  let asked = 0;
+  Object.assign(flyby.client, { getEvents: async () => pages[asked++] } as unknown as Flyby["client"]);
+  mock.method(SettleEvent, "filter", () => ({}));
+  mock.method(SettleEvent, "decode", (fields: unknown) => ({ fields }));
+  const found = async (...ids: bigint[]) => (asked = 0, (({ settled, isWhole }) => [settled.map(({ bet }) => bet.id), isWhole, asked])(await player.ended(ids)));
+  assert.deepEqual(await found(600_000n, 900_000n), [[900_000n, 600_000n], true, 3]);
+  // It is gone, as all that ended around it has been seen.
+  assert.deepEqual(await found(650_000n), [[], true, 4]);
+  assert.deepEqual(await found(1n), [[1n], true, 5]);
+});
+
+/** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over. */
+function owed(of: string, rounds: string[]) {
+  const player = new Player(session().flyby, { app }), claimed: string[] = [];
+  localStorage.setItem(`predict-rounds-${of}-${me}`, JSON.stringify(rounds));
+  const stakes: Record<string, [bigint, bigint]> = { 1: [10n, 0n], 2: [0n, 10n], 4: [10n, 0n] };
+  type Asked = { address: ContractAddress; args: { round: bigint } };
+  mock.method(Rounds.v0_1.result, "view", async ({ args: { round } }: Asked) => ({ value: round <= 2n ? { outcome: 0n, up: 30n, down: 10n } : null }));
+  mock.method(Rounds.v0_1.stakeOf, "view", async ({ args: { round } }: Asked) => ({ value: stakes[String(round)] ?? [0n, 0n] }));
+  mock.method(Rounds.v0_1.claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => `${toBase58(at)} ${round}`);
+  const call = mock.method(player, "call" as never, async (one: string) => {
+    claimed.push(one);
+    delete stakes[one.split(" ")[1]!];
   });
-  return { player, balances };
+  return { player, claimed, call, kept: () => JSON.parse(localStorage.getItem(`predict-rounds-${of}-${me}`) ?? "[]") };
 }
 
-test("a round is remembered until it owes nothing, and one nobody staked in until it is over", async () => {
-  const { player, claimed } = playing(app, ["1", "2", "3", "4", "5"]);
-  const owed = await player.owed();
-  assert.deepEqual(owed.map(({ round, amount }) => [round, amount]), [[1n, 13n]]);
-  assert.deepEqual(kept(app), ["1", "4", "5"]);
-  // The lost stake was deleted.
-  assert.deepEqual(claimed, [`${app} 2`]);
-  await player.claim(owed[0]!);
-  assert.deepEqual(kept(app), ["4", "5"]);
+test("what rounds of the contracts before this one owe is collected once, from the contract that owes it", async () => {
+  const { player, claimed, kept } = owed(before, ["1", "2", "3", "4"]);
+  assert.deepEqual(await player.collect(), { came: 13n, left: 0n, isWaiting: true });
+  assert.deepEqual([claimed, kept()], [[`${before} 1`], ["4"]]);
+  assert.deepEqual(await player.collect(), { came: 0n, left: 0n, isWaiting: true });
+  assert.equal(claimed.length, 1);
 });
 
-test("a bet that ended is told with what was on it, a lost one once, and one that was never taken not at all", async () => {
-  const { player } = playing(app, ["1", "2", "3", "5"]);
-  const told = async () => (await player.bets()).filter(({ over }) => over).map(({ round, staked, amount }) => [round, staked, amount]);
-  assert.deepEqual(await told(), [[1n, 10n, 13n], [2n, 10n, 0n]]);
-  assert.deepEqual(await told(), [[1n, 10n, 13n]]);
-});
-
-test("how a bet ended is kept until some tab has told of it, whoever found it and collected it", async () => {
-  const { player } = playing(app, ["1", "2", "3", "5"]);
-  const news = (of = player) => of.news.map(({ round, staked, amount }) => [round, staked, amount]);
-  // Cashing out is the first to look.
-  await player.collect();
-  const both = [[1n, 10n, 13n], [2n, 10n, 0n]];
-  assert.deepEqual(news(), both);
-  const tab = new Player(session().flyby, { app });
-  assert.deepEqual(news(tab), both);
-  tab.told(tab.news);
-  assert.deepEqual([news(), news(tab)], [[], []]);
-  await player.bets();
-  assert.deepEqual(news(), []);
-});
-
-test("a bet that another tab told of and forgot, while this one still read it, is not told again", async () => {
-  const { player } = playing(app, ["2"]), { player: tab } = playing(app, ["2"]);
-  const read = player.result;
-  let answer = () => {};
-  const held = new Promise<void>((done) => { answer = done; });
-  mock.method(player, "result", async (round: bigint) => (await held, read(round)));
-  const late = player.bets();
-  await tab.bets();
-  tab.told(tab.news);
-  await tab.bets();
-  assert.deepEqual(kept(app), []);
-  answer();
-  await late;
-  assert.deepEqual(player.news, []);
-});
-
-test("one that was told and could not be collected is not told again", async () => {
-  const { player } = playing(app, ["1"]);
-  await player.bets();
-  player.told(player.news);
-  await player.bets();
-  assert.deepEqual(player.news, []);
-});
-
-test("what a replaced contract owes is found and can be collected", async () => {
-  const { player, claimed } = playing(before, ["1"]);
-  const [owed] = await player.owed();
-  assert.equal(owed!.amount, 13n);
-  await player.claim(owed!);
-  assert.deepEqual(claimed, [`${before} 1`]);
-  assert.deepEqual(await player.owed(), []);
+test("what could not be collected stays on the list and is told, and what another tab collected is off it", async () => {
+  const { player, call, kept } = owed(before, ["1"]);
+  call.mock.mockImplementation((async () => { throw new NoAnswer("lost"); }) as never);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n, isWaiting: false }, ["1"]]);
+  call.mock.mockImplementation((async () => { throw new Error("NothingToClaim"); }) as never);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false }, []]);
 });
 
 test("a contract that is gone hides nothing that another one owes", async () => {
-  const { player } = playing(app, ["1"]);
-  localStorage.setItem(place(before), JSON.stringify(["1"]));
-  const { market } = player;
-  mock.method(player, "market", async (at: ContractAddress) => {
-    if (toBase58(at) === before) throw new Error("No such contract");
-    return market.call(player, at);
+  const { player, kept } = owed(before, ["1"]), read = Rounds.v0_1.result.view;
+  localStorage.setItem(`predict-rounds-${app}-${me}`, JSON.stringify(["1"]));
+  mock.method(Rounds.v0_1.result, "view", async (asked: { address: ContractAddress }) => {
+    if (toBase58(asked.address) === before) throw new Error("No such contract");
+    return read(asked as never);
   });
-  assert.equal((await player.owed()).length, 1);
-  assert.deepEqual(kept(before), ["1"]);
+  assert.deepEqual([await player.collect(), kept()], [{ came: 13n, left: 0n, isWaiting: false }, ["1"]]);
 });
 
-test("the page counts what a stake pays as the contract does", () => {
-  const closed = (outcome: bigint, up: bigint, down: bigint) => ({ outcome, up, down }) as predict.v0_1.Closed;
-  assert.equal(due(closed(0n, 900n, 1n), [900n, 0n]), 901n);
-  assert.equal(due(closed(1n, 900n, 1n), [900n, 0n]), 899n);
-  assert.equal(due(closed(1n, 900n, 1n), [0n, 1n]), 2n);
-  assert.equal(due(closed(0n, 900n, 1n), [0n, 1n]), 0n);
-  assert.equal(due(closed(2n, 900n, 0n), [900n, 0n]), 900n);
-});
-
-test("a cash-out takes along what rounds owe, and counts none of it twice", async () => {
-  const { player, balances } = paying(["1", "3"], [5n * TOKEN, 95n * TOKEN]);
-  assert.equal(await player.collect(), 0n);
-  assert.equal(await player.cashOut("GABC"), 110n * TOKEN);
-  assert.equal(balances.sum, 0n);
-  assert.equal(await player.collect(), 0n);
-  assert.equal(balances.claims, 2, "nothing is claimed again");
-});
-
-test("what could not be collected is told, stays owed, and does not hold back the rest", async () => {
-  const { player, balances } = paying(["1", "3"], [5n * TOKEN, 95n * TOKEN]);
-  balances.refused = 1n;
-  assert.equal(await player.collect(), 5n * TOKEN);
-  assert.equal(await player.cashOut("GABC"), 105n * TOKEN);
-  assert.deepEqual((await player.owed()).map(({ round, amount }) => [round, amount]), [[1n, 5n * TOKEN]]);
-  balances.refused = undefined;
-  assert.equal(await player.collect(), 0n);
-  assert.equal(await player.cashOut("GABC"), 5n * TOKEN);
-});
-
-test("what another tab collected first is in the balance, and not said to stay", async () => {
-  const { player, balances } = paying(["1"], [5n * TOKEN, 95n * TOKEN]);
-  balances.elsewhere = 1n;
-  assert.equal(await player.collect(), 0n);
-  assert.equal(await player.cashOut("GABC"), 100n * TOKEN);
-});
-
-test("each player has rounds of their own, and the first one those from before there was a sign-in", async () => {
-  const another = `predict-rounds-${app}-${toBase58(address(5))}`;
-  localStorage.setItem(another, JSON.stringify(["1"]));
-  localStorage.setItem(`predict-rounds-${app}`, JSON.stringify(["1"]));
+test("the first player gets the rounds from before there was a sign-in, and nobody gets another's", async () => {
+  const another = `predict-rounds-${before}-${toBase58(address(5))}`;
+  localStorage.setItem(another, '["1"]');
+  localStorage.setItem(`predict-rounds-${before}`, '["1"]');
+  const { player, kept } = owed(before, ["4"]);
+  assert.equal(localStorage.getItem(`predict-rounds-${before}`), null);
+  localStorage.setItem(`predict-rounds-${before}`, '["1","4"]');
   new Player(session().flyby, { app });
-  assert.deepEqual(kept(app), ["1"]);
-  assert.equal(localStorage.getItem(`predict-rounds-${app}`), null);
-  const { player } = playing(app, ["4"]);
-  // A tab from before may still add to the old list.
-  localStorage.setItem(`predict-rounds-${app}`, JSON.stringify(["1", "4"]));
-  assert.deepEqual((await player.owed()).map(({ round }) => round), [1n]);
-  assert.deepEqual(kept(app), ["4", "1"]);
-  assert.equal(localStorage.getItem(another), JSON.stringify(["1"]));
-});
-
-test("what rounds paid leaves only to the account that signed in", async () => {
-  const [first, second] = ["GFIRST", "GSECOND"];
-  // The page is open before anybody signs in.
-  new Player(session().flyby, { app });
-  assert.equal(claim("predict", first), true);
-  const { player, balances } = paying(["1"], [5n * TOKEN, 95n * TOKEN]);
-  await player.collect();
-  await assert.rejects(player.cashOut(second), /only to/);
-  assert.equal(balances.sum, 100n * TOKEN);
-  assert.equal(await player.cashOut(player.account), 100n * TOKEN);
-  assert.equal(player.account, first);
+  assert.deepEqual(kept().toSorted(), ["1", "4"]);
+  assert.equal((await player.collect()).came, 13n);
+  assert.equal(localStorage.getItem(another), '["1"]');
 });
