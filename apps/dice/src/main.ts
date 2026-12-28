@@ -1,3 +1,4 @@
+import { FaucetEmpty, needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
@@ -219,7 +220,7 @@ function funded() {
         return await game.fund();
       } catch (e) {
         console.warn(e);
-        say(/faucet/i.test((e as Error).message) ? "The faucet is empty for now." : "The session does not answer.");
+        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session does not answer.");
         for (let left = REST_S; left > 0; left--) {
           more(`Next try in 0:${String(left).padStart(2, "0")}`, true);
           await new Promise((done) => setTimeout(done, 1000));
@@ -353,7 +354,7 @@ on("roll", "Rolling", async () => {
     if (!rolls.length) rolls = had;
     land(face);
     void again();
-    if (/session tokens/.test((e as Error).message)) {
+    if (needsTokens(e)) {
       game.isFunded = false;
       void funded().then(() => say(heard("Ready again.")));
       return "Getting your game ready";
