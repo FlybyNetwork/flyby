@@ -3,10 +3,15 @@
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
 Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. With Flyby, your
-contract locks a record for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
+contract locks a record for a *session*, a fast chain with a block about every 10 ms ([measured](evidence/pace.txt)), and gets
+it back when it's released.
 
-- It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust).
-- We run a public session at <https://flyby.network>. You can [run your own](https://flyby.network/docs/operator/) without asking us.
+- Try it at <https://flyby.network>. Send a counter to our public session and back, or open an app:
+  [Tapline](https://tapline.trade) pays if Bitcoin's price touches the square you tapped.
+- If the operator goes silent, your contract can take its record back about an hour after asking. We
+  [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
+- It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#trust). You can
+  [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
 ## Check it yourself
@@ -106,12 +111,16 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 | [1ee8e4b3…](https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef) | Refused: a cash-out, sent a second time |
 | [9a8ba65c…](https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a) | Refused: a cash-out of more than was deposited with the operator |
 | [e1e42a42…](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326) | Refused: the owner's own 30 XLM, without the operator's signature |
+| [86b62a56…](https://testnet.steexp.com/tx/86b62a565bf282fe9993d730a65396c55a2bcd56640e656f99d6a42788d9bb77) | Refused: the owner takes the counter before the hour is up |
 
 - Those 30 XLM are still in the hub. Deposits have no way out without the operator.
 - The hub can't tell a wrong state from a right one if the operator signed it. Nor does it know who owns what on the session,
   so an operator could pay everyone's deposits to one player.
 
 ### Speed
+
+Our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](evidence/pace.txt)).
+With 200 players at once a fresh session made 73 to 81, and with nobody there it makes one or two.
 
 With our engine, beside the nine apps we had on 26 and 27 December:
 
@@ -133,7 +142,7 @@ The timings with our engine are from before its patch 21 in `fast-engine/hogd`. 
 
 <picture>
   <source media="(max-width: 500px)" srcset="site/public/how-it-works-tall.svg" />
-  <img src="site/public/how-it-works.svg" width="1000" alt="Your contract on Stellar locks a record in the hub, the gateway carries it to a session contract that aims for 10 ms blocks, and signed commits come back to the hub. Deposits and cash-outs cross the hub, services answer the session contract, and a council can sign too." />
+  <img src="site/public/how-it-works.svg" width="1000" alt="Your contract on Stellar locks a record in the hub, the gateway carries it to a session contract with a block about every 10 ms, and signed commits come back to the hub. Deposits and cash-outs cross the hub, services answer the session contract, and a council can sign too." />
 </picture>
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
