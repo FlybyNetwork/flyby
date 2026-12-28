@@ -345,7 +345,7 @@ async function start() {
   quiet = await openFlyby(GATEWAY, { background: true, expect });
   const contracts = await learnNames(flyby.status);
   void readHub(flyby.status, takeEntries);
-  onSession((s) => s && flyby.saw(BigInt(s.block)), 1000);
+  onSession((s) => s && flyby.saw(BigInt(s.block), s.asked), 1000);
 
   const near = () => {
     if (trip || spare || busy || hadSpare || kept(contracts)) return;

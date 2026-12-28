@@ -34,7 +34,7 @@ test("every list of the apps has all of them", () => {
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS, named, "apps/preview.ts");
   // The same order wherever people see them.
-  for (const [path, what] of lists.filter(([path]) => /^site\/(apps\/)?index/.test(path))) assert.deepEqual(found(path, what), APPS.map(([name]) => name), path);
+  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), APPS.map(([name]) => name), path);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);

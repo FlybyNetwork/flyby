@@ -147,6 +147,7 @@ function hasRoom({ full }: Status) {
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+  const asked = Date.now();
   const answer = statusOf(url);
   /** Whether this session is not to be asked any more. */
   let isOff = false;
@@ -186,11 +187,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
   });
   const showFrom = readFrom(client);
-  /** The newest block we know of, and when we heard of it. */
-  let tip = { height: BigInt(status.block), at: performance.now() };
-  const saw = (block: bigint) => {
+  /** The newest block we know of, and since when at least. By the clock that goes on while a computer sleeps. */
+  let tip = { height: BigInt(status.block), at: asked };
+  const saw = (block: bigint, at = Date.now()) => {
     showFrom(block);
-    if (block > tip.height) tip = { height: block, at: performance.now() };
+    if (block > tip.height) tip = { height: block, at };
   };
   const hub = openHub(status.network, status.hub);
 
@@ -230,9 +231,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
   function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
-    const age = performance.now() - tip.at;
+    const age = Date.now() - tip.at;
     const { expiryBlocks, ...rest } = request;
-    if (!expiryBlocks || age > FRESH_MS) return request;
+    if (!expiryBlocks || age < 0 || age > FRESH_MS) return request;
     const blocks = blocksIn(expiryBlocks, status.blockMs);
     return { ...rest, blockExpiryHeight: blockHeight(tip.height + blocks + BigInt(Math.ceil(age / status.blockMs))) };
   }
@@ -248,7 +249,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     status,
     client,
 
-    /** Tell it of a block that you heard of elsewhere, as from the session's status. Within two seconds of one, a call needs no trip to ask for the newest. */
+    /** Tell it of a block that you read elsewhere, as from the session's status, and by `Date.now()` when you asked: the answer may have been
+     * long on its way. For two seconds from then, a call needs no trip to ask for the newest. */
     saw,
 
     /** A session key: it signs on the engine only and never holds anything on Stellar. */

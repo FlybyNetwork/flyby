@@ -14,6 +14,8 @@ const STOPPED_MS = 30_000;
 export interface Session {
   status: Status;
   block: number;
+  /** When it was asked for that, by `Date.now()`. */
+  asked: number;
   /** Measured from how fast the height rises; `status.blockMs` is only the target. */
   perSecond?: number;
 }
@@ -118,6 +120,7 @@ async function readSession() {
     await seen();
     try {
       const answered = way.asked();
+      const asked = Date.now();
       const answer = await fetch(`${GATEWAY}/status${performance.now() - touched < LEFT_MS ? "?shown" : ""}`, { signal: AbortSignal.timeout(ANSWER_MS) });
       // It answers, only not to so many calls from one place. The last figures stand meanwhile.
       if (answer.status === 429) {
@@ -134,6 +137,7 @@ async function readSession() {
       latest = {
         status,
         block: status.block,
+        asked,
         perSecond: perSecond(readings) ?? (readings.length > 1 ? latest?.perSecond : undefined),
       };
     } catch {
