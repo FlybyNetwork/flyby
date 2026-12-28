@@ -7,6 +7,7 @@ import { leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
+import { whole } from "../src/whole.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -213,6 +214,9 @@ test("an order and a commit wait for each other, also after one that failed, and
 });
 
 const LANDS = { status: "SUCCESS" };
+const NOT_THERE = { status: "NOT_FOUND" };
+const refusal = (type: string) => ({ status: "ERROR", errorResult: { result: { type } } });
+const lost = new Error("503");
 /** A transaction, and a Stellar that answers with these in turn. An error is an answer that never came. */
 function stellar({ sent = [{ status: "PENDING" }], found = [LANDS] }: { sent?: (object | Error)[]; found?: (object | Error)[] }) {
   const tx = new TransactionBuilder(new Account(Keypair.random().publicKey(), "1"), { fee: "100", networkPassphrase: Networks.TESTNET })
@@ -220,7 +224,7 @@ function stellar({ sent = [{ status: "PENDING" }], found = [LANDS] }: { sent?: (
     .setTimeout(60)
     .build();
   const next = (answers: (object | Error)[]) => async () => {
-    const answer = answers.shift() ?? { status: "NOT_FOUND" };
+    const answer = answers.shift() ?? NOT_THERE;
     if (answer instanceof Error) throw answer;
     return answer as never;
   };
@@ -232,19 +236,20 @@ const why = (sent: object) => {
 };
 
 test("the turn lasts until the transaction has landed, also when Stellar fails to answer meanwhile", async () => {
-  const lost = new Error("503");
   for (const answers of [
-    { found: [lost, { status: "NOT_FOUND" }, lost, LANDS] },
+    { found: [lost, NOT_THERE, lost, LANDS] },
     // It may be there although nobody said so, and then it is refused a second time.
-    { sent: [lost, { status: "DUPLICATE" }], found: [{ status: "NOT_FOUND" }, LANDS] },
-    { sent: [lost, { status: "ERROR", errorResult: { result: { type: "txBadSeq" } } }], found: [{ status: "NOT_FOUND" }, LANDS] },
-    { sent: [lost, { status: "TRY_AGAIN_LATER" }], found: [{ status: "NOT_FOUND" }, LANDS] },
+    { sent: [lost, { status: "DUPLICATE" }], found: [NOT_THERE, LANDS] },
+    { sent: [lost, refusal("txBadSeq")], found: [NOT_THERE, LANDS] },
+    { sent: [lost, refusal("txTooLate")], found: [NOT_THERE, LANDS] },
+    // It never arrived, so it is sent until it does.
+    { sent: [lost, { status: "TRY_AGAIN_LATER" }, refusal("txInsufficientFee"), { status: "PENDING" }], found: [NOT_THERE, NOT_THERE, NOT_THERE, LANDS] },
   ]) {
     const { server, tx } = stellar(answers);
     const turns = new Turns(1, 1);
     let queued = 0;
     const order = turns.run("", () => land(server, tx, { queued: () => queued++ }));
-    await turns.run("", async () => assert.equal(answers.found.length, 0, "the next one started before it landed"));
+    await turns.run("", async () => assert.deepEqual([answers.found.length, answers.sent?.length ?? 0], [0, 0], "the next one started before it landed"));
     assert.equal(await order, LANDS);
     assert(queued > 0);
   }
@@ -253,15 +258,35 @@ test("the turn lasts until the transaction has landed, also when Stellar fails t
 test("a transaction that Stellar does not take, or that fails, frees the turn at once", async () => {
   const cases: [Parameters<typeof stellar>[0], RegExp | typeof Refused][] = [
     [{ sent: [{ status: "TRY_AGAIN_LATER" }] }, /busy/],
-    [{ sent: [{ status: "ERROR", errorResult: { result: { type: "txMalformed" } } }] }, Refused],
+    [{ sent: [refusal("txMalformed")] }, Refused],
+    // These say that the one before, which nobody answered, has not landed either.
+    [{ sent: [lost, refusal("txMalformed")], found: [] }, Refused],
+    [{ sent: [lost, { status: "TRY_AGAIN_LATER" }, refusal("txInsufficientBalance")], found: [] }, /txInsufficientBalance/],
     [{ found: [{ status: "FAILED" }] }, Refused],
   ];
   for (const [answers, error] of cases) {
     const { server, tx } = stellar(answers);
     const start = Date.now();
     await assert.rejects(land(server, tx), error);
-    assert(Date.now() - start < 1000);
+    assert(Date.now() - start < 3000);
   }
+});
+
+test("a read that a new block interrupts is done again, and one that fails for another reason is not", async () => {
+  let reads = 0;
+  const torn = (times: number, why = "kSyscallErrorCodeInvalidSyscallInput (RPC -32602)") => () => (reads++ < times ? Promise.reject(new Error(why)) : Promise.resolve(7n));
+  assert.equal(await whole(torn(3)), 7n);
+  for (const [read, most] of [[torn(Infinity), 20], [torn(1, "no route"), 1]] as const) {
+    reads = 0;
+    await assert.rejects(whole(read));
+    assert.equal(reads, most);
+  }
+});
+
+test("a transaction is over once Stellar's own clock is past its time", async () => {
+  const { server, tx } = stellar({ found: [] });
+  server.getTransaction = async () => ({ ...NOT_THERE, latestLedgerCloseTime: Number(tx.timeBounds!.maxTime) + 1 }) as never;
+  await assert.rejects(land(server, tx), /did not land/);
 });
 
 test("a transaction that never lands is given up once it no longer can", async (t) => {
@@ -270,7 +295,7 @@ test("a transaction that never lands is given up once it no longer can", async (
   t.mock.timers.enable({ apis: ["Date"], now: until - 1000 });
   const landing = assert.rejects(land(server, tx), /did not land/);
   await sleep(700);
-  t.mock.timers.setTime(until + 5001);
+  t.mock.timers.setTime(until + 30_001);
   await landing;
 });
 

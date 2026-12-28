@@ -47,6 +47,7 @@ import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
+import { whole } from "./whole.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -203,7 +204,7 @@ export async function startSession(options: SessionOptions) {
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       // For a minute, as an order from before the start can still be on its way.
-      await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 7);
+      await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 8);
     }
     let isRaised = true;
     const caps = new Map<string, bigint>();
@@ -216,7 +217,7 @@ export async function startSession(options: SessionOptions) {
       if (wanted === cap) continue;
       const set = async () => (await (await hub.set_cap({ operator, token, cap: wanted })).signAndSend()).result.unwrap();
       // As long as for the address, as Stellar can also be busy.
-      const done = patiently(set, options.onError, undefined, 7);
+      const done = patiently(set, options.onError, undefined, 8);
       // A session with too low a limit still works.
       await (asked !== undefined ? done : done.catch((e) => {
         options.onError(e);
@@ -433,7 +434,7 @@ export function raised(symbol: string, { passphrase }: StellarNetwork, cap: bigi
 }
 
 async function balanceOf(client: Client, token: ContractAddress, addr: ContractAddress) {
-  return (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } })).value;
+  return (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }))).value;
 }
 
 /** Everyone's records and timers use up our contracts' storage. */

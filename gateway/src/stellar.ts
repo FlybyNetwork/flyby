@@ -118,36 +118,39 @@ async function submit(
   return (await land(server, ready, { signal })).txHash;
 }
 
+/** Refusals that can also come when the same transaction has landed already. */
+const UNTOLD = new Set(["txBadSeq", "txTooLate", "txInsufficientFee", "txInternalError"]);
+
 /** Sends a signed transaction and waits until it has landed or no longer can, as Stellar takes no other of its account before.
- * An answer that does not come says nothing, so it asks again. Calls `queued` once Stellar has it, or may have it. */
+ * An answer that does not come says nothing, so it looks for it and sends it again. Calls `queued` once Stellar has it, or may have it. */
 export async function land(
   server: Pick<rpc.Server, "sendTransaction" | "getTransaction">,
   tx: Transaction,
   { signal, queued }: { signal?: AbortSignal; queued?: () => void } = {},
 ) {
   const hash = Buffer.from(tx.hash()).toString("hex");
+  const last = Number(tx.timeBounds!.maxTime);
   let [isIn, isUnsure] = [false, false];
-  for (const end = (Number(tx.timeBounds!.maxTime) + 5) * 1000; Date.now() < end; await sleep(500, undefined, { signal })) {
-    if (isIn) {
+  // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
+  for (; Date.now() < (last + 30) * 1000; await sleep(500, undefined, { signal })) {
+    if (isIn || isUnsure) {
       const found = await server.getTransaction(hash).catch(() => undefined);
       if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
       if (found?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Refused(`Transaction ${hash} failed`);
-      continue;
+      if (found && found.latestLedgerCloseTime > last) break;
+      if (isIn) continue;
     }
     const sent = await asked(server.sendTransaction(tx)).catch((e) => {
       if (e instanceof Refused) throw e;
     });
-    // After a try without an answer, a refusal can be because this very transaction is there.
-    if (sent && !isUnsure) {
-      if (sent.status === "ERROR") {
-        const why = sent.errorResult?.result.type ?? "unknown";
-        const text = `Stellar refused the transaction: ${why}`;
-        throw PASSING.has(why) ? new Error(text) : new Refused(text);
-      }
-      if (sent.status === "TRY_AGAIN_LATER") throw new Error("Stellar is busy: TRY_AGAIN_LATER");
+    if (sent?.status === "ERROR") {
+      const why = sent.errorResult?.result.type ?? "unknown";
+      const text = `Stellar refused the transaction: ${why}`;
+      if (!isUnsure || !UNTOLD.has(why)) throw PASSING.has(why) ? new Error(text) : new Refused(text);
     }
+    if (sent?.status === "TRY_AGAIN_LATER" && !isUnsure) throw new Error("Stellar is busy: TRY_AGAIN_LATER");
     queued?.();
-    if (sent) isIn = true;
+    if (sent?.status === "PENDING" || sent?.status === "DUPLICATE") isIn = true;
     else isUnsure = true;
   }
   throw new Error(`Transaction ${hash} did not land`);

@@ -14,6 +14,7 @@ import type { Pace } from "./pace.ts";
 import { giftsFor, type Room } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
+import { TORN, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -101,14 +102,11 @@ const QUICK_HELD = 8;
 const SLOW_AFTER_MS = 100;
 const SLOW_POLL_MS = 25;
 const RECEIPT_MS = 1;
-const VIEW_TRIES = 20;
 /** How long a question about an unfinished transaction is held for an answer,
  * so callers need not ask over and over. */
 const HOLD_MS = 500;
 /** An engine that gives no answer for this long gives none. */
 const ANSWER_MS = 10_000;
-/** What the node says when a block lands while it runs a view. */
-export const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
@@ -680,7 +678,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
 /** And one address at once, and as much again over each hour: 100 for each of 300 players, as a school or an office has one address.
- * But no more than a third of what is left by then, so a quarter of what it found: others come too. */
+ * But at one moment no more than a third of what is left, so a quarter of what it found: others come too. Over time one address can
+ * still empty a faucet that a small limit keeps from filling up. */
 export const XLM_EACH = 30_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;

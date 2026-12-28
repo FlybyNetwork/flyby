@@ -46,7 +46,7 @@ import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
 import { keysIn, stocked } from "./stocked.ts";
-import { whole } from "./whole.ts";
+import { whole } from "../src/whole.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
