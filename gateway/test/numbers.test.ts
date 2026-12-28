@@ -26,7 +26,9 @@ function world(t: TestContext) {
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
   const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
-  const open = (used: [string, bigint][], file = join(dir, "numbers.json")) => Numbers.open(file, new Map(used), server);
+  /** G1 is the owner's. */
+  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint) =>
+    Numbers.open(file, new Map(used), server, { account: "G1", takeOver });
   return { file: join(dir, "numbers.json"), stellar, tx, land, open };
 }
 
@@ -41,7 +43,30 @@ test("a session whose accounts another copy uses sends nothing more", async (t) 
   await assert.rejects(numbers.sending(tx("G1", 14)), /another copy/);
   await assert.rejects(numbers.sending(tx("G1", 14)), /another copy/);
   await numbers.sending(tx("G2", 6));
-  assert.throws(() => open([["G1", 14n]]), /older copy/);
+  assert.throws(() => open([["G1", 14n]]), /another copy/);
+});
+
+test("an operator who used the owner's key goes on from the number they were told, and only from that", async (t) => {
+  const { tx, land, open, file } = world(t);
+  const numbers = open([["G1", 10n], ["G2", 5n]]);
+  await numbers.sending(tx("G1", 11));
+  land(tx("G1", 11));
+  // Something else sent 12.
+  await assert.rejects(numbers.sending(tx("G1", 13)), /--take-over 12\b.*Keep the folder/);
+  assert.throws(() => open([["G1", 12n]]), /--take-over 12\b.*Keep the folder/);
+  assert.throws(() => open([["G1", 12n]], file, 11n), /--take-over 12\b/);
+  const back = open([["G1", 12n]], file, 12n);
+  await back.sending(tx("G1", 13));
+  land(tx("G1", 13));
+  // The option may stay in a script: it does not cover the next time.
+  assert.throws(() => open([["G1", 14n]], file, 12n), /--take-over 14\b/);
+  await open([["G1", 13n]], file, 12n).sending(tx("G1", 14));
+});
+
+test("nobody can take over where another copy has paid", async (t) => {
+  const { open, file } = world(t);
+  open([["G1", 10n], ["G2", 5n]]);
+  for (const owners of [10n, 11n]) assert.throws(() => open([["G1", owners], ["G2", 6n]], file, 6n), (e: Error) => /go on with that copy/.test(e.message) && !/take-over|new session/.test(e.message));
 });
 
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
