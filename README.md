@@ -1,6 +1,6 @@
 # Flyby
 
-![Flyby: Stellar contracts at the speed of a tap](site/public/og.png)
+![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
 Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. With Flyby, your
 contract locks a piece of its state for a *session*, a fast chain that aims for a block every 10 ms. It gets the state
@@ -18,8 +18,8 @@ You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`
 npm start        # then open http://localhost:5172 and send the counter up
 ```
 
-This starts a session on Stellar testnet, the site and ten apps. A faucet pays for everything, and the apps ask you to
-sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
+This starts a session on Stellar testnet, the site and ten apps. A faucet pays for everything, and most apps ask you
+to sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
 
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
@@ -90,7 +90,8 @@ On a fresh session, for players on the same server (medians, with the 95th perce
 | 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
 | 200 | 134 ms (185), 1,300 calls a second | 157 ms (225), 930 calls a second |
 
-With 200 players, the release left six calls unanswered. [The raw output, and how to run it again](evidence/).
+The timings with our engine are from before its patch 21 in `fast-engine/hogd`. With 200 players, the release left six calls unanswered.
+[The raw output, and how to run it again](evidence/).
 
 ## How it works
 
