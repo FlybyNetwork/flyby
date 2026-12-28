@@ -13,10 +13,12 @@ import type { CashOut } from "./stellar.ts";
 const APART_MS = 60_000;
 /** Transactions held while our engine has not come to their blocks. */
 const MOST_HELD = 1000;
-const AT_ONCE = 8;
+const AT_ONCE = 4;
 /** Nothing has moved for this long, so somebody's server does not answer. */
 const STILL_MS = 300_000;
 const SAY_MS = 60_000;
+/** After a server refused, as it may be busy. */
+const REST_MS = 10_000;
 
 /** What is on Stellar is not what the blocks say. All other trouble is no verdict on the operator. */
 export class Differs extends Error {}
@@ -58,6 +60,8 @@ export class OnStellar {
   readonly #stellar: Stellar;
   readonly #from: number;
   readonly #known = new Set<string>();
+  /** Those of a page that is not whole yet, so that asking again gets further. */
+  readonly #got = new Map<string, Claim>();
   #held: Landed[] = [];
   #cursor?: string;
   /** Everything up to then has been read. */
@@ -111,8 +115,8 @@ export class OnStellar {
     const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
     const cursor = this.#cursor;
     const page = await this.#stellar.getEvents(cursor
-      ? { filters, cursor, limit: 1000 }
-      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 1000 });
+      ? { filters, cursor, limit: 100 }
+      : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 });
     const oldest = Number(page.oldestLedgerCloseTime) * 1000;
     if (!cursor && !(oldest < this.#from)) {
       throw new Error(`This Stellar server knows nothing from before ${clock(oldest)}, and the session began at ${clock(this.#from)}. Name one that does with --rpc`);
@@ -132,6 +136,7 @@ export class OnStellar {
       found.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(async ([hash, at]) => ({ hash, at, claim: await this.#commit(hash) }))));
     }
     for (const [hash] of list) this.#known.add(hash);
+    this.#got.clear();
     this.#held.push(...found);
     const newest = page.events.at(-1);
     if (heardUpTo(page.cursor) >= page.latestLedger) this.#read = Number(page.latestLedgerCloseTime) * 1000;
@@ -141,6 +146,12 @@ export class OnStellar {
   }
 
   async #commit(hash: string) {
+    const got = this.#got.get(hash) ?? await this.#ask(hash);
+    this.#got.set(hash, got);
+    return got;
+  }
+
+  async #ask(hash: string) {
     const answer = await this.#stellar.getTransaction(hash);
     if (answer.status !== "SUCCESS") throw new Error(`The Stellar server does not show transaction ${hash}`);
     const tx = TransactionBuilder.fromXdr(answer.envelopeXdr.toXdr("base64"), this.#hub.options.networkPassphrase);
@@ -254,7 +265,7 @@ export async function witness({ session, dir, port, stellar, upTo, say }: Witnes
         say(`  ${rate.toFixed(0)} blocks a second${upTo && rate > 0 ? `, about ${number(Math.ceil((upTo - block) / rate / 60))} min to go` : ""}`);
       }
       if (Date.now() - spoke > SAY_MS) spoke = Date.now();
-      await sleep(1000, undefined, { signal: stop }).catch(() => {});
+      await sleep(trouble ? REST_MS : 1000, undefined, { signal: stop }).catch(() => {});
     }
   } finally {
     await member.stop();

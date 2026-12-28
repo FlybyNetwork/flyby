@@ -66,6 +66,7 @@ const me = player.account.address;
 await flyby.faucet(me, owner.publicKey());
 await friendbot(net, friend.publicKey());
 const { counter, app, game, key } = await newCounter(flyby, owner, player);
+say(`App ${app}\nOwner of the counter ${owner.publicKey()}`);
 const { sequence: startLedger } = await server.getLatestLedger();
 const newest = (name: string) => txOf(name, hubId, startLedger, app, me);
 const onStellar = async () => (await counter.count({ user: owner.publicKey() })).result.unwrap();
