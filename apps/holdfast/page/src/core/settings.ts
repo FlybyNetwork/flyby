@@ -289,7 +289,7 @@ export function defaults(): Settings {
       sfx: 1,
       interface: 0.8,
       ambience: 1,
-      music: 0.5,
+      music: 0.18,
       hitSounds: true,
       hitVolume: 1,
       output: "headphones",
@@ -334,8 +334,8 @@ export function defaults(): Settings {
 }
 
 const KEY = "holdfast.port.settings";
-/** 3: full screen only for who asks. */
-const BINDS_VERSION = 3;
+/** 3: full screen only for who asks. 4: quieter music. */
+const BINDS_VERSION = 4;
 /** Brightness only darkens: every preset draws at exposure 1, and no setting may show a player more than a preset does. */
 export const EXPOSURE_RANGE = [0.8, 1] as const;
 const fair = (v: VideoSettings): VideoSettings => ({
@@ -541,6 +541,8 @@ export class SettingsStore {
         tier = preset && preset !== "custom" && OFFERED.video.preset!.includes(preset) ? PRESETS[preset] : {};
       // Full screen was on for everyone at first, and saved with whatever else they set.
       if (saved.video && (saved.controls?.bindsVersion ?? 0) < 3) saved.video.fullScreen = false;
+      // The music's first level, which a save has with whatever else they set.
+      if (saved.audio?.music === 0.5 && (saved.controls?.bindsVersion ?? 0) < 4) saved.audio.music = d.audio.music;
       const kept: Record<string, string> = Object.fromEntries(
         Object.entries(saved.controls?.binds ?? {}).filter(
           ([a, k]) => a in DEFAULT_BINDS && typeof k === "string" && !FIXED_KEYS[k],
