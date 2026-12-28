@@ -334,9 +334,25 @@ test("one read without an answer starts nothing over, and holds up the others on
   await act();
   assert.deepEqual([calls.splice(0), reads.splice(0)], [["openAll 4 21:5 23:2"], [22]]);
   now.lost = undefined;
-  to(18_000);
+  to(18_200);
   await act();
-  assert.deepEqual([calls, reads], [["openAll 4 22:9"], [22]]);
+  assert.deepEqual([calls, reads.toSorted()], [["openAll 4 22:9"], [21, 22, 23]]);
+});
+
+test("bids that are sealed again, as the engine crashed and lost its last block, are opened again", async (t) => {
+  const { start, bid, calls, sale, to } = session(t);
+  const { act } = await start();
+  await bid(21, 5);
+  await bid(22, 9);
+  await twice(act);
+  const sealed = new Map(sale.sealed);
+  to(10_100);
+  await act();
+  Object.assign(sale, { sealed, over: false });
+  to(11_200);
+  await act();
+  assert.deepEqual(calls, Array(2).fill("openAll 4 21:5 22:9"));
+  assert.equal(sale.over, true);
 });
 
 test("if the second call of a full lot fails, only that one is made again", async (t) => {

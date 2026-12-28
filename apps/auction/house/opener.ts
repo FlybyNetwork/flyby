@@ -48,8 +48,8 @@ interface Lot {
   block: bigint;
   /** The full pages of its bidders, which stay as they are. */
   pages: ContractAddress[][];
-  /** Each bid that was read, or nothing in place of one that is open. */
-  bids: Map<string, Opened | undefined>;
+  /** Each bid that was read and is still sealed. */
+  bids: Map<string, Opened>;
   /** When to look at it again, by the clock here. */
   at: number;
   /** By the session's clock, as all that has to do with a sale. */
@@ -117,22 +117,25 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const isRight = !!secret && secret.amount > 0n && secret.amount <= top && String(await sealOf(auction, bidder, secret)) === String(seal);
     return isRight ? { bidder, amount: secret.amount, salt: bytes32(secret.salt) } : { bidder, amount: 0n, salt: bytes32(new Uint8Array(32)) };
   }
-  /** Reads the bids that are still sealed, but none twice, and gives how many are missing. */
+  /** Reads the bids that are still sealed, but none twice, and gives how many are missing. An engine that crashed can have undone
+   * its last block, so an open one is asked for again. */
   async function read(auction: bigint, top: bigint, { pages, bids }: Lot) {
     const all = await everyone(async (page) => {
       const value = pages[Number(page)] ?? (await soon(bidders.view({ ...at, args: { auction, page } }))).value;
       if (value.length === BIDDERS) pages[Number(page)] = value;
       return { value };
     });
+    let missing = 0;
     await inTurns(all.filter((bidder) => !bids.has(String(bidder))), async (bidder) => {
       try {
         const { value: bid } = await soon(bidOf.view({ ...at, args: { auction, bidder } }));
-        bids.set(String(bidder), bid ? await readBid(auction, top, { bidder, ...bid }) : undefined);
+        if (bid) bids.set(String(bidder), await readBid(auction, top, { bidder, ...bid }));
       } catch (e) {
+        missing++;
         failed(`bid on ${auction}`, e);
       }
     });
-    return all.length - bids.size;
+    return missing;
   }
 
   /** Does what is due for a lot, and gives in how many milliseconds to look again, or nothing once it is over. */
@@ -159,7 +162,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const then = await time();
     if (missing && Number(sale.closes - then) / 1e6 > HURRY_MS) return TICK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
-    const bids = [...lot.bids.values()].filter((bid) => !!bid).sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
+    const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
     const early = Number(sale.ends - then) / 1e6 + PAGES_MS;
     if (bids.length && !bids[0]!.amount && early > 0) return early;
     for (let i = 0; i < bids.length; i += AT_ONCE) {
@@ -167,10 +170,10 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
       const turn = bids.slice(i, i + AT_ONCE);
       // It passes over those that their pages opened meanwhile.
       await run(wallet, openAll.invocation(at.address, gas(), { auction, bids: turn }), openAll, CALL_MS);
-      for (const { bidder } of turn) lot.bids.set(String(bidder), undefined);
+      for (const { bidder } of turn) lot.bids.delete(String(bidder));
       report({ kind: "opened", auction: String(auction), bids: turn.length, unread: turn.filter(({ amount }) => !amount).length });
     }
-    return missing ? TICK_MS : LOOK_MS;
+    return missing ? RETRY_MS : LOOK_MS;
   }
 
   async function look(auction: bigint, lot: Lot) {
