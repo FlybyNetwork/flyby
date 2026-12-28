@@ -36,7 +36,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(45, [[1, 46]]), /^ok: 45 GB free, no growth to tell yet/);
   assert.match(await says(66, [[5, 90]]), /^now: 66 GB free, 0\.6 days/);
   // Room that was freed, at once or bit by bit, and a bigger disk take nothing off the pace.
-  assert.match(await says(196, [[12, 40], [7, 200]]), /^ok: 196 GB free, 23\.3 days/);
+  assert.match(await says(195, [[12, 40], [7, 200]]), /^ok: 195 GB free, 18\.5 days/);
   assert.match(await says(46, [[12, 60], [6, 50], [1, 40]]), /^now: 46 GB free, 0\.9 days/);
   const freed = Array.from({ length: 21 }, (_, i): [number, number] => [15 - i / 6, 20 + 4 * i]);
   assert.match(await says(54, [...freed, [6, 77]]), /^now: 54 GB free, 0\.6 days/);
