@@ -157,7 +157,7 @@ dd.up { color: var(--hot); }
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
 .chip.mine.asked { opacity: 0.6; }
-#bet p { white-space: nowrap; }
+#bet p, #result { white-space: nowrap; }
 #people:empty + br { display: none; }
 #undo { min-width: 4rem; min-height: 2.75rem; padding: 0 0.8rem; font-size: 0.8125rem; }
 #undo[aria-disabled="true"] { opacity: 0.6; }
@@ -271,7 +271,9 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #state { grid-area: state; position: relative; margin: 0; padding: 0.35rem 0 0; background: none; }
   #state.stuck { box-shadow: none; }
   #left { position: static; }
-  #bet { flex-direction: column; align-items: flex-end; justify-content: start; gap: 0.35rem; }
+  #bet { display: grid; grid-template-columns: 1fr auto; place-items: center end; align-content: start; gap: 0.35rem 0.6rem; }
+  #chips, #undo[hidden] + p { grid-column: 1 / -1; }
+  #undo { grid-area: 2 / 2; min-height: 2.4rem; }
   #grid { grid-template: repeat(5, 2.75rem) / 1fr repeat(12, 1fr) 1fr; }
   #grid button { grid-area: var(--wide); }
   dl { grid-template-columns: repeat(3, 1fr); column-gap: 2rem; }
