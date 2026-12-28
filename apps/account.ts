@@ -405,6 +405,10 @@ const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();
+/** Counts how often an account has got the keys that nobody had. */
+const countOf = (app: string) => localStorage.getItem(`${app}-claims`);
+/** How often that was when this page read its keys. */
+const before = new Map<string, string | null>();
 /** The app and the account that they belong to, once someone signed in. */
 let claimed: { app: string; account: string } | undefined;
 const owner = () => claimed?.account;
@@ -417,6 +421,7 @@ export function playerKeys(free: string, fresh: () => string) {
   let text = localStorage.getItem(place);
   if (text === null) localStorage.setItem(place, (text = fresh()));
   inUse.set(free, text);
+  for (const end of FREE) if (free.endsWith(end)) before.set(free, countOf(free.slice(0, -end.length)));
   return text;
 }
 
@@ -428,8 +433,10 @@ export function isOutdated(app: string) {
     const text = inUse.get(app + end);
     if (text === undefined) return false;
     const now = localStorage.getItem(claimed ? placeOf(app, claimed.account) : app + end);
-    // Where all was cleared, this page has the only copy.
-    return now === null ? isTaken(app, text) : now !== text;
+    if (now !== null) return now !== text;
+    // An account has them or had them, unless all was cleared: then this page has the only copy.
+    const count = countOf(app);
+    return !claimed && count !== null && count !== before.get(app + end);
   });
 }
 
@@ -444,7 +451,9 @@ export function claim(app: string, account: string, goesAlong = false) {
     const taken = isTaken(app, text);
     if (!taken && (localStorage.getItem(theirs) === null || (goesAlong && inUse.get(free) === text))) localStorage.setItem(theirs, text);
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
-    if (taken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
+    if (!taken && localStorage.getItem(theirs) !== text) continue;
+    localStorage.setItem(`${app}-claims`, String(Number(countOf(app)) + 1));
+    localStorage.removeItem(free);
   }
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;

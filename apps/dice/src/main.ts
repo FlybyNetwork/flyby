@@ -257,7 +257,7 @@ async function getReady() {
 const PROOF = "dice-last-roll";
 function remember() {
   const roll = game.asked;
-  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(roll.delegation), key: [...roll.key] }));
+  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: [...roll.key] }));
   else sessionStorage.removeItem(PROOF);
 }
 /** The open game. It can end in another tab while this page waits for something. */
@@ -292,7 +292,7 @@ async function goOn() {
     await again();
     const { delegation, seed, key } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
     if (now && !game.asked && delegation === String(game.delegation)) {
-      game.asked = { delegation: BigInt(delegation), seed, key: Uint8Array.from(key) };
+      game.asked = { seed, key: Uint8Array.from(key) };
       void recall();
     }
     if (now && $("notice").textContent === HELLO) say(heard("Your game is still open."));
@@ -301,16 +301,26 @@ async function goOn() {
   }
 }
 
-/** Their round belongs in the table and was not there at the last look, and this page has asked for it. */
-let [isMissing, isOffered] = [false, false];
-/** Others can push a row out and then give up their own. Whoever comes back to that has theirs put in again, once a visit. */
+/** Their best round belongs in the table and was not there at the last look. */
+let isMissing = false;
+/** The best round that this page has asked for, or is asking for. */
+let offered = 0n;
+/** Others can push a row out and then give up their own, and the call that brings a round to the table can be dropped. Whoever comes
+ * back to that has theirs put in again. */
 async function comeBack() {
   const was = isMissing;
-  isMissing = kept > 0n && !table.some(isMine) && (table.length < PLACES || kept > BigInt(table.at(-1)!.best));
+  isMissing = kept > 0n && !table.some((place) => isMine(place) && BigInt(place.best) >= kept) && (table.length < PLACES || kept > BigInt(table.at(-1)!.best));
   // Twice, as one look is several reads, and a round may arrive between them. A key without a round of its own cannot pay for it.
-  if (!was || !isMissing || isOffered || !mine?.best) return;
-  isOffered = true;
-  await game.offer(kept > mine.best && !mine.account ? signIn.who!.address : game.user);
+  if (!was || !isMissing || kept <= offered || !mine?.best) return;
+  const last = offered;
+  offered = kept;
+  try {
+    await game.offer(kept > mine.best && !mine.account ? signIn.who!.address : game.user);
+  } catch (e) {
+    // The next look asks for it again.
+    offered = last;
+    throw e;
+  }
   await stellar();
 }
 
@@ -346,6 +356,8 @@ async function stellar() {
   $("nobody").hidden = table.length > 0;
   void comeBack().catch(console.warn);
   if (!isNew) return;
+  // Of another player of the account, which this one's commits say nothing of.
+  if (kept !== (now ?? leaving)?.best) return;
   const tx = await game.commit().catch((e) => void console.warn("Could not find the commit:", e));
   if (kept === found.best) arrived = tx;
   draw();
@@ -521,12 +533,12 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   const roll = game.asked;
   try {
     const proof = await game.proof();
-    if (game.asked !== roll) return tell("You have rolled again. Open the proof of the new roll.", "");
+    if (game.asked !== roll) return tell(game.asked ? "You have rolled again. Open the proof of the new roll." : "That game has ended.", "");
     if (!proof) return tell("This roll hasn't landed.", "");
     const { face: side, isLast, value, first, seed, key, asked, answered, isRight } = proof;
     if (!isLast) return tell("Another tab has rolled since. The proof of that roll is there.", "");
     // The page can miss how it landed, as while it is hidden. What lands after the game is not shown.
-    if (side !== face && !rolling && now && roll!.delegation === game.delegation) {
+    if (side !== face && !rolling && now) {
       put(side, 0);
       draw();
     }

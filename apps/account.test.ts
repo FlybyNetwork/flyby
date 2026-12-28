@@ -246,10 +246,13 @@ test("a page knows when its keys went to an account, or others took their place,
   other.playerKeys("app-test-keys", () => "two");
   assert.equal(asleep.isOutdated("app"), true);
   other.claim("app", first, true);
-  assert.deepEqual([one.isOutdated("app"), other.isOutdated("app")], [true, false]);
+  // No account has the first keys any more, and nobody may play with them still.
+  assert.deepEqual([one.isOutdated("app"), other.isOutdated("app"), asleep.isOutdated("app")], [true, false, true]);
   // Then this page has the only copy.
-  localStorage.removeItem(`app-keys-${first}`);
-  assert.equal(other.isOutdated("app"), false);
+  const guest = await page();
+  guest.playerKeys("app-test-keys", () => "three");
+  for (const place of Object.keys(localStorage)) localStorage.removeItem(place);
+  assert.deepEqual([other.isOutdated("app"), guest.isOutdated("app")], [false, false]);
 });
 
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {

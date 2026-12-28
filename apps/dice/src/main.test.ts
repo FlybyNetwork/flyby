@@ -94,7 +94,7 @@ mock.module("./game.ts", { namedExports: {
     constructor() { games.push(this); }
     isFunded = false;
     delegation = 7n;
-    asked?: { delegation: bigint; seed: string; key: Uint8Array };
+    asked?: { seed: string; key: Uint8Array };
     fund = async () => { if (!this.isFunded) calls.push("fund"); this.isFunded = true; };
     start = async () => {
       calls.push("start");
@@ -113,7 +113,7 @@ mock.module("./game.ts", { namedExports: {
     };
     roll = async (asking: () => void) => {
       calls.push("roll");
-      this.asked = { delegation: 7n, seed: "0a", key: new Uint8Array([5]) };
+      this.asked = { seed: "0a", key: new Uint8Array([5]) };
       asking();
       if (refuses) {
         this.asked = undefined;
@@ -141,7 +141,10 @@ mock.module("./game.ts", { namedExports: {
       if (isUnheard) throw new Error("No answer to keep");
       isDown = true;
     };
-    offer = async (who: string) => { calls.push(`offer ${who}`); };
+    offer = async (who: string) => {
+      calls.push(`offer ${who}`);
+      if (isUnheard) throw new Error("No answer to offer");
+    };
     bringHome = async () => {
       calls.push("home");
       const isHome = await home.promise;
@@ -589,7 +592,7 @@ test("the best round is the account's, if that did better elsewhere, whatever it
   assert.equal(text("keep"), "Put your 22 under GDOW…JGED");
 });
 
-test("a row that others pushed out of the table is offered once more, if it belongs there", async () => {
+test("a best round that is not in the table is offered again until it is there, if it belongs there", async () => {
   [kept.best, theirs, holder, isAway] = [50n, 0n, undefined, false];
   signIn.who = undefined;
   table.splice(0, table.length, ...Array.from({ length: 10 }, (_, i) => ({ user: `R${i}`, best: 60 })));
@@ -603,9 +606,26 @@ test("a row that others pushed out of the table is offered once more, if it belo
   table.splice(1);
   await look();
   assert.deepEqual(calls, [], "it may be on its way");
+  isUnheard = true;
+  await look();
+  await look();
+  assert.deepEqual(calls, ["offer ME", "offer ME"], "it may not have got through");
+  isUnheard = false;
+  await look();
+  await look();
+  assert.deepEqual(calls, ["offer ME", "offer ME", "offer ME"], "once it did, no more");
+  // A row with less than their best is as good as none.
+  table.push({ user: "ME", best: 50 });
+  calls.length = 0;
+  await look();
+  kept.best = 55n;
+  await look();
+  await look();
+  table.at(-1)!.best = 55;
   await look();
   await look();
   assert.deepEqual(calls, ["offer ME"]);
+  table.pop();
   // The account did better with another key.
   [theirs, signIn.who] = [90n, ACCOUNT];
   const again = "./main.ts?theirs";

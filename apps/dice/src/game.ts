@@ -24,9 +24,9 @@ export const wordOf = (player: Keypair, home: string, account: string) => player
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
-  delegation?: bigint;
-  /** The seed of the last roll, the game it was in, and the operator's key as it was before. */
-  asked?: { delegation: bigint; seed: string; key: Uint8Array };
+  #delegation?: bigint;
+  /** The seed of the last roll in this game, and the operator's key as it was before. */
+  asked?: { seed: string; key: Uint8Array };
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -37,6 +37,8 @@ export class Game {
   /** Whether this player can pay for calls. */
   isFunded = false;
   #key?: Uint8Array;
+  /** The last call to Stellar with the browser's key. */
+  #sent: Promise<unknown> = Promise.resolve();
 
   constructor(
     flyby: Flyby,
@@ -52,6 +54,20 @@ export class Game {
     this.#player = flyby.wallet(keys.engine);
     this.#app = engineAddress(contracts.app);
     this.#home = new Home({ ...clientOptions(flyby.status.network, owner), contractId: contracts.home });
+  }
+
+  /** The game that is open. A roll goes with the game it was in. */
+  get delegation() { return this.#delegation; }
+  set delegation(id) {
+    if (id !== this.#delegation) this.asked = undefined;
+    this.#delegation = id;
+  }
+
+  /** Has one call to Stellar wait for the other. Made at once, both would have the same number, and Stellar takes one. */
+  #inTurn<T>(call: () => Promise<T>) {
+    const done = this.#sent.then(call);
+    this.#sent = done.catch(() => {});
+    return done;
   }
 
   /** Lends the score to the session. */
@@ -103,7 +119,7 @@ export class Game {
     const seed = randomSeed();
     const { client, status } = this.#flyby;
     this.#key ??= (await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined })).value;
-    this.asked = { delegation, seed: hex(seed), key: this.#key };
+    this.asked = { seed: hex(seed), key: this.#key };
     asking();
     await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
@@ -141,7 +157,8 @@ export class Game {
   async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
-    const { delegation, seed, key } = this.asked;
+    const { seed, key } = this.asked;
+    const { delegation } = this.#which;
     const { client, status } = this.#flyby;
     const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
     const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...last };
@@ -169,7 +186,7 @@ export class Game {
   /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */
   async bringHome() {
     if (await this.#record()) {
-      await send(await this.#home.request_undelegation({ user: this.user }));
+      await this.#inTurn(async () => send(await this.#home.request_undelegation({ user: this.user })));
       const home = await until(1000, () => this.#record().then((r) => !r, () => false)).then(() => true, () => false);
       if (!home) return false;
     }
@@ -179,7 +196,7 @@ export class Game {
 
   /** Takes home the last score that reached Stellar, from a session that did not give it back in time. */
   async takeBack() {
-    (await send(await this.#home.rollback({ user: this.user }))).unwrap();
+    (await this.#inTurn(async () => send(await this.#home.rollback({ user: this.user })))).unwrap();
     this.delegation = undefined;
   }
 
@@ -222,15 +239,17 @@ export class Game {
     return { mine: { account: mine.account, best: BigInt(mine.best) }, best: BigInt(Math.max(mine.best, theirs?.best ?? 0)), table: table.result };
   }
 
-  /** Asks the contract to put a player or an account back into the table, with the best round that it has of them. */
+  /** Asks the contract to put a player or an account back into the table, with the best round that it has of them. Nobody pressed
+   * for it, so it waits until no press waits. */
   async offer(who: string) {
-    (await send(await this.#home.offer({ who }))).unwrap();
+    for (let last; last !== this.#sent;) await (last = this.#sent);
+    (await this.#inTurn(async () => send(await this.#home.offer({ who })))).unwrap();
   }
 
   async #delegate() {
     await this.#flyby.hasRoom();
-    const tx = await this.#home.delegate({ user: this.user, player: this.#player.account.address });
-    return (await send(tx)).unwrap();
+    const player = this.#player.account.address;
+    return (await this.#inTurn(async () => send(await this.#home.delegate({ user: this.user, player })))).unwrap();
   }
 
   #record() {
