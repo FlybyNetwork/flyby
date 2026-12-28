@@ -173,6 +173,28 @@ test("a page opens its own bid once the session says that bidding is over, at on
   assert.equal(sent.length, 0);
 });
 
+test("a page tries again at once if its call to open a bid took long to fail", async (t) => {
+  const { flyby } = session();
+  const ms = 1_000_000n;
+  let now = 10_000;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(console, "warn", () => {});
+  Object.assign(flyby.client, { getChainTip: async () => ({ blockHeight: 5n }), getBlockByHeight: async () => ({ blockTimepoint: BigInt(now) * ms }) });
+  const bidder = new Bidder(flyby, { home, app });
+  const sale = { ends: 10_000n * ms, closes: 25_000n * ms, over: false };
+  t.mock.method(bidder, "look", async () => ({ sale, bid: {}, reader: { key: reads.publicKey, at: 1n } }));
+  t.mock.method(bidder, "secret", async () => ({ amount: 5n, salt: new Uint8Array(32) }));
+  t.mock.method(open, "invocation", () => ({}));
+  const sent: number[] = [];
+  t.mock.method(bidder, "callNow" as never, async () => {
+    sent.push(now);
+    now += 5000;
+    throw new Error("No answer");
+  });
+  for (let next = 0n; now < 25_000; now = Math.max(now, Number(next / ms))) next = (await bidder.tend(4n))!;
+  assert.deepEqual(sent.map((at) => Math.floor(at / 1000)), [15, 20], String(sent));
+});
+
 test("on a slow line a page still opens its bid, as each question has its own time for an answer", async (t) => {
   const { flyby } = session();
   const slow = <T>(value: T) => new Promise<T>((done) => setTimeout(done, 900, value));

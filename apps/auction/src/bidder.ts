@@ -270,6 +270,8 @@ export class Bidder extends Account {
         await this.callNow(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open, Math.min(BID_MS, left));
       } catch (e) {
         console.warn("The bid did not open:", e);
+        // The wait for others was over before the call, however long that took to fail.
+        this.#since(now);
         // Again at once, but not all pages in the same moment.
         return now + after(Math.round(Math.random() * 500));
       }
