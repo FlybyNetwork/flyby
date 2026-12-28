@@ -14,7 +14,7 @@ import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { startCash } from "./cash.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -55,7 +55,7 @@ const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
 const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
-let lead = Number(pair.lead);
+let lead = LEAD;
 let height = pair.row;
 /** How long the page's own calls take, there and back, in milliseconds. */
 let trip = 0;
@@ -127,7 +127,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "In one day's tests the pool kept 17 to 20 of every 100 staked.";
+  $("keeps").textContent = "In one day's tests the pool kept 14 to 16 of every 100 staked.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;

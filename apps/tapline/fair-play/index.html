@@ -51,7 +51,7 @@
           <ul>
             <li>It runs the session. Stellar doesn't check its work and there are no fraud proofs, so it could record a wrong result.</li>
             <li>It posts the price. It could post a wrong one, a late one or none, and one missing second can cost you a touch.</li>
-            <li>It sets the odds. <a href="/odds/#tested">In our tests</a> the pool kept about 4 of every 100 staked on Bitcoin and 17 to 20 on XLM.</li>
+            <li>It sets the odds. <a href="/odds/#tested">In our tests</a> the pool kept about 4 of every 100 staked on Bitcoin and 14 to 16 on XLM.</li>
             <li>It orders the calls. It could hold back a tap, a settlement or a cash-out.</li>
             <li>It signs every cash-out. It could refuse, or pay out wrongly what it holds on Stellar, but nothing beyond that.</li>
           </ul>
@@ -102,7 +102,7 @@
             <li><strong>XLM</strong> is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, posted up to ten times a second. Fewer people trade it, so one large trade can move it by a row or more.</li>
             <li>A square is touched if the lowest to highest price of a second reaches it, including the price in force as that second began. Prices elsewhere don't count.</li>
             <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
-            <li>The feed is always a little behind Binance. <strong>Someone who reads Binance faster can tap on a move the odds don't know yet</strong>, and <a href="/odds/#tested">that pays</a>. Closing squares five seconds early takes away some of the gain, not all of it.</li>
+            <li>The feed is always a little behind Binance. <strong>Someone who reads Binance faster can tap on a move the odds don't know yet</strong>, and <a href="/odds/#tested">that pays</a>. Taps close only one second before a column starts, which suits play. With real money it would have to be longer.</li>
             <li id="brake"><strong>The brake:</strong> no new column opens while the pool is down more than a tenth of what it has free, over this clock hour and the one before. Bets that are late to settle count as lost. Open columns go on, so the loss can pass that by about a third of the pool at most. Bets already made are paid in full.</li>
           </ul>
         </div>
@@ -114,7 +114,7 @@
           <div class="life">
             <ol aria-label="The life of a column">
               <li class="sale"><b>On sale</b>Up to 8 columns ahead</li>
-              <li class="shut"><b>Closed</b>Last 5 s</li>
+              <li class="shut"><b>Closed</b>Last second</li>
               <li><b>Live</b>5 s, touches paid at once</li>
               <li><b>Over</b>The rest settle</li>
             </ol>
@@ -125,7 +125,7 @@
             <ul>
               <li>Prices began, or came back after more than three seconds, within the last minute.</li>
               <li>The price from a second or some ten seconds ago is missing.</li>
-              <li>The price moves more than eight rows every five seconds on average: $80 for Bitcoin, $0.00016 for XLM.</li>
+              <li>The price moves more than eight rows every five seconds on average: $80 for Bitcoin, $0.0004 for XLM.</li>
               <li>The square starts <a href="/odds/">at a time when Bitcoin often jumps</a>: the first minute of an hour or half hour, or as US shares start or stop trading.</li>
               <li>It's more than 12 rows from the price, or would pay under 1.05× or over 25×.</li>
               <li>The win would be more than an eighth of what the column still has set aside.</li>

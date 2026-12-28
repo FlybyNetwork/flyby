@@ -153,7 +153,7 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
   its operator lists still pass.
 - Tapline and Exchange are for test money. Tapline's bets stay on the session, and only their totals reach Stellar. Its odds
   [can be beaten](https://tapline.trade/odds/): the pool lost 7.1 of every 100 staked in the week of a crash. Someone who sees
-  Binance's prices before the board got back about 121 on Bitcoin's nearest squares, though they close five seconds ahead. A program that
+  Binance's prices before the board got back about 130 on Bitcoin's nearest squares, as they close only one second ahead. A program that
   learnt from months of prices got about 105, on squares half as tall as today's.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than
   two players behind one internet address, they're held back now and then.

@@ -4,6 +4,9 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
 export const COLUMN = 5;
 export const COLUMNS = 8;
+/** Seconds before a column starts at which its sales end, on every board. More than a price can take from the exchange into
+ * the feed's record, or somebody could tap on what is known already. */
+export const LEAD = 1;
 /** What a board is played on. */
 export interface Pair {
   /** The session's feed. */
@@ -13,8 +16,6 @@ export interface Pair {
   row: bigint;
   /** Asked on top of what the odds ask, in thousandths of a square's chance. */
   more: bigint;
-  /** Seconds before a column starts at which its sales end. With a column's length the next one is always closed. */
-  lead: bigint;
   /** Decimals its price is shown with. */
   digits: number;
   /** Where the page finds the contract of the market. */
@@ -22,9 +23,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 10n * 100_000_000n, more: 0n, lead: 5n, digits: 2, file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 10n * 100_000_000n, more: 0n, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 2000n, more: 300n, lead: 5n, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 5000n, more: 200n, digits: 5, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
