@@ -759,7 +759,8 @@ test("a stream tells twice a second that the session goes on, and no more once i
     },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  const failed: string[] = [];
+  t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => failed.push((e as Error).message) }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const opened = performance.now();
@@ -784,6 +785,7 @@ test("a stream tells twice a second that the session goes on, and no more once i
     assert(opened + Number(after) <= next, `${beat}: by then there was a newer one`);
     assert(opened + Number(after) > next - 1000, `${beat}: that long ago is no help`);
   }
+  assert.deepEqual(failed, [...Array(3).fill("It has only just begun"), "It hung, and made blocks meanwhile"]);
   stands = true;
   // One may still come for the blocks before.
   const stood = performance.now();
