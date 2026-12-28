@@ -87,7 +87,7 @@ export function switched(html: string, at: string, names: Record<string, string>
     const row = `<b>${app[1]}</b> <span>${app[3]}</span>`;
     return app === own ? `<p aria-current="true">${row}</p>` : `<a href="${addressOf(app, names)}">${row}</a>`;
   });
-  const list = `<div id="apps-list" popover role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
+  const list = `<div id="apps-list" popover tabindex="-1" role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
   return html
     .replace(all, look ? `<span class="${look}">${button}</span>` : `${/^<[^>]+>/.exec(all)![0]}${button}`)
     // Before the app's own script, which may wait for the session.

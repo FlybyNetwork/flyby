@@ -4,9 +4,10 @@ import { pressBeside } from "./beside.ts";
 
 test("the press that closes a popover does nothing else, and the next one does", () => {
   let isOpen = true;
+  const asked = new Set<string>();
   const on: Record<string, ((e: unknown) => void)[]> = {};
   Object.assign(globalThis, {
-    document: { querySelector: () => (isOpen ? {} : null), querySelectorAll: () => [{ hidePopover: () => void (isOpen = false) }] },
+    document: { querySelector: (of: string) => (asked.add(of), isOpen ? {} : null), querySelectorAll: () => [{ hidePopover: () => void (isOpen = false) }] },
     addEventListener: (event: string, does: (e: unknown) => void, isFirst: unknown) => { assert.ok(isFirst); (on[event] ??= []).push(does); },
     removeEventListener: (event: string) => void delete on[event],
   });
@@ -49,6 +50,11 @@ test("the press that closes a popover does nothing else, and the next one does",
   isOpen = false;
   toggle("closed");
   assert.equal(on.touchstart, undefined);
+  isOpen = true;
+  assert.deepEqual(press(board, ["pointerdown", "auxclick"]), []);
+  assert.equal(isOpen, false, "the middle button closes it, and opens no link");
+  // Only of these two: beside a player's card another name is one press away, and so is a move beside a panel.
+  assert.deepEqual([...asked], [":is(#apps-list, #sign-menu):popover-open"]);
   // A swipe beside it.
   isOpen = true;
   isOpen = true;
