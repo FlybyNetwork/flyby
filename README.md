@@ -176,7 +176,8 @@ The main limits are here, and all that we know of on the [security page](https:/
   and the auction's records can't leave.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
-  bets close and could refuse a winning one. In Coin flip it could let whoever joins a waiting player win.
+  bets close and could refuse a winning one. In Coin flip it could let whoever joins a waiting player win, or not
+  answer when its own bot would lose. The player then gets their stake back.
 - **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
@@ -190,7 +191,10 @@ The main limits are here, and all that we know of on the [security page](https:/
 - History is never trimmed: about 2 GB a day idle ([measured](evidence/at-rest.txt)), 4 GB an hour in use, more with
   many calls. At full speed, [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
-- Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds
+- Each new session starts a new record of Exchange's market at a new address on Stellar, and the old one goes on answering. Readers
+  have to check its `at`, and look the address up again.
+- Tapline and Exchange are for test money. Single bets and offers stay on the session, and only totals reach Stellar.
+  Exchange's record also has the last price and the best offers. Tapline's odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
   every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than

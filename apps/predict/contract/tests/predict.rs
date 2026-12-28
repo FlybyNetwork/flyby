@@ -1,6 +1,7 @@
 use flyby_engine::*;
 use flyby_token::ERC20Client;
 use predict::*;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -122,6 +123,10 @@ impl Game {
     }
 
     fn receive_from(&self, arrival: u64, app: StellarAddress) -> TransactResult {
+        self.lend(arrival, app, Vec::new())
+    }
+
+    fn lend(&self, arrival: u64, app: StellarAddress, state: Vec<u8>) -> TransactResult {
         self.run("operator", move || {
             let empty: [u8; 0] = [];
             port().receive(
@@ -129,7 +134,7 @@ impl Game {
                 &who("predict"),
                 &app,
                 b"market".as_slice().try_into().unwrap(),
-                empty.as_slice().try_into().unwrap(),
+                state.as_slice().try_into().unwrap(),
                 empty.as_slice().try_into().unwrap(),
             )
         })
@@ -210,13 +215,41 @@ fn fails(result: TransactResult, with: PredictError) {
     assert_eq!(result.assert_abort_as::<PredictError>(), with);
 }
 
-/// The rounds told to Stellar.
-fn commits(result: &TransactResult) -> Vec<u64> {
+/// What is told to Stellar.
+struct Told {
+    /// How many had stakes, and how many of them went up and down.
+    counts: [u64; 3],
+    /// What the market holds and owes, in tenths of an XLM.
+    money: [i128; 2],
+    /// Newest first, with both prices and the outcome.
+    rounds: Vec<(u64, [u64; 2], u8)>,
+}
+
+fn told(result: &TransactResult) -> Vec<Told> {
+    let read = |state: &[u8]| {
+        assert_eq!(state.len(), STATE);
+        let number = |at: usize| u64::from_be_bytes(state[at..at + 8].try_into().unwrap());
+        let amount = |at: usize| i128::from_be_bytes(state[at..at + 16].try_into().unwrap());
+        let rounds = (0..KEPT)
+            .map(|i| 56 + i * 57)
+            .take_while(|at| number(*at) > 0);
+        Told {
+            counts: [0, 8, 16].map(number),
+            money: [24, 40].map(amount),
+            rounds: rounds
+                .map(|at| (number(at), [8, 16].map(|i| number(at + i)), state[at + 56]))
+                .collect(),
+        }
+    };
     let sent = result.filter_events::<CommitEvent>(&who("port"));
-    let number = |state: &[u8]| u64::from_be_bytes(state[..8].try_into().unwrap());
     sent.iter()
-        .map(|e| number(e.payload().state.as_slice()))
+        .map(|e| read(e.payload().state.as_slice()))
         .collect()
+}
+
+/// The newest round in each word to Stellar.
+fn commits(result: &TransactResult) -> Vec<u64> {
+    told(result).iter().map(|told| told.rounds[0].0).collect()
 }
 
 #[test]
@@ -350,7 +383,10 @@ fn a_second_with_two_prices_counts_as_the_middle() {
     g.at(2 * ROUND + 1000);
     g.tick(1).assert_success();
     let closed = g.result(1).unwrap();
-    assert_eq!((closed.start, closed.end, closed.outcome), (150, 140, Outcome::Down));
+    assert_eq!(
+        (closed.start, closed.end, closed.outcome),
+        (150, 140, Outcome::Down)
+    );
 }
 
 #[test]
@@ -469,7 +505,262 @@ fn a_round_ended_late_does_not_replace_a_newer_one_on_stellar() {
     }
     g.price(ROUND + 20_000, 500);
     assert_eq!(commits(&g.play(2, 500, 501)), [g.number(2)]);
-    assert_eq!(commits(&g.claim("alice", 1)), [g.number(2)]);
+    let told = told(&g.claim("alice", 1)).remove(0);
+    assert_eq!(told.counts, [2, 1, 0]);
+    // The older one takes its place below. Its price stood still.
+    assert_eq!(
+        told.rounds,
+        [
+            (g.number(2), [500, 501], Outcome::Up as u8),
+            (g.number(1), [500, 500], Outcome::Void as u8)
+        ]
+    );
+}
+
+#[test]
+fn stellar_is_told_of_the_latest_rounds_and_of_all_the_money() {
+    let g = Game::new();
+    let rounds = KEPT as u64 + 2;
+    let end = |round: u64| {
+        g.price((round + 1) * ROUND + 10, 500 + round);
+        g.at((round + 1) * ROUND + 1000);
+        let tag = g.number(round);
+        g.run("operator", move || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), tag)
+        })
+    };
+    let mut staked = 0;
+    for round in 1..=rounds {
+        // In the block in which the round two before ends, if there is one, and neither waits for the other.
+        let ended = (round > 2).then(|| end(round - 2));
+        if ended.is_none() {
+            g.at((round - 1) * ROUND + 1000);
+        }
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 30).assert_success();
+        if let Some(ended) = ended {
+            let told = told(&ended).remove(0);
+            assert_eq!((told.counts[0], told.money), (round - 2, [staked * ONE; 2]));
+            let kept: Vec<u64> = (1..round - 1)
+                .rev()
+                .take(KEPT)
+                .map(|n| g.number(n))
+                .collect();
+            assert_eq!(told.rounds.iter().map(|r| r.0).collect::<Vec<_>>(), kept);
+        }
+        staked += 40;
+    }
+    // What was claimed is no longer held or owed.
+    g.claim("alice", 1).assert_success();
+    g.claim("bob", 1).assert_success();
+    let told = told(&end(rounds - 1)).remove(0);
+    assert_eq!(told.counts, [rounds - 1, rounds - 2, 0]);
+    assert_eq!(told.money, [(staked - 40) * ONE; 2]);
+}
+
+#[test]
+fn what_three_winners_cannot_share_evenly_stays_held_and_owed() {
+    let g = Game::new();
+    g.at(1000);
+    for (name, up) in [
+        ("alice", true),
+        ("bob", true),
+        ("carol", true),
+        ("alice", false),
+    ] {
+        g.stake(name, 1, up, 1).assert_success();
+        g.env.advance_block();
+    }
+    g.play(1, 500, 501).assert_success();
+    for name in PLAYERS {
+        g.claim(name, 1).assert_success();
+    }
+    // It tells of the money when a round ends, and the release ends this one.
+    g.stake("bob", 3, true, 1).assert_success();
+    g.env.advance_block();
+    let released = g.run("operator", || {
+        FlybyAppClient::new(&who("predict")).flyby_release(ID)
+    });
+    // Each winner got 1,000,000 back and a third of as much.
+    assert_eq!(told(&released).remove(0).money, [ONE + 1; 2]);
+}
+
+#[test]
+fn a_round_older_than_all_that_are_kept_is_counted_and_replaces_none() {
+    let g = Game::new();
+    let newer: Vec<_> = (1..=KEPT as u64).map(|n| 1 + 2 * n).collect();
+    let stake = |round: u64| {
+        g.at((round - 1) * ROUND + 2000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+    };
+    stake(1);
+    g.price(ROUND + 10, 500);
+    g.price(2 * ROUND + 10, 501);
+    for round in &newer {
+        stake(*round);
+        g.play(*round, 500 + round, 501 + round).assert_success();
+    }
+    let late = g.claim("alice", 1);
+    late.assert_success();
+    let told = told(&late).remove(0);
+    let all = newer.len() as u64 + 1;
+    assert_eq!(told.counts, [all, all, 0]);
+    let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
+    let newest: Vec<_> = newer.iter().rev().map(|n| g.number(*n)).collect();
+    assert_eq!(kept, newest);
+}
+
+/// The money it tells of moves with every bet and claim, and that must not hold up the end of a round.
+#[test]
+fn a_round_ends_in_a_block_with_bets_and_claims() {
+    let g = Game::new();
+    for round in [1, 2] {
+        g.at((round - 1) * ROUND + 1000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        g.price(round * ROUND + 10, 500 + round);
+    }
+    g.at(2 * ROUND + 1000);
+    g.tick(1).assert_success();
+    g.price(3 * ROUND + 10, 600);
+    g.at(3 * ROUND + 1000);
+    let [first, second, open] = [1, 2, 4].map(|n| g.number(n));
+    g.run("alice", move || game().claim(first)).assert_success();
+    g.run("carol", move || game().stake(open, true, ONE))
+        .assert_success();
+    let ended = g.run("operator", move || {
+        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), second)
+    });
+    ended.assert_success();
+    // The money is what it was as the block began: before alice took 20 and carol staked 1.
+    let told = told(&ended).remove(0);
+    assert_eq!((told.counts, told.money), ([2, 2, 0], [40 * ONE; 2]));
+    g.env.advance_block();
+    assert_eq!(g.balance("predict"), 21);
+}
+
+#[test]
+fn a_market_that_comes_back_counts_on() {
+    let g = Game::new();
+    for (round, end) in [(1, 501), (4, 400)] {
+        g.at((round - 1) * ROUND + 1000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        g.play(round, 500, end).assert_success();
+        if round == 4 {
+            break;
+        }
+        let released = g.run("operator", || {
+            FlybyAppClient::new(&who("predict")).flyby_release(ID)
+        });
+        let sent = released.filter_events::<CommitEvent>(&who("port"));
+        let home = sent[0].payload().state.as_slice().to_vec();
+        g.env.advance_block();
+        let short = home[..57].to_vec();
+        fails(g.lend(ID + 1, HOME, short), PredictError::WrongMarket);
+        g.lend(ID + 1, HOME, home).assert_success();
+    }
+    g.at(6 * ROUND + 1000);
+    g.stake("alice", 7, true, 10).assert_success();
+    let told = told(&g.play(7, 500, 500)).remove(0);
+    assert_eq!(told.counts, [3, 1, 1]);
+    let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
+    assert_eq!(kept, [7, 4, 1].map(|n| g.number(n)));
+}
+
+/// Stellar has to know of every stake that the session took before the market left.
+#[test]
+fn no_stake_and_release_fit_in_one_block() {
+    for (before, up) in [(false, true), (true, true), (true, false)] {
+        for is_stake_first in [true, false] {
+            let g = Game::new();
+            let release = || {
+                g.run("operator", || {
+                    FlybyAppClient::new(&who("predict")).flyby_release(ID)
+                })
+            };
+            g.at(1000);
+            if before {
+                g.stake("alice", 1, true, 10).assert_success();
+                g.env.advance_block();
+            }
+            // Stakes fit in one block with each other.
+            if is_stake_first {
+                g.stake("bob", 1, up, 10).assert_success();
+                if before {
+                    g.stake("carol", 1, up, 10).assert_success();
+                }
+                assert!(!release().is_success());
+                g.env.advance_block();
+            }
+            let released = release();
+            released.assert_success();
+            if !is_stake_first {
+                assert!(!g.stake("bob", 1, up, 10).is_success());
+            }
+            let held = 10 * i128::from(before)
+                + if is_stake_first {
+                    10 + 10 * i128::from(before)
+                } else {
+                    0
+                };
+            if held > 0 {
+                let last = told(&released).remove(0);
+                assert_eq!((last.counts, last.money), ([1, 0, 0], [held * ONE; 2]));
+            }
+            g.env.advance_block();
+            for name in ["alice", "bob", "carol"] {
+                g.claim(name, 1);
+            }
+            assert_eq!(g.balances(), [1000, 1000, 1000]);
+        }
+    }
+}
+
+/// The session stood still while they ran, so no timer came.
+#[test]
+fn a_market_that_goes_home_takes_older_rounds_along() {
+    let g = Game::new();
+    for (round, end) in [(1, 500), (2, 501)] {
+        g.at((round - 1) * ROUND + 1000);
+        g.stake("alice", round, true, 10).assert_success();
+        g.env.advance_block();
+        g.stake("bob", round, false, 10).assert_success();
+        g.price(round * ROUND + 10, end);
+    }
+    g.price(3 * ROUND + 10, 400);
+    g.at(8 * ROUND + 1000);
+    g.stake("carol", 9, true, 5).assert_success();
+    g.env.advance_block();
+    let released = g.run("operator", || {
+        FlybyAppClient::new(&who("predict")).flyby_release(ID)
+    });
+    released.assert_success();
+    let home = released.filter_events::<CommitEvent>(&who("port"));
+    let home = home[0].payload().state.as_slice().to_vec();
+    let last = told(&released).remove(0);
+    assert_eq!(last.counts, [3, 1, 1]);
+    let kept: Vec<_> = last.rounds.iter().map(|r| (r.0, r.2)).collect();
+    assert_eq!(kept, [(g.number(9), 2), (g.number(2), 1), (g.number(1), 0)]);
+    g.env.advance_block();
+    // A late claim changes nothing that Stellar has.
+    g.lend(ID + 1, HOME, home).assert_success();
+    g.env.advance_block();
+    for (name, round) in [("alice", 1), ("alice", 2), ("bob", 2), ("carol", 9)] {
+        let claimed = g.claim(name, round);
+        claimed.assert_success();
+        assert!(told(&claimed).is_empty());
+    }
+    assert_eq!(g.balances(), [1000, 1000, 1000]);
+    g.at(10 * ROUND + 1000);
+    g.stake("alice", 11, true, 10).assert_success();
+    let next = told(&g.play(11, 500, 500)).remove(0);
+    assert_eq!(next.counts, [4, 1, 1]);
 }
 
 #[test]
@@ -515,7 +806,10 @@ fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
     fails(g.run("alice", tick), PredictError::NotAllowed);
     let forged = || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
         FlybyAppClient::new(&who("predict")).flyby_receive(ID + 1, &HOME, key, state, data)
     };
     fails(g.run("alice", forged), PredictError::NotAllowed);
@@ -527,10 +821,16 @@ fn there_is_one_market_and_it_is_its_own() {
     g.env.advance_block();
     let release = |id: u64| move || FlybyAppClient::new(&who("predict")).flyby_release(id);
     fails(g.receive(ID + 1), PredictError::WrongMarket);
-    fails(g.run("operator", release(ID + 1)), PredictError::WrongMarket);
+    fails(
+        g.run("operator", release(ID + 1)),
+        PredictError::WrongMarket,
+    );
     g.run("operator", release(ID)).assert_success();
     g.env.advance_block();
-    fails(g.receive_from(ID + 1, StellarAddress::Contract([9; 32])), PredictError::Stranger);
+    fails(
+        g.receive_from(ID + 1, StellarAddress::Contract([9; 32])),
+        PredictError::Stranger,
+    );
     fails(g.run("operator", release(ID)), PredictError::WrongMarket);
     g.receive(ID + 1).assert_success();
 }
@@ -543,8 +843,14 @@ fn the_timer_comes_once_the_second_that_decides_is_over() {
     g.env.advance_block();
     let round = g.number(1);
     let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("predict"), round);
-    let task = g.run("operator", task).assert_return_as::<Option<Task>>().unwrap();
-    assert_eq!((*task.due / 1_000_000, task.left), ((round + 2) * ROUND + 1000, 1));
+    let task = g
+        .run("operator", task)
+        .assert_return_as::<Option<Task>>()
+        .unwrap();
+    assert_eq!(
+        (*task.due / 1_000_000, task.left),
+        ((round + 2) * ROUND + 1000, 1)
+    );
 }
 
 #[test]
@@ -615,6 +921,27 @@ fn a_market_that_goes_home_leaves_every_stake_to_claim() {
     assert_eq!(g.balances(), [1100, 900, 1000]);
     g.at(3 * ROUND);
     g.stake("alice", 4, true, 1).assert_success();
+}
+
+/// It goes over the rounds that had not ended, and those before are off its list.
+#[test]
+fn a_release_costs_the_same_however_many_rounds_there_were() {
+    let gas = |rounds: u64| {
+        let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+        for round in (0..rounds).map(|n| 1 + 2 * n) {
+            g.at((round - 1) * ROUND + 2000);
+            g.stake("alice", round, true, 1).assert_success();
+            g.env.advance_block();
+            g.play(round, 500, 501).assert_success();
+        }
+        g.run("operator", || {
+            let before = gas_remaining();
+            FlybyAppClient::new(&who("predict")).flyby_release(ID);
+            before - gas_remaining()
+        })
+        .assert_return_as::<u64>()
+    };
+    assert_eq!(gas(12), gas(KEPT as u64 + 20));
 }
 
 /// Strangers can use up what the contract has for storage, but not what a round needs to end.

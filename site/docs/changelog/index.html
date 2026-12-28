@@ -13,6 +13,8 @@
 <li>The <a href="/docs/prices/#from-a-contract-on-stellar">price oracle on Stellar</a> has a new address. From now on it keeps it when a new session starts on the same hub.</li>
 <li>The <code>timestamp</code> of its <code>lastprice</code> is now the start of the price's minute, so up to 59 seconds older. If your contract refuses prices older than 60 seconds, it will often refuse a good one. Allow 180, as <a href="/docs/prices/#from-a-contract-on-stellar">our example</a> does, or check the exact <code>second</code> in <code>last_save</code>.</li>
 <li>In <a data-app="roulette">Roulette</a>'s contract <code>laid</code> takes the place of <code>pots</code>, and <code>bet</code> takes no <code>salt</code> any more. Its record on Stellar has 100 bytes instead of 68.</li>
+<li><a href="/docs/templates/predict/">Up or down</a>'s record on Stellar has 626 bytes instead of 57: the last ten rounds with their prices, the counts of all, and what the market holds and owes. <code>market</code> and <code>round</code> take the place of <code>last</code>. Copies keep the old one.</li>
+<li>Exchange's <code>initialize</code> takes a <code>link</code>: the session's port and the contract on Stellar that keeps the record. Its <code>lot</code> has to divide 10,000,000, or the call is refused. Books that are deployed already go on as they were.</li>
 <li>With nobody there, a session makes one or two blocks a second and posts prices once a second. Contract timers and programs that open it with <a href="/docs/reference/typescript/#openFlyby"><code>background: true</code></a> don't wake it, so the price they see can be 1.1 seconds old. <a href="/docs/prices/">Check its <code>at</code></a>.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.faucet</code></a> throws <code>NoAnswer</code> whenever nobody knows what came, so also after its own minute or a lost connection. If the faucet is empty, that's <code>FaucetEmpty</code>, a <code>NotTaken</code>. <code>needsTokens(e)</code> says whether a call failed only for want of session tokens.</li>
 </ul>
@@ -26,7 +28,9 @@
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>xlm</code> and gives that much test XLM on the session at once, up to 1,000. The answer's <code>xlm</code> says whether it came, and <code>flyby.faucet</code> returns that. A 424 says that the session gave none.</li>
 <li>Operators set how much the hub may hold for a session with <a href="/docs/operator/#cap"><code>--cap</code></a>. After a call with the owner's key from elsewhere, <a href="/docs/operator/#take-over"><code>--take-over</code></a> lets a session go on.</li>
-<li><a data-app="coinflip">Coin flip</a>: double or nothing in test XLM, against a person or our computer.</li>
+<li><a data-app="coinflip">Coin flip</a>: double or nothing in test XLM, against a person or our bot.</li>
+<li>Exchange saves its market on Stellar about once a minute while people trade. Other contracts read it with <code>market()</code>, and programs with <code>@flyby/sdk/bindings/stellar/exchange</code>. The address changes with each session, so look it up again.</li>
+<li><code>refill</code> in the SDK also tops up a contract account, such as a passkey's.</li>
 <li>In <a data-app="roulette">Roulette</a> you can take a chip back with Undo while bets are open. The contract's call is <code>take_back</code>, and it sends a <code>BackEvent</code>.</li>
 <li>Roulette's number no longer depends on the bets. Its record on Stellar now ends with the SHA-256 of the last ball's request and random value. <code>laid</code> also says how many players have a bet, and can be read until the next ball lands.</li>
 <li>After an update, an app that keeps older contracts no longer holds up the others. The start says which ones do.</li>

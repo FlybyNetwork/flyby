@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, type Candle, candlesOf, earlier, finder, joined, type Point } from "./candles.ts";
+import { add, type Candle, candlesOf, earlier, finder, followed, joined, type Point } from "./candles.ts";
 
 const point = (at: number, price: number): Point => ({ at, price, block: Math.round(at / 10) });
 
@@ -61,18 +61,57 @@ test("the prices around a time are found in few pages, also next to a silence", 
 test("older candles are the ones that every single price would give", async () => {
   const { all, page, range, pages } = feed();
   for (const every of [60_000, 300_000]) {
-    const got = await earlier({ find: finder(page, all.slice(-300)), range }, every, 24, 11_000_000);
+    // What the page saw last may be long ago.
+    const { candles: got, failed } = await earlier({ find: finder(page, all.slice(-30_000, -20_000)), range }, every, 24, 11_000_000);
+    assert.equal(failed, undefined);
     const [from, to] = [11_000_000 - (11_000_000 % every) - 24 * every, 11_000_000 - (11_000_000 % every)];
     // The one in which the first price came is not whole.
-    const true_ = candlesOf(all, every).filter((c) => c.from >= from && c.from < to && c.from > all[0]!.at);
+    const true_ = candlesOf(all, every).filter((c) => c.from >= from && c.from <= to && c.from > all[0]!.at);
     assert.deepEqual(got, true_);
     assert(got.length >= 20);
   }
   assert(pages() < 150, `${pages()} pages`);
 });
 
+test("what was read is kept when some of it is refused, and asking again brings the rest", async () => {
+  const { all, page, range } = feed();
+  const known = new Map<number, Awaited<ReturnType<typeof range>>>();
+  let asked = 0;
+  const some = async (second: number, seconds: number) => {
+    if (!known.has(second)) {
+      if (++asked % 7 === 0) throw new Error("refused");
+      known.set(second, await range(second, seconds));
+    }
+    return known.get(second);
+  };
+  const find = finder(page, all.slice(-300));
+  const whole = (await earlier({ find, range }, 300_000, 24, 11_000_000)).candles;
+  let last = 0;
+  for (let tries = 1; ; tries++) {
+    const { candles, failed } = await earlier({ find, range: some }, 300_000, 24, 11_000_000);
+    assert(candles.length >= last);
+    for (const c of candles) assert.deepEqual(c, whole.find((w) => w.from === c.from), "never a candle of a part of its prices");
+    last = candles.length;
+    if (!failed) break;
+    assert(tries < 9);
+  }
+  assert.equal(last, whole.length);
+  let calls = 0;
+  const none = await earlier({ find, range: async () => { calls++; throw new Error("gone"); } }, 900_000, 24, 11_000_000);
+  assert.deepEqual([none.candles, String(none.failed), calls < 9], [[], "Error: gone", true]);
+});
+
+test("a candle goes on after its first prices are no longer kept", () => {
+  const points = Array.from({ length: 900 }, (_, i) => point(900_000 + i * 1000, 100 + (i < 300 ? i : 300 - i / 3)));
+  const whole = candlesOf(points, 900_000);
+  const early = followed([], points.slice(0, 300), 900_000);
+  assert.deepEqual(followed(early, points.slice(200), 900_000), whole);
+  assert.deepEqual(followed([], points.slice(200), 900_000), []);
+});
+
 test("live candles take the place of the ones read before", () => {
   const candle = (from: number, close: number): Candle => ({ from, open: 1, high: 9, low: 0, close });
   assert.deepEqual(joined([candle(0, 1), candle(1, 2)], [candle(1, 5), candle(2, 6)]).map((c) => c.close), [1, 5, 6]);
   assert.deepEqual(joined([candle(0, 1)], []).length, 1);
+  assert.deepEqual(joined([candle(2, 3)], [candle(0, 1), candle(1, 2)]).map((c) => c.close), [1, 2, 3], "older ones take away none");
 });

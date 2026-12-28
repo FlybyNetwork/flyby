@@ -5,14 +5,20 @@
 //! orders would pay out: the quote token for every bid, the base token for
 //! every ask. Sizes are counted in lots of the base token and prices in the
 //! quote token's smallest unit per lot, so no trade ever rounds.
+//!
+//! Stellar gets a record of the market when somebody calls `save`, once a minute
+//! at most. No order pays for that, but the first save after a trade takes a
+//! block for itself, and an order sent for that block goes into the next one.
+//! The market goes on without a record. Its Stellar half is `apps/exchange/stellar`.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
+use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
-use thruput_sdk::storage::Value;
+use thruput_sdk::storage::{Deletable, Value};
 use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
@@ -30,6 +36,12 @@ pub const SHOWN: usize = 24;
 const MOST_PRICE: u64 = 1 << 40;
 const MOST_LOTS: u64 = 1 << 50;
 const SECOND: u64 = 1_000_000_000;
+/// Seconds between two saves, at least.
+pub const SAVE_S: u64 = 60;
+/// Units in a whole token, of either kind: Stellar gets prices for one of the base token.
+const WHOLE: i128 = 10_000_000;
+/// Four numbers of 8 bytes and ten of 16.
+const STATE: usize = 192;
 
 #[contract_exception]
 pub enum ExchangeError {
@@ -40,6 +52,12 @@ pub enum ExchangeError {
     OrderTooLarge = 5,
     TooManyOrders = 6,
     NoOrder = 7,
+    /// Only the port brings the record, and only the operator sends it home.
+    NotAllowed = 8,
+    /// The record is not here, is here already, or is another contract's.
+    WrongRecord = 9,
+    /// The last save was less than a minute ago.
+    TooSoon = 10,
 }
 
 #[contract_type]
@@ -51,6 +69,65 @@ pub struct Config {
     pub lot: u64,
     /// Lots in the smallest order.
     pub least: u64,
+}
+
+/// Where the record of the market is from.
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Link {
+    pub port: Address<FlybyPortClient>,
+    /// The market's contract on Stellar.
+    pub home: StellarAddress,
+}
+
+/// The record that Stellar lent to this market.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub delegation: u64,
+    /// The second, in Unix time, of the last save, or in which the record came.
+    pub saved: u64,
+}
+
+/// What traded. No price here says more than that two accounts agreed on it.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// All trades, with those that the record had when it came. A rollback on Stellar loses those since the last save.
+    pub trades: u64,
+    /// The price of the newest one and its second in Unix time, or 0.
+    pub last: u64,
+    pub at: u64,
+    /// The second since when the three below are counted. They are 0 without a trade.
+    pub from: u64,
+    pub high: u64,
+    pub low: u64,
+    pub lots: u64,
+}
+
+impl Tally {
+    fn add(&mut self, price: u64, lots: u64, now: u64) {
+        let is_first = self.lots == 0;
+        self.trades = self.trades.saturating_add(1);
+        self.last = price;
+        self.at = now;
+        self.high = self.high.max(price);
+        self.low = if is_first { price } else { self.low.min(price) };
+        self.lots = self.lots.saturating_add(lots);
+    }
+
+    /// Goes on after a save.
+    fn start_over(&mut self, now: u64) {
+        (self.from, self.high, self.low, self.lots) = (now, 0, 0, 0);
+    }
+}
+
+/// What a page or a maker asks about the record.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub tally: Tally,
+    pub record: Option<Record>,
 }
 
 #[contract_type]
@@ -96,6 +173,8 @@ pub struct Book {
     /// The id the next order gets.
     pub next: u64,
     pub open: Orders,
+    /// In here, so that a trade writes no second entry.
+    pub tally: Tally,
 }
 
 #[contract_type]
@@ -157,6 +236,8 @@ pub struct Exchange {
     config: Value<Config>,
     /// One entry, so two calls that change the book never run side by side.
     book: Value<Book>,
+    link: Value<Link>,
+    record: Value<Record>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -225,6 +306,12 @@ impl Book {
         }
     }
 
+    /// These tell whether anything in it changed: the rest of an order never does.
+    fn marks(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        let open = self.open.bids.iter().chain(&self.open.asks);
+        open.map(|o| (o.id, o.lots))
+    }
+
     fn take_all_of(&mut self, owner: &ContractAddress, dues: &mut Dues) {
         for buy in [true, false] {
             self.side(buy).retain(|order| {
@@ -253,6 +340,7 @@ impl Book {
                 price >= new.price
             }
         };
+        let mut tally = self.tally;
         let others = self.side(!new.buy);
         for best in others.iter_mut() {
             if left == 0 || !crosses(best.price) {
@@ -274,6 +362,7 @@ impl Book {
             best.lots -= lots;
             placed.traded += lots;
             placed.quote += quote;
+            tally.add(best.price, lots, now);
             let maker = dues.of(&best.owner);
             if new.buy {
                 maker.quote += quote;
@@ -290,6 +379,7 @@ impl Book {
             });
         }
         others.retain(|o| o.lots > 0);
+        self.tally = tally;
 
         let mine = dues.of(me);
         if new.buy {
@@ -335,7 +425,10 @@ impl Book {
             return;
         }
         // Counted in the token it holds: anyone can ask a high price for little.
-        let best = side.iter().find(|o| !over(o.until, now)).map_or(1, |o| o.price);
+        let best = side
+            .iter()
+            .find(|o| !over(o.until, now))
+            .map_or(1, |o| o.price);
         let promise = |o: &Order| {
             let held = match (over(o.until, now), buy) {
                 (true, _) => 0,
@@ -358,10 +451,60 @@ impl Book {
 }
 
 impl Exchange {
+    fn record(&self) -> Option<Record> {
+        self.record.try_get().none_if_missing()
+    }
+
+    /// The market as Stellar gets it, in the tokens' smallest units. What is counted from save to save starts again.
+    fn sum_up(&mut self, now: u64) -> State {
+        let config = self.config.get();
+        let mut book = self.book.get();
+        let lot = config.lot as i128;
+        let price = |price: u64| price as i128 * WHOLE / lot;
+        let best = |side: &[Order]| {
+            side.iter()
+                .find(|o| !over(o.until, now))
+                .map_or(0, |o| price(o.price))
+        };
+        let here = get_current_address();
+        let Tally {
+            trades,
+            last,
+            at,
+            from,
+            high,
+            low,
+            lots,
+        } = book.tally;
+        let mut bytes = Vec::with_capacity(STATE);
+        for time in [now, from, trades, at] {
+            bytes.extend_from_slice(&time.to_be_bytes());
+        }
+        for amount in [
+            price(last),
+            price(high),
+            price(low),
+            lots as i128 * lot,
+            best(&book.open.bids),
+            best(&book.open.asks),
+            config.base.client().get_balance_of(&here),
+            book.open.asks.iter().map(|o| o.lots as i128 * lot).sum(),
+            config.quote.client().get_balance_of(&here),
+            book.open.bids.iter().map(|o| worth(o.price, o.lots)).sum(),
+        ] {
+            bytes.extend_from_slice(&amount.to_be_bytes());
+        }
+        if lots > 0 {
+            book.tally.start_over(now);
+            self.book.set_exclusive(&book);
+        }
+        let state = bytes.as_slice().try_into().ok();
+        state.or_throw(ExchangeError::WrongRecord)
+    }
+
     /// Moves everybody's tokens. The caller's come in first, as they may be
     /// what the others are paid with.
-    fn settle(&self, me: &ContractAddress, dues: &Dues) {
-        let config = self.config.get();
+    fn settle(config: &Config, me: &ContractAddress, dues: &Dues) {
         let lot = config.lot as i128;
         let here = get_current_address();
         for (who, due) in &dues.0 {
@@ -392,12 +535,16 @@ impl Exchange {
         quote: &Address<ERC20Client>,
         lot: u64,
         least: u64,
+        link: &Link,
     ) {
         ensure(
             self.config.try_get().none_if_missing().is_none(),
             ExchangeError::AlreadyInitialized,
         );
-        let sound = (1..=MOST_PRICE).contains(&lot) && (1..=MOST_LOTS).contains(&least);
+        // In another lot a price would lose some on its way through Stellar.
+        let sound = (1..=MOST_PRICE).contains(&lot)
+            && WHOLE % lot as i128 == 0
+            && (1..=MOST_LOTS).contains(&least);
         ensure(
             sound && base.address() != quote.address(),
             ExchangeError::BadConfig,
@@ -408,17 +555,49 @@ impl Exchange {
             lot,
             least,
         });
+        self.link.set_exclusive(link);
         self.book.set_exclusive(&Book {
             next: 1,
             open: Orders {
                 bids: Vec::new(),
                 asks: Vec::new(),
             },
+            tally: Tally {
+                from: now(),
+                ..Tally::default()
+            },
         });
     }
 
     pub fn config(&self) -> Config {
         self.config.get()
+    }
+
+    /// Tells anyone where to read the market on Stellar.
+    pub fn link(&self) -> Link {
+        self.link.get()
+    }
+
+    /// What the next save would tell of trades, and when the last one was.
+    pub fn kept(&self) -> Kept {
+        Kept {
+            tally: self.book.get().tally,
+            record: self.record(),
+        }
+    }
+
+    /// Sends Stellar what the market is like now. Anyone may ask for it, once a minute.
+    pub fn save(&mut self) {
+        let record = self.record().or_throw(ExchangeError::WrongRecord);
+        let now = now();
+        ensure(now >= record.saved + SAVE_S, ExchangeError::TooSoon);
+        let state = self.sum_up(now);
+        let Record { delegation, .. } = record;
+        self.record.set_exclusive(&Record {
+            delegation,
+            saved: now,
+        });
+        self.link.get().port.client().commit(delegation, state);
     }
 
     /// What is on offer at the best prices.
@@ -441,10 +620,10 @@ impl Exchange {
     /// Places orders one after the other, all of them or none. With `replace`
     /// the caller's open orders are cancelled first, in the same step.
     pub fn place(&mut self, orders: &Vec<NewOrder>, replace: bool) -> Vec<Placed> {
-        let least = self.config.get().least;
+        let config = self.config.get();
         let me = get_caller();
         let mut book = self.book.get();
-        let (before, now) = (book.open.clone(), now());
+        let (before, now) = (book.marks().collect::<Vec<_>>(), now());
         let mut dues = Dues::default();
         if replace {
             book.take_all_of(&me, &mut dues);
@@ -456,7 +635,7 @@ impl Exchange {
                 (1..=MOST_PRICE).contains(&order.price),
                 ExchangeError::BadPrice,
             );
-            ensure(order.lots >= least, ExchangeError::OrderTooSmall);
+            ensure(order.lots >= config.least, ExchangeError::OrderTooSmall);
             ensure(order.lots <= MOST_LOTS, ExchangeError::OrderTooLarge);
             placed.push(book.place(&me, order, now, &mut dues));
         }
@@ -468,11 +647,11 @@ impl Exchange {
             order.open = mine.iter().find(|o| o.id == order.id).map_or(0, |o| o.lots);
         }
         // One call a block can write the book, so a call without effect must not.
-        if book.open == before {
+        if book.marks().eq(before) {
             return placed;
         }
         self.book.set_exclusive(&book);
-        self.settle(&me, &dues);
+        Self::settle(&config, &me, &dues);
         log_event(&BookEvent { owner: me });
         placed
     }
@@ -491,7 +670,62 @@ impl Exchange {
         }
         ensure(!dues.0.is_empty(), ExchangeError::NoOrder);
         self.book.set_exclusive(&book);
-        self.settle(&me, &dues);
+        Self::settle(&self.config.get(), &me, &dues);
         log_event(&BookEvent { owner: me });
+    }
+}
+
+#[contract]
+impl FlybyApp for Exchange {
+    /// The count goes on from what Stellar has, and so does the last price until there is a new one.
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        state: State,
+        _data: Data,
+    ) {
+        let link = self.link.get();
+        ensure(link.port == get_caller(), ExchangeError::NotAllowed);
+        ensure(
+            *app == link.home && self.record().is_none(),
+            ExchangeError::WrongRecord,
+        );
+        let state = state.as_slice();
+        if !state.is_empty() {
+            ensure(state.len() == STATE, ExchangeError::WrongRecord);
+            let half = |i: usize| u64::from_be_bytes(core::array::from_fn(|k| state[i * 8 + k]));
+            let mut book = self.book.get();
+            book.tally.trades = book.tally.trades.saturating_add(half(2));
+            if book.tally.at == 0 {
+                // Its upper half is 0: no price is that high.
+                let lot = self.config.get().lot as i128;
+                book.tally.last = (half(5) as i128 * lot / WHOLE) as u64;
+                book.tally.at = half(3);
+            }
+            self.book.set_exclusive(&book);
+        }
+        self.record.set_exclusive(&Record {
+            delegation,
+            saved: now(),
+        });
+    }
+
+    /// The record goes home with all there is to tell. The market goes on, and counts from nothing for the next one.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.link.get().port;
+        ensure(
+            get_caller() == port.client().operator(),
+            ExchangeError::NotAllowed,
+        );
+        let record = self.record().filter(|r| r.delegation == delegation);
+        ensure(record.is_some(), ExchangeError::WrongRecord);
+        let state = self.sum_up(now());
+        let mut book = self.book.get();
+        book.tally.trades = 0;
+        self.book.set_exclusive(&book);
+        self.record.delete_exclusive();
+        port.client().release(delegation, state);
     }
 }

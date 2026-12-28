@@ -8,6 +8,9 @@
 //! The tokens held always cover every stake that is not claimed yet.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
@@ -32,6 +35,14 @@ pub const FORGOTTEN: u64 = 604_800 - 2 * WAIT;
 pub const LEAST: i128 = 1_000_000;
 /// Small enough that no share of a pot can overflow.
 pub const MOST: i128 = 1 << 50;
+
+/// What Stellar keeps: how many rounds had stakes, went up and went down, 8 bytes each, then what the market holds and
+/// what it owes for stakes, 16 bytes each, then the newest rounds, newest first. Zeros stand for one there is not yet.
+pub const STATE: usize = HEAD + KEPT * ROUND;
+const HEAD: usize = 56;
+pub const KEPT: usize = 10;
+/// Its number, both prices, both pots and the outcome.
+const ROUND: usize = 57;
 
 #[contract_exception]
 pub enum PredictError {
@@ -135,7 +146,12 @@ pub struct Predict {
     stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
     /// From a round's first stake on. Empty until the round has ended.
     closed: Map<u64, Value<Closed>>,
-    /// The last round with stakes, as Stellar keeps it.
+    /// The rounds with stakes that had not ended when the last of them got its first: three at most, unless the
+    /// session stood still. Only first stakes write it, so that one and the end of a round fit in one block.
+    begun: Value<Vec<u64>>,
+    /// What all stakes that are not claimed yet can still take out.
+    owed: Balance,
+    /// What Stellar has or soon will, always at its full length, so that no round's end needs new storage.
     last: Value<State>,
 }
 
@@ -154,15 +170,23 @@ fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
     }
 }
 
-fn encode(round: u64, closed: &Closed) -> State {
-    let mut bytes = [0; 57];
+fn encode(round: u64, closed: &Closed) -> [u8; ROUND] {
+    let mut bytes = [0; ROUND];
     bytes[..8].copy_from_slice(&round.to_be_bytes());
     bytes[8..16].copy_from_slice(&closed.start.to_be_bytes());
     bytes[16..24].copy_from_slice(&closed.end.to_be_bytes());
     bytes[24..40].copy_from_slice(&closed.up.to_be_bytes());
     bytes[40..56].copy_from_slice(&closed.down.to_be_bytes());
     bytes[56] = closed.outcome as u8;
-    let state = bytes.as_slice().try_into().ok();
+    bytes
+}
+
+fn number(bytes: &[u8], at: usize) -> u64 {
+    u64::from_be_bytes(core::array::from_fn(|i| bytes[at + i]))
+}
+
+fn state(bytes: &[u8]) -> State {
+    let state = bytes.try_into().ok();
     state.or_throw(PredictError::WrongMarket)
 }
 
@@ -204,8 +228,14 @@ impl Predict {
         feed.range(from, 1).map(middle)
     }
 
-    /// Writes down how a round ended, tells Stellar, and gives what it is owed for the round.
-    fn end(&mut self, round: u64, closed: Closed) -> State {
+    /// How a round went that was ended. It is ended once, whatever comes after.
+    fn ended(&self, round: u64) -> Option<Closed> {
+        let closed = self.closed.at(&round).try_get().none_if_missing();
+        closed.filter(|c| c.up + c.down > 0)
+    }
+
+    /// Writes down how a round ended, also for Stellar.
+    fn end(&mut self, round: u64, closed: Closed) {
         self.closed.at_mut(&round).set_exclusive(&closed);
         for (side, pot) in [(true, closed.up), (false, closed.down)] {
             if pot > 0 {
@@ -214,26 +244,39 @@ impl Predict {
         }
         log_event(&ClosedEvent { round, closed });
         let last = self.last.get();
-        // Rounds can be ended out of order, and Stellar keeps the newest.
-        if last
-            .as_slice()
-            .first_chunk()
-            .is_some_and(|n| u64::from_be_bytes(*n) > round)
-        {
-            return last;
+        let mut bytes = last.as_slice().to_vec();
+        let mut count = |at: usize| {
+            let more = number(&bytes, at).saturating_add(1);
+            bytes[at..at + 8].copy_from_slice(&more.to_be_bytes());
+        };
+        count(0);
+        match closed.outcome {
+            Outcome::Up => count(8),
+            Outcome::Down => count(16),
+            Outcome::Void => {}
         }
-        let state = encode(round, &closed);
-        self.last.set_exclusive(&state);
-        state
+        let token = self.config.get().token;
+        let held = token.client().get_balance_of(&get_current_address());
+        bytes[24..40].copy_from_slice(&held.to_be_bytes());
+        bytes[40..56].copy_from_slice(&self.owed.get().to_be_bytes());
+        // Rounds can be ended out of order.
+        let newer = (0..KEPT).take_while(|i| number(&bytes, HEAD + i * ROUND) > round);
+        let at = HEAD + newer.count() * ROUND;
+        if at < STATE {
+            bytes.copy_within(at..STATE - ROUND, at + ROUND);
+            bytes[at..at + ROUND].copy_from_slice(&encode(round, &closed));
+        }
+        self.last.set_exclusive(&state(&bytes));
     }
 
     /// Ends a round that is over, if nobody did yet, and gives its result.
     fn settle(&mut self, round: u64) -> Option<Closed> {
         let closed = self.result(round)?;
-        if self.pots(round) != (0, 0) {
-            let state = self.end(round, closed);
+        if self.ended(round).is_none() {
+            self.end(round, closed);
             if let Some(market) = self.here() {
-                self.config.get().port.client().commit(market, state);
+                let port = self.config.get().port;
+                port.client().commit(market, self.last.get());
             }
         }
         Some(closed)
@@ -264,10 +307,13 @@ impl Predict {
 
     /// How a round with stakes went, from the moment that it is over.
     pub fn result(&self, round: u64) -> Option<Closed> {
+        let ended = self.ended(round);
+        if ended.is_some() {
+            return ended;
+        }
         let (up, down) = self.pots(round);
         if up + down == 0 {
-            let closed = self.closed.at(&round).try_get().none_if_missing();
-            return closed.filter(|c| c.up + c.down > 0);
+            return None;
         }
         let ends = (round + 2) * ROUND_MS;
         let end = self.price(ends)?;
@@ -290,6 +336,8 @@ impl Predict {
     /// Stakes on the open round.
     pub fn stake(&mut self, round: u64, up: bool, amount: i128) {
         ensure(self.here().is_some(), PredictError::WrongMarket);
+        // Any number of stakes can write the same, but none fits in a block with the release, which has to know of all.
+        self.here.set(&true);
         let now = now_ms();
         let open = round == now / ROUND_MS && now % ROUND_MS < ROUND_MS - CLOSED_MS;
         ensure(open, PredictError::Closed);
@@ -308,6 +356,10 @@ impl Predict {
                     up: 0,
                     down: 0,
                 });
+                let mut begun = self.begun.get();
+                begun.retain(|one| self.pots(*one) != (0, 0));
+                begun.push(round);
+                self.begun.set_exclusive(&begun);
                 let ends = (round + 2) * ROUND_MS + SECOND_MS;
                 let tasks = self.config.get().tasks;
                 tasks.client().schedule(round, (ends - now) as u32, 1);
@@ -318,6 +370,7 @@ impl Predict {
             .at_mut(&(round, up))
             .at_mut(&player)
             .increase(amount);
+        self.owed.lazy_increase(amount);
         let token = self.config.get().token;
         token
             .client()
@@ -347,6 +400,7 @@ impl Predict {
         }
         let due = closed.due(up, down);
         if due > 0 {
+            self.owed.lazy_decrease(due);
             let token = self.config.get().token;
             token.client().transfer(&player, due);
         }
@@ -360,16 +414,20 @@ impl FlybyApp for Predict {
         delegation: u64,
         app: &StellarAddress,
         _key: Key,
-        state: State,
+        lent: State,
         _data: Data,
     ) {
         let config = self.config.get();
         ensure(config.port == get_caller(), PredictError::NotAllowed);
         ensure(*app == config.home, PredictError::Stranger);
         ensure(self.here().is_none(), PredictError::WrongMarket);
+        let is_new = lent.as_slice().is_empty();
+        ensure(is_new || lent.len() == STATE, PredictError::WrongMarket);
+        let lent = if is_new { state(&[0; STATE]) } else { lent };
         self.market.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
-        self.last.set_exclusive(&state);
+        self.last.set_exclusive(&lent);
+        self.begun.set_exclusive(&Vec::new());
     }
 
     /// The market goes home when its owner asks for it on Stellar. Rounds that are not over
@@ -382,19 +440,19 @@ impl FlybyApp for Predict {
         );
         ensure(self.here() == Some(delegation), PredictError::WrongMarket);
         self.here.set_exclusive(&false);
-        let open = now_ms() / ROUND_MS;
-        for round in open - 2..=open {
-            let (up, down) = self.pots(round);
-            if up + down > 0 {
-                let closed = self.result(round).unwrap_or(Closed {
-                    outcome: Outcome::Void,
-                    start: 0,
-                    end: 0,
-                    up,
-                    down,
-                });
-                self.end(round, closed);
+        for round in self.begun.get() {
+            if self.ended(round).is_some() {
+                continue;
             }
+            let (up, down) = self.pots(round);
+            let closed = self.result(round).unwrap_or(Closed {
+                outcome: Outcome::Void,
+                start: 0,
+                end: 0,
+                up,
+                down,
+            });
+            self.end(round, closed);
         }
         port.client().release(delegation, self.last.get());
     }

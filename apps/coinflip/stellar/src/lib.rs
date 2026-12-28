@@ -17,12 +17,14 @@ pub enum Error {
 
 /// All coins that landed on sessions.
 #[contracttype]
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Count {
     pub flips: u64,
     pub heads: u64,
     /// All that was put on them, by both sides.
     pub staked: i128,
+    /// One hash over all of them. Whoever has the session's events can work it out again, as the page does.
+    pub hash: BytesN<32>,
 }
 
 #[contracttype]
@@ -116,12 +118,13 @@ fn decode(state: &Bytes) -> Result<Option<Count>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<32> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<64> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let count = Count {
         flips: u64::from_be_bytes(bytes[..8].try_into().unwrap()),
         heads: u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
-        staked: i128::from_be_bytes(bytes[16..].try_into().unwrap()),
+        staked: i128::from_be_bytes(bytes[16..32].try_into().unwrap()),
+        hash: BytesN::from_array(state.env(), bytes[32..].try_into().unwrap()),
     };
     if count.heads > count.flips || count.staked < 0 {
         return Err(Error::BadState);
