@@ -107,9 +107,9 @@ export class Trader extends Account {
       if (!ask && !deposit.get()) return;
       if (ask) {
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
+        await ask();
         // It is test money, so nobody has to go and find some.
         if (!("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
-        await ask();
       }
       const hash = await this.flyby.deposit(ask ? signer : silent(signer), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
       sent(hash);

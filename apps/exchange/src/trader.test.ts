@@ -149,6 +149,8 @@ test("a wallet with too little for a further deposit is filled up first", async 
   offers([]);
   const { who, trader } = signedIn(flyby);
   const filled: [string, bigint | undefined][] = [];
+  // Which may make the account that is filled up.
+  const ask = async () => assert.deepEqual(filled, []);
   await trader.bring(who, none, ask, async (_net, account, below) => void filled.push([account, below]));
   assert.deepEqual(filled, [[first, 2000n * TOKEN]]);
 });
