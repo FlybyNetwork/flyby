@@ -35,5 +35,6 @@ test("a cell that can eat this player's biggest one stands out, and says its wor
   assert(seen.includes(line(0.99 * STAKE, GREY)));
   assert(seen.includes(line(1.2 * STAKE, GREY)), "one that is safe eats nobody yet");
   assert.deepEqual(written.filter((text) => /\d/.test(text)).sort(), ["0.8", "0.99", "1", "1.2"]);
+  assert(draw(0, cell(0, STAKE, true), cell(1, 3 * STAKE)).every((one) => !one.includes(BRIGHT)), "nobody eats who is safe");
   assert(draw(undefined, ...mine, cell(1, 3 * STAKE)).every((one) => !one.includes(BRIGHT)), "who only watches is nobody's food");
 });

@@ -180,7 +180,7 @@ export class Painter {
     }
     // Under a virus one can hide, so those smaller than it come first.
     const isBig = (p: Shown) => p.radius > VIRUS, isHot = (p: Shown) => p.seat === look.hot;
-    const own = Math.max(0, ...pieces.filter(isHot).map((p) => p.worth));
+    const own = Math.max(0, ...pieces.filter((p) => isHot(p) && !p.safe).map((p) => p.worth));
     const cell = (p: Shown) => this.cell(p, look, px, own > 0 && !isHot(p) && !p.safe && beats(p.worth, own));
     for (const p of pieces) if (!isBig(p) && !isHot(p) && sees(p.at, p.radius)) cell(p);
     for (const virus of viruses) if (sees(virus.at, 2 * VIRUS)) this.virus(virus, px);
@@ -247,7 +247,7 @@ export class Painter {
     g.stroke();
   }
 
-  /** `eats`: whether it can eat even this player's biggest cell. */
+  /** `eats`: whether it can eat even this player's biggest cell, now. */
   private cell(p: Shown, { hot, worth }: Look, px: number, eats: boolean) {
     const { g } = this, isHot = p.seat === hot, { x, y } = p.at, s = this.scale * this.dots;
     g.save();
