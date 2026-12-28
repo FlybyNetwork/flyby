@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eased, firstOnSale, follow, squaresOn } from "./chart.ts";
-import { COLUMNS } from "./market.ts";
+import { type Board, Chart, eased, firstOnSale, follow, ROWS, squaresOn } from "./chart.ts";
+import { COLUMN, COLUMNS, leastOf, PAIRS } from "./market.ts";
 import { countdown } from "./panel.ts";
 
 test("a square keeps its size to the pixel while somebody plays", () => {
@@ -60,4 +60,44 @@ test("a column goes off sale as long before it starts as the market says", () =>
 
 test("a square counts down to its start and then to its end", () => {
   assert.deepEqual([92_100, 99_999, 100_000, 104_100, 106_000].map((now) => countdown(20, now)), ["in 8 s", "in 1 s", "5 s left", "1 s left", "0 s left"]);
+});
+
+test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {
+  const were = Object.fromEntries(["getComputedStyle", "ResizeObserver", "matchMedia", "document", "devicePixelRatio"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  t.after(() => { for (const [name, was] of Object.entries(were)) was ? Object.defineProperty(globalThis, name, was) : Reflect.deleteProperty(globalThis, name); });
+  for (const [name, value] of Object.entries({
+    getComputedStyle: () => ({ getPropertyValue: () => "#101010" }), ResizeObserver: class { observe() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { fonts: { load: async () => {} } }, devicePixelRatio: 1,
+  })) Object.defineProperty(globalThis, name, { value, configurable: true });
+  const hears: Record<string, (e: object) => void> = {};
+  const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => ({}), addEventListener: (name: string, hear: (e: object) => void) => (hears[name] = hear) };
+  const taps: number[][] = [];
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIRS.btc, (...tap) => taps.push(tap));
+  const step = Number(PAIRS.btc.row) / 1e8;
+  const column = 340_000_002;
+  const board = (pays: number) => ({ column, row: 5992, pays: Array(COLUMNS * ROWS).fill(pays) }) as unknown as Board;
+  /** What the canvas shows. */
+  const draws = (pays: number) => Object.assign(chart, { board: board(pays) });
+  Object.assign(chart, { now: (column * COLUMN - 3) * 1000, lead: 1000, view: { middle: 6000 * step, centre: 6000 * step, speed: 0 } });
+  const press = (key: string) => hears.keydown!({ key, preventDefault() {} });
+
+  draws(200);
+  const { x, y } = chart.middleOf(column, 6001);
+  hears.click!({ offsetX: x, offsetY: y });
+  assert.deepEqual(taps, [[column, 6001, 200]], "with the mouse");
+
+  taps.length = 0;
+  press("ArrowUp");
+  assert.match(chart.describe(board(200)), /pays 2.00 times/);
+  draws(180);
+  press("Enter");
+  assert.equal(chart.moved(), false);
+  assert.equal(taps.length, 1);
+  assert.equal(leastOf(taps[0]![2]!), 180n, "with the keyboard");
+  draws(179);
+  press("Enter");
+  assert.deepEqual([taps.length, chart.moved()], [1, true]);
+  chart.describe(board(179));
+  press("Enter");
+  assert.deepEqual([taps.length, taps[1]![2]], [2, 179], "it was read out anew");
 });

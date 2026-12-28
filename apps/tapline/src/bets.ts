@@ -4,7 +4,7 @@
 import { toBase58 } from "@thruputchain/client";
 import type { Mark, Other } from "./chart.ts";
 import { Book } from "./feed.ts";
-import { COLUMN, DOLLAR, inUnits, touches } from "./market.ts";
+import { COLUMN, DOLLAR, inUnits, outcome, touches } from "./market.ts";
 import { colourOf } from "./people.ts";
 import type { decodeTap } from "./taps.ts";
 
@@ -122,6 +122,11 @@ export class Bets {
     const touched = [...this.mine.values()].filter((mark) => this.touch(mark, second));
     for (const there of this.others.values()) for (const one of there) this.touch(one, second);
     return touched;
+  }
+
+  /** What the contract would make of a tap, by the prices that this page heard. */
+  outcome({ column, row }: Mark) {
+    return outcome((from, seconds) => this.book.range(from, seconds), column, row * this.height, this.height);
   }
 
   /** Whether this second of its column is the first to touch a square. */

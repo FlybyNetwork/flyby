@@ -8,11 +8,9 @@ vi.mock("./errorsFirst", () => ({}));
 vi.mock("./play/frontDoor.ts", () => ({
   doorAsked: (search: string) => search === "?door",
   frontDoor: () => door,
-  doorSearch: () => "?door",
   isHandheld: () => phone.is,
 }));
-const signedIn = vi.hoisted(() => ({ who: {} as object | undefined }));
-vi.mock("./link/signIn.ts", () => ({ signing: () => signedIn }));
+vi.mock("./link/signIn.ts", () => ({ signing: () => ({}) }));
 const phone = vi.hoisted(() => ({ is: false }));
 const released = vi.hoisted(() => ({ now: false }));
 vi.mock("./errors.ts", async (real) => ({ ...(await real<object>()), updatedSinceLoad: async () => released.now }));
@@ -101,17 +99,15 @@ describe("the page before the game's code has come", () => {
     expect([load.mock.calls.length, door.hold.mock.calls.length]).toEqual([0, 0]);
   });
 
-  it("a match's address opened by nobody who is signed in leads to the door, which asks who plays", async () => {
-    const gone: string[] = [];
-    for (const who of [undefined, {}]) {
-      vi.resetModules();
-      signedIn.who = who;
-      vi.stubGlobal("location", { search: "?play", replace: (to: string) => gone.push(to) });
-      vi.doMock("./game.ts", async () => ({ start: vi.fn() }));
-      await import("./main.ts");
-      await vi.advanceTimersByTimeAsync(100);
-    }
-    expect(gone).toEqual(["?door"]);
+  it("a match's address opened without an account stays there", async () => {
+    vi.resetModules();
+    const replace = vi.fn(),
+      start = vi.fn();
+    vi.stubGlobal("location", { search: "?play", replace });
+    vi.doMock("./game.ts", async () => ({ start }));
+    await import("./main.ts");
+    await vi.advanceTimersByTimeAsync(100);
+    expect([start.mock.calls.length, replace.mock.calls.length]).toEqual([1, 0]);
   });
 
   it("fails code that stalls, at the door and with none, and does not start it when it comes late", async () => {

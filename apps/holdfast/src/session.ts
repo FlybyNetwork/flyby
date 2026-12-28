@@ -12,8 +12,8 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const alone = new Alone("holdfast");
 
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
-/** `region` is the name of the one played in, if `enter` was given a list. `unhear` ends the news to its `on`, and that of no other. */
-interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; region?: string; stop(): void; unhear(): void }
+/** `home` is the contract with the wins, if it is on Stellar's test network. `region` is the name of the one played in, if `enter` was given a list. `unhear` ends the news to its `on`, and that of no other. */
+interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; home?: string; region?: string; stop(): void; unhear(): void }
 
 /** Those that did not let the player in, for the next try to find another. */
 const failed = new Set<string>();
@@ -62,7 +62,7 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; region?: string; hear: Set<Watcher>; since: number; isUsed: boolean; stop(): void }>;
+type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; home?: string; region?: string; hear: Set<Watcher>; since: number; isUsed: boolean; stop(): void }>;
 let opened: Opened | undefined;
 
 /** Opens the session as the player presses play, for the `enter` that follows once the page is ready, which tells what goes wrong. */
@@ -128,7 +128,7 @@ async function begin(where: string | Arena[]) {
   }
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
-  return { match, player, fund, bots: game.bots, region, hear, since: performance.now(), isUsed: false, stop };
+  return { match, player, fund, bots: game.bots, home: flyby.status.network.passphrase.startsWith("Test") ? game.home : undefined, region, hear, since: performance.now(), isUsed: false, stop };
 }
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
@@ -149,7 +149,7 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
   }
   const session = await open(where);
   session.isUsed = true;
-  const { match, player, bots, region, stop } = session;
+  const { match, player, bots, home, region, stop } = session;
   const seat = await stand(session).catch(async (e) => {
     stop();
     await giveUp(where, region);
@@ -160,7 +160,7 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     keep(region, typeof where !== "string" && !willed(where));
   }
   session.hear.add(on);
-  return { match, player, seat, bots, region, stop, unhear: () => void session.hear.delete(on) };
+  return { match, player, seat, bots, home, region, stop, unhear: () => void session.hear.delete(on) };
 }
 
 async function stand({ match, player, fund }: { match: Match; player: Shooter; fund(): Promise<void> }): Promise<number> {

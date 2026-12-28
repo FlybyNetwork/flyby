@@ -250,7 +250,8 @@ const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
   site: () => Promise.all([setUpSite(), keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
-  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
+  // A larger pool lasts longer, but takes minutes to fill on a small machine.
+  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   engulf: () => start("engulf", "apps/engulf", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/engulf/public/game.json", old), page("engulf", "apps/engulf", ports.engulf, old))),

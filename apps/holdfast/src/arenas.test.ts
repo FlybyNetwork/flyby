@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { choose, inviteTo, keep, type Look, nearest, offer, titleOf, wanted, willed } from "./arenas.ts";
 
-const look = (ms: number, people: string[] = [], isShut = false): Look => ({ ms, people, isShut });
+const look = (ms: number, people: string[] = [], isShut = false): Look => ({ ms, people, bots: 6, isShut });
 const looks = (all: Record<string, Look | null>) => new Map(Object.entries(all));
 
 const storage = () => {

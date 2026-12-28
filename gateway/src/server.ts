@@ -11,9 +11,10 @@ import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
-import type { Room } from "./space.ts";
+import { giftsFor, type Room } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
+import { TORN, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -50,20 +51,22 @@ const MAX_UNREADY_EACH = 16_000_000;
 const MAX_UNREADY = 200_000_000;
 const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
-const BYTES_A_CALL = 20_000;
+export const BYTES_A_CALL = 20_000;
 const MAX_STREAMS = 1000;
-const MAX_STREAMS_EACH = 50;
+const MAX_STREAMS_EACH = 250;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
 const MAX_WATCHED_EACH = 50;
 /** Reads of whole blocks at once, each of which is hundreds of questions to the engine. */
 const MAX_BLOCK_READS = 32;
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
-const MAX_HELD_EACH = 32;
+export const MAX_HELD_EACH = 64;
+/** With an engine that does not tell of its blocks, each of them asks it over and over. */
+export const MAX_HELD_ASKING = 32;
 /** Other questions to the engine at once from one place. */
 const MAX_ASKED_EACH = 100;
 /** Bytes of calls from one place, all of which stay on the disk: a second, and at once. */
-const KEPT_BYTES = 300_000;
+export const KEPT_BYTES = 300_000;
 const KEPT_BYTES_BURST = 10_000_000;
 /** When the disk runs low, a byte counts for this many. */
 const SCARCE = 20;
@@ -101,14 +104,11 @@ const QUICK_HELD = 8;
 const SLOW_AFTER_MS = 100;
 const SLOW_POLL_MS = 25;
 const RECEIPT_MS = 1;
-const VIEW_TRIES = 20;
 /** How long a question about an unfinished transaction is held for an answer,
  * so callers need not ask over and over. */
 const HOLD_MS = 500;
 /** An engine that gives no answer for this long gives none. */
 const ANSWER_MS = 10_000;
-/** What the node says when a block lands while it runs a view. */
-export const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
@@ -117,6 +117,9 @@ const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
 const KEEP_BYTES = 16_384;
+
+/** What one address may do, unless the operator says otherwise. */
+export const LIMITS: NonNullable<ServerOptions["limits"]> = { callsPerSecond: 400, faucetPerHour: giftsFor() };
 
 export interface ServerOptions {
   port: number;
@@ -140,6 +143,8 @@ export interface ServerOptions {
   /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
    * `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
+  /** The XLM that the faucet has. */
+  xlmLeft: () => Promise<number>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -166,9 +171,11 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 }, here } = options;
+  const { client, pace, limits = LIMITS, here } = options;
+  const mostHeld = () => (news.isOn() ? MAX_HELD_EACH : MAX_HELD_ASKING);
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
-  const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
+  // With more memory more may come at once, but one address must not fill it within hours.
+  const gifts = allowance(Math.min(limits.faucetPerHour, giftsFor("2G")) / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
@@ -397,11 +404,16 @@ export async function startServer(options: ServerOptions) {
         }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
+        const unsent = (e: unknown) => {
+          options.onError(e);
+          return new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+        };
+        const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const range = rangeOf(who);
-        const more = xlm !== undefined && coins(range, xlm) ? xlm : undefined;
+        const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
         // What did not come is not counted. What may have is.
         const giveBack = () => more && coins(range, -more, true);
         const came = await options.faucet(to, stellar, isOurs(who), tokens, more).catch((e) => {
@@ -412,8 +424,7 @@ export async function startServer(options: ServerOptions) {
           giveBack();
           // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
           if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
-          options.onError(e);
-          throw new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+          throw unsent(e);
         });
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
@@ -496,10 +507,10 @@ export async function startServer(options: ServerOptions) {
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }
-    const settles = settle && method === "sendTransaction" && held.of(who) < MAX_HELD_EACH;
+    const settles = settle && method === "sendTransaction" && held.of(who) < mostHeld();
     const waits = method === "getTransactionStatus" || settles;
     if (!waits && asked.of(who) >= MAX_ASKED_EACH) throw new Refusal(429, "Too many questions at once");
-    const holdMs = waits && held.of(who) < MAX_HELD_EACH ? HOLD_MS : 0;
+    const holdMs = waits && held.of(who) < mostHeld() ? HOLD_MS : 0;
     const left = new AbortController();
     // Nothing more is asked for someone who has left, but what they sent is sent.
     if (method !== "sendTransaction") whenGone(response, () => left.abort());
@@ -552,7 +563,8 @@ export async function startServer(options: ServerOptions) {
     if (!transactionHash) return text;
     // It was sent, so nothing that goes wrong from here on may say otherwise.
     try {
-      calls(who, 2, true);
+      // One that tells of its blocks is asked less, and the players of an address share its limit.
+      if (!news.isOn()) calls(who, 2, true);
       const whole = (receipt: unknown) => JSON.stringify({ ...said, result: { ...said.result, receipt } });
       const told = news.isOn() && (await news.receipt(transactionHash, RESEND_MS));
       if (told) return whole(told);
@@ -672,8 +684,10 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
-/** And one address at once, and as much again over each hour: 100 for each of 100 players. */
-export const XLM_EACH = 10_000;
+/** And one address at once, and as much again over each hour: 100 for each of 300 players, as a school or an office has one address.
+ * But at one moment no more than a third of what is left, so a quarter of what it found: others come too. Over time one address can
+ * still empty a faucet that a small limit keeps from filling up. */
+export const XLM_EACH = 30_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
 /** Fewer count as this many, as the test dollars that come with them stay the same. */
@@ -708,8 +722,8 @@ const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice
  * and all who are `HERE` together some `times` as much. */
 function allowance(perSecond: number, most: number, times = 1) {
   const left = new Map<string, { count: number; at: number }>();
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. */
-  return (who: string, cost = 1, done = false) => {
+  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it may use only that part of its allowance. */
+  return (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
     const now = Date.now() / 1000;
     if (left.size > 10_000) {
@@ -720,7 +734,7 @@ function allowance(perSecond: number, most: number, times = 1) {
     const rate = who === HERE ? times : 1;
     const { count, at } = left.get(who) ?? { count: most * rate, at: now };
     const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
-    const may = done || have >= cost;
+    const may = done || have - cost >= most * rate * (1 - share);
     left.set(who, { count: may ? have - cost : have, at: now });
     return may;
   };

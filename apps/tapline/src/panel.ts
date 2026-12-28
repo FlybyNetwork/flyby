@@ -44,8 +44,8 @@ const put = (element: Element, text: string) => {
   if (element.textContent !== text) element.textContent = text;
 };
 
-/** `rowOf` names a row by its prices. */
-export function startPanel(rowOf: (row: number) => string) {
+/** `rowOf` names a row by its prices, and `checkOf` is where a result can be checked. */
+export function startPanel(rowOf: (row: number) => string, checkOf: (one: Result & { end: ReturnType<typeof kindOf> }) => string) {
   let results: Result[] = [];
   const list = $("history");
   const button = $("past");
@@ -56,11 +56,13 @@ export function startPanel(rowOf: (row: number) => string) {
     if (isOpen) fill();
   }
   function fill() {
-    $("sums").textContent = sums(results);
+    $("sums").textContent = `${sums(results)} Press a result to check its prices.`;
     $("results").replaceChildren(...results.map((one) => {
       const item = document.createElement("li");
       const when = new Date(one.column * COLUMN * 1000).toLocaleTimeString("en-GB");
-      item.append(part("when", when), part("where", rowOf(one.row)), part("stake", `$${one.stake.toFixed(2)}`), part(kindOf(one), resultOf(one)));
+      const end = kindOf(one);
+      const link = Object.assign(document.createElement("a"), { className: end, textContent: resultOf(one), href: checkOf({ ...one, end }), target: "_blank" });
+      item.append(part("when", when), part("where", rowOf(one.row)), part("stake", `$${one.stake.toFixed(2)}`), link);
       return item;
     }));
   }

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 /** Gives `work` this long, or until `stop`. Not `AbortSignal.any`, which leaves some memory with a source that lives on,
  * at each of the many questions a program asks in its life. */
 export async function within<T>(stop: AbortSignal, ms: number, work: (signal: AbortSignal) => Promise<T>) {
@@ -13,3 +15,10 @@ export async function within<T>(stop: AbortSignal, ms: number, work: (signal: Ab
     stop.removeEventListener("abort", end);
   }
 }
+
+/** The answer to a question that nothing can stop, or an error if it takes longer than this. */
+export const answered = <T>(work: Promise<T>, ms: number) => {
+  const over = new AbortController();
+  const late = sleep(ms, undefined, { ref: false, signal: over.signal }).then(() => { throw new Error(`No answer in ${ms} ms`); });
+  return Promise.race([work, late]).finally(() => over.abort());
+};

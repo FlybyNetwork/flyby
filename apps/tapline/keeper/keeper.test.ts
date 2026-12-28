@@ -326,6 +326,8 @@ async function keeping(t: TestContext, saved: object) {
     free: 5n, told: false,
     /** Stellar's server does not know of a new record yet. */
     isBehind: false, slow: 0,
+    /** The record goes home as the next report is on its way. */
+    leaves: false,
   };
   const did = (call: string) => calls.filter((name) => name === call).length;
   t.mock.method(onStellar, "make", async () => {
@@ -359,6 +361,8 @@ async function keeping(t: TestContext, saved: object) {
         if (world.fails) throw new Error("not now");
         if (name === "report") {
           await new Promise((done) => setTimeout(done, world.slow));
+          if (world.leaves) world.lent = world.here = undefined;
+          world.leaves = false;
           if (world.here === undefined) throw new Error("WrongRecord");
           world.told = true;
         }
@@ -367,6 +371,7 @@ async function keeping(t: TestContext, saved: object) {
     }),
     record: async (home: string) => (assert.equal(home, HOME), world.lent === undefined || world.isBehind ? undefined : { delegation: world.lent }),
     arrived: async (delegation: bigint, left?: () => Promise<boolean>) => {
+      if (world.here === delegation) return true;
       if (world.refuses) world.lent = undefined;
       if (await left?.()) return false;
       if (world.refuses) throw new Error("This is taking longer than it should");
@@ -390,8 +395,12 @@ async function keeping(t: TestContext, saved: object) {
     world.told = false;
     world.free += amount;
   };
-  // It waits for the session a few times a second at most.
-  const pause = () => new Promise((done) => setTimeout(done, 500));
+  let running!: Awaited<ReturnType<typeof start>>;
+  /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
+  const pause = async () => {
+    do await new Promise((done) => setTimeout(done, 20));
+    while (running.isTelling() && !world.slow);
+  };
   const minutes = async (count = 1) => {
     for (; count > 0; count--) {
       t.mock.timers.tick(60_000);
@@ -401,7 +410,7 @@ async function keeping(t: TestContext, saved: object) {
   const kept = () => said.filter(({ kind }) => kind === "kept").length;
   t.after(() => rmSync(dir, { recursive: true }));
   const begin = async (ending = false) => {
-    const keeper = await start(ending);
+    const keeper = (running = await start(ending));
     stream.connected!();
     // The stream has come past all that it was told.
     stream.take([{ contract: toBase58(address(9)), topics: [], data: new Uint8Array(), block: 10, tx: "t" }]);
@@ -409,13 +418,13 @@ async function keeping(t: TestContext, saved: object) {
     await pause();
     return keeper;
   };
-  return { calls, did, kept, world, begin, settled, moves, minutes, file };
+  return { calls, did, kept, world, begin, settled, moves, minutes, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
 
 test("a market's contract on Stellar is made and its record lent once, and then it is told each minute if there is something new", async (t) => {
-  const { calls, did, kept, world, begin, settled, moves, minutes, file } = await keeping(t, OWNER);
+  const { calls, did, kept, world, begin, settled, moves, minutes, pause, file } = await keeping(t, OWNER);
   await begin();
   assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report", "renew"]);
   assert.equal(kept(), 1);
@@ -426,8 +435,16 @@ test("a market's contract on Stellar is made and its record lent once, and then 
   world.fails = true;
   await minutes();
   world.fails = false;
+  t.mock.timers.tick(10_000);
+  await pause();
+  assert.equal(did("report"), 3, "one that failed is made up for soon");
+  world.told = false;
+  t.mock.timers.tick(40_000);
+  await pause();
+  assert.equal(did("report"), 3, "and then it is each minute again");
+  world.told = true;
   await minutes(2);
-  assert.equal(did("report"), 3, "one that failed is made up for once");
+  assert.equal(did("report"), 3);
   // Nobody plays, and no event says that the owner moved money.
   for (const [amount, reports] of [[-3n, 4], [2n, 5]] as const) {
     moves(amount);
@@ -456,12 +473,22 @@ test("a record that goes home while the keeper runs is lent again", async (t) =>
   const { did, kept, world, begin, settled, minutes } = await keeping(t, { ...OWNER, home: HOME });
   await begin();
   assert.deepEqual([did("lend"), did("report")], [1, 1]);
-  world.lent = world.here = undefined;
+  world.leaves = true;
   settled();
   await minutes(2);
   assert.deepEqual([did("lend"), did("report"), kept()], [2, 3, 2]);
   await minutes();
   assert.equal(did("report"), 3);
+});
+
+test("a record that goes home while nobody plays is lent again within a minute", async (t) => {
+  const { did, kept, world, begin, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  await begin();
+  await minutes(2);
+  assert.deepEqual([did("lend"), kept()], [1, 1]);
+  world.lent = world.here = undefined;
+  await minutes();
+  assert.deepEqual([did("lend"), did("report"), kept()], [2, 1, 2]);
 });
 
 test("a new record counts as lent while Stellar's server is behind", async (t) => {

@@ -275,6 +275,20 @@ test("a page knows when its keys went to an account, or others took their place,
   assert.deepEqual(kept(), ["app-older-guest-0"]);
 });
 
+test("a page goes on with the keys it began with, whatever other tabs do with them", async () => {
+  const [playing, other] = [await page(), await page()];
+  playing.playerKeys("app-test-keys", () => "one");
+  assert.equal(other.claim("app", first), true);
+  assert.equal(playing.playerKeys("app-test-keys", () => "two"), "one");
+  assert.equal(stored("app-test-keys"), null, "nobody's keys are made beside them");
+  // The other tab signs out, and plays as a new guest.
+  (await page()).playerKeys("app-test-keys", () => "three");
+  assert.equal(playing.playerKeys("app-test-keys", () => "four"), "one");
+  // Where all was cleared, this page has the only copy.
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  assert.deepEqual([playing.playerKeys("app-test-keys", () => "five"), stored("app-test-keys")], ["one", "one"]);
+});
+
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {
   localStorage.setItem(`app-keys-${first}`, "one");
   localStorage.setItem("app-test-keys", "one");
