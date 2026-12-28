@@ -30,11 +30,13 @@ export class Trial {
     this.bets = new Bets(row, clock);
   }
 
-  /** Goes on with the points that this tab had. */
+  /** Goes on with the points that this tab had. If the other board changed them since, this one's open squares are off:
+   * what they cost was given back there. */
   resume() {
     try {
       const kept = Number(sessionStorage.getItem(POINTS) ?? Number.NaN);
-      if (!Number.isFinite(kept) || kept < 0) return;
+      if (!Number.isFinite(kept) || kept < 0 || kept === this.kept) return;
+      this.bets.mine.clear();
       this.points = this.kept = kept;
       this.hasTapped = true;
     } catch {
@@ -46,6 +48,9 @@ export class Trial {
   keep() {
     const all = this.bets.running.reduce((sum, { stake }) => sum + stake, this.points);
     if (!this.hasTapped || all === this.kept) return;
+    const before = this.kept;
+    this.resume();
+    if (this.kept !== before) return;
     this.kept = all;
     try {
       sessionStorage.setItem(POINTS, String(all));

@@ -182,6 +182,7 @@ for (const news of ["storage", "pageshow"]) {
   addEventListener(news, () => {
     readStake();
     showStake(stake);
+    trial.resume();
   });
 }
 
@@ -719,6 +720,11 @@ async function open() {
     }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (performance.now() - heard > 3000) return NO_PRICE;
+    // Nothing below would bring squares back, and a short break must not hide it.
+    if (isRefused) {
+      askStellar();
+      return REFUSED;
+    }
     const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
     if (left > 0) return `Squares open in ${left} s`;
     // It takes no taps on a price older than half a second.
@@ -734,9 +740,9 @@ async function open() {
     noneSince ??= performance.now();
     const why = await whyShut(client, app, next + 1).catch(console.warn);
     if (why) return why;
-    if (performance.now() - noneSince < WAKING_MS) return "Waking up. Squares open in a moment";
-    askStellar();
-    return isRefused ? REFUSED : "No square is open right now";
+    const since = performance.now() - noneSince;
+    if (since > 1500) askStellar();
+    return since < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
   };
 
   let asking = false;

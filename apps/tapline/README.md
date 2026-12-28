@@ -26,7 +26,7 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
 - The contract on Stellar refuses totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. It takes
   reports with a gap in their prices, and doesn't say so.
 - After a refusal the keeper opens no columns on that board until Stellar accepts some totals. Open taps are settled and paid. If Stellar
-  is only silent, the board goes on.
+  is only silent, the board goes on. Totals that Stellar takes over as the record comes home don't end the pause. The next accepted report does.
 
 ## Run it
 

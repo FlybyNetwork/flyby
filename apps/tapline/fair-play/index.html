@@ -123,7 +123,7 @@
             <li><strong>What it shows:</strong> the prices that decided your bet weren't changed after they went to Stellar, and what they make of your square.</li>
             <li><strong>What it doesn't:</strong> that the operator read the exchange right in the first place, or posted every price.</li>
             <li>The session keeps prices for a week, but only while it runs. A new session starts without them, and with a new market. Stellar's public servers keep the way to the transaction for about a week too.</li>
-            <li>Some bets can't be checked. After a break in the reports, only the last two minutes get a hash. If Stellar's contract refuses the totals, their hash is missing too. The same goes for a report that the session drops after three failed tries. Then new totals go out only once another bet has ended. That contract accepts such gaps, so you only find out here.</li>
+            <li>Some bets can't be checked. After a break in the reports, only the last two minutes get a hash. If Stellar's contract refuses the totals, their hash is missing too. Our own program then sends new ones by itself, after an hour at most. A hash is also missing if the session drops a report after three failed tries. Then new totals go out only once another bet has ended. That contract accepts such gaps, so you only find out here.</li>
           </ul>
         </div>
       </section>

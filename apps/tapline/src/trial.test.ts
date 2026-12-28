@@ -131,6 +131,24 @@ test("the points outlast the page, with what was on open squares", (t) => {
     kept.set([...kept.keys()][0]!, odd);
     assert.equal(next().trial.points, odd === "" ? 0 : START, odd);
   }
+  // Back on a board that stood still while the other one was played on.
+  kept.set([...kept.keys()][0]!, "60");
+  const still = next().trial;
+  still.tap(C, SQUARE, 340);
+  still.keep();
+  still.resume();
+  assert.deepEqual([still.points, still.bets.running.length], [60 - COSTS, 1], "nothing changed there");
+  kept.set([...kept.keys()][0]!, "30");
+  still.resume();
+  still.keep();
+  assert.deepEqual([still.points, still.bets.running.length, ...kept.values()], [30, 0, "30"]);
+  kept.set([...kept.keys()][0]!, "145");
+  still.points -= COSTS;
+  still.keep();
+  assert.deepEqual([still.points, ...kept.values()], [145, "145"], "a change here is not written over a newer one");
+  still.points -= COSTS;
+  still.keep();
+  assert.deepEqual([...kept.values()], [String(145 - COSTS)]);
   has(() => { throw new Error("blocked"); });
   const { trial: blocked } = next();
   blocked.tap(C, SQUARE, 340);

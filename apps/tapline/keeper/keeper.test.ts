@@ -308,20 +308,22 @@ test("a market that is ending opens nothing, and is done once its last bet is se
 
 /** The hub's log on Stellar, with its answers to the reports of any market. It gives two events a page. */
 function hubLog() {
-  const log: { app: string; number: bigint; ok: boolean }[] = [];
+  const log: { app: string; number: bigint; ok: boolean; ledger?: number }[] = [];
   /** `cuts` counts how often Stellar let go of what a cursor from before points to. */
-  const world = { isDown: false, cuts: 0 };
-  const LATEST = 100_000;
+  const world = { isDown: false, cuts: 0, oldest: 10, slow: 0 };
   const cursorAt = (n: number) => `${(BigInt(LATEST) << 32n) + BigInt(n)}-${world.cuts}`;
   const server = {
-    getHealth: async () => ({ latestLedger: LATEST, oldestLedger: 10 }),
-    getEvents: async ({ filters: [filter], cursor }: { filters: { contractIds: string[]; topics: string[][] }[]; cursor?: string }) => {
+    // The oldest ledger goes right after it was told.
+    getHealth: async () => ({ latestLedger: LATEST, oldestLedger: world.oldest++ }),
+    getEvents: async ({ filters: [filter], cursor, startLedger = 0 }: { filters: { contractIds: string[]; topics: string[][] }[]; cursor?: string; startLedger?: number }) => {
+      await new Promise((done) => setTimeout(done, world.slow));
+      if (!cursor && (startLedger < world.oldest || startLedger > LATEST)) throw new Error("startLedger must be within the ledger range");
       if (world.isDown) throw new Error("Stellar does not answer");
       if (cursor && !cursor.endsWith(`-${world.cuts}`)) throw new Error("the cursor is older than what is kept");
       assert.deepEqual(filter!.contractIds, [HUB]);
       const [, operator, app] = filter!.topics[0]!;
       assert.equal(operator, nativeToScVal(1, { type: "u32" }).toXDR("base64"));
-      const from = cursor ? Number(BigInt(cursor.split("-")[0]!) & 0xffffffffn) : 0;
+      const from = cursor ? Number(BigInt(cursor.split("-")[0]!) & 0xffffffffn) : log.filter(({ ledger = LATEST }) => ledger < startLedger).length;
       const page = log.slice(from, from + 2);
       const events = page.filter((one) => nativeToScVal(one.app, { type: "address" }).toXDR("base64") === app)
         .map(({ number, ok }) => ({ value: nativeToScVal({ number, ok }, { type: { number: ["symbol", "u64"], ok: ["symbol", null] } }) }));
@@ -330,6 +332,7 @@ function hubLog() {
   };
   return { log, world, verdict: (home: string, last?: Parameters<typeof verdictOf>[2]) => verdictOf({ network: NETWORKS.local, hub: HUB, operator: 1 }, home, last, server as never) };
 }
+const LATEST = 100_000;
 const HUB = StrKey.encodeContract(Buffer.alloc(32, 5));
 
 /** A keeper of a market that is up, on a session and a Stellar that are made up here. */
@@ -339,6 +342,9 @@ async function keeping(t: TestContext, saved: object) {
   let ahead = 600_000 - (clock() % 3_600_000);
   t.mock.method(Date, "now", () => clock() + ahead);
   t.mock.timers.enable({ apis: ["setInterval"] });
+  // Its file is written every five seconds, which takes too long where hours go by. A stop writes it too.
+  const every = globalThis.setInterval;
+  t.mock.method(globalThis, "setInterval", (job: () => void, ms: number) => (ms === 5000 ? undefined : every(job, ms)));
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "market.json");
   const app = toBase58(address(1));
@@ -456,12 +462,16 @@ async function keeping(t: TestContext, saved: object) {
     t.mock.timers.tick(10_000);
     await pause();
     ahead += 60_000;
+    return soon();
+  };
+  /** And how many right now. */
+  const soon = async () => {
     const before = did("open");
     t.mock.timers.tick(100);
     await pause();
     return did("open") - before;
   };
-  return { calls, did, kept, said, hub, world, begin, settled, moves, minutes, opened, pause, file };
+  return { calls, did, kept, said, hub, world, begin, settled, moves, minutes, opened, soon, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
@@ -664,6 +674,67 @@ test("a silent Stellar and a market without a report stop no board", async (t) =
   assert(said.some(({ job }) => job === "hear Stellar's answer"));
   world.lent = world.here = undefined;
   assert(await opened() > 0);
+});
+
+test("new totals go out once an hour at least while they are refused, and soon again after the next refusal", async (t) => {
+  const { did, said, world, begin, settled, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  world.says = false;
+  await begin();
+  /** After how many minutes each time. */
+  const gaps = async (count: number) => {
+    const found: number[] = [];
+    for (let minute = 1, last = 0; found.length < count && minute < 130; minute++) {
+      const before = did("withdraw");
+      await minutes();
+      if (did("withdraw") > before) [found[found.length], last] = [minute - last, minute];
+    }
+    return found;
+  };
+  assert.deepEqual((await gaps(8)).slice(1), [1, 2, 4, 8, 16, 32, 60]);
+  world.says = true;
+  await gaps(1);
+  await minutes(2);
+  assert.deepEqual(refusals(said), ["refused", "accepted"]);
+  world.says = false;
+  settled();
+  assert.deepEqual((await gaps(4)).slice(1), [1, 2, 4]);
+  assert.deepEqual(refusals(said), ["refused", "accepted", "refused"]);
+});
+
+test("a refusal that came while no keeper ran is heard before a column opens, and a silent Stellar is not waited for", async (t) => {
+  const { hub, world, begin, opened, soon } = await keeping(t, { ...OWNER, home: HOME, verdict: { number: "4", ok: true } });
+  world.told = true;
+  hub.world.slow = 300;
+  hub.log.push({ app: HOME, number: 5n, ok: false });
+  const keeper = await begin();
+  assert.equal(await soon(), 0, "no answer yet");
+  await new Promise((done) => setTimeout(done, 1200));
+  assert.equal(await soon(), 0, "refused");
+  await keeper.stop();
+
+  // That one was accepted later, and then Stellar falls silent.
+  hub.log.push({ app: HOME, number: 6n, ok: true });
+  hub.world.slow = 0;
+  const next = await begin();
+  await new Promise((done) => setTimeout(done, 50));
+  assert(await soon() > 0, "as soon as it is heard");
+  await next.stop();
+  hub.world.isDown = true;
+  await begin();
+  assert.equal(await soon(), 0);
+  assert(await opened() > 0, "a few seconds later");
+});
+
+test("a page finds a refusal of the last 8,000 ledgers, or as far back as Stellar goes", async () => {
+  const { log, world, verdict } = hubLog();
+  log.push({ app: HOME, number: 5n, ok: false, ledger: LATEST - 8001 });
+  assert.equal((await verdict(HOME)).ok, undefined);
+  log.push({ app: HOME, number: 6n, ok: false, ledger: LATEST - 8000 });
+  assert.equal((await verdict(HOME)).ok, false);
+  world.oldest = LATEST - 100;
+  assert.equal((await verdict(HOME)).ok, undefined);
+  log.push({ app: HOME, number: 7n, ok: false, ledger: LATEST - 50 });
+  assert.equal((await verdict(HOME)).ok, false);
 });
 
 test("an old refusal says nothing once later totals were taken over", async (t) => {
