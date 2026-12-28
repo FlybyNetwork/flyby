@@ -238,8 +238,7 @@ async function pays(on: bigint) {
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
-    void me.ahead();
-    await again();
+    await readAll();
     say("");
   }
   if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or cash out: your next flip then starts with ${START} again.`);
@@ -597,8 +596,13 @@ async function compare(one: Landed, value: string, isShown: () => boolean) {
   }
 }
 
+/** With the first read, whose answer lets them press. */
+const readAll = () => {
+  void me.ahead();
+  return again();
+};
 /** Whoever is signed in finds the money there before the first press. */
-const prepare = () => signIn.who && again().then(() => (ready ? undefined : signIn.money(say).then(again))).then(() => {
+const prepare = () => signIn.who && readAll().then(() => (ready ? undefined : signIn.money(say).then(again))).then(() => {
   hadFirst = true;
   draw();
 }).catch(console.warn);
@@ -615,7 +619,7 @@ if (wanted) {
   amount(stake);
   coin.lay(heads);
   draw();
-  again().then(() => pressAgain($(id), off)).catch(console.warn).finally(() => {
+  readAll().then(() => pressAgain($(id), off)).catch(console.warn).finally(() => {
     isWanted = false;
     draw();
   });

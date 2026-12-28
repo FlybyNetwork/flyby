@@ -188,12 +188,14 @@ await import("./main.ts");
 await settled();
 
 test("what was pressed before the sign-in is kept, with its side and stake", async () => {
+  assert.equal(aheads, 0, "nobody is there yet");
   first("flip");
   assert.deepEqual(JSON.parse(words[0]!), { id: "flip", heads: true, stake: String(5n * X) });
   signIn.who = {};
   changed();
   await settled();
   assert.deepEqual([asked.splice(0), text("balance")], [["by itself"], "100"], "the first money comes without a press");
+  assert.ok(aheads > 0, "what a flip's proof needs is read before the first press");
 });
 
 test("one who has lost all their money is told that the next flip gets them more, and only that press asks", async () => {
