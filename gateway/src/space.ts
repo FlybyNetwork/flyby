@@ -74,20 +74,39 @@ export const giftsFor = (given = ENGINE_MEMORY) => Math.floor((30 * Math.min(byt
 
 export interface Room {
   freeGb: number;
+  /** For how long it lasts if the disk goes on filling as in the last hour. Left out while that can't be told. */
+  hoursLeft?: number;
   /** The share of the engine's memory that is in use. Only Linux tells. */
   memory?: number;
 }
 
 /** What is left for a session in `dir`. */
-export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room> {
+export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room & { free: number }> {
   const { bavail, bsize, files, ffree } = await statfs(dir);
   // Some disks can hold only so many files. A block is two, and about 12 KB.
-  const freeGb = Math.floor(Math.min(bavail * bsize, files ? ffree * 6000 : Infinity) / 1e9);
-  if (process.platform !== "linux") return { freeGb };
+  const free = Math.min(bavail * bsize, files ? ffree * 6000 : Infinity);
+  const freeGb = Math.floor(free / 1e9);
+  if (process.platform !== "linux") return { free, freeGb };
   const engine = await readFile(join(dir, "chain", "hog-devnode.pid"), "utf8").catch(() => "");
   // An engine that is gone, or a system that does not say.
   const used = engine && (await usedOf(engine.trim(), bytesOf(given)).catch(() => undefined));
-  return { freeGb, memory: !used ? undefined : Math.round((used / bytesOf(given)) * 1000) / 1000 };
+  return { free, freeGb, memory: !used ? undefined : Math.round((used / bytesOf(given)) * 1000) / 1000 };
+}
+
+const HOUR = 3_600_000;
+/** In less than this, what else the disk is used for counts for too much. */
+const TELLS_MS = HOUR / 6;
+
+/** Takes what is free on a disk now and then, and says for how many hours it lasts, until only cash-outs are taken. */
+export function lasting() {
+  let looks: { at: number; free: number }[] = [];
+  return (free: number, at = performance.now()) => {
+    looks = [...looks.filter((look) => at - look.at <= HOUR), { at, free }];
+    const [first] = looks as [{ at: number; free: number }];
+    const [took, filled] = [at - first.at, first.free - free];
+    if (took < TELLS_MS || filled <= 0) return;
+    return Math.max(0, Math.floor((free - FULL_GB * 1e9) / (filled / took) / HOUR));
+  };
 }
 
 const EXT4 = 0xef53;

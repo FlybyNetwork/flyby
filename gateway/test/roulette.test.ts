@@ -52,7 +52,7 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_roulette") });
   // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
   const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
-  const { initialize, table, bank, ball, laid, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
+  const { initialize, table, bank, owed, ball, laid, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
   const app = await deploy(session.wallet, engineCode("roulette"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: dollar } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
@@ -105,6 +105,14 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   assert.equal(await check(round, number, app, asked, answered, key), "only");
 
   await until("the number on Stellar", async () => { const last = (await home.last()).result.unwrap(); return last && Number(last.round) === round && last.numbers[0] === number; });
+  // As of that ball, when nobody had collected yet.
+  const amounts = async () => { const { bank, owed } = (await home.last()).result.unwrap()!; return [bank, owed]; };
+  assert.deepEqual(await amounts(), [BANK + staked - won, won]);
+  assert.equal((await whole(() => owed.view({ ...at, args: undefined }))).value, 0n);
+  // It can come home, with what is owed by then, and leave again.
+  await (await home.close()).signAndSend();
+  await until("the table back on Stellar", async () => (await whole(() => table.view({ ...at, args: undefined }))).value === null);
+  await until("its amounts", async () => String(await amounts()) === String([BANK + staked - won, 0n]));
   // The hash made here of the session's events is the one that the table sent.
   const kept = (await home.last()).result.unwrap()!;
   const there = { round: Number(kept.round), digest: hex(new Uint8Array(kept.digest)) };

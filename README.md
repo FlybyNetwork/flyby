@@ -70,7 +70,7 @@ The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays fo
 - Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Ports 5172, 8787 and 8788 [have to be free](https://flyby.network/docs/local/). The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184, and one whose port is taken is left out.
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 ### Check our session
@@ -166,7 +166,7 @@ From before:
   commit stands ([test](stellar/hub/src/test.rs#L312)).
 - **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186)
   gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it,
-  and ours can be the third. [An example](stellar/worth/src/lib.rs#L61) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
+  and ours can be the third. [An example](stellar/worth/src/lib.rs#L61) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L180) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
 - **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 
@@ -197,6 +197,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. It's on the same hub as Roulette's (28 December) |
 | Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
+| Exchange | [1bb45451…](https://testnet.steexp.com/tx/1bb454511e8554182739908533229a83a8793efac50e76893296273c77364c25) | The last price, the best offers and the totals are committed after trades (28 December). This one is on another session's hub, [`CAPT2EQS…WJLFU`](https://testnet.steexp.com/contract/CAPT2EQSL7NQV6LHP6LNVQRH26D6PWKYSCFFXDCIM63LEEFH7N3WJLFU), of the same code |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
 | Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | An earlier `stellar/worth`, from before the price guard, reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
@@ -238,6 +239,8 @@ With our engine, on the server that runs our apps:
 
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)). Of 40 clicks 38 were
   confirmed, and the page said why of the other two. The page shows how long your own last tap took.
+- An offer on Exchange took 66 ms to place and 65 ms to cancel. In Stellar's own order book the same offer took 4.1 and 3.5 seconds, sent
+  at random moments between two ledgers (medians of 20, [28 December](evidence/offers.txt)).
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](evidence/one-player.txt)).
 
@@ -416,3 +419,5 @@ lists what affects your code first. A hub on Stellar can't be upgraded, so a new
 ## Licence
 
 Apache 2.0. Thruput is also Apache 2.0 and installed separately. The patches in `fast-engine` are to its code.
+Holdfast's surface shaders and the builder of its containers come from Saltline, a shooter in one HTML file that names no author. It was
+shared as a public learning resource, free to reuse and adapt. The game's credits say so too.

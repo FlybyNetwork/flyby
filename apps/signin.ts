@@ -55,6 +55,8 @@ export interface SignInOptions {
   goesAlong?: () => boolean;
   /** What would stay behind if they logged out now, such as "$12.00 and a bet on red". */
   stays?: () => string | undefined;
+  /** Of an app with money: where that is kept, and how to have it back before that is gone. The menu says it while `stays` says something. */
+  keeps?: string;
   /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
   isBusy?: () => boolean;
   /** False for an app that shows nobody's name. It goes on without asking for one. */
@@ -346,7 +348,7 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 const WIDE = 288;
 
 /** The address, and the way out. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, keeps = "") {
   const name = nameField();
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
@@ -359,15 +361,17 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   } }, "Log out");
   const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
   const actions = el("div", {}, copy, look, leave);
+  const keep = el("p", { className: "sign-keep" }, keeps);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
     actions.hidden = false;
     sure.hidden = true;
+    keep.hidden = !keeps || !answerOf(stays);
     look.hidden = !isPublic();
     name.show();
     // Below the button, and on the page also where that is narrow.
@@ -410,7 +414,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
-    menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net));
+    menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {

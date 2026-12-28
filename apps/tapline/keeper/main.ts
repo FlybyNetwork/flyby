@@ -1,12 +1,15 @@
-// Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000]
+// Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000] [--served ../../dist/tapline]
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
+import { publish } from "../../bring.ts";
+import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
@@ -16,6 +19,7 @@ const { values } = parseArgs({
     gateway: { type: "string", default: "http://127.0.0.1:8787" },
     dir: { type: "string", default: "data/local" },
     pool: { type: "string", default: "40000" },
+    served: { type: "string" },
   },
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
@@ -64,7 +68,9 @@ const rest = watchRest(values.gateway, () => [...keepers, ...ending].some((keepe
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
-  const keeper = await startKeeper(flyby, {
+  let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
+  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+  keeper = await startKeeper(flyby, {
     file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,
     leastStake: inUnits(Math.min(...STAKES)),
@@ -72,11 +78,14 @@ async function open(name: string, pair: Pair) {
     isAlone: rest.rests,
     report: (event) => {
       isOld ||= event.kind === "old contract";
+      // Its contract on Stellar may be made after the market is open.
+      // The contract is there from its first try on, also if the market never gets to it.
+      if (event.kind === "kept" || event.job === "tell Stellar") tell();
       log({ ...event, market: name });
     },
   });
   keepers.push(keeper);
-  writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
+  tell();
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
@@ -108,9 +117,4 @@ const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e)
 fill();
 setInterval(fill, 600_000);
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    await Promise.all([...keepers, ...ending].map((keeper) => keeper.stop()));
-    process.exit(0);
-  });
-}
+endAfter(() => [...keepers, ...ending].map((keeper) => keeper.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
