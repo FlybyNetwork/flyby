@@ -23,6 +23,8 @@ const silent = (signer: StellarSigner | ContractSigner, why: Error = new WalletE
 /** The faucet sends test dollars with what pays for storage, while it has any. */
 const withDollars = (places: Places): Places => places.map(([name, about], i) =>
   [name, i < places.length - 1 ? about : about ? `${about}, with up to 1,000 TESTUSD` : "With up to 1,000 TESTUSD"]);
+/** The same list each time it asks the faucet, as whoever shows the places knows them by their list. */
+const LISTS = new WeakMap<Places, Places>();
 
 /** What `bring` tells, and what it needs for a new deposit. */
 export interface Steps {
@@ -86,14 +88,10 @@ export class Trader extends Account {
         this.had();
         return true;
       },
-      // Whoever shows the places knows them by their list.
-      bring: (at, ...how) => {
-        let [from, told]: Places[] = [];
-        return given.bring((place, places) => {
-          if (places !== from) [from, told] = [places, withDollars(places)];
-          at(place, told!);
-        }, ...how);
-      },
+      bring: (at, ...how) => given.bring((place, places) => {
+        if (!LISTS.has(places)) LISTS.set(places, withDollars(places));
+        at(place, LISTS.get(places)!);
+      }, ...how),
     };
   }
 

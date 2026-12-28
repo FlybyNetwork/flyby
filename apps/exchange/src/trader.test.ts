@@ -109,7 +109,8 @@ test("the first test money comes once, and not to one who has dollars or offers,
   open();
   assert.deepEqual(await andStays(() => trader["deposit"].set()), [true, true]);
   const told: unknown[] = [];
-  await trader.arrival({} as HTMLElement).bring((_, places) => told.push(places));
+  const arrival = trader.arrival({} as HTMLElement);
+  for (let asked = 0; asked < 2; asked++) await arrival.bring((_, places) => told.push(places));
   assert.deepEqual([new Set(told).size, (told[0] as string[][]).at(-1)], [1, ["Your balance", "With up to 1,000 TESTUSD"]]);
   assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
   balances[XLM] = 0n;

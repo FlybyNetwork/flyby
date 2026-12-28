@@ -441,7 +441,7 @@ async function press(order: NewOrder, cost?: number) {
   await supply(signIn.moneyAgain);
 }
 
-const sayReady = () => say("Ready to trade", buy && !money.dollars ? "You have no TESTUSD yet. Sell some XLM to get it." : $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
+const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some((o) => o.buy) ? "You have no TESTUSD yet. Sell some XLM to get it." : $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
@@ -491,7 +491,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     early = true;
     return sayEarly();
   }
-  if (since > 1000) early = false;
+  early = false;
   const short = order.buy
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
@@ -556,10 +556,10 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   showMine();
 }
 
-/** Whether a press sent nothing, as it came too soon after another. */
+/** Whether a press since the last one that was sent sent nothing, as it came too soon. */
 let early = false;
 function sayEarly() {
-  if (early) $("detail").textContent = "One at a time: a press too soon isn't sent";
+  if (early) $("detail").textContent = "Next press not sent: wait for the answer and 0.4 s";
 }
 
 function why(e: unknown): [head: string, text: string] {

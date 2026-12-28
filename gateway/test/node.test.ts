@@ -25,6 +25,8 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   assert.throws(() => other(), /Another gateway is using/);
   letGo();
   other();
+  writeFileSync(join(dir, "lock.db"), "nonsense".repeat(1000));
+  assert.throws(() => holdFolder(dir), /not a database/);
 });
 
 test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
@@ -61,6 +63,9 @@ test("a call signed on one session runs on another too, until its last block and
   const feed = await deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
   const push = await send(FlybyFeed.v0_1.push.invocation(feed, gas(), { price: 1n, seen: 0n, until: 2n ** 64n - 1n }), 1_000_000n);
   const paid = await send(pay, 1_000_000n);
+  // An account's first payment comes with a little less than was sent.
+  const { rawBalance: once } = await here.getBalance({ address: receiver });
+  assert(once > 0n);
   const late = await send(pay, 100n);
 
   let time = BigInt(Date.now()) * 1_000_000n;
@@ -74,12 +79,12 @@ test("a call signed on one session runs on another too, until its last block and
   };
   const held = async () => (await there.getBalance({ address: receiver })).rawBalance;
   const { result } = (await copied(paid)) as { result: string };
-  assert.deepEqual([result, await held()], ["return", TOKEN]);
+  assert.deepEqual([result, await held()], ["return", once]);
   assert.notEqual(((await copied(push)) as { result?: string } | undefined)?.result, "return");
   const last = deserializeSignedTransaction(fromHex0x(late)).tx.uniquifier.block_expiry_height;
   for (let tip = 0n; tip <= last; tip = (await there.getChainTip()).blockHeight) await make(500);
   assert.equal(await copied(late), undefined);
-  assert.equal(await held(), TOKEN);
+  assert.equal(await held(), once);
 });
 
 for (const copied of ["index-before", "index-old", ""])

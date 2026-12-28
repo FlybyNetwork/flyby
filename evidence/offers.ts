@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, BASE_FEE, Keypair, Operation, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { engineAddress, friendbot, gas, lateBy, NETWORKS, openFlyby, openRpc, run, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
 import { answers } from "../apps/exchange/src/book.ts";
 import { Exchange } from "../apps/exchange/src/exchange.ts";
 import { FEED, LOTS_PER_XLM } from "../apps/exchange/src/market.ts";
@@ -83,7 +84,7 @@ process.once("SIGINT", () => {
   isStopped = true;
   console.log("Stopping after this round. Press Ctrl-C again to stop at once");
 });
-console.log(`${new Date().toISOString()}, seller ${seller.publicKey()}, book ${market.app}\n`);
+console.log(`${new Date().toISOString()}, seller ${seller.publicKey()}, book ${market.app}\nat operator ${flyby.status.operator} of the hub ${flyby.status.hub}, where the seller is ${toBase58(wallet.account.address)}\n`);
 for (let i = 1; i <= Number(rounds) && !isStopped; i++) {
   const placed = await onStellar(offer(XLM));
   const gone = await onStellar(offer(0, made(placed.result)));
@@ -102,8 +103,8 @@ for (let i = 1; i <= Number(rounds) && !isStopped; i++) {
    https://testnet.steexp.com/tx/${placed.hash}
    https://testnet.steexp.com/tx/${gone.hash}
    Exchange: placed in ${ms(here.ms)}, cancelled in ${ms(taken.ms)}
-   ${gateway}/blocks?from=${here.result.receipt.blockHeight}
-   ${gateway}/blocks?from=${taken.result.receipt.blockHeight}`);
+   ${gateway}/blocks?from=${here.result.receipt.blockHeight} ${toBase58(here.result.transactionHash)}
+   ${gateway}/blocks?from=${taken.result.receipt.blockHeight} ${toBase58(taken.result.transactionHash)}`);
 }
 console.log("");
 for (const [what, all] of Object.entries(times)) {

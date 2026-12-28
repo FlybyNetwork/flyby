@@ -38,9 +38,9 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
 ```
 
 - It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/mine`. Two makers can't
-  share a folder on one session.
+  share a folder.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file.
-- Ctrl-C takes its offers out of the book.
+- Ctrl-C takes its offers out of the book, which can take some seconds more than npm does to end.
 
 A program that's all your own needs `place`, `cancel` and `depth` from `src/exchange.ts`. `maker/play.ts` is a short example. It makes random trades,
 so use it on your own session.
