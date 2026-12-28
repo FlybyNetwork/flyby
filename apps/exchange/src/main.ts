@@ -7,6 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { patient } from "../../patient.ts";
 import { past } from "../../past.ts";
 import { able, choices, guesses, whyNot } from "../../buttons.ts";
+import { Told } from "../../money.ts";
 import { clockGap } from "../../clock.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -1092,7 +1093,7 @@ async function open() {
       console.error(e);
       say(
         "Not cashed out",
-        e instanceof NotTaken || e instanceof WalletError ? whyNot(e) : !isSending
+        e instanceof NotTaken || e instanceof WalletError || e instanceof Told ? whyNot(e) : !isSending
           ? "Your account isn't ready yet, so nothing was sent. Try again."
           : refusal(e)
           ? "The session refused the cash-out. Your balance is untouched."

@@ -7,7 +7,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
 import type { Bet } from "./bets.ts";
-import { BetEvent, Player, SettleEvent } from "./player.ts";
+import { BetEvent, isFrom, Player, SettleEvent } from "./player.ts";
 import type { Settled, Told } from "./table.ts";
 
 const { NoAnswer, NotTaken, TOKEN } = sdk;
@@ -46,10 +46,13 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
 const later = setTimeout;
-let waits: { does: () => void; ms: number }[] = [];
+let visits = 0;
+let waits: number[] = [];
 modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => {
-  waits.push({ does: given[0] as () => void, ms: given[1] ?? 0 });
-  return later(...given).unref();
+  const [does, ms] = given as unknown as [() => void, number], page = visits;
+  waits.push(ms ?? 0);
+  // A page of an earlier test is closed.
+  return later(() => { if (page === visits) does(); }, ms).unref();
 });
 let flyby: sdk.Flyby;
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
@@ -79,13 +82,12 @@ modules.module("../../signin.ts", { namedExports: { startSignIn: (given: { stays
 } } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
-let visits = 0;
 const T0 = 1_000_000;
 /** A contract's refusal as the SDK gives it. */
 const refusal = (name: string) => new Error(name, { cause: Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } }) });
 
 /** Opens the page as somebody with 100 XLM who has signed in, or as nobody. */
-async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[] } = {}) {
+async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "" } = {}) {
   [elements, ticks, now, brought, who] = [new Map(), [], T0, 0, isIn ? { address: "G", how: "wallet" } : undefined];
   flyby = session().flyby;
   Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
@@ -102,7 +104,7 @@ async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[]
   has("balance", async () => at.has);
   has("approved", async () => at.approved);
   has("collect", async () => at.came);
-  has("ended", async (ids: bigint[]) => ({ ...at.past, settled: at.past.settled.filter(({ bet }) => ids.includes(bet.id)) }));
+  has("ended", async (ids: bigint[], sent: number[]) => ({ ...at.past, settled: at.past.settled.filter(({ bet }) => ids.includes(bet.id) || sent.some((time) => isFrom(time, bet.id))) }));
   has("settle", async (id: bigint) => void at.settles.push(id));
   has("bet", async (up: boolean, amount: bigint) => {
     at.sent.push([up, amount / TOKEN]);
@@ -116,6 +118,7 @@ async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[]
   mock.method(BetEvent, "decode", ((e: { bet?: Told }) => e.bet && { topics: { player: address(2) }, fields: { bet: e.bet } }) as never);
   mock.method(SettleEvent, "decode", ((e: { settled?: Settled; whose?: number }) => e.settled && { topics: { player: address(e.whose ?? 2) }, fields: e.settled }) as never);
   if (kept.length) localStorage.setItem(`predict-open-${app}-${toBase58(address(2))}`, JSON.stringify(kept.map(String)));
+  if (sent) localStorage.setItem(`predict-sent-${app}-${toBase58(address(2))}`, sent);
   await import(`./main.ts?visit=${++visits}`);
   const take = (...events: object[]) => { if (given.take(events) !== false) void given.read().then(given.show); };
   take({ price: 48_000 });
@@ -217,6 +220,80 @@ test("nothing is sent that the page knows will be refused", async () => {
   take({ price: 48_001 });
   press(true);
   assert.equal(at.sent.length, 1);
+});
+
+test("a press asks again before it is refused, as nothing tells that the bank was filled or the market is back", async () => {
+  const { at, again, notice } = await visit(), { market } = at;
+  for (const [gone, says] of [[{ most_up: 0n, most_down: 0n }, /^Our bank is nearly empty/], [{ is_open: false }, /^The market takes no bets/]] as const) {
+    at.sent.length = 0;
+    at.market = { ...market, ...gone };
+    await again();
+    press(true);
+    await wait(20);
+    assert.deepEqual(at.sent, []);
+    assert.match(notice(), says);
+    at.market = market;
+    press(true);
+    await wait(20);
+    assert.deepEqual(at.sent, [[true, 5n]], "one press, one bet");
+  }
+});
+
+test("a bet that had to wait for that is not sent once the press is old", async () => {
+  const { at, again, notice } = await visit(), { market } = at;
+  at.market = { ...market, is_open: false };
+  await again();
+  mock.method(Player.prototype, "look", (async () => { await wait(750); return market; }) as never);
+  press(true);
+  await wait(800);
+  assert.deepEqual([at.sent, notice()], [[], "The session took too long, so nothing was bet. Press again."]);
+});
+
+test("the page reads the market from time to time by itself", async () => {
+  const { at, tick, text } = await visit();
+  at.has = 42n * TOKEN;
+  tick();
+  await wait(20);
+  assert.equal(text("has"), "42");
+});
+
+test("a bet that landed while the page was closed is told by the next one, once", async () => {
+  const first = await visit(), key = `predict-sent-${app}-${toBase58(address(2))}`;
+  first.at.answer = () => new Promise(() => {});
+  press(true);
+  await wait(5);
+  const kept = localStorage.getItem(key)!;
+  assert.equal(kept, `[${T0}]`);
+  const { at, told, again, notice, latest } = await visit({ sent: kept });
+  assert.equal(notice(), "");
+  at.past = { settled: [{ bet: told(BigInt(T0) + 40n), end: 1n, paid: 0n }], isWhole: true };
+  now += 16_000;
+  await again();
+  await wait(600);
+  assert.equal(notice(), "", "it may still land");
+  now += 1000;
+  await again();
+  await wait(600);
+  assert.deepEqual([notice(), latest(), localStorage.getItem(key)], ["While you were away, you lost 5 XLM.", ["−5"], null]);
+});
+
+test("a bet is written down as sent only until its answer, or while there is none", async () => {
+  const { at, take, over, told } = await visit(), key = `predict-sent-${app}-${toBase58(address(2))}`;
+  press(true);
+  assert.equal(localStorage.getItem(key), `[${T0}]`);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), null);
+  at.answer = async () => { throw refusal("SideFull"); };
+  press(true);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), null);
+  at.answer = async () => { throw new NoAnswer("lost"); };
+  press(true);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), `[${T0}]`);
+  take({ bet: told(BigInt(T0) + 40n) });
+  take(over(told(BigInt(T0) + 40n), 10n));
+  assert.equal(localStorage.getItem(key), null, "told here, and not again");
 });
 
 test("a price that is too old for a bet puts the fields off, and after three seconds no bet is said to win", async () => {
@@ -378,6 +455,17 @@ test("a bet that is found over while another is looked for has its turn after it
   assert.deepEqual([bets(), latest()], [["won"], ["+5", "−5"]]);
 });
 
+test("a bet whose end another tab told is over on this board too", async () => {
+  const { bets, latest, again, at, told } = await visit({ open: [5n], kept: [5n] });
+  at.past = { settled: [{ bet: told(5n), end: 1n, paid: 10n * TOKEN }], isWhole: true };
+  at.market.bets = [];
+  await again();
+  // The list belongs to both tabs, and the other one is done with it.
+  localStorage.removeItem(`predict-open-${app}-${toBase58(address(2))}`);
+  await wait(700);
+  assert.deepEqual([bets(), latest()], [["won"], ["+5"]]);
+});
+
 test("what a bet brought is told although its call got no answer", async () => {
   const { at, told, take, over, bets, latest } = await visit();
   let fail = (_: Error) => {};
@@ -432,7 +520,7 @@ test("old stakes are looked for again after a failure, less and less often, and 
     [at.came, waits] = [came, []];
     changed();
     await wait(5);
-    return waits.map(({ ms }) => ms).filter((ms) => ms > 10_000);
+    return waits.filter((ms) => ms > 10_000);
   };
   const nothing = { came: 0n, left: 0n, isWaiting: false, isFailed: false };
   assert.deepEqual(await again({ ...nothing, isFailed: true }), [12_000]);

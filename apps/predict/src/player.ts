@@ -23,6 +23,13 @@ const STALE_MS = 1500;
 const ROUNDS = "predict-rounds-";
 /** Where the open bets that this browser knows of are kept, by contract and player, to tell later how they ended. */
 const OPEN = "predict-open-";
+/** And here when bets were sent that nobody has answered yet. */
+const SENT = "predict-sent-";
+/** So long after it was sent a bet can still begin, and so far a page's clock may be ahead. */
+export const LANDS_MS = 5000;
+const AHEAD_MS = 500;
+/** Whether a bet can be the one sent at that time: its number is when it began. */
+export const isFrom = (at: number, id: bigint) => Number(id) >= at - AHEAD_MS && Number(id) < at + LANDS_MS;
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
@@ -46,18 +53,21 @@ export class Player extends Account {
   /** Bets once, at the session's price of that moment. */
   async bet(up: boolean, amount: bigint): Promise<Told> {
     const pressed = performance.now();
-    const send = () => this.inTurn(async () => {
+    return this.#paid(() => this.inTurn(async () => {
       // Another call was in the way, and the price has gone on since the press.
       if (performance.now() - pressed > STALE_MS) throw new Late("The session took too long, so nothing was bet. Press again.");
       const { receipt } = await run(this.wallet, bet.invocation(this.app, gas(), { up, amount }), bet);
       this.changed(receipt.blockHeight);
       // An account made the call, so the answer is inside its own.
       return bet.decodeReturn(DefaultWallet.v0_1.execute.decodeReceipt(receipt).value[0]!);
-    });
+    }));
+  }
+
+  /** Only a call that surely wasn't taken is sent once more, with new session tokens to pay for it. */
+  async #paid<T>(send: () => Promise<T>) {
     try {
       return await send();
     } catch (e) {
-      // Only a call that surely wasn't taken is sent once more, with new session tokens to pay for it.
       if (!needsTokens(e) || !(e instanceof NotTaken)) throw e;
       await fund(this.flyby, this.address);
       return send();
@@ -81,15 +91,26 @@ export class Player extends Account {
     else localStorage.removeItem(this.#place());
   }
 
-  /** How these bets ended, for a page that did not hear of it. `isWhole` is false if there was more to look through. */
-  async ended(ids: readonly bigint[]) {
+  /** When bets were sent whose answer this browser has not had, in milliseconds on the session. */
+  get sent(): number[] {
+    return JSON.parse(localStorage.getItem(this.mine(SENT + toBase58(this.app))) ?? "[]");
+  }
+  set sent(times) {
+    const place = this.mine(SENT + toBase58(this.app));
+    if (times.length) localStorage.setItem(place, JSON.stringify(times));
+    else localStorage.removeItem(place);
+  }
+
+  /** How these bets ended, and those sent at these times, for a page that did not hear of it. `isWhole` is false if there was more to look through. */
+  async ended(ids: readonly bigint[], sent: readonly number[] = []) {
     let isWhole = true;
-    const least = ids.reduce((least, id) => (id < least ? id : least));
+    const least = [...ids, ...sent.map((at) => BigInt(at - AHEAD_MS))].reduce((least, id) => (id < least ? id : least));
+    const isAsked = (id: bigint) => ids.includes(id) || sent.some((at) => isFrom(at, id));
     const all = await past(this.flyby.client, [SettleEvent.filter({ addresses: [this.app], topics: { player: this.address } })],
       (e) => SettleEvent.decode(e)?.fields as Settled | undefined,
       // Its number is when a bet began, in milliseconds. Nearly all end ten seconds later, so none that is looked for ended before one a minute older.
-      (seen) => ids.every((id) => seen.some(({ bet }) => bet.id === id)) || seen.at(-1)!.bet.id + 60_000n < least, 20, () => { isWhole = false; });
-    return { settled: all.filter(({ bet }) => ids.includes(bet.id)), isWhole };
+      (seen) => (!sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id))) || seen.at(-1)!.bet.id + 60_000n < least, 20, () => { isWhole = false; });
+    return { settled: all.filter(({ bet }) => isAsked(bet.id)), isWhole };
   }
 
   #rounds = (key: string): bigint[] => JSON.parse(localStorage.getItem(key) ?? "[]").map(BigInt);
@@ -117,7 +138,7 @@ export class Player extends Account {
             continue;
           }
           amount = closed.value ? due(closed.value, stake.value) : 0n;
-          if (amount) await this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim);
+          if (amount) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
           came += amount;
         } catch (e) {
           // An earlier session's contract is gone with it.

@@ -1,5 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
@@ -371,11 +371,27 @@ export class Account {
   cashOut(to: string, paid?: () => void, token = this.coin) {
     return this.inTurn(async () => {
       if (owner() && to !== owner()) throw new Error(`Money leaves only to ${owner()}, who signed in`);
-      const amount = token === this.coin ? await this.balance() : await this.flyby.balance(token, this.address, this.since);
-      const { receipt } = await this.flyby.withdraw(this.wallet, token, to, amount);
-      this.changed(receipt.blockHeight);
-      if (paid) this.flyby.paidOut(token, receipt).then(paid, console.warn);
-      return amount;
+      const held = () => (token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since));
+      const send = async (amount: bigint) => {
+        if (!amount) throw new Told("There is nothing left to cash out.");
+        const { receipt } = await this.flyby.withdraw(this.wallet, token, to, amount);
+        this.changed(receipt.blockHeight);
+        if (paid) this.flyby.paidOut(token, receipt).then(paid, console.warn);
+        return amount;
+      };
+      const amount = await held();
+      try {
+        return await send(amount);
+      } catch (e) {
+        // Only a refusal surely sent nothing. A call of another tab may have come first, and then there is less to send.
+        if (!refusal(e)) throw e;
+        const left = await held();
+        return await (left < amount ? send(left) : Promise.reject(e)).catch((e) => {
+          if (!refusal(e)) throw e;
+          console.warn(e);
+          throw new Told("The session refused the cash-out, so nothing was sent. What you have is still here. Try again later.", { cause: e });
+        });
+      }
     });
   }
 

@@ -36,7 +36,7 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}) {
   const text = e instanceof Error ? e.message : String(e);
   if (e instanceof WalletError) return ALONE;
   if (Object.hasOwn(refused, text)) return refused[text]!;
-  if (refusal(e)) return "The session refused that, so nothing changed. Reload the page and try again.";
+  if (refusal(e)) return "The session refused that, so nothing changed. Reload the page to see what you have now.";
   if (e instanceof FaucetEmpty) return "The test faucet is empty. Try again in a few minutes.";
   if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;

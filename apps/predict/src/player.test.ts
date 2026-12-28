@@ -95,6 +95,17 @@ test("how bets ended is found on whatever page of the past it is, and no further
   assert.deepEqual(await found(1n), [[1n], true, 5]);
 });
 
+test("a bet that was sent without an answer is found by its time, and nothing older or newer is", async () => {
+  const { flyby } = session(), player = new Player(flyby, { app }), SENT = 1_000_000;
+  const ids = [5001n, 5000n, 4999n, 40n, -500n, -501n, -70_000n].map((after) => BigInt(SENT) + after);
+  let asked = 0;
+  Object.assign(flyby.client, { getEvents: async () => ({ events: [{ event: { bet: told(ids[asked]!), end: 2n, paid: 0n }, blockHeight: 1n }], nextCursor: ids[++asked] ? String(asked) : null }) } as unknown as Flyby["client"]);
+  mock.method(SettleEvent, "filter", () => ({}));
+  mock.method(SettleEvent, "decode", (fields: unknown) => ({ fields }));
+  const { settled, isWhole } = await player.ended([], [SENT]);
+  assert.deepEqual([settled.map(({ bet }) => bet.id), isWhole], [ids.slice(2, 5), true]);
+});
+
 /** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over, and bets are taken on 5. */
 function owed(of: string, rounds: string[]) {
   const player = new Player(session().flyby, { app }), claimed: string[] = [];
@@ -143,6 +154,17 @@ test("what could not be collected stays on the list and is told, and what anothe
   assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 13n, isWaiting: false, isFailed: true }, ["1"]]);
   call.mock.mockImplementation((async () => { throw new Error("NothingToClaim"); }) as never);
   assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: false }, []]);
+});
+
+test("an old stake is collected with new session tokens if there are too few, and only then sent again", async () => {
+  const { player, call, kept } = owed(before, ["1"]);
+  let tries = 0;
+  call.mock.mockImplementation((async () => { if (!tries++) throw new TooFewTokens("poor"); }) as never);
+  assert.deepEqual([await player.collect(), kept(), tries], [{ came: 13n, left: 0n, isWaiting: false, isFailed: false }, [], 2]);
+  localStorage.setItem(`predict-rounds-${before}-${me}`, '["1"]');
+  tries = 0;
+  call.mock.mockImplementation((async () => { tries++; throw new NoAnswer("lost"); }) as never);
+  assert.deepEqual([(await player.collect()).isFailed, tries], [true, 1]);
 });
 
 test("a contract that is gone hides nothing that another one owes", async () => {

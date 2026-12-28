@@ -14,7 +14,7 @@ import { isSure } from "../../why.ts";
 import { away, type Bet, chip, forgotten, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
-import { BetEvent, Player, SettleEvent, START } from "./player.ts";
+import { BetEvent, isFrom, LANDS_MS, Player, SettleEvent, START } from "./player.ts";
 import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type Settled, Table } from "./table.ts";
@@ -36,6 +36,8 @@ const NO_PRICE = "No live price right now";
 const AWAY_MS = 10_000;
 /** So long a round of the earlier contracts took. */
 const ROUND_MS = 12_000;
+/** So often the page reads the market when nothing happens. */
+const LOOKS_MS = 12_000;
 /** What failed there is tried again after this long at most, and sooner at first. */
 const PAUSE_MS = 600_000;
 const EMPTY = "Our bank is nearly empty right now, so nothing was bet. Try again later.";
@@ -134,27 +136,48 @@ function practise(up: boolean) {
   draw();
 }
 
+/** Without money and without a bet that may bring some. */
+const isPoor = () => !inBets() && (!ready || balance < TOKEN);
+/** Why the session would refuse this bet, by what was read last. */
+function against(up: boolean, amount: bigint) {
+  if (!now!.is_open) return REFUSED.NotHere;
+  if (isPoor()) return "";
+  if (amount > balance) return `You have ${xlm(balance)} XLM for a bet. ${balance < TOKEN ? "Wait for one to end." : "Bet less."}`;
+  const [most, other] = up ? [now!.most_up, now!.most_down] : [now!.most_down, now!.most_up];
+  if (amount > most) return most >= TOKEN ? REFUSED.TooLarge : other >= TOKEN ? REFUSED.SideFull : EMPTY;
+}
+
 /** Bets once for each press. It is drawn at once, and taken off again if the session refuses. */
 async function send(up: boolean) {
-  if (age() > STALE_MS) return notice(isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
+  const old = () => (isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
+  if (age() > STALE_MS) return notice(old());
   if (!now) return;
-  if (!now.is_open) return notice(REFUSED.NotHere);
-  const [amount, on] = [BigInt(stake) * TOKEN, stake];
-  if (!inBets() && (!ready || balance < TOKEN)) return bring();
-  if (amount > balance) return notice(`You have ${xlm(balance)} XLM for a bet. ${balance < TOKEN ? "Wait for one to end." : "Bet less."}`);
-  const [most, other] = up ? [now.most_up, now.most_down] : [now.most_down, now.most_up];
-  if (amount > most) return notice(most >= TOKEN ? REFUSED.TooLarge : other >= TOKEN ? REFUSED.SideFull : EMPTY);
+  const [amount, on, pressed] = [BigInt(stake) * TOKEN, stake, performance.now()];
+  if (against(up, amount) !== undefined) {
+    // No event tells that the bank was filled or the market came back.
+    await again().catch((e) => console.warn("Could not read the market:", e));
+    if (!isIn()) return;
+    const why = against(up, amount);
+    if (why !== undefined) return why ? notice(why) : bring();
+    if (performance.now() - pressed > STALE_MS) return notice("The session took too long, so nothing was bet. Press again.");
+    if (age() > STALE_MS) return notice(old());
+  }
   const mark = table.send(up, on, prices.at(-1)!, clock.now()), from = performance.now();
   balance -= amount;
+  // Before it is sent, so that a page that starts over still tells how it ended.
+  const at = Math.max(Math.round(mark.at), (me.sent.at(-1) ?? 0) + 1);
+  me.sent = [...me.sent, at];
+  onWay.add(at);
   began(up);
   guess.until(async () => {
     const told = await me.bet(up, amount).catch((e) => {
-      if (!isSure(e) && !(e instanceof Told)) mark.why = "No answer";
+      if (isSure(e) || e instanceof Told) me.sent = me.sent.filter((one) => one !== at);
+      else mark.why = "No answer";
       throw e;
-    });
+    }).finally(() => onWay.delete(at));
+    me.sent = me.sent.filter((one) => one !== at);
     $("pace").textContent = `Last bet in after ${Math.round(performance.now() - from)} ms`;
     const over = table.taken(mark, told);
-    // Before anything else, so that a page that starts over still tells how it ended.
     if (!table.isOver(told.id)) me.open = [...me.open, told.id];
     ended(over);
   }, () => {
@@ -186,6 +209,9 @@ async function bring() {
 function ended(bets: readonly (Bet | undefined)[]) {
   for (const bet of bets) {
     if (!bet) continue;
+    // One without an answer that did land is told now, and not again by a page that starts over.
+    const sent = bet.id === undefined ? undefined : me.sent.find((at) => !onWay.has(at) && isFrom(at, bet.id!));
+    if (sent !== undefined) me.sent = me.sent.filter((at) => at !== sent);
     const how = bet.state as "won" | "lost" | "back";
     if (how === "back" && bet.end === undefined) bet.why = "No price";
     else if (how === "back" && !localStorage.getItem(ONCE)) {
@@ -218,21 +244,23 @@ function show({ mark, whose, market, held, approved }: Awaited<ReturnType<typeof
     const open = market.bets.map(({ id }) => id).filter((id) => !table.isOver(id)), gone = [...new Set([...me.open, ...table.running.flatMap(({ id }) => id ?? [])])].filter((id) => !open.includes(id) && !table.isOver(id));
     me.open = [...open, ...gone];
     // One that still runs has no result to look for.
-    const over = gone.filter((id) => clock.now() > Number(id) + RUNS_MS + LATE_MS);
-    void missed(over);
+    const isDue = (began: number) => clock.now() > began + RUNS_MS + LATE_MS, sent = me.sent.filter((at) => !onWay.has(at));
+    void missed(gone.filter((id) => isDue(Number(id))), sent.filter((at) => isDue(at + LANDS_MS)));
     clearTimeout(looksAgain);
-    const next = gone.filter((id) => !over.includes(id));
-    if (next.length) looksAgain = window.setTimeout(() => void again(), Math.min(...next.map(Number)) + RUNS_MS + LATE_MS + 100 - clock.now());
+    const next = [...gone.map(Number), ...sent.map((at) => at + LANDS_MS)].filter((began) => !isDue(began));
+    if (next.length) looksAgain = window.setTimeout(() => void again(), Math.min(...next) + RUNS_MS + LATE_MS + 100 - clock.now());
   }
   draw();
 }
 
 let looksAgain = 0;
+/** When the bets were sent that this page still waits for an answer to. */
+const onWay = new Set<number>();
 let [isLooking, isMore] = [false, false];
-/** Finds out how bets ended that the session has no more, if no event told this page. */
-async function missed(ids: bigint[]) {
+/** Finds out how bets ended that the session has no more, if no event told this page, and what became of those without an answer. */
+async function missed(ids: bigint[], times: number[]) {
   // Their events may be a moment behind what was read.
-  if (!ids.length || document.hidden) return;
+  if ((!ids.length && !times.length) || document.hidden) return;
   if (isLooking) {
     isMore = true;
     return;
@@ -240,9 +268,12 @@ async function missed(ids: bigint[]) {
   isLooking = true;
   try {
     await new Promise((done) => setTimeout(done, 500));
-    const left = ids.filter((id) => me.open.includes(id));
-    if (!left.length) return;
-    const { settled, isWhole } = await me.ended(left), unseen: Bet[] = [];
+    // Another tab may have told it, which takes it off no other board.
+    const isShown = (id: bigint) => table.running.some((bet) => bet.id === id);
+    const left = ids.filter((id) => me.open.includes(id) || isShown(id)), sent = times.filter((at) => me.sent.includes(at));
+    if (!left.length && !sent.length) return;
+    const { settled, isWhole } = await me.ended(left, sent), unseen: Bet[] = [];
+    me.sent = me.sent.filter((at) => !sent.includes(at));
     for (const one of settled) {
       if (table.isOver(one.bet.id)) continue;
       const bet = table.settle(one);
@@ -367,6 +398,7 @@ signIn.onChange(() => {
   void collectOld().catch(console.warn);
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void again(); });
+setInterval(() => { if (isIn() && !document.hidden) void again(); }, LOOKS_MS);
 
 /** Reads what Stellar has of the market. It asks Stellar and not the session, which may rest. */
 let commit: Awaited<ReturnType<typeof readKept>>["commit"];
