@@ -258,7 +258,7 @@ export function frontDoor(
     play.disabled = held || !up;
     const region = regions?.region(),
       none = region ? noAnswerFrom(titleOf(region)) : NO_ANSWER;
-    note.replaceChildren(held ? "" : up ? "" : up === null ? ASKING : none);
+    note.replaceChildren(held || up ? "" : up === null ? ASKING : none);
     show();
     if (held || up === null || up === told) return;
     told = up;
@@ -430,7 +430,7 @@ export function frontDoor(
     "div",
     { class: "hf-door" },
     el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
-    el("div", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
+    el("main", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",
       {},

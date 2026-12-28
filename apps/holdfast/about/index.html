@@ -24,8 +24,8 @@
         <a class="go" href="/">Play</a>
         <span class="wants">Played on a computer, with a mouse</span>
       </header>
-      <div class="hello">
-        <h1>How Holdfast works</h1>
+      <div class="hello" role="region" aria-labelledby="how">
+        <h1 id="how">How Holdfast works</h1>
         <p class="lede">Eight players at the docks, one rifle each. Every step and every shot is a call to a contract, in a session that settles on Stellar. The contract says who hit whom.</p>
       </div>
     </div>
@@ -66,7 +66,7 @@
           <div><dt>You</dt><dd>Send where you walked and what you shot at, up to about forty times a second. A key that your browser makes signs each call, so you can play at once, and it can do nothing but play. Sign up with a passkey or a Stellar wallet if you like, and this browser keeps your name and wins with that account. There is nothing to pay.</dd></div>
           <div><dt>The contract</dt><dd>Checks every call and keeps places, health and score. It runs on a Flyby session, which can make a hundred blocks a second.</dd></div>
           <div><dt>Computer players</dt><dd>Fill up the dock while someone is there, always leave a seat free, and make way as more people come. The score list marks them as bots. They send the same calls as you, and the contract holds them to the same rules.</dd></div>
-          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that somebody won. Computer players can get into it too. Each region has a table of its own, and a row in it is the key of somebody's browser. A new session, or a new version of the contract, starts a new table.</dd></div>
+          <div><dt>Stellar</dt><dd>Keeps the best twenty players and the rounds they won. The table is written after every round that somebody won. Computer players can get into it too. Each region has a table of its own, and a row in it is a key in a browser, not a Stellar account. A new session, or a new version of the contract, starts a new table.</dd></div>
         </dl>
       </section>
 

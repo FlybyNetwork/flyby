@@ -9,7 +9,10 @@ let signIn: SignIn | undefined;
 const gateway = () => (willed(ARENAS) ?? ARENAS[0])?.gateway ?? import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
 /** The menu has a name to set before there is a match. One in another region gets it from the page once it is there. */
-const named = () => playAs({ url: gateway() }, { account: createPubkeyAccount({ signer: Ed25519Signer.fromSeed(key()), nonce: 0n }) });
+const named = (url = gateway()) => playAs({ url }, { account: createPubkeyAccount({ signer: Ed25519Signer.fromSeed(key()), nonce: 0n }) });
+
+/** Has players called what they are called in that region, once it is known whose key plays. */
+export const namedIn = (url: string) => { if (signIn) named(url); };
 
 /** With the button of the front door, or one that nobody sees where there is none. */
 export function signing(button: HTMLElement = document.createElement("button")): SignIn {

@@ -6,6 +6,7 @@ import { nameTag } from "../../../../names.ts";
 import { pageOf } from "../../../../signin.ts";
 import { type Arena, titleOf } from "../../../src/arenas.ts";
 import type { Game } from "../../../src/session.ts";
+import { namedIn } from "../link/signIn.ts";
 
 const MOST = 5;
 /** A win is on Stellar some seconds after its round. */
@@ -53,7 +54,7 @@ export function winnersOf(box: HTMLElement): Winners {
         box.replaceChildren(
           el("p", {}, el("span", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}`), ...see),
           rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody has won a round yet."),
-          el("small", {}, "Each name is a key in somebody's browser. Play for fun, not for stakes."),
+          el("small", {}, "A row is a key in a browser, not a Stellar account. Play for fun, not for stakes."),
         );
       }
     } catch (e) {
@@ -69,7 +70,9 @@ export function winnersOf(box: HTMLElement): Winners {
     turn++;
     clearTimeout(timer);
     box.replaceChildren();
-    if (arena) void look(arena, turn);
+    if (!arena) return;
+    namedIn(arena.gateway);
+    void look(arena, turn);
   };
   return { watch, stop: () => watch(undefined) };
 }

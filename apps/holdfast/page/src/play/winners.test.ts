@@ -19,6 +19,8 @@ vi.mock("@flyby/sdk/bindings/stellar/overgrow/index.js", () => ({
   },
 }));
 vi.mock("../../../../names.ts", () => ({ nameTag: (name: string) => name }));
+const named = vi.hoisted(() => ({ in: [] as string[] }));
+vi.mock("../link/signIn.ts", () => ({ namedIn: (url: string) => named.in.push(url) }));
 vi.mock("../../../../signin.ts", () => ({ pageOf: (address: string) => `https://explorer.example/${address}` }));
 
 class El {
@@ -31,7 +33,7 @@ class El {
   get links(): string[] { return this.kids.flatMap((k) => (typeof k === "string" ? [] : [...(k.href ? [k.href] : []), ...k.links])); }
 }
 const page = { hidden: false, createElement: () => new El() };
-const EU = { name: "eu", title: "Europe", gateway: "https://eu.example", site: "https://eu" }, US = { ...EU, name: "us", title: "US West", site: "https://us" };
+const EU = { name: "eu", title: "Europe", gateway: "https://eu.example", site: "https://eu" }, US = { ...EU, name: "us", title: "US West", gateway: "https://us.example", site: "https://us" };
 const shown = () => {
   const box = new El();
   return { box, winners: winnersOf(box as unknown as HTMLElement) };
@@ -70,6 +72,7 @@ it("shows only the region chosen last, however late another answers", async () =
   winners.watch(EU);
   await settle();
   winners.watch(US);
+  expect(named.in.slice(-2)).toEqual([EU.gateway, US.gateway]);
   await settle();
   late();
   await settle();
