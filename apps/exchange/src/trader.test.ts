@@ -11,7 +11,6 @@ import { WalletError } from "../../wallet.ts";
 import { Exchange } from "./exchange.ts";
 import { START, Trader } from "./trader.ts";
 
-const none = () => {};
 const ready = { prepare: async () => {} };
 const offers = (asks: object[]) =>
   mock.method(Exchange.v0_1.orders, "view", async () => ({ value: { bids: [], asks }, stateBlockHeight: 1n }) as never);
@@ -109,7 +108,9 @@ test("the first test money comes once, and not to one who has dollars or offers,
   await assert.rejects(trader.bring(who, ready), /gone/);
   open();
   assert.deepEqual(await andStays(() => trader["deposit"].set()), [true, true]);
-  await trader.arrival({} as HTMLElement).bring(none);
+  const told: unknown[] = [];
+  await trader.arrival({} as HTMLElement).bring((_, places) => told.push(places));
+  assert.deepEqual([new Set(told).size, (told[0] as string[][]).at(-1)], [1, ["Your balance", "With 1,000 TESTUSD"]]);
   assert.deepEqual([balances[XLM], asked.deposits], [BigInt(START) * TOKEN, []]);
   balances[XLM] = 0n;
   assert.equal(await isHere(), true, "what is spent does not come back by itself");

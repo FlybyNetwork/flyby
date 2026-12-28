@@ -12,6 +12,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Eight players of Holdfast behind one address, who all run and fire without a pause, have no call refused. An address that sends all it can adds 14 to 49 ms to the others' median | [one-address.txt](one-address.txt), made by [one-address.ts](one-address.ts) | The commands below, with `node evidence/one-address.ts http://127.0.0.1:8787` as the last | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
+| Placing an offer took 68 ms at the median on Exchange and 4.5 s in Stellar's own order book, cancelling it 65 ms and 4.9 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
 | On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC, played again on 28 December |
@@ -57,6 +58,9 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
   108,000 in all. The README has the middle round. With 200 players the release left six calls unanswered in one round, so
   that row is the mean of its other two. Our live session ran on the same server meanwhile. With 200 players the slowest
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
+- **The offers.** Both times run from before the call is signed until its result is known, so on Stellar they hold the wait for the next
+  ledger. The script asks Stellar every 100 ms, and it listens to the session as Exchange's page does. Every transaction is in the file. On the
+  session `/blocks` shows the call as it was signed.
 - **The taps.** `taps.mjs` signs in with a passkey, clicks five places in turn, and prints what the page said of every click.
   Of 40, one came as the odds moved and one was on a square that isn't sold. A second run a minute later had 38 of 40 too,
   with a median of 69 ms.

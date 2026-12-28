@@ -87,6 +87,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. This one is on the same hub as Roulette's |
 | Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). This one is on another session's hub, [`CB45WEAR…GA5LX`](https://testnet.steexp.com/contract/CB45WEAR5ITQW2SS5U7K7DDKI6BCD47T5AV6QPQNWTG4J6MQJAEGA5LX), of the same code. The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
+| Exchange | [1bb45451…](https://testnet.steexp.com/tx/1bb454511e8554182739908533229a83a8793efac50e76893296273c77364c25) | The last price, the best offers and the totals are committed after trades (28 December). This one is on another session's hub, [`CAPT2EQS…WJLFU`](https://testnet.steexp.com/contract/CAPT2EQSL7NQV6LHP6LNVQRH26D6PWKYSCFFXDCIM63LEEFH7N3WJLFU), of the same code |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
@@ -126,6 +127,8 @@ With our engine, on the server that runs our apps:
 
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)). Of 40 clicks 38 were
   confirmed, and the page said why of the other two.
+- An offer on Exchange took 68 ms to place and 65 ms to cancel. In Stellar's own order book the same offer took 4.5 and 4.9 seconds
+  (medians of 20, [28 December](evidence/offers.txt)).
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](evidence/one-player.txt)).
 

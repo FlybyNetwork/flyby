@@ -3,7 +3,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, inTurn, toDeposit } from "../../account.ts";
-import type { Arrival } from "../../arrival.ts";
+import type { Arrival, Places } from "../../arrival.ts";
 import { Told } from "../../money.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund } from "../../storage.ts";
@@ -19,6 +19,10 @@ const after = (first: () => Promise<void>, signer: StellarSigner | ContractSigne
   : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
 const silent = (signer: StellarSigner | ContractSigner, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
+
+/** The faucet sends test dollars with what pays for storage. */
+const withDollars = (places: Places): Places => places.map(([name, about], i) =>
+  [name, i < places.length - 1 ? about : about ? `${about}, with 1,000 TESTUSD` : "With 1,000 TESTUSD"]);
 
 /** What `bring` tells, and what it needs for a new deposit. */
 export interface Steps {
@@ -81,6 +85,14 @@ export class Trader extends Account {
         if (!(this.isComing || (await given.isHere()) || (await this.dollars()) > 0n || (await this.inPlay()))) return false;
         this.had();
         return true;
+      },
+      // Whoever shows the places knows them by their list.
+      bring: (at, ...how) => {
+        let [from, told]: Places[] = [];
+        return given.bring((place, places) => {
+          if (places !== from) [from, told] = [places, withDollars(places)];
+          at(place, told!);
+        }, ...how);
       },
     };
   }

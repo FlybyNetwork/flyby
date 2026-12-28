@@ -449,7 +449,7 @@ async function supply(money: typeof signIn.money) {
   // `finish` has said what it's at, and says when it's done.
   if (!ready && settingUp) return;
   if (!ready) {
-    say("One moment", "Your test XLM is on its way.");
+    say("One moment", "Your test XLM and TESTUSD are on their way.");
     try {
       await money((text) => say("One moment", `${text}.`));
       await look();
@@ -486,7 +486,12 @@ async function pressedBefore() {
 /** `cost` is what the order trades for at the prices on screen. */
 async function place(order: NewOrder, cost = order.price * order.lots) {
   // A double click means one order, and so does a second click while the first has no answer.
-  if (placing || performance.now() - placedAt < 400) return;
+  const since = performance.now() - placedAt;
+  if (placing || since < 400) {
+    skipped++;
+    return saySkipped();
+  }
+  if (since > 1000) skipped = 0;
   const short = order.buy
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
@@ -547,8 +552,15 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } finally {
     placing = false;
     guess.end();
+    saySkipped();
   }
   showMine();
+}
+
+/** Presses that sent nothing, as each came too soon after an order. They're counted over orders in quick succession. */
+let skipped = 0;
+function saySkipped() {
+  if (skipped) $("detail").textContent = `One order at a time: ${skipped > 1 ? `${skipped} presses weren't` : "1 press wasn't"} sent`;
 }
 
 function why(e: unknown): [head: string, text: string] {

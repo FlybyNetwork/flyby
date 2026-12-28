@@ -1,0 +1,103 @@
+// Places and cancels the same offer on Stellar's own order book and on Exchange's, in turn, and times each from before it is
+// signed until its result is known. The offer is 10 test XLM at a price nobody takes.
+// Usage: node evidence/offers.ts [rounds] [gateway] [page]
+// Only for Stellar's test network. Its accounts are new, and their keys are thrown away.
+
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Asset, BASE_FEE, Keypair, Operation, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { engineAddress, friendbot, gas, NETWORKS, openFlyby, openRpc, run, TOKEN } from "@flyby/sdk";
+import { answers } from "../apps/exchange/src/book.ts";
+import { Exchange } from "../apps/exchange/src/exchange.ts";
+import { FEED, LOTS_PER_XLM } from "../apps/exchange/src/market.ts";
+
+const [rounds = "20", gateway = "https://session.flyby.network", page = "https://exchange.flyby.network"] = process.argv.slice(2);
+const XLM = 10;
+/** TESTUSD for one XLM, far above what it trades at. */
+const PRICE = 1;
+
+const net = NETWORKS.testnet;
+const server = openRpc(net);
+const [seller, issuer] = [Keypair.random(), Keypair.random()];
+await Promise.all([seller, issuer].map((key) => friendbot(net, key.publicKey())));
+const buying = new Asset("TESTUSD", issuer.publicKey());
+const account = await server.getAccount(seller.publicKey());
+
+/** Signs and sends it, and waits until it is in a ledger. */
+async function onStellar(operation: xdr.Operation) {
+  const from = performance.now();
+  const tx = new TransactionBuilder(account, { fee: String(100 * Number(BASE_FEE)), networkPassphrase: net.passphrase })
+    .addOperation(operation).setTimeout(60).build();
+  tx.sign(seller);
+  const sent = await server.sendTransaction(tx);
+  if (sent.status !== "PENDING") throw new Error(`Stellar took no transaction: ${sent.status}`);
+  for (;;) {
+    const found = await server.getTransaction(sent.hash);
+    if (found.status === rpc.Api.GetTransactionStatus.FAILED) throw new Error(`${sent.hash} failed`);
+    if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+      const ms = performance.now() - from;
+      return { ms, hash: sent.hash, ledger: found.ledger, fee: found.resultXdr.feeCharged, result: found.resultXdr };
+    }
+    await sleep(100);
+  }
+}
+/** The number of the offer that a transaction made. */
+function made({ result }: xdr.TransactionResult) {
+  const one = result.type === "txSuccess" ? result.results[0] : undefined;
+  const sold = one?.type === "opInner" && one.tr.type === "manageSellOffer" ? one.tr.manageSellOfferResult : undefined;
+  if (sold?.type !== "manageSellOfferSuccess" || sold.success.offer.type !== "manageOfferCreated") throw new Error("The offer isn't in Stellar's book");
+  return String(sold.success.offer.offer.offerId);
+}
+await onStellar(Operation.changeTrust({ asset: buying }));
+const offer = (amount: number, offerId = "0") =>
+  Operation.manageSellOffer({ selling: Asset.native(), buying, amount: String(amount), price: String(PRICE), offerId });
+
+const flyby = await openFlyby(gateway);
+if (flyby.status.network.passphrase !== net.passphrase) throw new Error("That session is not on Stellar's test network");
+const market = (await (await fetch(new URL("/market.json", page))).json()) as { app: string };
+const app = engineAddress(market.app);
+const wallet = flyby.wallet(randomBytes(32));
+if (!(await flyby.faucet(wallet.account.address, undefined, undefined, XLM))) throw new Error("The session's faucet has no XLM now");
+await flyby.approve(wallet, engineAddress(flyby.status.tokens.find((t) => t.symbol === "XLM")!.engine), app, BigInt(Number(rounds) * XLM) * TOKEN);
+const { place, cancel, depth } = Exchange.v0_1;
+// Like Exchange's page, it hears of every price and trade and keeps reading the book, so it knows the newest block and has a line open.
+flyby.follow({ contracts: [app, engineAddress(flyby.status.feeds.find((f) => f.name === FEED)!.engine)], take: () => {} });
+setInterval(() => void depth.view({ client: flyby.client, address: app, args: undefined }).catch(() => {}), 1000);
+
+async function onSession<T>(send: () => Promise<T>) {
+  const from = performance.now();
+  const result = await send();
+  return { ms: performance.now() - from, result };
+}
+
+const times: Record<string, number[]> = { "Stellar, place": [], "Stellar, cancel": [], "Exchange, place": [], "Exchange, cancel": [] };
+const ms = (n: number) => `${Math.round(n)} ms`;
+console.log(`${new Date().toISOString()}, seller ${seller.publicKey()}, book ${market.app}\n`);
+for (let i = 1; i <= Number(rounds); i++) {
+  const placed = await onStellar(offer(XLM));
+  const gone = await onStellar(offer(0, made(placed.result)));
+  const order = { buy: false, price: BigInt(PRICE) * TOKEN / BigInt(LOTS_PER_XLM), lots: BigInt(XLM * LOTS_PER_XLM), rest: true, until: 0n };
+  const here = await onSession(() => run(wallet, place.invocation(app, gas(), { orders: [order], replace: false }), place));
+  const answer = answers(here.result.receipt)[0]!;
+  if (answer.open !== order.lots) throw new Error("The offer isn't in the book as it was sent");
+  // Right behind another call Node opens a new line, which takes longer than the call. A browser sends both over one.
+  await sleep(500);
+  const taken = await onSession(() => run(wallet, cancel.invocation(app, gas(), { order: answer.id }), cancel));
+  times["Stellar, place"]!.push(placed.ms);
+  times["Stellar, cancel"]!.push(gone.ms);
+  times["Exchange, place"]!.push(here.ms);
+  times["Exchange, cancel"]!.push(taken.ms);
+  console.log(`${i}. Stellar: placed in ${ms(placed.ms)}, cancelled in ${ms(gone.ms)}, fees ${placed.fee} and ${gone.fee} stroops
+   https://testnet.steexp.com/tx/${placed.hash}
+   https://testnet.steexp.com/tx/${gone.hash}
+   Exchange: placed in ${ms(here.ms)}, cancelled in ${ms(taken.ms)}
+   ${gateway}/blocks?from=${here.result.receipt.blockHeight}
+   ${gateway}/blocks?from=${taken.result.receipt.blockHeight}`);
+}
+console.log("");
+for (const [what, all] of Object.entries(times)) {
+  all.sort((a, b) => a - b);
+  const at = (q: number) => ms(all[Math.floor(q * (all.length - 1))]!);
+  console.log(`${what}: median ${at(0.5)}, fastest ${at(0)}, slowest ${at(1)}`);
+}
+process.exit();

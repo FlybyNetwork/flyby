@@ -30,6 +30,7 @@
         <div>
           <h1>How Exchange works</h1>
           <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
+          <p>From a home we placed an offer here in 68 ms and cancelled it in 65. In Stellar's own order book that took 4.5 and 4.9 seconds. <a href="#stellar">How we measured</a></p>
           <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
@@ -59,10 +60,11 @@
         <div>
           <p>Stellar has one built in. This one is on a session because of three things:</p>
           <ul class="facts">
-            <li>A trade is answered in milliseconds, and the page shows how many. In our test from a home, a call took 67 ms at the median. We measured that on Tapline, another app of ours. On Stellar an order waits for the next ledger, and one closes about every five seconds.</li>
+            <li>An offer is in the book sooner, as one on Stellar waits for the next ledger. We placed and cancelled the same offer in both, 20 times in turn, from a home on 28 December, and timed each from before it was signed until its result was known. The medians were 68 and 65 ms here, 4.5 and 4.9 seconds there. Every transaction is in <code>evidence/offers.txt</code> in Flyby's repository.</li>
             <li>You pay no fee to place or cancel an offer, and no wallet asks you each time. On Stellar each of these is a transaction that you sign and pay for.</li>
             <li>A cancelled offer is gone as soon as the session has your call. On Stellar it can still be taken until the ledger closes.</li>
           </ul>
+          <p>Market makers need that most. When the price moves, they have to take their old offers back before somebody trades on them.</p>
           <p>What you lose is Stellar's own checking. There, validators check every trade, and your money is in your own account until it trades. Here you trust one operator, and Stellar has only your deposits and what the market last saved. For real money, use Stellar's.</p>
         </div>
       </section>
@@ -94,8 +96,8 @@
       <section>
         <h2>Logging in</h2>
         <div>
-          <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM. A key in your browser then signs each order, so nothing asks you again.</p>
-          <p>You can cash out at any time, and only to the account you logged in with. Deposit brings another 1,000 test XLM from there. The key stays in this browser, so come back with the same browser and account. If you clear the browser's data, what you have here is lost.</p>
+          <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM and 1,000 TESTUSD. Both come from the session's own faucet. If that has no XLM left, yours comes from Stellar's test faucet, as a deposit. A key in your browser then signs each order, so nothing asks you again.</p>
+          <p>You can cash out at any time, and only to the account you logged in with. Deposit brings another 1,000 test XLM from there. Each is a transaction on Stellar. The trading page links to it, or to your account there. The key stays in this browser, so come back with the same browser and account. If you clear the browser's data, what you have here is lost.</p>
         </div>
       </section>
 
@@ -110,6 +112,8 @@
             <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
             <li>The trading page shows how much of the book and the trades is its own.</li>
           </ul>
+          <p>The same program can quote on this book for you, with test money it fetches itself. In a copy of Flyby's repository, after <code>npm install</code>:</p>
+          <p><code id="join">npm run maker -w @flyby/exchange -- --app ADDRESS</code></p>
         </div>
       </section>
 
@@ -137,7 +141,11 @@
 
       <section>
         <h2>Build a market</h2>
-        <p>The contract and the page use nothing that's reserved for us. Read how <a href="http://localhost:5172/docs/tokens/">tokens</a> and <a href="http://localhost:5172/docs/prices/">prices</a> work on a session, or start from a <a href="http://localhost:5172/docs/templates/">template</a>.</p>
+        <div>
+          <p>In a copy of Flyby's repository, this starts <a href="http://localhost:5172/docs/quickstart/">a session on your computer</a> with a book of your own, this page and the market maker:</p>
+          <p><code>npm start -- --apps exchange</code></p>
+          <p>The contract takes any two <a href="http://localhost:5172/docs/tokens/">tokens of a session</a> with 7 decimals. <code>apps/exchange/README.md</code> lists what to change for another pair, and how to give it a <a href="http://localhost:5172/docs/prices/">price</a>.</p>
+        </div>
       </section>
     </main>
     <footer>
