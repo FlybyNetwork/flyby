@@ -6,8 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { connect } from "@flyby/sdk";
+import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
+import { ERC20 } from "@thruputchain/client/contracts";
+import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
+import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { engineCode } from "../src/artifacts.ts";
+import { askAll } from "../src/journal.ts";
 import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
@@ -20,6 +25,61 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   assert.throws(() => other(), /Another gateway is using/);
   letGo();
   other();
+});
+
+test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-two-"));
+  const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
+  t.after(async () => {
+    await Promise.all(nodes.map((node) => node.stop()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const key = Ed25519Signer.fromSeed(randomBytes(32));
+  const start = async (name: string, port: number, blockMs?: number) => {
+    mkdirSync(join(root, name));
+    const node = await startNode({ dir: join(root, name), operator: toBase58(key.publicKey.ed25519), port, blockMs });
+    nodes.push(node);
+    return node.url;
+  };
+  const url = await start("first", 9654, 10), other = await start("second", 9656);
+  let signed = "";
+  const here = await connect(url, { fetch: (at, init) => {
+    const { method, params } = JSON.parse(String(init!.body));
+    if (method === "sendTransaction") signed = params.signedTransaction;
+    return fetch(at, init);
+  } });
+  const there = await connect(other);
+  assert.deepEqual(here.network.networkHash, there.network.networkHash);
+
+  const wallet = openWallet(here, key);
+  const send = async (invocation: Invocation, expiryBlocks: bigint) => {
+    await wallet.executeAndWait({ invocation, gasLimit: gas(), expiryBlocks });
+    return signed;
+  };
+  const receiver = new Uint8Array(randomBytes(32)) as ContractAddress;
+  const pay = ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount: TOKEN });
+  const feed = await deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
+  const push = await send(FlybyFeed.v0_1.push.invocation(feed, gas(), { price: 1n, seen: 0n, until: 2n ** 64n - 1n }), 1_000_000n);
+  const paid = await send(pay, 1_000_000n);
+  const late = await send(pay, 100n);
+
+  let time = BigInt(Date.now()) * 1_000_000n;
+  const make = (count: number) => askAll(other, Array.from({ length: count }, () => ["dev_produceBlock", { blockTimepoint: String(++time) }] as [string, object]));
+  /** What a call signed on the first did on the second. */
+  const copied = async (signedTransaction: string) => {
+    await askAll(other, [["sendTransaction", { signedTransaction }]]);
+    await make(3);
+    await sleep(500);
+    return (await there.getTransactionReceipt({ transactionHash: hashTransaction(deserializeSignedTransaction(fromHex0x(signedTransaction)).tx) }))?.execution;
+  };
+  const held = async () => (await there.getBalance({ address: receiver })).rawBalance;
+  const { result } = (await copied(paid)) as { result: string };
+  assert.deepEqual([result, await held()], ["return", TOKEN]);
+  assert.notEqual(((await copied(push)) as { result?: string } | undefined)?.result, "return");
+  const last = deserializeSignedTransaction(fromHex0x(late)).tx.uniquifier.block_expiry_height;
+  for (let tip = 0n; tip <= last; tip = (await there.getChainTip()).blockHeight) await make(500);
+  assert.equal(await copied(late), undefined);
+  assert.equal(await held(), TOKEN);
 });
 
 for (const copied of ["index-before", "index-old", ""])

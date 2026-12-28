@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -486,39 +486,40 @@ test("a deposit that pays for months of storage is signed and sent once", async 
   assert.deepEqual(sent.map((tx) => tx.fee), ["66500000"]);
 });
 
-test("no call waits while it is asked whether the engine is still the same one", async (t) => {
+test("a call long after the last one is still one request", async (t) => {
   const asked: string[] = [];
-  let hash = "1".repeat(32);
-  let answer = () => {};
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
   t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
     if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
-    const { id, method } = JSON.parse(String(request!.body));
-    if (method === "getNetworkInfo" && asked.includes(method)) await Promise.race([new Promise<void>((done) => (answer = done)), sleep(1000)]);
+    if (String(at).includes("/events")) return new Response(new ReadableStream({ start: (its) => void (stream = its) }));
+    const { id, method, params } = JSON.parse(String(request!.body));
     asked.push(method);
-    const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
-      getNetworkInfo: { networkHash: hash },
-      getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: "1000", blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
+        return { transactionHash, receipt: { transactionHash, blockHeight: "1001", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" } };
+      },
     };
-    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
   });
   const flyby = await openFlyby("http://127.0.0.1:1");
+  let heard = () => {};
+  t.after(flyby.follow({ contracts: [contract], take: () => {}, heard: () => heard() }));
   const wallet = flyby.wallet(new Uint8Array(32).fill(7));
-  const known = async () => toBase58((await flyby.client.getNetworkInfo()).networkHash as never);
-  const send = () => run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
-  const times = () => asked.filter((method) => method === "getNetworkInfo").length;
+  const send = () => run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n }));
   await send();
   const now = performance.now.bind(performance);
   t.mock.method(performance, "now", () => now() + 11_000);
-  const was = hash;
-  hash = `${"1".repeat(31)}2`;
+  // As a page does, it goes on hearing of new blocks meanwhile.
+  const block = new Promise<void>((done) => (heard = done));
+  stream.enqueue(new TextEncoder().encode(": ready 2000\n\n"));
+  await block;
+  asked.length = 0;
   await send();
-  await sleep(1100);
-  assert.deepEqual([await known(), times()], [was, 1], "still unanswered");
-  answer();
-  await sleep(50);
-  await send();
-  assert.deepEqual([await known(), times()], [hash, 2]);
+  assert.deepEqual(asked, ["sendTransaction"]);
 });
 
 test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
