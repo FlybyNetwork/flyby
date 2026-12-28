@@ -625,6 +625,11 @@ test("a session that is full still lets players cash out, and do nothing else", 
   });
   const headers = { "x-forwarded-for": "9.9.8.4", "content-type": "application/json" };
   const again = async () => (await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body })).text();
+  // The engine refuses a call of an account without tokens.
+  const late = Ed25519Signer.fromSeed(randomBytes(32));
+  await assert.rejects(openWallet(heard, late).executeCallsAndWait({ calls: [pass], gasLimit: gas(), expiryBlocks: 1_000_000n }));
+  const refusedOnce = body;
+  await fund(operator, openWallet(heard, late).account.address, 10n * TOKEN);
   // What ran while there was room is not said to have been turned away.
   await openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() });
   isFull = true;
@@ -635,6 +640,10 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await assert.rejects(openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() }), /run out of room/);
   const { params } = JSON.parse(body);
   await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: { ...params, as: "sendTransaction" } }) });
+  assert.match(await again(), /run out of room/);
+  // Nor does it take one now that never ran, though it was sent before.
+  body = refusedOnce;
+  await sleep(3000);
   assert.match(await again(), /run out of room/);
   assert.equal(await left(), 99n);
 

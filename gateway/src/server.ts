@@ -113,6 +113,8 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
+/** And of one that it refused, never saw, or gave up. */
+const NOT_TAKEN = new Set(["unknown", "dropped"]);
 const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
@@ -500,8 +502,9 @@ export async function startServer(options: ServerOptions) {
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
       if (options.isFull() && !isOurs(who)) {
-        const { count, again, isSigned } = options.journal.exits(params, options.waysOut());
+        const { count, before, isSigned } = options.journal.exits(params, options.waysOut());
         // One it has may have run before the session was full, so it is not turned away as if it never did.
+        const again = before !== undefined && (await hasTaken(before));
         if (!count && !again) return refused(id, `${FULL} takes only cash-outs, and the calls that bring money out of its own apps`);
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
@@ -531,6 +534,13 @@ export async function startServer(options: ServerOptions) {
     } finally {
       mine.add(who, -1);
     }
+  }
+
+  /** Whether the engine took this call and may have run it. One that it refused or gave up never ran, and would now. */
+  async function hasTaken(transactionHash: string) {
+    if (Date.now() < (sent.get(transactionHash)?.until ?? 0)) return true;
+    const { text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransactionStatus", params: { transactionHash } }), AbortSignal.timeout(ANSWER_MS));
+    return !NOT_TAKEN.has(JSON.parse(text).result.status);
   }
 
   async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal) {

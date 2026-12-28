@@ -136,11 +136,11 @@ export class Journal {
     return post(url, body, signal);
   }
 
-  /** The cash-outs in a call, and whether the same call came before, as a client sends one again until it hears of it. */
+  /** The cash-outs in a call, and its hash if the same call came before, as a client sends one again until it hears of it. */
   exits(params: unknown, ways: WaysOut) {
     const signed = signedIn(JSON.stringify({ method: "sendTransaction", params }));
-    if (!signed) return { count: 0, again: false, isSigned: async () => false };
-    return { count: signed.tx.contracts_to_deploy.length ? 0 : exitsIn(signed.tx.invocation, ways), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
+    if (!signed) return { count: 0, isSigned: async () => false };
+    return { count: signed.tx.contracts_to_deploy.length ? 0 : exitsIn(signed.tx.invocation, ways), before: this.#has(signed) ? toBase58(signed.hash) : undefined, isSigned: () => this.#isValid(signed) };
   }
 
   #keep({ hash, signature }: Signed) {
