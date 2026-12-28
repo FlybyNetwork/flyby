@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { NoTokens, TOKEN } from "@flyby/sdk";
+import { NoAnswer, NoTokens, NotTaken, TOKEN } from "@flyby/sdk";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
 import { Program } from "./program.ts";
@@ -115,6 +115,70 @@ test("a clock that is set back stops neither the payments nor the look for new b
   assert.ok(orders.length >= 15, String(orders.length));
 });
 
+test("while it may not pay it waits, and then goes on at once", async () => {
+  const { it, at, orders, now } = program();
+  const may = () => at.ms < 1_001_000 || at.ms > 1_030_000;
+  await it.spend(1n, TOKEN / 100n, { now, may, isOn: () => at.ms < 1_000_000 + MINUTE });
+  const late = orders.filter((ms) => ms > 1_001_000);
+  assert.ok(orders.length > late.length && late[0]! >= 1_030_000 && late[0]! < 1_030_200, String(late[0]));
+});
+
+test("a call that didn't get through is tried again only while it may pay", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { it, at, orders, now } = program(), { pay } = it;
+  // The session is away for a minute, and the shop has closed meanwhile.
+  t.mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    if (at.ms > 1_010_000 && at.ms < 1_070_000) throw new NotTaken("The session is away");
+    return pay(...given);
+  });
+  const may = () => at.ms < 1_055_000 || at.ms > 1_090_000;
+  await it.spend(1n, TOKEN / 100n, { now, may, isOn: () => at.ms < 1_000_000 + 2 * MINUTE });
+  assert.ok(orders.some((ms) => ms < 1_010_000));
+  assert.ok(orders.find((ms) => ms > 1_010_000)! > 1_090_000, String(orders.find((ms) => ms > 1_010_000)));
+});
+
+test("payments whose answers are all lost stop where it may pay no more", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { it, at, orders, now } = program(), { pay } = it;
+  t.mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    await pay(...given);
+    throw new NoAnswer("No answer to the call");
+  });
+  let lost = 0;
+  const told = { sent: (_id: bigint, _order: bigint, isPaid: boolean | undefined) => { if (isPaid !== false) lost++; } };
+  await it.spend(1n, TOKEN / 100n, { now, told, may: () => lost < 10, isOn: () => at.ms < 1_000_000 + 2 * MINUTE });
+  assert.equal(orders.length, 10);
+});
+
+test("each payment is told of before it is sent, and then whether it was paid, was not, or nobody knows", async () => {
+  const { it, at, work, paidOf } = elsewhere({ 2: { left: TOKEN / 25n } }, [2n]);
+  const { pay } = it;
+  let calls = 0;
+  mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    calls++;
+    assert.equal(at.told.at(-1)![1], "paying");
+    if (calls === 2) throw new NotTaken("The session did not take it");
+    await pay(...given);
+    // It has landed, and its answer is lost.
+    if (calls === 3) throw new NoAnswer("No answer to the call");
+  });
+  await work(10_000);
+  assert.equal(paidOf(2n), 4);
+  assert.deepEqual(at.told.filter(([, what]) => what !== "paying").map(([, what]) => what), [true, false, undefined, true, true, false]);
+  assert.ok(at.told.every(([order], i) => i % 2 === 0 || order === at.told[i - 1]![0]));
+});
+
+test("a budget that waits holds up no other, and is told of once it is over", async () => {
+  const budgets: Record<string, { left: bigint; over?: boolean }> = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN } };
+  const { at, said, work, paidOf } = elsewhere(budgets, [2n, 3n]);
+  const start = at.ms;
+  await work(10_000, () => {
+    if (at.ms > start + 5000) budgets["3"]!.over = true;
+    return at.ms;
+  }, (id) => id === 2n);
+  assert.deepEqual([paidOf(2n), paidOf(3n), said], [2, 0, ["ready", "found 2", "found 3", "done 2 NotEnough", "done 3 NotHere"]]);
+});
+
 test("once the money is spent it says so and stops", async () => {
   const { it, orders, now } = program({ left: TOKEN / 50n });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);
@@ -124,7 +188,7 @@ test("once the money is spent it says so and stops", async () => {
 /** A program elsewhere, on a session with these budgets, where a page of history is a thousand events of anybody's. */
 function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string }>, events: bigint[]) {
   const { it, flyby } = program();
-  const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false };
+  const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false, told: [] as [bigint, unknown][] };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += Math.max(ms, 1); queueMicrotask(done); });
   const fullAt: Record<string, number> = {};
   mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
@@ -156,11 +220,11 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number, now = () => at.ms) => {
+  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
-      ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now, isOn: () => at.ms < end });
+      ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paying: (_id, order) => void at.told.push([order, "paying"]), sent: (_id, order, isPaid) => void at.told.push([order, isPaid]), done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
+    }, { now, may, isOn: () => at.ms < end });
   };
   return { it, client: flyby.client, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
