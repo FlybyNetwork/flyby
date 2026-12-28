@@ -10,32 +10,52 @@ const button = new Element();
 const signIn = startSignIn({ app: "roulette", name: "Roulette", line: "", network: async () => local, button: button as never });
 const said: string[] = [];
 const say = (text: string) => void said.push(text);
-const tap = { spot: 17, chip: 5 };
+const tap = { spot: 17, chip: 5, round: 8 };
+/** Bets are open on this round. */
+const open = (round: number) => (of: number) => of === round;
 afterEach(() => body.replaceChildren());
 
 test("one who closes the dialog bets nothing, and leaves nothing behind", async () => {
-  const closed = seated(signIn, tap, () => true, say);
+  const closed = seated(signIn, tap, open(8), say);
   await press("Close");
   assert.equal(await closed, false);
   assert.deepEqual(Object.keys(localStorage), []);
 });
 
-test("a chip goes down after the sign-in if bets are open, and else they are told what to do", async () => {
-  const later = seated(signIn, tap, () => false, say);
+test("a chip goes down after the sign-in if its round still takes bets, and in the next one only after another tap", async () => {
+  const later = seated(signIn, tap, open(9), say);
   await turns();
   await press("Use a Test Account");
   assert.equal(await later, false);
-  assert.match(said.pop()!, /tap your number then/);
-  assert.equal(await seated(signIn, tap, () => true, say), true);
+  assert.match(said.pop()!, /have closed\. Tap number 17 again/);
+  assert.equal(await seated(signIn, tap, open(8), say), true);
   assert.equal(dialog(), undefined);
 });
 
-test("a chip from before the page started over goes down if bets are open, and else they are told", () => {
-  const wanted = () => ({ wanted: () => JSON.stringify(tap) });
-  assert.deepEqual(tappedBefore(wanted(), () => true, say), tap);
+test("a chip from before the page started over goes down in its own round only, however long the money takes", async () => {
+  const picked: number[] = [];
+  const pick = ({ spot }: { spot: number }) => void picked.push(spot);
+  let round = 8;
+  let arrive = () => {};
+  const page = (wanted?: object) => ({
+    wanted: () => wanted && JSON.stringify(wanted),
+    need: () => new Promise<never>((done, fail) => { arrive = () => done({} as never); close = () => fail(new Error("closed")); }),
+  });
+  let close = () => {};
+  const isOpen = (of: number) => of === round;
+  const before = tappedBefore(page(tap), isOpen, say, pick);
+  assert.deepEqual(picked, [17], "at once");
+  arrive();
+  assert.deepEqual(await before, tap);
   assert.deepEqual(said, []);
-  assert.equal(tappedBefore(wanted(), () => false, say), undefined);
-  assert.equal(said.length, 1);
-  assert.equal(tappedBefore({ wanted: () => undefined }, () => false, say), undefined);
-  assert.equal(said.length, 1);
+  const late = tappedBefore(page(tap), isOpen, say, pick);
+  round = 9;
+  arrive();
+  assert.equal(await late, undefined);
+  assert.match(said.pop()!, /Tap number 17 again/);
+  const shut = tappedBefore(page(tap), isOpen, say, pick);
+  close();
+  assert.equal(await shut, undefined);
+  assert.equal(await tappedBefore(page(), isOpen, say, pick), undefined);
+  assert.deepEqual(said, []);
 });

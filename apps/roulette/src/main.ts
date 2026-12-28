@@ -411,21 +411,23 @@ const joined = join().then(({ flyby, contracts }) => {
   again = watched.again;
 
   signIn.onChange(() => void again());
-  const tap = tappedBefore(signIn, () => roundAt(clock.now()).isOpen, say);
-  if (tap) {
+  void tappedBefore(signIn, takes, say, (tap) => {
     chip = CHIPS.find((one) => one === tap.chip) ?? chip;
     pickChip(chip);
-    // They may be watching their first dollars come, or close that.
-    signIn.need().then(() => bet(tap.spot), () => {});
-  }
+  }).then((tap) => tap && bet(tap.spot, tap.round));
   return { flyby, player };
 });
 
-async function bet(spot: number) {
-  // Before anything else: who does not sign in leaves nothing behind.
-  if (!(await seated(signIn, { spot, chip }, () => roundAt(clock.now()).isOpen, say))) return;
+/** Whether a chip that goes out now is there before the bets on this round close. */
+const takes = (of: number) => {
   const { round, isOpen, left } = roundAt(clock.now());
-  if (!isOpen || left < TRAVEL_MS) {
+  return round === of && isOpen && left >= TRAVEL_MS;
+};
+
+async function bet(spot: number, round = roundAt(clock.now()).round) {
+  // Before anything else: who does not sign in leaves nothing behind.
+  if (!(await seated(signIn, { spot, chip, round }, takes, say))) return;
+  if (!takes(round)) {
     play("refused");
     return say("No more bets for this ball. The next round opens in a moment.");
   }
