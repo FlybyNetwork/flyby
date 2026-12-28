@@ -99,9 +99,8 @@ export function together(wallet: Pick<Wallet, "execute" | "executeCallsAndWait">
     [waiting, sent] = [[], undefined];
     try {
       await wallet.executeCallsAndWait({ calls: all.map((invocation) => ({ invocation, method: FlybyFeed.v0_1.push })), gasLimit: gas(PUSH_GAS * BigInt(all.length)) });
-    } catch (e) {
-      if (all.length === 1) throw e;
-      // One that is refused takes the others with it.
+    } catch {
+      // One that is refused takes the others with it. A feed refuses a price that a newer one overtook, which is no error.
       await Promise.all(all.map((invocation) => wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })));
     }
   };

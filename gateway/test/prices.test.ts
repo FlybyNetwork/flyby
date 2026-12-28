@@ -165,5 +165,9 @@ test("prices asked for together are one call, and one that is refused does not c
   refuses = true;
   await Promise.all([join("a" as never), join("b" as never)]);
   assert.deepEqual([batches, singles], [[2, 2], ["a", "b"]]);
-  await assert.rejects(join("a" as never), /no/);
+  // Alone it is no error either: a newer one is in, or the watch over the contract tells.
+  await join("c" as never);
+  assert.equal(singles.at(-1), "c");
+  wallet.execute = async () => Promise.reject(new Error("the engine is away"));
+  await assert.rejects(join("d" as never), /away/);
 });
