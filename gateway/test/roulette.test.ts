@@ -21,6 +21,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { allOf, readEvents } from "../src/tail.ts";
+import { whole } from "./whole.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -55,10 +56,10 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: dollar } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
   const at = { client, address: app };
-  await until("the table", async () => (await table.view({ ...at, args: undefined })).value);
+  await until("the table", async () => (await whole(() => table.view({ ...at, args: undefined }))).value);
 
   const players = [0, 1].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32))));
-  const held = async (of: number) => (await ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: players[of]!.account.address } })).value;
+  const held = async (of: number) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: players[of]!.account.address } }))).value;
   for (const [i, least] of [BANK + 100n * DOLLAR, 100n * DOLLAR].entries()) {
     await fund(session.wallet, players[i]!.account.address, 20n * TOKEN);
     await until("dollars", async () => (await held(i)) >= least || (await session.giveDollars(players[i]!.account.address).catch(() => {}), false));
@@ -74,22 +75,22 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   // One more chip, which comes back.
   await run(players[1]!, bet.invocation(app, gas(), { round: BigInt(round), bets: [{ spot: 17n, amount: 2n * DOLLAR }] }), bet);
   await run(players[1]!, takeBack.invocation(app, gas(), { round: BigInt(round), spot: 17n, amount: 2n * DOLLAR }), takeBack);
-  const lies = async () => (await laid.view({ ...at, args: { round: BigInt(round) } })).value;
+  const lies = async () => (await whole(() => laid.view({ ...at, args: { round: BigInt(round) } }))).value;
   const before = await lies();
   assert.deepEqual([before.players, total(before.pots), before.pots[17]], [2n, 6n * DOLLAR, DOLLAR]);
-  const landed = await until("the ball", async () => { const { value } = await ball.view({ ...at, args: { round: BigInt(round) } }); return value?.stage === 2n && value; }, 40);
+  const landed = await until("the ball", async () => { const { value } = await whole(() => ball.view({ ...at, args: { round: BigInt(round) } })); return value?.stage === 2n && value; }, 40);
   assert.ok(Date.now() >= closes(round));
   const number = Number(landed.number);
 
   let [won, staked] = [0n, 0n];
   for (const [i, player] of players.entries()) {
-    const bets = (await betsOf.view({ ...at, args: { round: BigInt(round), player: player.account.address } })).value;
+    const bets = (await whole(() => betsOf.view({ ...at, args: { round: BigInt(round), player: player.account.address } }))).value;
     await run(player, collect.invocation(app, gas(), { round: BigInt(round), spots: put[i]!.map(({ spot }) => spot) }), collect);
     assert.equal(await held(i), had[i]! - total(bets) + due(bets, number));
     [won, staked] = [won + due(bets, number), staked + total(bets)];
   }
   assert.deepEqual(await lies(), before, "the page still shows it while the ball runs");
-  assert.equal((await bank.view({ ...at, args: undefined })).value, BANK + staked - won);
+  assert.equal((await whole(() => bank.view({ ...at, args: undefined }))).value, BANK + staked - won);
   assert.equal(staked, 6n * DOLLAR);
 
   const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
@@ -99,7 +100,7 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
     const [answered] = events.flatMap((e) => RandomEvent.decode(e.event) ?? []);
     return asked && answered && ([asked, answered] as const);
   });
-  const key = (await FlybyRandom.v0_1.key.view({ client, address: session.random })).value;
+  const key = (await whole(() => FlybyRandom.v0_1.key.view({ client, address: session.random }))).value;
   assert.equal(await isProven(round, number, app, asked, answered, key), true);
 
   await until("the number on Stellar", async () => { const last = (await home.last()).result.unwrap(); return last && Number(last.round) === round && last.numbers[0] === number; });

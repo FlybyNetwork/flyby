@@ -40,11 +40,11 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { TORN } from "../src/server.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { stocked } from "./stocked.ts";
+import { whole } from "./whole.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
@@ -131,16 +131,6 @@ async function arrived(arrival: bigint) {
   );
   assert(event.kind === "arrived");
   return event;
-}
-
-/** Reads again when a block landed while the engine was reading. */
-async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
-  try {
-    return await read();
-  } catch (e) {
-    if (tries === 0 || !TORN.test(String(e))) throw e;
-    return whole(read, tries - 1);
-  }
 }
 
 /** Only what the SDK asks of a gateway here: its status, and the engine behind it. */
