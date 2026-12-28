@@ -15,7 +15,7 @@ export const START = 100;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
 /** Of two streams the one that was opened last. The other ends by itself. */
-const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
+const later = (one: string, other: string) => (BigInt(JSON.parse(one).session) > BigInt(JSON.parse(other).session) ? one : other);
 
 /** A stream's number among its payer's on Stellar, and on the session. */
 interface Place {
@@ -90,16 +90,22 @@ export class Payer extends Account {
     const token = engineAddress(this.flyby.status.tokens[0]!.engine);
     const only = { addresses: [this.app], topics: { stream: id } };
     const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
-    const newest = () => client.getEvents({ filters: [CollectEvent.filter(only), OverEvent.filter(only)], limit: 5, start });
+    const filters = [CollectEvent.filter(only), OverEvent.filter(only)];
+    const newest = () => client.getEvents({ filters, limit: 5, start });
     const { blockHeight } = await client.getChainTip();
     let sent = await newest();
     // Events can come after the block that the page has read.
     for (; sent.latestIndexedBlockHeight < blockHeight; sent = await newest()) await new Promise((done) => setTimeout(done, 100));
-    for (const { transactionHash } of sent.events) {
-      const receipt = await client.getTransactionReceipt({ transactionHash });
-      const exits = receipt ? flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token }) : [];
-      // At its end only the payer may get something, if the worker had all of theirs before.
-      if (exits.some((exit) => fromEngine(exit.fields.to) === to)) return this.flyby.paidOut(token, receipt!, to);
+    for (;;) {
+      for (const { transactionHash } of sent.events) {
+        const receipt = await client.getTransactionReceipt({ transactionHash });
+        const exits = receipt ? flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token }) : [];
+        // At its end only the payer may get something, if the worker had all of theirs before.
+        if (exits.some((exit) => fromEngine(exit.fields.to) === to)) return this.flyby.paidOut(token, receipt!, to);
+      }
+      // A page can be empty and not the last.
+      if (!sent.nextCursor) break;
+      sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
     }
     throw new Error("The session does not show what it sent");
   }

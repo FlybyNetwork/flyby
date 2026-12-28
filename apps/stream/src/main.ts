@@ -217,8 +217,12 @@ async function follow() {
     draw();
   } catch (e) {
     console.warn("Could not see the payout on Stellar:", e);
-    // The next read looks again.
-    setTimeout(() => { if (awaited === mine) awaited = ""; }, 5000);
+    // Once it is over nothing else happens that would have it looked at again.
+    setTimeout(() => {
+      if (awaited !== mine) return;
+      awaited = "";
+      void follow();
+    }, 5000);
   }
 }
 

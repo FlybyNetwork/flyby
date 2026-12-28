@@ -115,7 +115,7 @@ test("what was sent cannot be sent again before the page has read what is left t
   assert.equal(part("notice").textContent, "");
 });
 
-test("money is said to be in the worker's account only once Stellar has paid it", async () => {
+test("money is said to be in the worker's account only once Stellar has paid it", async (t) => {
   await settled();
   assert.deepEqual([part("paid").textContent, part("coming").hidden], ["10", true]);
   let pay = () => {};
@@ -127,6 +127,18 @@ test("money is said to be in the worker's account only once Stellar has paid it"
   pay();
   await settled();
   assert.deepEqual([part("paid").textContent, part("coming").hidden], ["30", true]);
+  // Nothing else happens after the end, so the page looks again by itself.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  stellar = Promise.reject(new Error("The session does not show what it sent"));
+  stream = { ...stream, paid: 40n * TOKEN, left: 70n * TOKEN };
+  await look();
+  await settled();
+  assert.equal(part("coming").textContent, "10 XLM on its way to Stellar");
+  stellar = Promise.resolve();
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden], ["40", true]);
   assert.equal(part("theirs").href, `see ${worker}`);
 });
 

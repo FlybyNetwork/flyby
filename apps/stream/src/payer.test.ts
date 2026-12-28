@@ -114,7 +114,10 @@ test("money counts as with the worker only once Stellar has paid the call that s
   Object.assign(client, {
     getChainTip: async () => ({ blockHeight: 9n }),
     // The newest is there only a moment after the block that the page has read.
-    getEvents: async () => ({ latestIndexedBlockHeight: indexed++, events: (indexed > 9n ? ["end", "payout", "older"] : ["older"]).map((transactionHash) => ({ transactionHash })) }),
+    getEvents: async ({ cursor }: { cursor?: string }) => ({
+      latestIndexedBlockHeight: indexed++, nextCursor: cursor === "end" ? null : cursor ? "end" : "more",
+      events: (indexed <= 9n ? ["older"] : cursor === "end" ? ["payout", "older"] : cursor ? [] : ["end"]).map((transactionHash) => ({ transactionHash })),
+    }),
     getTransactionReceipt: async ({ transactionHash: of }: { transactionHash: string }) => ({ of, to: of === "end" ? [other] : [worker] }),
   });
   Object.assign((me as unknown as { flyby: object }).flyby, { paidOut: async (_token: unknown, { of }: { of: string }, to: string) => void waited.push([of, to]) });
@@ -128,8 +131,8 @@ test("of a stream kept here and one that an old tab still kept as before, the la
   const { me } = payer();
   localStorage.setItem(place, JSON.stringify({ id: "10", session: "5" }));
   assert.equal(me.place!.id, 10n);
-  localStorage.setItem(place, JSON.stringify({ id: "2", session: "1" }));
-  assert.equal(me.place!.id, 10n);
+  localStorage.setItem(place, JSON.stringify({ id: "20", session: "1" }));
+  assert.equal(me.place!.id, 10n, "each payer has numbers of their own, and only those of the session tell which came later");
   assert.equal(localStorage.getItem(place), null);
 });
 
