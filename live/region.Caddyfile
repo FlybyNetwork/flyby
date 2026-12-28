@@ -3,6 +3,10 @@
 {
 	# The door before all else: Caddy would answer a stranger with a redirect first.
 	order abort first
+	# No HTTP/3: from 150 ms away, Holdfast's 16 MB took 25 to 45 s over it, and 3 s over HTTP/2.
+	servers {
+		protocols h1 h2
+	}
 	# No log of visits: any error about one may name the visitor's address. What is left is about certificates.
 	log {
 		exclude http
