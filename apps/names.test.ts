@@ -125,6 +125,11 @@ test("a name that is not possible is refused in a sentence, before it is sent an
   answers = () => new Response("Not that one.", { status: 422 });
   await submit(form as never, "Ash");
   assert.equal(line!.textContent, "Not that one.");
+  for (const [status, said, means] of [[429, "Too many calls", /Wait a few seconds/], [429, "Try again in an hour.", /in an hour/], [413, "Too large", /couldn't be saved/]] as const) {
+    answers = () => new Response(said, { status });
+    await submit(form as never, "Ash");
+    assert.match(line!.textContent, means);
+  }
   answers = () => { throw new TypeError("fetch failed"); };
   await submit(form as never, "Ash");
   assert.match(line!.textContent, /doesn't answer/);

@@ -111,8 +111,8 @@ export class Program {
           const order = await this.#once(one, amount, now);
           if (order) told.paid(one.id, order);
         } catch (e) {
-          const why = (e as Error).message;
-          if (DONE.includes(why)) {
+          const why = DONE.find((one) => one === (e as Error).message);
+          if (why) {
             all.delete(one.id);
             told.done(one.id, why);
           } else {

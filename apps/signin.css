@@ -46,8 +46,9 @@
 
 /* Both views have the same place, so the dialog is as high with one as with the other. */
 #sign .sign-views { display: grid; grid-template-columns: minmax(0, 1fr); }
-#sign .sign-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; transition: opacity 0.12s, visibility 0.12s; }
-#sign .sign-view[inert] { visibility: hidden; opacity: 0; }
+#sign .sign-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; transition: opacity 0.12s; }
+/* Seen at once when it comes, as what is hidden cannot take the focus. */
+#sign .sign-view[inert] { visibility: hidden; opacity: 0; transition: opacity 0.12s, visibility 0.12s; }
 
 #sign .sign-ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 20px; }
 #sign .sign-way {

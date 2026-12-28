@@ -45,7 +45,7 @@ button {
   background: var(--panel); border: 1px solid var(--edge-line); border-radius: 6px; cursor: pointer; touch-action: manipulation;
 }
 button:hover { background: var(--raised); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled, #send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); border-bottom: 1px solid var(--line); }
 h1 { flex: 1; font-size: 1rem; }
@@ -54,7 +54,7 @@ h1 { flex: 1; font-size: 1rem; }
 /* As high for a finger as the header. */
 #mute, #cash { position: relative; }
 #mute::after, #cash::after { content: ""; position: absolute; inset: -0.4rem -0.25rem; }
-#mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
+#mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); background: none; border: 0; }
 #mute svg { width: 1.1rem; }
 
 main {
@@ -67,7 +67,7 @@ main {
 #disc canvas { display: block; width: 100%; height: 100%; }
 #hub { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; }
 #hub b { font: 400 17cqw/1 "Geist Variable", system-ui, sans-serif; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--ink); }
-#hub small, #hub span { font-size: max(0.6875rem, 2.3cqw); line-height: 1.5; color: var(--soft); }
+#hub small, #hub span { font-size: max(0.8rem, 2.3cqw); line-height: 1.5; color: var(--soft); }
 #hub :empty { display: none; }
 #hub.open small { margin-bottom: 0.6cqw; }
 /* So that the number stands in the middle, whatever stands above it. */
@@ -95,7 +95,7 @@ dd.up { color: var(--hot); }
 .numbers { display: flex; flex-wrap: wrap; gap: 3px; list-style: none; }
 #latest ol { flex: 1; height: 1.6rem; overflow: hidden; }
 .numbers li {
-  display: grid; place-items: center; width: 1.75rem; height: 1.6rem; font: 500 0.75rem var(--mono); color: var(--ink);
+  display: grid; place-items: center; width: 1.75rem; height: 1.6rem; font: 500 0.8rem var(--mono); color: var(--ink);
   background: var(--black); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line);
 }
 .numbers .red { background: var(--red); box-shadow: none; }
@@ -151,7 +151,7 @@ dd.up { color: var(--hot); }
 .others { border: 1px solid var(--text); }
 .computers { border: 1px dashed var(--soft); }
 .chip.mine {
-  right: -0.35rem; bottom: -0.35rem; z-index: 2; min-width: 1.35rem; height: 1.35rem; padding: 0 0.25rem; font-size: 0.625rem; font-weight: 600;
+  right: -0.35rem; bottom: -0.35rem; z-index: 2; min-width: 1.35rem; height: 1.35rem; padding: 0 0.25rem; font-size: 0.6875rem; font-weight: 600;
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
 .chip.mine.asked { opacity: 0.6; }

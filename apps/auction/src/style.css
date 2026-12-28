@@ -88,7 +88,7 @@ main { flex: 1; overflow-x: clip; display: grid; grid-template-columns: minmax(0
   opacity: 0.8; background: 0 100% / 12px 20.8px url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 20.800'><path d='M6 0v3.500M0 7l6-3.500L12 7v6.900l-6 3.400-6-3.400zM6 17.300v3.500' fill='none' stroke='%23464a53' stroke-width='.8'/></svg>");
 }
 #bids i::after { top: auto; height: calc(var(--amount) * 100%); border-top: 1px solid transparent; }
-#bids span { height: 1.75rem; padding-top: 0.35rem; font-size: 0.75rem; line-height: 1.1; letter-spacing: -0.04em; color: var(--soft); }
+#bids span { height: 1.75rem; padding-top: 0.35rem; font-size: 0.8rem; line-height: 1.1; letter-spacing: -0.04em; color: var(--soft); }
 #bids .shown i { border-color: transparent; }
 #bids .shown i::before { opacity: 0; }
 #bids .shown i::after { border-color: var(--soft); background: linear-gradient(#ffffff14, transparent); }

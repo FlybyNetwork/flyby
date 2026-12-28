@@ -3,8 +3,9 @@
 <article>
   <h1>A budget for a program</h1>
   <p class="lede">Give a program its own key, one address it can pay, a spending limit and an end time. What's left goes back to you on Stellar.</p>
-  <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/budget</code></pre>
-  <p>On the page, a small program keeps buying bitcoin's price from a shop, for 0.01 test XLM each, many times between two Stellar ledgers. You could use it for an agent or a subscription.</p>
+  <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
+  <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
+  <p>On the page, a small program keeps buying Bitcoin's price from a shop, for 0.01 test XLM each, many times between two Stellar ledgers. You could use it for an agent or a subscription.</p>
   <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. Here the operator holds it until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
