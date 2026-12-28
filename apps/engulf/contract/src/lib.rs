@@ -4,7 +4,7 @@
 //! Only the timer's steps change the arena. A player's calls write nothing but their own seat, so that all of them can
 //! act in the same block. The tokens held are always those in the arena, in stakes that wait for it, and owed to players.
 //!
-//! Its Stellar half is `stellar/standings`.
+//! On Stellar `stellar/standings` keeps its best players, and `apps/engulf/stellar` its last rounds.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -66,8 +66,9 @@ pub enum EngulfError {
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Config {
     pub port: Address<FlybyPortClient>,
-    /// The game's contract on Stellar.
+    /// The game's contract on Stellar, and the one there that keeps the last rounds.
     pub home: StellarAddress,
+    pub rounds: StellarAddress,
     pub tasks: Address<FlybyTasksClient>,
     pub token: Address<ERC20Client>,
     /// Gets what lies about if the room goes home with nobody in the arena.
@@ -126,6 +127,29 @@ pub struct End {
     pub life: u32,
     pub out: Out,
     pub eater: Option<ContractAddress>,
+}
+
+/// What the record of a round needs beside the clock. Only written when somebody gets money.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// All that was ever owed to somebody, without stakes that no round had begun for.
+    pub paid: u64,
+    /// How many of those stakes were given back. They count as lives too.
+    pub returned: u32,
+    /// The most that one got since the last record.
+    pub best: u64,
+    /// The totals in the last record.
+    pub last: Totals,
+}
+
+/// Of all rounds so far: what came into the arena, and what went out to players or, from a room that goes home, to the house.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub lives: u32,
+    pub given: u64,
+    pub paid: u64,
 }
 
 /// Where all the tokens are that the contract holds.
@@ -197,6 +221,7 @@ pub struct Engulf {
     given: Value<u64>,
     /// `ROW` bytes for each, best first, as kept on Stellar.
     standings: Value<State>,
+    tally: Value<Tally>,
 }
 
 fn millis() -> u64 {
@@ -390,10 +415,51 @@ impl Engulf {
         if let Some(player) = self.tell(seats, out) {
             self.owe(clock, player, STAKE);
         }
+        self.count(|tally| tally.returned += 1);
+    }
+
+    fn count(&mut self, change: impl FnOnce(&mut Tally)) {
+        let mut tally = self.tally.get();
+        change(&mut tally);
+        self.tally.set_exclusive(&tally);
+    }
+
+    /// The round that just ended, as `apps/engulf/stellar` reads it. `left` is what lies in the arena for the next.
+    fn record(&mut self, clock: &Clock, left: u64) -> Data {
+        let mut tally = self.tally.get();
+        let lives = clock.lives.iter().sum::<u32>() - tally.returned;
+        let now = Totals { lives, given: clock.given, paid: tally.paid };
+        let last = core::mem::replace(&mut tally.last, now);
+        let best = core::mem::take(&mut tally.best);
+        self.tally.set_exclusive(&tally);
+        let stakes = |lives: u32| lives as u64 * STAKE;
+        let mut bytes = Vec::with_capacity(80);
+        bytes.extend_from_slice(&clock.round.to_be_bytes());
+        bytes.extend_from_slice(&(now.lives - last.lives).to_be_bytes());
+        for number in [
+            clock.ends.min(millis()) / 1000,
+            stakes(now.lives - last.lives),
+            now.given - last.given,
+            now.paid - last.paid,
+            left,
+            best,
+            stakes(now.lives),
+            now.given,
+            now.paid,
+        ] {
+            bytes.extend_from_slice(&number.to_be_bytes());
+        }
+        bytes.as_slice().try_into().ok().or_throw(EngulfError::BadState)
     }
 
     /// Tells who is out, owes them what they are worth with their `share` of it, and keeps on Stellar who was worth the most without.
-    fn settle(&mut self, clock: &mut Clock, seats: &[Option<Seat>], outs: Vec<Out>, share: &dyn Fn(u64) -> u64) {
+    /// Whoever is the last to get out ends the round, for nobody gets into it any more: then Stellar gets its record too.
+    /// `dots` are as in storage if there are none.
+    fn settle(&mut self, clock: &mut Clock, arena: &Arena, dots: Option<&[Dot]>, seats: &[Option<Seat>], outs: Vec<Out>, share: &dyn Fn(u64) -> u64) {
+        if outs.is_empty() {
+            return;
+        }
+        let (mut paid, mut best) = (0, 0);
         let mut standings = None;
         for mut out in outs {
             let own = out.worth;
@@ -404,13 +470,28 @@ impl Engulf {
                 continue;
             }
             self.owe(clock, player, out.worth);
+            paid += out.worth;
+            best = out.worth.max(best);
             let all = standings.get_or_insert_with(|| (decode(&self.standings.get()), false));
             all.1 |= rank(&mut all.0, player, (own / CENT) as u32);
         }
-        if let (Some((standings, true)), Some(room)) = (standings, self.open_room()) {
-            let state = encode(&standings);
-            self.standings.set(&state);
-            self.config.get().port.client().commit(room, state);
+        if paid > 0 {
+            self.count(|tally| (tally.paid, tally.best) = (tally.paid + paid, tally.best.max(best)));
+        }
+        let ranked = standings.filter(|all| all.1);
+        if let Some((standings, _)) = &ranked {
+            self.standings.set(&encode(standings));
+        }
+        let is_over = clock.here == 0;
+        if let Some(room) = self.open_room().filter(|_| is_over || ranked.is_some()) {
+            let Config { port, rounds, .. } = self.config.get();
+            // An action only goes along with a commit, so there is one even if nobody ranks higher.
+            port.client().commit(room, self.standings.get());
+            if is_over {
+                let worth = |dots: &[Dot]| dots.iter().map(|d| d.worth as u64).sum::<u64>();
+                let left = arena.money() + dots.map_or_else(|| worth(&self.dots()), worth);
+                port.client().act(room, &rounds, self.record(clock, left));
+            }
         }
     }
 
@@ -437,7 +518,7 @@ impl Engulf {
             clock.is_over = false;
             log_event(&RoundEvent { round: clock.round, ends: clock.ends, is_over: false, winner: None });
         }
-        for n in 0..SEATS {
+        for n in (0..SEATS).filter(|_| is_waiting) {
             if waits(&clock, n) && seats[n].is_some_and(|s| s.leaves) {
                 self.give_back(&mut clock, &seats, n);
             }
@@ -448,8 +529,8 @@ impl Engulf {
             let left = clock.ends - now;
             // Whoever waited has nothing to say before the round begins.
             let began = clock.ends.saturating_sub(ROUND_MS);
-            for n in 0..SEATS {
-                if left > SHUT_MS && waits(&clock, n) {
+            for n in (0..SEATS).filter(|_| is_waiting && left > SHUT_MS) {
+                if waits(&clock, n) {
                     clock.lives[n] += 1;
                     clock.here |= 1 << n;
                     arena.enter(n, side(left));
@@ -466,7 +547,7 @@ impl Engulf {
             }
             arena.random |= 1;
             let outs = arena.step(&mut ground, &wishes, ms, side(left));
-            self.settle(&mut clock, &seats, outs, &|_| 0);
+            self.settle(&mut clock, &arena, Some(&ground.dots), &seats, outs, &|_| 0);
         }
         if let Some(player) = clock.queue.pop() {
             self.pay(&mut clock, player);
@@ -495,7 +576,7 @@ impl Engulf {
             let worth = (out.worth / CENT) as u32;
             seats[out.seat as usize].map(|s| Winner { player: s.player, worth })
         });
-        self.settle(clock, seats, outs, &|_| 0);
+        self.settle(clock, arena, Some(&ground.dots), seats, outs, &|_| 0);
         clock.is_over = true;
         log_event(&RoundEvent { round: clock.round, ends: clock.ends, is_over: true, winner });
     }
@@ -522,6 +603,7 @@ impl Engulf {
             given: 0,
         });
         self.arena.set(&kept(Arena::new(*get_block_timepoint()).encode()));
+        self.tally.set(&Tally::default());
         for n in 0..PLOTS as u32 {
             self.plots.at_mut(&n).set(&kept(encode_dots(&[Dot::default(); PLOT])));
         }
@@ -666,7 +748,7 @@ impl Engulf {
         if clock.here >> n & 1 == 1 {
             let mut arena = self.arena();
             let outs = arena.take(n, Why::Left).into_iter().collect();
-            self.settle(&mut clock, &seats, outs, &|_| 0);
+            self.settle(&mut clock, &arena, None, &seats, outs, &|_| 0);
             self.arena.set_exclusive(&kept(arena.encode()));
         } else {
             self.give_back(&mut clock, &seats, n);
@@ -711,16 +793,17 @@ impl FlybyApp for Engulf {
         let (all, pool) = (outs.iter().map(|o| o.worth).sum::<u64>().max(1), arena.pool);
         let share = |own: u64| (pool as u128 * own as u128 / all as u128) as u64;
         arena.pool -= outs.iter().map(|o| share(o.worth)).sum::<u64>();
-        self.settle(&mut clock, &seats, outs, &share);
+        // With the few units that cannot be shared evenly.
+        if arena.pool > 0 {
+            let (house, rest) = (self.config.get().house, core::mem::take(&mut arena.pool));
+            self.owe(&mut clock, house, rest);
+            self.count(|tally| tally.paid += rest);
+        }
+        self.settle(&mut clock, &arena, Some(&ground.dots), &seats, outs, &share);
         for n in 0..SEATS {
             if seats[n].is_some_and(|s| s.life > clock.lives[n]) {
                 self.give_back(&mut clock, &seats, n);
             }
-        }
-        // With the few units that cannot be shared evenly.
-        if arena.pool > 0 {
-            let house = self.config.get().house;
-            self.owe(&mut clock, house, core::mem::take(&mut arena.pool));
         }
         while let Some(player) = clock.queue.pop() {
             self.pay(&mut clock, player);

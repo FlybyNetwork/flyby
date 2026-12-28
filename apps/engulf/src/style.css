@@ -83,6 +83,7 @@ li b { font: 500 0.875rem var(--mono); color: var(--ink); }
 }
 #panel h2 { font-size: 2rem; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
 #panel h2 + p { margin-top: 0.75rem; }
+#how { margin-top: 0.4rem; }
 #panel.won h2 { color: var(--hot); letter-spacing: -0.01em; }
 #play {
   width: 100%; min-height: 3rem; margin-top: 1.25rem; padding: 0 1rem; font: 500 1rem "Geist Variable", system-ui, sans-serif;
@@ -92,7 +93,7 @@ li b { font: 500 0.875rem var(--mono); color: var(--ink); }
 #play:disabled { color: var(--soft); background: var(--raised); cursor: default; }
 #play[aria-busy="true"] { background: linear-gradient(90deg, transparent, var(--ink), transparent) bottom / 40% 2px no-repeat var(--raised); animation: busy 1.4s linear infinite; }
 @keyframes busy { from { background-position: -70% 100%; } to { background-position: 170% 100%; } }
-#why { margin-top: 0.6rem; font-size: 0.8125rem; color: var(--soft); }
+:is(#why, #nobody) { margin-top: 0.6rem; font-size: 0.8125rem; color: var(--soft); }
 #why:empty { display: none; }
 #back { margin-top: 0.6rem; font-size: 0.875rem; }
 #why.bad { color: var(--red); }
@@ -104,6 +105,7 @@ li b { font: 500 0.875rem var(--mono); color: var(--ink); }
 #best { margin-top: 1.5rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
 #best h3 { font-size: 0.875rem; }
 #best p, footer { font-size: 0.8125rem; color: var(--soft); }
+#contract { white-space: nowrap; }
 #standings { max-height: 8.75rem; margin-top: 0.5rem; overflow: auto; }
 footer { display: flex; align-items: center; gap: 0 0.9rem; margin: 0.3rem 0 -0.8rem; }
 footer > .flyby { gap: 0.9rem; margin-left: 0; }
@@ -119,7 +121,6 @@ footer > .flyby { gap: 0.9rem; margin-left: 0; }
 #leave.on { color: var(--hot); border-color: var(--hot); }
 kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
 
-@media (pointer: fine) { #hand .used { display: none; } }
 /* Under two thumbs: one steers anywhere, the other has the buttons. */
 @media (pointer: coarse) {
   kbd { display: none; }
@@ -132,6 +133,7 @@ kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
   #panel { inset: auto 0 0; width: auto; translate: none; max-height: 62dvh; padding: 1.25rem 1.25rem var(--foot); border-width: 1px 0 0; border-radius: 12px 12px 0 0; }
   #panel h2 { font-size: 1.6rem; }
   #best { margin-top: 1.1rem; padding-top: 0.9rem; }
+  #standings { max-height: 7rem; }
   :root { --edge: max(1rem, env(safe-area-inset-left)); }
   #ranking { width: 12rem; margin-top: 0.25rem; }
   #ranking li { gap: 0.3rem; font-size: 0.8125rem; line-height: 1.5rem; }
@@ -148,5 +150,10 @@ kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
   #panel { padding: 1rem 1.25rem; top: 0.5rem; translate: none; left: 9rem; max-height: calc(100dvh - 1rem); }
   #panel h2 { font-size: 1.4rem; }
   #map { margin-top: 3.25rem; inset: auto auto auto calc(var(--edge) - 0.35rem); width: 5rem; height: 5rem; }
+}
+/* So little room that cells are behind them most of the time. */
+@media (max-width: 40rem), (max-height: 30rem) {
+  #ranking:not(:empty), #account[data-sign="in"] { background: #0b0c0df0; }
+  #ranking { right: calc(var(--edge) - 0.5rem); box-sizing: content-box; padding: 0.15rem 0.5rem; border-radius: 8px; text-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
