@@ -57,6 +57,8 @@ export interface SignInOptions {
   stays?: () => string | undefined;
   /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
   isBusy?: () => boolean;
+  /** False for an app that shows nobody's name. It goes on without asking for one. */
+  names?: boolean;
 }
 
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
@@ -446,7 +448,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     }
     for (const tell of told) tell(who);
     // Asked now, as they have a name of the usual kind before the money is there.
-    void settle(now, who!, offerName(() => now.dialog?.end()));
+    void settle(now, who!, options.names === false ? undefined : offerName(() => now.dialog?.end()));
   }
 
   function begin(wanted?: string) {

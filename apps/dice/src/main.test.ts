@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
+import { NoTokens } from "@flyby/sdk";
 import { Told } from "../../money.ts";
 
 /** As much of an element as the page asks of one. */
@@ -12,7 +13,11 @@ class Part {
   ariaDisabled = "false";
   dataset = {};
   style = {};
-  classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
+  #classes = new Set<string>();
+  classList = {
+    toggle: (name: string, isOn: boolean) => void (isOn ? this.#classes.add(name) : this.#classes.delete(name)),
+    add() {}, remove() {}, contains: (name: string) => this.#classes.has(name),
+  };
   pressed?: (e: object) => Promise<void>;
   toggled?: Part["pressed"];
   addEventListener(kind: string, heard: Part["pressed"]) {
@@ -177,6 +182,7 @@ let options: { line: string; goesAlong: () => boolean; stays: () => string | und
 const ACCOUNT = { address: "GDOWAAAAAAAAAAAAJGED", how: "passkey" };
 const signIn = {
   who: undefined as { address: string; how: string } | undefined,
+  left: undefined as string | undefined,
   need: async () => {
     asked = { line: options.line, goesAlong: options.goesAlong() };
     if (closes) throw new NotSignedIn();
@@ -199,6 +205,10 @@ const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
 const press = async (id: string) => {
   part(`#${id}`).click();
   await settled();
+};
+const roll = async (side: number) => {
+  next = side;
+  await press("roll");
 };
 /** Whether the die shows this side. */
 const isUp = (face: number) => {
@@ -310,7 +320,7 @@ test("a player hears before they sign in what becomes of the game that the accou
   [table.at(-1)!.account, holder, signIn.who, closes] = [undefined, undefined, undefined, true];
   await look();
   await press("keep");
-  assert.match(asked!.line, /you go on with the game you have now\. This page no longer shows what the account banked before, its open game or a best round it didn't keep\.$/);
+  assert.match(asked!.line, /you go on with the game you have now\. From then on this page doesn't show what the account banked before, its open game or a best round it didn't keep, even if you don't sign\.$/);
   assert.deepEqual([asked!.goesAlong, options.goesAlong()], [true, false]);
   closes = false;
 });
@@ -650,4 +660,78 @@ test("one who comes back logged in hears of a round that a guest left in this br
     await settled();
     assert.match(text("notice"), says);
   }
+});
+
+test("a guest who was swapped for an account by a login in another tab hears what stays behind, and nothing else", async () => {
+  signIn.left = "Your unkept round of 40 and a pot of 30";
+  const page = "./main.ts?left";
+  await import(page);
+  await settled();
+  assert.equal(text("notice"), "You logged in on another tab, so you play as your account now. Your unkept round of 40 and a pot of 30 will stay in this browser for whoever logs in next. Log out to go on with that game.");
+  signIn.left = undefined;
+});
+
+test("one who logs in from the header is asked for the signature too, wherever their best round stands", async () => {
+  [kept.best, theirs, holder, signIn.who, isAway, state] = [40n, 0n, undefined, undefined, false, undefined];
+  table.splice(0, table.length, ...Array.from({ length: 10 }, (_, i) => ({ user: `R${i}`, best: 60 })));
+  const page = "./main.ts?header";
+  await import(page);
+  await settled();
+  assert.equal(part("#offer").hidden, true);
+  signIn.who = ACCOUNT;
+  changed();
+  await settled();
+  assert.deepEqual([part("#offer").hidden, text("why"), text("save")], [false, "Your best round isn't under your account yet.", "Put your 40 under GDOW…JGED"]);
+  theirs = 90n;
+  await look();
+  assert.equal(part("#offer").hidden, true, "it would change nothing");
+  theirs = 0n;
+  await look();
+  calls.length = 0;
+  await press("save");
+  isDown = false;
+  await look();
+  assert.deepEqual([calls, part("#offer").hidden], [[`keep ${ACCOUNT.address}`], true]);
+});
+
+test("a round is not said to be on its way once a better one of the account is on Stellar", async () => {
+  [holder, signIn.who, next] = [undefined, undefined, 6];
+  await press("roll");
+  state = { ...state!, best: 40n, round: 40n };
+  await look();
+  await press("roll");
+  await press("bank");
+  assert.match(text("more"), /^Your best round reaches Stellar/);
+  [theirs, signIn.who] = [90n, ACCOUNT];
+  changed();
+  await settled();
+  assert.deepEqual([text("more"), text("there")], ["", "kept on Stellar"]);
+});
+
+test("the rolls are those of this pot, also after another tab has banked it or ended the game", async () => {
+  const row = () => part(".run").innerHTML.replace(/<.*?>/g, "");
+  for (const side of [4, 5]) await roll(side);
+  assert.equal(row(), "45");
+  // The page hears of it with its next roll only.
+  state = { ...state!, pot: 0n, turns: state!.turns + 1n };
+  for (const side of [3, 6, 1]) await roll(side);
+  assert.equal(row(), "361");
+  await roll(2);
+  assert.equal(row(), "2");
+  state = undefined;
+  await look();
+  assert.equal(row(), "");
+});
+
+test("a pot can be banked again once there are tokens for it", async () => {
+  await roll(4);
+  const game = games.at(-1)! as (typeof games)[number] & { bank: () => Promise<void> };
+  const { bank } = game;
+  game.bank = async () => { throw new NoTokens("This account has no session tokens"); };
+  calls.length = 0;
+  await press("bank");
+  assert.deepEqual([calls, text("said"), text("pot")], [["fund"], "Ready again.", "4"]);
+  game.bank = bank;
+  await press("bank");
+  assert.deepEqual(calls, ["fund", "bank"]);
 });

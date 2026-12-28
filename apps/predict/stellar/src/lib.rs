@@ -1,10 +1,10 @@
-//! Predict on Stellar: lends its market to a session, where the rounds run, and
-//! keeps the last result.
+//! Predict on Stellar: lends its market to a session, where the rounds run, and answers
+//! other contracts with how the latest rounds ended.
 #![no_std]
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env,
+    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, Vec,
 };
 
 #[cfg(test)]
@@ -16,27 +16,50 @@ pub enum Error {
     BadState = 1,
 }
 
+/// The newest rounds that are kept.
+const KEPT: usize = 10;
+/// The bytes of a round, and those before the first one.
+const ROUND: usize = 57;
+const HEAD: usize = 56;
+
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Outcome {
     Up = 0,
     Down = 1,
-    /// Everyone got their stake back.
+    /// Every stake can be claimed back.
     Void = 2,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Round {
+    /// It ran from 30 seconds times one more than this after 1970, for 30 seconds.
     pub number: u64,
-    /// Prices with eight decimal places; zero for one that was missing.
+    /// Bitcoin's price in dollars, with eight decimal places. Zero for one that was missing.
     pub start: u64,
     pub end: u64,
     /// What was staked on each side.
     pub up: i128,
     pub down: i128,
     pub outcome: Outcome,
+}
+
+/// The market as it was when its newest round ended. The operator of its session signs it, and Stellar does not check it.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Market {
+    /// All rounds so far that somebody had a stake in, and how many of them ended up and down. The others gave every stake back.
+    pub played: u64,
+    pub ups: u64,
+    pub downs: u64,
+    /// What the market held as the latest round ended, and what the stakes that nobody had claimed by then can take out, in
+    /// the token's smallest units. It holds more if somebody sent it some, and what rounding leaves stays in both.
+    pub held: i128,
+    pub owed: i128,
+    /// The latest of the rounds, newest first.
+    pub rounds: Vec<Round>,
 }
 
 #[contracttype]
@@ -79,13 +102,22 @@ impl Predict {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &market(&env));
-        env.storage().instance().set(&Key::Last, &state);
+        // A session can commit anything. If it is no market, the one it was lent stays.
+        if let Ok(Some(_)) = decode(&state) {
+            env.storage().instance().set(&Key::Last, &state);
+        }
     }
 
-    /// The last round anyone had a stake in.
-    pub fn last(env: Env) -> Result<Option<Round>, Error> {
+    /// The market as it last wrote it, and nothing before the first round.
+    pub fn market(env: Env) -> Result<Option<Market>, Error> {
         let record = hub(&env).record(&env.current_contract_address(), &market(&env));
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    /// How a round ended, if it is among the latest: for a contract that pays by it.
+    pub fn round(env: Env, number: u64) -> Result<Option<Round>, Error> {
+        let market = Self::market(env)?;
+        Ok(market.and_then(|m| m.rounds.iter().find(|r| r.number == number)))
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -93,8 +125,10 @@ impl Predict {
         if key != market(&env) {
             return Err(Error::BadState);
         }
-        decode(&state)?;
-        env.storage().instance().set(&Key::Last, &state);
+        // One that comes back empty says nothing of the rounds so far.
+        if decode(&state)?.is_some() {
+            env.storage().instance().set(&Key::Last, &state);
+        }
         Ok(())
     }
 }
@@ -121,25 +155,43 @@ fn stored(env: &Env) -> Bytes {
     last.unwrap_or_else(|| Bytes::new(env))
 }
 
-fn decode(state: &Bytes) -> Result<Option<Round>, Error> {
+fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<57> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<{ HEAD + KEPT * ROUND }> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let number = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
-    let stakes = |at: usize| i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap());
-    Ok(Some(Round {
-        number: number(0),
-        start: number(8),
-        end: number(16),
-        up: stakes(24),
-        down: stakes(40),
-        outcome: match bytes[56] {
-            0 => Outcome::Up,
-            1 => Outcome::Down,
-            2 => Outcome::Void,
-            _ => return Err(Error::BadState),
-        },
+    let amount = |at: usize| match i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap()) {
+        amount if amount < 0 => Err(Error::BadState),
+        amount => Ok(amount),
+    };
+    let mut rounds = Vec::new(state.env());
+    for at in (HEAD..bytes.len()).step_by(ROUND) {
+        // Zeros stand for a round there is not yet.
+        if number(at) == 0 {
+            break;
+        }
+        rounds.push_back(Round {
+            number: number(at),
+            start: number(at + 8),
+            end: number(at + 16),
+            up: amount(at + 24)?,
+            down: amount(at + 40)?,
+            outcome: match bytes[at + 56] {
+                0 => Outcome::Up,
+                1 => Outcome::Down,
+                2 => Outcome::Void,
+                _ => return Err(Error::BadState),
+            },
+        });
+    }
+    Ok((!rounds.is_empty()).then_some(Market {
+        played: number(0),
+        ups: number(8),
+        downs: number(16),
+        held: amount(24)?,
+        owed: amount(40)?,
+        rounds,
     }))
 }

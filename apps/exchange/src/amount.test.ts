@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, startPutIn, worth } from "./amount.ts";
+import { farOf, MOST, MOST_PRICE, partOf, readAmount, readPrice, shortOf, worth } from "./amount.ts";
 import { meet, type Offer } from "./book.ts";
 import { LEAST } from "./market.ts";
 import { START } from "./trader.ts";
@@ -35,7 +35,7 @@ test("the limits are the contract's own", () => {
   assert.match(contract, /MOST_LOTS: u64 = 1 << 50;/);
   assert.match(contract, /MOST_PRICE: u64 = 1 << 40;/);
   assert.deepEqual([MOST, MOST_PRICE], [2 ** 50, 2 ** 40]);
-  assert.match(contract, /order\.lots >= least/);
+  assert.match(contract, /order\.lots >= config\.least/);
   assert.match(readFileSync(new URL("../maker/maker.ts", import.meta.url), "utf8"), /least: BigInt\(LEAST\)/);
   assert.equal(lots("1"), LEAST);
   // `start` lets the app take that many times the deposit.
@@ -90,22 +90,8 @@ test("what offers hold still counts as the player's", () => {
   assert.equal(worth({ lots: 1000, dollars: 5_000_000 - 100 * 10_000 }, [{ id: 1n, buy: true, price: 10_000, lots: 100 }], 11_000), all);
 });
 
-test("a change counts from what was put in, and is not known after a page closed while money moved", () => {
-  const kept = new Map<string, string>();
-  const storage = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
-  const put = startPutIn(() => "place", storage);
-  assert.equal(put.change(100), undefined);
-  put.begin(100)(90);
-  assert.equal(put.change(90), undefined, "nothing is known of what was there before");
-  put.begin(0, 0)(1000);
-  assert.deepEqual([put.change(1000), put.change(1010)], [0, 10]);
-  put.begin(1010)(410);
-  assert.equal(put.change(410), 10, "cashing out neither wins nor loses");
-  put.begin(410, 0)(2410);
-  assert.equal(put.change(2415), 15, "nor does another deposit");
-  put.begin(2415, 0);
-  assert.equal(put.change(3000), undefined);
-  put.begin(3000, 0)(Number.NaN);
-  assert.equal(put.change(3000), undefined, "no price, so no change");
-  assert.deepEqual([12_300_000, -4_000, 0, -12_300_000].map(changeOf), ["+$1.23", "+$0.00", "+$0.00", "−$1.23"]);
+test("a limit price far through the market says so, and one beside it does not", () => {
+  assert.match(farOf(true, 10_300, 10_000), /2% above the best offer/);
+  assert.match(farOf(false, 9_700, 10_000), /2% below the best offer/);
+  for (const quiet of [farOf(true, 10_200, 10_000), farOf(true, 5_000, 10_000), farOf(false, 20_000, 10_000), farOf(true, 10_300)]) assert.equal(quiet, "");
 });

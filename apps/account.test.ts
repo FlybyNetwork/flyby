@@ -443,6 +443,19 @@ test("a gift whose answer got lost as the network went is looked for, and not as
   }
 });
 
+test("work that waits its turn gives what it did, and nothing if it was not to wait", { skip: !navigator.locks }, async () => {
+  const { inTurn } = await page();
+  let end = (_: string) => {};
+  const first = inTurn("app", () => new Promise<string>((done) => { end = done; }));
+  const [second, third] = [inTurn("app", async () => "second"), inTurn("app", async () => "third", true)];
+  assert.equal(await third, undefined);
+  end("first");
+  assert.deepEqual([await first, await second], ["first", "second"]);
+  assert.equal(await inTurn("app", async () => "free", true), "free");
+  await assert.rejects(inTurn("app", async () => { throw new Error("Refused"); }), /Refused/);
+  assert.equal(await inTurn("app", async () => "next"), "next", "a failure holds nobody up");
+});
+
 test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {
   const { asked, gave, open } = await newcomer();
   const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks")!;
