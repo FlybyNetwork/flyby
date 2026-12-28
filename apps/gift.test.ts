@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
-import { type Flyby, NotTaken, TOKEN } from "@flyby/sdk";
+import { FaucetEmpty, type Flyby, TOKEN } from "@flyby/sdk";
 import { rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { buttonOf, dialog, Element, leave, press, says, tell } from "./pretend.page.ts";
@@ -36,7 +36,7 @@ function slowSession(answers: Answer, after: number) {
   const it = { ...made, gave: 0, answers, after, balance: () => made.balances[toBase58(address(8))]! / TOKEN };
   made.flyby.faucet = async (_engine, _stellar, _tokens, amount) => {
     if (!amount) return false;
-    if (it.answers === "429") throw new NotTaken("Too many faucet requests; try again later");
+    if (it.answers === "429") throw new FaucetEmpty("Too many faucet requests; try again later");
     if (it.answers === "none") return false;
     it.gave++;
     if (it.after < NEVER) setTimeout(() => { made.balances[toBase58(address(8))]! += BigInt(amount) * TOKEN; }, it.after * 1000);

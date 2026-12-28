@@ -414,7 +414,7 @@
             }
           },
           "424": {
-            "description": "The session took no call from the faucet, so nothing was given. Ask again",
+            "description": "The session gave none of the XLM you asked for, or nothing if you asked for none. A new Stellar account may be there all the same. Ask again",
             "content": {
               "text/plain": {
                 "schema": {
