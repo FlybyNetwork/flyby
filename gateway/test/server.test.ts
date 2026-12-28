@@ -969,6 +969,50 @@ test("one address gets a quarter of what it finds in the faucet, so that others 
   }
 });
 
+test("an hour brings an address its XLM again, also if it asked while the faucet was low", async (t) => {
+  let left = 180_000;
+  let gives = async () => left;
+  const failed: unknown[] = [];
+  t.after(await startServer({
+    ...options, port: 9763, limits: { callsPerSecond: 2000, faucetPerHour: 2000 }, onError: (e) => failed.push(e),
+    xlmLeft: () => gives(), faucet: async (_to, _stellar, _own, _tokens, xlm) => !!xlm,
+  }));
+  const engine = toBase58(operator.account.address);
+  const ask = async (xlm = 1000) => {
+    const answer = await fetch("http://127.0.0.1:9763/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.1" }, body: JSON.stringify({ engine, tokens: 6, xlm }) });
+    return answer.ok ? (await answer.json()).xlm : answer.status;
+  };
+  const times = async () => {
+    for (let i = 0; ; i++) if (!(await ask())) return i;
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  assert.equal(await times(), 30);
+  t.mock.timers.tick(1_800_000);
+  left = 0;
+  assert.equal(await ask(), false);
+  left = 180_000;
+  t.mock.timers.tick(1_800_000);
+  assert.equal(await times(), 30);
+  // Nothing was sent when the session cannot say what is left.
+  gives = async () => { throw new Error("The engine did not answer"); };
+  assert.deepEqual([await ask(), failed.length], [424, 1]);
+});
+
+test("an address gets as many storage tokens an hour with more memory, though more at once", async (t) => {
+  t.after(await startServer({ ...options, port: 9764, limits: { callsPerSecond: 2000, faucetPerHour: giftsFor("4G") }, faucet: async () => false }));
+  const engine = toBase58(operator.account.address);
+  const times = async () => {
+    for (let i = 0; ; i++) {
+      const { status } = await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.2" }, body: JSON.stringify({ engine }) });
+      if (status === 429) return i;
+    }
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  assert.equal(await times(), 60);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(await times(), 30);
+});
+
 test("the faucet and the calls are limited per caller", async (t) => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];

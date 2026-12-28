@@ -170,7 +170,8 @@ interface Stream {
 export async function startServer(options: ServerOptions) {
   const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: giftsFor() }, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
-  const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
+  // With more memory more may come at once, but one address must not fill it within hours.
+  const gifts = allowance(Math.min(limits.faucetPerHour, giftsFor("2G")) / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
@@ -399,7 +400,11 @@ export async function startServer(options: ServerOptions) {
         }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
-        const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft()) / 3 / XLM_EACH);
+        const unsent = (e: unknown) => {
+          options.onError(e);
+          return new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+        };
+        const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
@@ -415,8 +420,7 @@ export async function startServer(options: ServerOptions) {
           giveBack();
           // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
           if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
-          options.onError(e);
-          throw new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+          throw unsent(e);
         });
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
@@ -712,7 +716,7 @@ const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice
  * and all who are `HERE` together some `times` as much. */
 function allowance(perSecond: number, most: number, times = 1) {
   const left = new Map<string, { count: number; at: number }>();
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it has only that part of its allowance. */
+  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it may use only that part of its allowance. */
   return (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
     const now = Date.now() / 1000;
@@ -723,7 +727,7 @@ function allowance(perSecond: number, most: number, times = 1) {
     }
     const rate = who === HERE ? times : 1;
     const { count, at } = left.get(who) ?? { count: most * rate, at: now };
-    const have = Math.min(most * rate, count + (now - at) * perSecond * rate * share);
+    const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
     const may = done || have - cost >= most * rate * (1 - share);
     left.set(who, { count: may ? have - cost : have, at: now });
     return may;

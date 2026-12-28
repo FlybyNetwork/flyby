@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, Keypair, scValToNative, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -42,7 +42,7 @@ import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, land, payRent, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -202,8 +202,8 @@ export async function startSession(options: SessionOptions) {
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
-      // A few times, as an order from before the start can still be on its way.
-      await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 4);
+      // For a minute, as an order from before the start can still be on its way.
+      await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 7);
     }
     let isRaised = true;
     const caps = new Map<string, bigint>();
@@ -215,8 +215,8 @@ export async function startSession(options: SessionOptions) {
       caps.set(symbol, wanted);
       if (wanted === cap) continue;
       const set = async () => (await (await hub.set_cap({ operator, token, cap: wanted })).signAndSend()).result.unwrap();
-      // A few times, as Stellar can be busy.
-      const done = patiently(set, options.onError, undefined, 4);
+      // As long as for the address, as Stellar can also be busy.
+      const done = patiently(set, options.onError, undefined, 7);
       // A session with too low a limit still works.
       await (asked !== undefined ? done : done.catch((e) => {
         options.onError(e);
@@ -330,12 +330,16 @@ export async function startSession(options: SessionOptions) {
           if (!wanted) return;
           await before(wanted);
           return turns.run("", async () => {
-            // Others may have made deposits since.
-            const now = await size();
+            // Others may have made deposits since. An engine that does not answer must not hold up the commits.
+            const now = await Promise.race([size(), sleep(10_000, undefined, { ref: false }).then(() => { throw new Error("The engine did not answer in 10 seconds"); })]);
             const amount = now < wanted ? now : wanted;
             if (!amount) return;
             const args = { from: keys.owner.publicKey(), operator, token: token.stellar, player: wallet.account.address, amount };
-            return (await (await hub.deposit(args, { fee: COMMIT_BID, timeoutInSeconds: ORDER_SECONDS })).signAndSend({ watcher: { onSubmitted: queued } })).result.unwrap();
+            const tx = await hub.deposit(args, { fee: COMMIT_BID, timeoutInSeconds: ORDER_SECONDS });
+            // What the hub refuses is not sent.
+            tx.result.unwrap();
+            await tx.sign();
+            return scValToNative((await land(stellar, tx.signed!, { queued })).returnValue!) as bigint;
           });
         },
         onError: options.onError,

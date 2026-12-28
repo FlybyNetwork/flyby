@@ -24,7 +24,7 @@ export interface StockOptions {
 }
 
 /** Why Stellar may not have queued it, which it then can soon: too much to do, or another call of the account took its number. */
-const isUntaken = (e: unknown) => /TRY_AGAIN_LATER|tx_bad_seq/.test(String(e)) || (e as { code?: unknown } | null)?.code === -32004;
+const isUntaken = (e: unknown) => /TRY_AGAIN_LATER|txBadSeq/.test(String(e)) || (e as { code?: unknown } | null)?.code === -32004;
 
 export function startStock({ held, order, due, newest, low, enough = low, lostMs = 60_000, busyMs = 5000, roundMs = 2000, onError }: StockOptions) {
   let next = 0;

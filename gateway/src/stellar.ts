@@ -115,22 +115,42 @@ async function submit(
   signal?.throwIfAborted();
   await sending?.(ready);
   signal?.throwIfAborted();
-  const sent = await asked(server.sendTransaction(ready));
-  if (sent.status === "ERROR") {
-    const why = sent.errorResult?.result.type ?? "unknown";
-    const text = `Stellar refused the transaction: ${why}`;
-    throw PASSING.has(why) ? new Error(text) : new Refused(text);
-  }
-  if (sent.status === "TRY_AGAIN_LATER") throw new Error("Stellar is busy");
-  for (const end = Date.now() + (VALID_SECONDS + 5) * 1000; Date.now() < end; ) {
-    await sleep(500, undefined, { signal });
-    const { status } = await server.getTransaction(sent.hash);
-    if (status === rpc.Api.GetTransactionStatus.SUCCESS) return sent.hash;
-    if (status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new Refused(`Transaction ${sent.hash} failed`);
+  return (await land(server, ready, { signal })).txHash;
+}
+
+/** Sends a signed transaction and waits until it has landed or no longer can, as Stellar takes no other of its account before.
+ * An answer that does not come says nothing, so it asks again. Calls `queued` once Stellar has it, or may have it. */
+export async function land(
+  server: Pick<rpc.Server, "sendTransaction" | "getTransaction">,
+  tx: Transaction,
+  { signal, queued }: { signal?: AbortSignal; queued?: () => void } = {},
+) {
+  const hash = Buffer.from(tx.hash()).toString("hex");
+  let [isIn, isUnsure] = [false, false];
+  for (const end = (Number(tx.timeBounds!.maxTime) + 5) * 1000; Date.now() < end; await sleep(500, undefined, { signal })) {
+    if (isIn) {
+      const found = await server.getTransaction(hash).catch(() => undefined);
+      if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
+      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Refused(`Transaction ${hash} failed`);
+      continue;
     }
+    const sent = await asked(server.sendTransaction(tx)).catch((e) => {
+      if (e instanceof Refused) throw e;
+    });
+    // After a try without an answer, a refusal can be because this very transaction is there.
+    if (sent && !isUnsure) {
+      if (sent.status === "ERROR") {
+        const why = sent.errorResult?.result.type ?? "unknown";
+        const text = `Stellar refused the transaction: ${why}`;
+        throw PASSING.has(why) ? new Error(text) : new Refused(text);
+      }
+      if (sent.status === "TRY_AGAIN_LATER") throw new Error("Stellar is busy: TRY_AGAIN_LATER");
+    }
+    queued?.();
+    if (sent) isIn = true;
+    else isUnsure = true;
   }
-  throw new Error(`Transaction ${sent.hash} did not land`);
+  throw new Error(`Transaction ${hash} did not land`);
 }
 
 /** The RPC server answers a transaction it finds too large with an error of its own. */

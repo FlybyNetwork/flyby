@@ -56,6 +56,7 @@ const errors: unknown[] = [];
 /** What the sessions send to Stellar with commits and with the faucet's orders, in turn, and those that met another. */
 const sent: string[] = [];
 const met: string[] = [];
+const failed = new Set<string>();
 let under: { hash: string; what: string } | undefined;
 /** Passes everything on to Stellar, and looks at each of an owner's transactions. */
 const watch = createServer(async (request, response) => {
@@ -69,6 +70,11 @@ const watch = createServer(async (request, response) => {
     const [op] = call.operations;
     const what = op?.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? String(op.func.value.functionName) : "";
     if (what === "commit" || what === "deposit") tx = { hash: Buffer.from(call.hash()).toString("hex"), what };
+  }
+  // Stellar does not answer when it is first asked for one, which must not let the next one go.
+  if (method === "getTransaction" && params.hash === under?.hash && !failed.has(params.hash)) {
+    failed.add(params.hash);
+    return void response.destroy();
   }
   if (tx && under && under.hash !== tx.hash) met.push(`${tx.what} while ${under.what} was under way`);
   if (tx) sent.push(tx.what);
