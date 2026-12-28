@@ -489,10 +489,10 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   // A double click means one order, and so does a second click while the first has no answer.
   const since = performance.now() - placedAt;
   if (placing || since < 400) {
-    early = true;
-    return sayEarly();
+    early.order = true;
+    return sayEarly("order");
   }
-  early = false;
+  early.order = false;
   const short = order.buy
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
@@ -552,15 +552,15 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     undo();
   } finally {
     guess.end();
-    sayEarly();
+    sayEarly("order");
   }
   showMine();
 }
 
-/** Whether a press since the last one that was sent sent nothing, as it came too soon. */
-let early = false;
-function sayEarly() {
-  if (early) $("detail").textContent = "Next press not sent: wait for the answer and 0.4 s";
+/** Whether a press sent nothing since the last order, or the last cancel, that was sent. */
+const early = { order: false, cancel: false };
+function sayEarly(what: keyof typeof early) {
+  if (early[what]) $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
 }
 
 function why(e: unknown): [head: string, text: string] {
@@ -717,8 +717,8 @@ function drawMine() {
     if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
       // The next offer moves up once this one is gone, and the second half of a double click would land on it.
-      early = performance.now() - cancelledAt < 400;
-      if (early) return sayEarly();
+      early.cancel = performance.now() - cancelledAt < 400;
+      if (early.cancel) return sayEarly("cancel");
       cancelledAt = performance.now();
       play("cancelled");
       const leaving = { ...order, leaves: true };
@@ -732,7 +732,7 @@ function drawMine() {
         back();
       });
       guess.end();
-      sayEarly();
+      sayEarly("cancel");
       void showMine();
     };
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(priceOf(order.price)), cancel);

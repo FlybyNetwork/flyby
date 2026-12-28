@@ -4,11 +4,11 @@ An order book for test XLM and TESTUSD, a dollar we made up. One contract on a s
 
 | The same offer, 20 times | Exchange | Stellar's own order book |
 | --- | --- | --- |
-| Placed | 69 ms | 4.5 s |
-| Cancelled | 65 ms | 4.9 s |
+| Placed | 66 ms | 4.1 s |
+| Cancelled | 65 ms | 3.5 s |
 
 Medians from a home on 28 December 2026, from before the call was signed until its result was known. On our public session and on Stellar's
-test network, in turn. [Every transaction](../../evidence/offers.txt), and [the script](../../evidence/offers.ts).
+test network, in turn. Those to Stellar were sent at random moments between two ledgers. [Every transaction](../../evidence/offers.txt), and [the script](../../evidence/offers.ts).
 
 ## Why it needs a session
 
@@ -40,7 +40,7 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
 - It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/mine`. Two makers can't
   share a folder.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file.
-- Ctrl-C takes its offers out of the book, which can take some seconds more than npm does to end.
+- Ctrl-C takes its offers out of the book, which can go on for up to 20 seconds after npm has ended.
 
 A program that's all your own needs `place`, `cancel` and `depth` from `src/exchange.ts`. `maker/play.ts` is a short example. It makes random trades,
 so use it on your own session.

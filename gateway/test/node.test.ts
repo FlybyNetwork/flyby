@@ -23,6 +23,7 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   assert.throws(() => other("process.kill(process.pid, 'SIGKILL')"), { signal: "SIGKILL" });
   const letGo = holdFolder(dir);
   assert.throws(() => other(), /Another gateway is using/);
+  assert.throws(() => holdFolder(dir, "maker"), { message: `Another maker is using ${dir}` });
   letGo();
   other();
   writeFileSync(join(dir, "lock.db"), "nonsense".repeat(1000));
