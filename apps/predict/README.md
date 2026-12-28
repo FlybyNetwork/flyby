@@ -52,7 +52,7 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - **Bets can't be changed.** Nobody can sell one or take it back.
-- **Stellar hears of ended bets** every 10 seconds at most. If the market leaves the session, open bets still end and are paid there, but
+- **Stellar hears of ended bets** about every 10 seconds. If the market leaves the session, open bets still end and are paid there, but
   Stellar doesn't hear of those.
 
 It's an unaudited prototype for test money.

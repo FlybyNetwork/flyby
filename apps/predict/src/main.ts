@@ -256,8 +256,8 @@ async function missed(ids: bigint[]) {
   }
 }
 
-/** What earlier contracts of this page still owe comes by itself. */
 let collects = 0;
+/** What earlier contracts of this page still owe comes by itself. */
 async function collectOld() {
   const { came, left, isWaiting } = await me.collect();
   clearTimeout(collects);
