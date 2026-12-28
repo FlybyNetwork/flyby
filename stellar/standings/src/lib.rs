@@ -74,10 +74,8 @@ impl Standings {
     pub fn rollback(env: Env) {
         only_host(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &room(&env));
-        // A session can commit anything. If it is no standings, or none, those it was lent stay.
-        if decode(&env, &state).is_ok_and(|winners| !winners.is_empty()) {
-            env.storage().instance().set(&Key::Standings, &state);
-        }
+        // A session can commit anything. If it is no standings, those it was lent stay.
+        let _ = keep(&env, &state);
     }
 
     /// The best players, best first, as the session last committed them.
@@ -91,9 +89,7 @@ impl Standings {
         if key != room(&env) {
             return Err(Error::BadState);
         }
-        decode(&env, &state)?;
-        env.storage().instance().set(&Key::Standings, &state);
-        Ok(())
+        keep(&env, &state)
     }
 }
 
@@ -117,6 +113,14 @@ fn only_host(env: &Env) {
 fn stored(env: &Env) -> Bytes {
     let standings = env.storage().instance().get(&Key::Standings);
     standings.unwrap_or_else(|| Bytes::new(env))
+}
+
+/// An empty state says nothing of the standings so far, so those stay.
+fn keep(env: &Env, state: &Bytes) -> Result<(), Error> {
+    if !decode(env, state)?.is_empty() {
+        env.storage().instance().set(&Key::Standings, state);
+    }
+    Ok(())
 }
 
 fn decode(env: &Env, state: &Bytes) -> Result<Vec<Winner>, Error> {

@@ -108,7 +108,7 @@ fn a_last_commit_that_cannot_be_read_does_not_keep_the_next_session_out() {
 }
 
 #[test]
-fn an_empty_last_commit_does_not_wipe_the_standings() {
+fn an_empty_state_does_not_wipe_the_standings() {
     let w = world();
     let room = w.open();
     assert!(w.commit(room, 1, &w.won(4), true));
@@ -118,6 +118,11 @@ fn an_empty_last_commit_does_not_wipe_the_standings() {
     w.chain.ledger().set_sequence_number(ready);
     w.game.rollback();
     assert_eq!(w.score(), [4]);
+    // Nor with a release, which still brings the room home.
+    let room = w.open();
+    assert!(w.commit(room, 1, &Bytes::new(&w.chain), true));
+    assert_eq!(w.score(), [4]);
+    w.open();
 }
 
 #[test]
