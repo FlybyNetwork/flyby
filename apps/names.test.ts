@@ -308,7 +308,7 @@ async function regions() {
       names.nameCard(Object.assign(new Element(), { tag: "button" }) as never);
       await submit(body.querySelectorAll("form").at(-1)!, name);
     };
-    return { to, told, pick, nameOf: () => names.nameOf(account) };
+    return { to, told, pick, nameOf: () => names.nameOf(account), isUnnamed: names.isUnnamed };
   };
   return { at, refuses, posts, account, visit };
 }
@@ -410,4 +410,69 @@ test("a region whose names do not answer calls a guest without a name nothing, a
   page.to("us");
   await pass();
   assert.deepEqual([whoIs()!.name, at.us![account]], ["Ash", "Ash"]);
+});
+
+test("a guest who emptied their name and signs up has none, and is offered to pick one", async () => {
+  const { at, account, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  await page.pick("");
+  assert.equal(at.eu![account], defaultName(account));
+  playsFor(address);
+  signedIn(who);
+  assert.equal(page.isUnnamed(), true, "at once");
+  await pass(10_000);
+  assert.deepEqual([whoIs()!.name, at.eu![account], page.isUnnamed()], [undefined, usual, true]);
+  assert.deepEqual(page.told.at(-1), { name: usual, isPicked: false });
+});
+
+test("a name that was refused to a guest is not shown as theirs once they sign up", async () => {
+  const { refuses, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Ash");
+  const why = "That name isn't possible here. Pick another one.";
+  refuses.us = new Response(why, { status: 422 });
+  page.to("us");
+  await pass();
+  page.told.length = 0;
+  playsFor(address);
+  signedIn(who);
+  await pass(10_000);
+  refuses.us = undefined;
+  await pass(10_000);
+  assert.deepEqual([page.nameOf(), whoIs()!.name], [usual, ""]);
+  assert.deepEqual(new Set(page.told.map((own) => own!.name)), new Set([usual]), "at no moment was it the refused one");
+  assert.deepEqual(page.told.at(-1)!.refused, { name: "Ash", why });
+});
+
+test("someone signed in is told what the others see where their name is not taken for now", async () => {
+  const { refuses, visit } = await regions();
+  playsFor(address);
+  signedIn({ ...who, name: "Kit" });
+  const why = "There are too many new names from your network. Try again in an hour.";
+  refuses.us = new Response(why, { status: 429 });
+  const page = await visit("us");
+  await pass();
+  assert.deepEqual([page.told.at(-1), page.nameOf(), whoIs()!.name], [{ name: usual, isPicked: true, refused: { name: "Kit", why } }, usual, "Kit"]);
+});
+
+test("a name that was changed in another app does not come back after logging out and in", async () => {
+  const { at, account, visit } = await regions();
+  const page = await visit("eu");
+  await pass();
+  await page.pick("Kit");
+  playsFor(address);
+  signedIn(who);
+  await pass(10_000);
+  assert.equal(whoIs()!.name, "Kit");
+  // As another app does it.
+  signedIn({ ...who, name: "Zed" });
+  await pass(10_000);
+  assert.equal(at.eu![account], "Zed");
+  signedIn(who);
+  page.to("us");
+  await pass();
+  assert.deepEqual([whoIs()!.name, at.us![account]], [undefined, usual]);
 });
