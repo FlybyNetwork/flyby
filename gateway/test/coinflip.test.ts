@@ -48,7 +48,8 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_coinflip") });
-  const home = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
   const { initialize, look, bank, fund: fill, flip, leave, count, save } = Coinflip.v0_1;
   const { CountEvent, LandEvent } = coinflip.v0_1;
   const app = await deploy(session.wallet, engineCode("coinflip"), 20n * TOKEN, (at) =>

@@ -49,7 +49,8 @@ test("a round pays the side that was right, and a contract on Stellar can read h
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_predict") });
-  const home = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
   const { initialize, market, stake, claim } = Predict.v0_1;
   const app = await deploy(wallet, engineCode("predict"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, token: xlm, feed } }));

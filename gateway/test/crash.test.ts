@@ -112,7 +112,8 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
 
   const wasmHash = await uploadCode(net, alice, "flyby_counter");
   const made = await Counter.deploy({ hub: hubId, owner: user }, { ...clientOptions(net, alice), wasmHash });
-  const counter = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const counter = new Counter({ ...clientOptions(net, alice), contractId: (await made.signAndSend()).result.options.contractId });
   const game = await deploy(wallet, engineCode("flyby_counter"), 50n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: {
