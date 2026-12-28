@@ -11,13 +11,20 @@ const SPAN_MS = 60_000;
 const ASK_MS = 3000;
 /** The least the picture is high, as a part of the price, so that a still market looks still. */
 const LEAST = 0.0004;
+/** The page asks for the past in so many parts, one a second, as visitors behind one address share a limit. */
+const PARTS = 3;
+/** Reads of Stellar that fail in a row before the page says so: one may get lost. */
+const FAILS = 3;
 /** A price not posted for this long has stopped. */
 const QUIET_MS = 5000;
 
 interface Mark { at: number; price: number }
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const dollars = (price: number) =>
-  `$${price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: price < 10 ? 5 : 2 })}`;
+/** With as many digits as a price of the size `like` has. */
+const dollars = (price: number, like = price) => {
+  const digits = like < 10 ? 5 : 2;
+  return `$${price.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+};
 
 const flyby = await (async () => {
   for (;;) {
@@ -59,6 +66,7 @@ function show(feed: (typeof feeds)[number]) {
   $("fast").textContent = $("slow").textContent = "–";
   $("fast-note").textContent = "Waiting for a price";
   $("slow-note").textContent = "Asking the contract";
+  $("slow-range").textContent = "";
 
   const address = engineAddress(feed.engine);
   /** The time of a price that was posted before this page asked for it. */
@@ -83,9 +91,15 @@ function show(feed: (typeof feeds)[number]) {
       else if (!filled) {
         const now = performance.now() - ago;
         filled = true;
-        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3).catch(() => []);
-        const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
-        run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
+        const part = SPAN_MS / PARTS;
+        for (let i = 0; i < PARTS && open; i++) {
+          if (i) await new Promise((done) => setTimeout(done, 1000));
+          const kept = await lately(flyby.client, address, at - i * part, part / 1000).catch(() => undefined);
+          // What is older would leave a gap.
+          if (!kept) break;
+          const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
+          run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
+        }
       }
     },
     take: (events) => {
@@ -97,6 +111,7 @@ function show(feed: (typeof feeds)[number]) {
   });
 
   const [base, quote] = feed.name.split("/") as [string, string];
+  let fails = 0;
   async function ask() {
     while (open) {
       if (!document.hidden) {
@@ -106,14 +121,18 @@ function show(feed: (typeof feeds)[number]) {
           failed = "Stellar isn't answering";
           const last = (await contract?.last_save({ asset: { tag: "Other", values: [base] } }))?.result;
           if (!open) return;
+          fails = 0;
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
+            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8));
+            $("slow-range").textContent = `Between ${low} and ${high} in the ${last.second - last.since + 1n} seconds before`;
             const before = stair.at(-1);
             // The first step was there before this page: it starts when its price was new.
             const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
             if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
           } else $("slow-note").textContent = "The oracle doesn't have this one";
         } catch {
+          fails++;
           if (open && !posted) $("slow-note").textContent = failed;
         }
       }
@@ -131,17 +150,20 @@ function show(feed: (typeof feeds)[number]) {
     const last = run.at(-1);
     if (last) {
       $("fast").textContent = dollars(last.price);
-      const lately = run.filter((m) => m.at > now - 1000).length;
+      const since = run.findIndex((m) => m.at > now - 1000);
+      const marks = since < 0 ? [] : run.slice(since);
+      const changes = marks.filter((m, i) => m.price !== (i ? marks[i - 1] : run[since - 1])?.price).length;
+      const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
       $("fast-note").textContent = old
         ? `Stopped. Posted ${new Date(old).toLocaleString()}`
         : now - last.at > QUIET_MS
         ? `Not posted for ${Math.round((now - last.at) / 1000)} seconds`
-        : `Posted ${lately} ${lately === 1 ? "time" : "times"} in the last second`;
+        : `Changed ${times(changes)}, posted ${times(marks.length)} in the last second`;
     }
     if (posted) {
       $("slow").textContent = dollars(posted.price);
       const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
-      $("slow-note").textContent = `From ${age} ${age === 1 ? "second" : "seconds"} ago`;
+      $("slow-note").textContent = `${fails < FAILS ? "From" : "Stellar isn't answering. Price from"} ${age} ${age === 1 ? "second" : "seconds"} ago`;
     }
     const all = [...run, ...stair].map((m) => m.price);
     if (!all.length) return;
@@ -154,7 +176,7 @@ function show(feed: (typeof feeds)[number]) {
       marks.map((m, i) => `${i ? "H" : "M"}${x(m.at).toFixed(1)}${i ? "V" : " "}${y(m.price).toFixed(1)}`).join("") + (marks.length ? "H1000" : "");
     $("run").setAttribute("d", steps(run));
     $("stair").setAttribute("d", steps(stair));
-    $("span").textContent = `${dollars(tall)} from top to bottom`;
+    $("span").textContent = `${dollars(tall, high)} from top to bottom`;
   }, 100);
 
   return () => {
@@ -169,7 +191,9 @@ const buttons = feeds.map((feed) => {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = feed.name;
-  button.onclick = () => {
+  button.onclick = (e) => {
+    // Only a visitor's own click, so that the page's plain address stays plain.
+    if (e.isTrusted) history.replaceState(null, "", `#${feed.name}`);
     stop();
     for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
     $("run").removeAttribute("d");
@@ -179,4 +203,6 @@ const buttons = feeds.map((feed) => {
   return button;
 });
 $("feeds").append(...buttons);
-buttons[0]?.click();
+const linked = () => buttons[feeds.findIndex((feed) => feed.name === location.hash.slice(1))];
+(linked() ?? buttons[0])?.click();
+addEventListener("hashchange", () => linked()?.click());

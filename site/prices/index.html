@@ -23,7 +23,7 @@
         <div class="moments" id="feeds"></div>
         <dl>
           <div class="fast"><dt>On the session</dt><dd><b id="fast">–</b><small id="fast-note">Looking for the session</small></dd></div>
-          <div class="slow"><dt>On Stellar <a id="home" hidden></a></dt><dd><b id="slow">–</b><small id="slow-note">Asking the contract</small></dd></div>
+          <div class="slow"><dt>On Stellar <a id="home" hidden></a></dt><dd><b id="slow">–</b><small id="slow-note">Asking the contract</small><small id="slow-range"></small></dd></div>
         </dl>
         <svg id="lines" viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="The last minute of both prices"><path id="stair" /><path id="run" /></svg>
         <p class="scale"><span>A minute ago</span><span id="span"></span><span>Now</span></p>
@@ -32,13 +32,14 @@
       <section class="pair">
         <div>
           <h2>On the session</h2>
-          <p>Your contract reads the price in the call that settles a bet or fills an order, with its time and how much it's been moving.</p>
+          <p>Your contract can read the price in the call that settles a bet, as <a data-app="tapline">Tapline</a> and <a data-app="predict">Up or down</a> do. It also gets the price's time and how much it's been moving.</p>
           <p class="onward"><a href="/docs/prices/">Read a price in your contract</a></p>
         </div>
         <div>
           <h2>On Stellar</h2>
-          <p>Our oracle writes a price when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as Reflector does.</p>
-          <p id="used" hidden>A small contract checks it against Reflector's before using it. <a>One of its transactions</a></p>
+          <p>Our oracle writes a price when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as Reflector does. <a href="/explorer/#events">Its latest commits</a></p>
+          <p>Each write has the lowest and highest price of the 100 seconds before it, or of fewer after a silence. So your contract can see that a stop was hit between two writes. If the write before is older than that, the time between isn't covered.</p>
+          <p id="used" hidden>A small contract checks it against Reflector's before using it. <a>A transaction of it</a></p>
           <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
         </div>
       </section>

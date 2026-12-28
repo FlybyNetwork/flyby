@@ -98,7 +98,15 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
 <li><code>last_save</code> also has the lowest and highest price of the 100 seconds before it, or of fewer after a silence. They begin at <code>since</code>. If Stellar's save before it is older than that, the time between isn't covered.</li>
 <li><code>price</code> and <code>prices</code> go back ten minutes, with the last price saved in each. A minute without one is left out. <code>lastprice</code> answers however old its price is.</li>
 <li>The address stays when a new session on the same hub takes over. Prices stand still until the old session releases them, for an hour or more if it's gone. <a href="/security/#unfinished">What our key can change</a></li>
-<li>It follows the first four dollar prices the session had when it was first deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
+<li>It follows the first four dollar prices the session had when it was first deployed. For other rules, <a href="#your-own">run your own</a>.</li>
 </ul>
+<h3 id="your-own">Run your own oracle</h3>
+<ol>
+<li>Change the rules in <code>apps/oracle/contract/src/lib.rs</code>. <code>MOVE</code> is 1,000, so a price is written when it has moved by a thousandth. <code>EVERY_S</code> is the most seconds between two writes. Keep it under 60, as the oracle promises a price for each minute.</li>
+<li>With <code>npm start</code> running, build it and put it up in a second terminal:</li>
+</ol>
+<pre data-name="In the repository"><code>npm run contracts -- oracle
+npm run dev -w apps/oracle -- --gateway http://127.0.0.1:8787</code></pre>
+<p>It prints the oracle's address on Stellar. Run both again after a change, and the address stays. If you change how many numbers the record has for an asset, you need a new oracle.</p>
 </section>
 </article>
