@@ -93,7 +93,9 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       for (let tries = 0; tries < 6 && isOurs(); tries++) {
         const kept = await readKept(flyby, home);
         if (!isOurs()) return;
-        if ((kept.round ?? 0) >= proven.round) return text.replaceChildren(...compare(proven, kept));
+        if (kept.round === proven.round) return text.replaceChildren(...compare(proven, kept));
+        // The ball after it is there already.
+        if ((kept.round ?? 0) > proven.round) return onStellarBefore(proven, isOurs, text);
         text.textContent = "Not there yet. Looking again in a moment";
         await new Promise((done) => setTimeout(done, 3000));
       }
@@ -105,9 +107,9 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
   }
 
   /** The same for an older round, whose hash is still in the commit that brought it. Only once somebody asks, as it takes several reads. */
-  function onStellarBefore(proven: Proven, isOurs: () => boolean) {
+  function onStellarBefore(proven: Proven, isOurs: () => boolean, text = fact("On Stellar")) {
     const look = Object.assign(document.createElement("button"), { type: "button", textContent: "Look up its commit" });
-    const text = fact("On Stellar", look);
+    text.replaceChildren(look);
     look.onclick = async () => {
       if (look.ariaDisabled === "true") return;
       look.ariaDisabled = "true";
@@ -121,7 +123,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
           text.replaceChildren(...compare(proven, found), "It is in commit ", tx, ` of ledger ${count(found.commit.ledger)}.`);
         } else {
           text.textContent = found === "none" ? "A newer round got there with the same commit, so Stellar has no hash of this one."
-            : found === "old" ? "Too long ago. This page looks through the last 15 minutes of Stellar." : "Not there yet. Open it again in a moment.";
+            : found === "old" ? "Too long ago. This page finds what got to Stellar in the last 10 to 15 minutes." : "Not there yet. Open it again in a moment.";
         }
         if (isHeld) {
           text.tabIndex = -1;

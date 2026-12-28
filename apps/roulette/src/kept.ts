@@ -30,27 +30,31 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
   const read = await table.last();
   const last = read.result.unwrap();
   const ledger = (read.simulation as { latestLedger: number }).latestLedger;
+  const { spins, staked, paid, bank, owed } = last ?? { spins: 0n, staked: 0n, paid: 0n, bank: 0n, owed: 0n };
   // Without it the numbers are still worth showing.
   const commit = await newestCommit(status, home, ledger, server).catch((e) => void console.warn("Could not find the commit:", e));
   return {
     ledger, numbers: last ? [...last.numbers] : [], round: last ? Number(last.round) : undefined, digest: last ? toHex(new Uint8Array(last.digest)) : undefined,
-    spins: last?.spins ?? 0n, staked: last?.staked ?? 0n, paid: last?.paid ?? 0n, bank: last?.bank ?? 0n, owed: last?.owed ?? 0n, commit,
+    spins, staked, paid, bank, owed, commit,
   };
 }
 
 /** A ledger's time is from when it was begun, so a commit can seem to be older than the round in it. */
 const EARLY_MS = 10_000;
+/** A round that ended longer ago than this may be older than the commits that this looks through. */
+const LONG_MS = 10 * 60_000;
 
 /** The commit with which a round got to Stellar, and the hash of the round in it, read from the transaction itself. `none` if a newer
- * round got there with it, and `old` if it is further back than this looks. Nothing if no commit has the round yet. */
+ * round got there with it, and `old` if it is further back than this looks. Nothing if it ended lately and no commit has it yet. */
 export async function readOlder(
   { status }: Pick<Flyby, "status">, home: string, round: number,
   server: Server & Pick<rpc.Server, "getLatestLedger" | "getTransaction"> = openRpc(status.network),
 ): Promise<{ commit: Commit; round: number; digest: string } | "none" | "old" | undefined> {
-  const commits = await lateCommits(status, home, (await server.getLatestLedger()).sequence, server);
-  const first = commits.findIndex(({ at }) => at.getTime() > closes(round) - EARLY_MS);
-  if (first < 0) return;
-  for (const commit of commits.slice(first)) {
+  const { sequence, closeTime } = await server.getLatestLedger();
+  const commits = await lateCommits(status, home, sequence, server);
+  const isLong = (Number(closeTime) * 1000 || Date.now()) - closes(round) > LONG_MS;
+  const isLater = ({ at }: Commit) => at.getTime() > closes(round) - EARLY_MS;
+  for (const commit of commits.filter(isLater)) {
     const found = await server.getTransaction(commit.tx);
     if (found.status !== "SUCCESS") throw new Error(`Stellar does not know the commit ${commit.tx}`);
     const sent = TransactionBuilder.fromXdr(found.envelopeXdr.toXdr("base64"), status.network.passphrase) as Transaction | FeeBumpTransaction;
@@ -61,7 +65,8 @@ export async function readOlder(
     const its = states.find((there) => there.round === round);
     if (its) return { commit, round, digest: toHex(its.digest) };
     if (!states.some((there) => there.round > round)) continue;
-    // One that is not older than the round leaves open what was before it.
-    return first || commit !== commits[0] ? "none" : "old";
+    // Before the first one there may have been others, unless the round is too young for that.
+    return commit === commits[0] && isLong ? "old" : "none";
   }
+  return isLong ? "old" : undefined;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { Account, Contract, Keypair, nativeToScVal, type rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
+import { lateCommits } from "../../commits.ts";
 import { readKept, readOlder } from "./kept.ts";
 import { closes } from "./table.ts";
 
@@ -18,6 +19,9 @@ test("it tells the numbers with the ledger they were seen in, and the newest com
   assert.deepEqual([kept.spins, kept.staked, kept.paid, kept.bank, kept.owed], [2n, 3n, 4n, 5n, 6n]);
   const { filters, startLedger } = getEvents.mock.calls[0]!.arguments[0] as { filters: { contractIds: string[]; topics: string[][] }[]; startLedger: number };
   assert.equal(startLedger, 820);
+  // A Stellar that has just begun has no ledger before the first.
+  await lateCommits((flyby as { status: never }).status, HOME, 100, { getEvents } as unknown as rpc.Server);
+  assert.equal((getEvents.mock.calls.at(-1)!.arguments[0] as { startLedger: number }).startLedger, 1);
   assert.deepEqual(filters[0]!.contractIds, [contract(3)]);
   assert.equal(filters[0]!.topics[0]!.length, 3);
 });
@@ -48,7 +52,8 @@ test("an older round is found in the commit that brought it, with as few reads a
   const sent: Record<string, ReturnType<typeof carrying>> = { a: carrying(100), b: carrying(101), c: carrying(102, 103), d: carrying(105) };
   const events = [100, 101, 103, 105].map((round, i) => ({ ledger: 990 + i, txHash: "abcd"[i], ledgerClosedAt: at(round) }));
   const getTransaction = mock.fn(async (tx: string) => sent[tx]);
-  const server = { getEvents: async () => ({ events }), getLatestLedger: async () => ({ sequence: 1000 }), getTransaction } as never;
+  let now = closes(105) + 20_000;
+  const server = { getEvents: async () => ({ events }), getLatestLedger: async () => ({ sequence: 1000, closeTime: String(now / 1000) }), getTransaction } as never;
   const find = async (round: number) => {
     getTransaction.mock.resetCalls();
     const found = await readOlder(flyby, HOME, round, server);
@@ -58,8 +63,20 @@ test("an older round is found in the commit that brought it, with as few reads a
   assert.deepEqual(await find(103), [["c", 992, 103, "6767"], 1]);
   assert.deepEqual(await find(102), [["c", 992, 102, "6666"], 1]);
   assert.deepEqual(await find(104), ["none", 1]);
+  // The first commit there is has a newer round. The table may have stood still before it, so the round's age decides.
+  assert.deepEqual(await find(99), ["none", 1]);
+  now = closes(99) + 11 * 60_000;
   assert.deepEqual(await find(99), ["old", 1]);
+  now = closes(105) + 20_000;
+  // It ended just now. Long after it, it can only be out of reach: nobody played since, and there were no more commits.
   assert.deepEqual(await find(106), [undefined, 0]);
+  now = closes(106) + 11 * 60_000;
+  assert.deepEqual(await find(106), ["old", 0]);
+  events.length = 0;
+  assert.deepEqual(await find(101), ["old", 0]);
+  now = closes(101) + 20_000;
+  assert.deepEqual(await find(101), [undefined, 0]);
+  events.push({ ledger: 991, txHash: "b", ledgerClosedAt: at(101) });
   sent.b = { status: "NOT_FOUND" } as never;
   await assert.rejects(readOlder(flyby, HOME, 101, server), /does not know the commit b/);
 });

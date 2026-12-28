@@ -16,6 +16,9 @@ const step = (text: string) => { $("step").textContent = text; };
 const CENT = DOLLAR / 100n;
 /** A deposit that got no answer is asked about again after this long. */
 const AGAIN_MS = 10_000;
+/** Somebody with nothing here or there may have dollars on their way there, or a read of them failed. So their account is looked at
+ * again, this often and for this long after the page opened, they signed in or cashed out. */
+const [LOOK_MS, LOOKS_MS] = [20_000, 5 * 60_000];
 
 /** `sent` is told once dollars left, and `came` once some are back. Returns what shows how much there is to cash out. */
 export function startCash(
@@ -30,6 +33,10 @@ export function startCash(
   let held = 0n;
   /** In their account on Stellar, as last read. */
   let there = 0n;
+  /** The newest read or deposit counts, whichever answer comes last. */
+  let latest = 0;
+  let looked = 0;
+  let looksUntil = Date.now() + LOOKS_MS;
   let isBringing = false;
   let next = 0;
 
@@ -38,11 +45,16 @@ export function startCash(
     const some = held >= CENT;
     const more = there >= CENT && !me.comingBack;
     $("cash").hidden = !signIn.who || !(some || more || busy);
+    if ($("cash").hidden && !out.hidden) {
+      const isHeld = out.contains(document.activeElement);
+      out.hidden = true;
+      if (isHeld) toNotice();
+    }
     if (!signIn.who) return;
     $("to").textContent = brief(signIn.who.address);
     // What is open stays as it is until that is done.
     if (!busy) {
-      $("leave").hidden = !some && more;
+      $("leave").hidden = !some;
       $("back").hidden = !more;
       $("cash").textContent = $("leave").hidden ? "Bring back" : "Cash out";
       $("sum").textContent = $("leave").hidden ? "Bring dollars back" : `Cash out ${dollars(held)}`;
@@ -50,12 +62,19 @@ export function startCash(
     }
     // One that was approved before the page closed, or got no answer, goes on by itself.
     if (me.comingBack && !isBringing && Date.now() > next) void bring(false);
+    else if ($("cash").hidden && !me.comingBack && Date.now() < looksUntil && Date.now() - looked > LOOK_MS) void lookThere();
   }
 
+  /** Returns whether it could be read. */
   async function lookThere() {
-    if (!signIn.who) return;
-    there = await me.there().catch((e) => (console.warn("Could not read the account on Stellar:", e), there));
+    const mine = ++latest;
+    if (!signIn.who) return false;
+    looked = Date.now();
+    const now = await me.there().catch((e) => void console.warn("Could not read the account on Stellar:", e));
+    if (mine !== latest) return false;
+    there = now ?? there;
     show();
+    return now !== undefined;
   }
 
   /** Has all dollars of the account that signed in come back. If it is not `isNew` it only goes on with those on their way. */
@@ -78,8 +97,15 @@ export function startCash(
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
         sent: () => tell(`${sum} is on its way to the table`),
       });
-      if (isMine) say(`${sum} is back at the table.`);
-      if (isNew) {
+      if (isMine) {
+        latest++;
+        there = 0n;
+        say(`${sum} is back at the table.`);
+      } else if (isNew && await lookThere()) {
+        // The other tab, which this one waited for, is done or gave up.
+        say(there >= CENT ? "Your other tab didn't bring it back, so nothing came. You can try again here." : "Your other tab brought it back.");
+      } else if (isNew) say("Your other tab is done. Your balance shows whether it brought anything.");
+      if (isNew && (isMine || there < CENT)) {
         isHeld = out.contains(document.activeElement);
         out.hidden = true;
       }
@@ -95,7 +121,9 @@ export function startCash(
       if (isNew) busy = false;
       [go, back].forEach((one) => (one.ariaDisabled = String(busy)));
       if (isNew) step("");
-      await lookThere();
+      const read = lookThere();
+      show();
+      await read;
       if (isHeld) toNotice();
     }
   }
@@ -123,6 +151,7 @@ export function startCash(
         void lookThere();
       });
       sum = dollars(amount);
+      looksUntil = Date.now() + LOOKS_MS;
       say(`${sum} is on its way to ${to} on Stellar.`, link);
       held = out.contains(document.activeElement);
       out.hidden = true;
@@ -154,7 +183,11 @@ export function startCash(
   };
   go.onclick = () => void send();
   back.onclick = () => void bring(true);
-  signIn.onChange(() => void lookThere());
+  signIn.onChange(() => {
+    there = 0n;
+    looksUntil = Date.now() + LOOKS_MS;
+    void lookThere();
+  });
   void lookThere();
   return show;
 }
