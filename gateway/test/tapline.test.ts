@@ -22,7 +22,7 @@ import { readTotals } from "../../apps/tapline/src/totals.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { PRICE as UNIT, postPrices, type PriceSource } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
-import { whole } from "./whole.ts";
+import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));

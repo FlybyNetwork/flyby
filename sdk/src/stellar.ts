@@ -52,6 +52,10 @@ export function readOptions(net: StellarNetwork) {
 /** 20 XLM. Most calls cost a small part of one, but some pay for months of storage: 6 for the hub and its code. */
 const MOST_FEE = 200_000_000;
 
+/** The most to bid for a place in a ledger, 0.1 XLM. Stellar takes what the cheapest place costs, and the least
+ * that the library bids never gets in when it is busy. */
+export const BID = "1000000";
+
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
   const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
@@ -59,9 +63,7 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
   return {
     ...readOptions(net),
     publicKey: address,
-    // The most to bid, 0.1 XLM. Stellar takes what the ledger's cheapest place costs, and the least
-    // that the library bids never gets in when it is busy.
-    fee: "1000000",
+    fee: BID,
     signTransaction: (async (xdr, options) => {
       // Stellar's server says what a call costs, and the page's own key signs unseen.
       const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);

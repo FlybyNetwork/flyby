@@ -3,7 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, endsEarly, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, endsEarly, mappingsOf, pagesIn, roomIn, shortOf, usedOf, giftsFor } from "../src/space.ts";
+import { GIFT } from "../src/server.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -67,6 +68,11 @@ test("a session on ext4 is told at its start, and again in good time, that its f
   assert.match(endsEarly(ext4, 2)!, /Use XFS/);
   assert.match(endsEarly(ext4, 5_880_000)!, /Start a new session on XFS soon/);
   assert.equal(endsEarly(xfs, 20_000_000), undefined);
+});
+
+test("an address gets storage tokens for less than a third of the engine's memory", () => {
+  assert.deepEqual(["1G", "2G", "4G", "8G", "64G"].map(giftsFor), [15, 30, 60, 120, 120]);
+  for (const size of ["2G", "4G", "8G"]) assert((giftsFor(size) * GIFT * 1e6) / bytesOf(size) < 0.3);
 });
 
 test("memory is given as the engine takes it", () => {
