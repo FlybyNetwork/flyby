@@ -62,6 +62,8 @@ const VAULT_CLEAR: f64 = 0.15;
 const VAULT_MIN_REACH: f64 = 1.2;
 const CLEAR_LIFT: f64 = 0.8;
 const CLEAR_LIFT_SPAN: f64 = 0.19;
+/// A vault waits at the wall's face until its feet are no further than this under the top.
+const FEET_UNDER: f64 = 0.28;
 const VAULT_EXIT: f64 = 0.8;
 const SPRINT_FORWARD: f64 = 0.5;
 const EYE_SLACK: f64 = 0.05;
@@ -704,7 +706,8 @@ fn find_traversal(
             travel,
             crouch: fit == Stance::Crouch,
             sag: jmin(0.0, s.y - from - sample(&t.rise, u) * rise),
-            clear: if t.over { 1e9 } else { jmax(0.0, enter - RADIUS) + done * travel },
+            // The face lies up to a probe's step before `enter`.
+            clear: jmax(0.0, enter - if t.over { PROBE_STEP } else { RADIUS }) + done * travel,
         }
     };
     let (mut up, mut over) = (None, None);
@@ -814,14 +817,14 @@ fn traverse_at(tr: &Traversing, u: f64) -> (f64, f64) {
     let kind = &TRAVERSALS[tr.kind];
     let lift = sample(&kind.rise, u);
     let raw = sample(&kind.advance, u) * tr.travel;
-    (
-        if raw <= tr.clear {
-            raw
-        } else {
-            tr.clear + (raw - tr.clear) * jmax(0.0, jmin(1.0, (lift - CLEAR_LIFT) / CLEAR_LIFT_SPAN))
-        },
-        lift,
-    )
+    let on = if !kind.over {
+        (lift - CLEAR_LIFT) / CLEAR_LIFT_SPAN
+    } else if u < 0.5 {
+        1.0 - (1.0 - lift) * tr.height / FEET_UNDER
+    } else {
+        1.0
+    };
+    (if raw <= tr.clear { raw } else { tr.clear + (raw - tr.clear) * jmax(0.0, jmin(1.0, on)) }, lift)
 }
 
 /// How high a vaulting eye that was at `was` a tick ago may be, to be under what hangs over the rest of
