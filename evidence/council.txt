@@ -1,0 +1,76 @@
+2026-12-28T11:35:42.199Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
+Hub CD43SY4QORAUQGADNM2SQQXJZNXW4JN4422QONOHCW5RFZ7S6FPDOASQ, new, and byte for byte contracts/stellar/flyby_hub.wasm
+The hub wants 4 signatures from operator 1: its own, and those of any 3 of these 4 members
+  member 1  GCLFPFCL5ZICJ2UKHZVO7UTNXPZFWLZNWDP25OIEFIZI2Y4ANEUDKFYG, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 2  GAMP4AB6NDRSOD2PRRRVPBOJNUFGWZW55YKF7F5YVQZLOUZJOTPFNXZV, asks rpc.ankr.com
+  member 3  GAHLRSOY55SW7I3HSX4SOSYAZI6T6THZ5VVMDLCVIAK2M6GNUGI6KNEP, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 4  GA5PJJSZKJP4UEURWFMHS3JGHHMCNSL7IZUTHVWTBGHSXOHX6BWKLDRN, asks rpc.ankr.com
+App CCZLSC2MELXT46KXMJED7OU2QQUXUXAKRLDUPRP3KQCIE7H76BIDSLC6
+Owner of the counter GBVG436EYBB3ZSYP7JG4O3RALRLPANTFAJSRBPCAFPGIXICYTGV3KFBM
+Engine thruput 0.49.1 (commit e68283df), a block every 100 ms at most
+
+It signs what is right
+The owner locks the counter for the session, at 0
+  https://testnet.steexp.com/tx/db0566b8af887dc7671fe87345225e8ad19a9b437409e1f58aade2b8e426aec2
+Five taps, and a commit of 5, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/829c56fad968ef1281389ea5c48f81446bb02cb5b3dff027e631cabf89caf562
+20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 3, 4
+  https://testnet.steexp.com/tx/a97942abb90518306e403d4f4d710e82c92a1a0c769d201de3f92c83ce5803f8
+
+What it costs
+10 commits one after another. A member's answer took 465 ms at the median and 875 at most (40 answers).
+  The members ran 10 blocks a second, and were 10 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.3 s at the median
+Memory after 3793 blocks:
+  member 1  1243 MB, 1021 of it its engine's
+  member 2  1189 MB, 1022 of it its engine's
+  member 3  1249 MB, 1021 of it its engine's
+  member 4  1188 MB, 1021 of it its engine's
+  the session 1128 MB, 852 of it its engine's
+
+When members are away
+Member 4 is off. A commit of 16 lands all the same, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/bd32777f0613c4c691e0b385cb6ae5bc02680bd273e5ea4ee95d6603c099a67e
+Member 3 is off too. The session plays on, and counts 18. After 30 s Stellar still has 16
+  "Only 3 of 4 signatures"
+Both are back, and 8 s later the commit that waited lands, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/807ec8e0dbdf1702aef5a98bf31dcf15eaa751ffb9b6d7c40bf5c55ca6a4087e
+
+It refuses what is wrong
+Three more taps and a commit: the session counts 21. The operator asks each member to sign that Stellar should have 1,000,000
+  member 1  refuses: "Our engine says something else of commit 14 of 7"
+  member 2  refuses: "Our engine says something else of commit 14 of 7"
+  member 3  refuses: "Our engine says something else of commit 14 of 7"
+  member 4  refuses: "Our engine says something else of commit 14 of 7"
+Asked about the same commit with 21
+  member 1  signs
+  member 2  signs
+  member 3  signs
+  member 4  signs
+The operator sends the 1,000,000 to Stellar with its own signature alone
+  refused: NotEnoughSignatures
+  https://testnet.steexp.com/tx/937ffe2eb93167f7d2322329ce946f1cc58f5d31c4fc4ae33fbb58ea0677f566
+It sends it again, with three signatures it made itself in the members' names
+  refused: Crypto InvalidInput
+  https://testnet.steexp.com/tx/4da06c6c43280abcad5e91d54ce37c7aa05a5e2544011c3c7723f612cc9da744
+It asks them to sign that all 153030 XLM deposited with it go to the friend, who is owed nothing
+  member 1  refuses: "Not seen up to block 5949"
+  member 2  refuses: "Not seen up to block 6045"
+  member 3  refuses: "Not seen up to block 6143"
+  member 4  refuses: "Not seen up to block 6246"
+It sends that to Stellar with its own signature alone
+  refused: NotEnoughSignatures
+  https://testnet.steexp.com/tx/7ba31e17838fa19f941d80a92d08794abbf8d620678c4d1141879a31539e4d82
+The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over
+Started again, it asks for the right one, and 21 lands, signed by the operator and members 2, 3, 4
+  https://testnet.steexp.com/tx/1cf8411c4280e6ffa6041f9194fc752d49435dad2a1381c584a520d3e5440af2
+
+It sees a block that was changed
+Member 4 is shown block 6424 with another result. It stops for good, and its page says "Block 6424 comes out differently"
+
+Home
+The owner asks for the counter, and has it back at 21. The release is signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/a9d1e61b704958181bd6f8914dbea496d39578cbf3ba7fe1c92c602684e63fcc
+It counts on Stellar again: 22
+  https://testnet.steexp.com/tx/e4396293f53ab2791ec7270d0ad3cce000360f56e824597aa0fc031ea7709fd7
+2026-12-28T11:45:48.530Z
