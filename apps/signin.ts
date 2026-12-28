@@ -5,6 +5,7 @@ import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
@@ -305,13 +306,13 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
       views.append(view);
       show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
     },
-    /** Says what is wrong. Done once they want it tried again, the browser is online again, or this is closed. */
-    trouble: (text: string) => new Promise<void>((again) => {
+    /** Says what is wrong. Done once they want it tried again, the browser is online again, or this is closed: true for the first. */
+    trouble: (text: string) => new Promise<boolean>((again) => {
       say(text);
-      fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again() }, "Try again"));
+      fine.append(" ", el("button", { type: "button", className: "sign-again", onclick: () => again(true) }, "Try again"));
       const { signal } = asked;
-      addEventListener("online", () => again(), { signal });
-      signal.addEventListener("abort", () => again());
+      addEventListener("online", () => again(false), { signal });
+      signal.addEventListener("abort", () => again(false));
     }),
   };
 }
@@ -451,31 +452,44 @@ export function startSignIn(options: SignInOptions): SignIn {
   let coming: Promise<void> | undefined;
   let reached: [place: number, places: Places] | undefined;
   const onlookers = new Set<Onlooker>();
+  /** Stands beside the balance while money is late. */
+  let late: ReturnType<typeof small> | undefined;
   /** Brings the money, once however many ask. */
-  function bring() {
+  function bring(isPressed: boolean) {
     return (coming ??= (async () => {
       const arrival = await options.arrival!();
+      late?.remove();
+      late = undefined;
       const sign = small(arrival);
+      const say = (text: string) => { for (const one of onlookers) one.say(text); };
       onlookers.add(sign);
       reached = undefined;
       try {
-        await patient(() => arrival.bring((...now) => {
-          reached = now;
-          for (const one of onlookers) one.reach(...now);
-        }), (text) => { for (const one of onlookers) one.say(text); });
+        await patient(() => {
+          // What it tries again by itself nobody pressed.
+          const isAsked = isPressed;
+          isPressed = false;
+          return arrival.bring((...now) => {
+            reached = now;
+            for (const one of onlookers) one.reach(...now);
+          }, say, isAsked);
+        }, say);
+      } catch (e) {
+        if (e instanceof Told) (late = sign).late(e.message);
+        throw e;
       } finally {
         onlookers.delete(sign);
-        sign.remove();
+        if (late !== sign) sign.remove();
       }
       for (const tell of told) tell(who);
     })().finally(() => { coming = undefined; }));
   }
-  async function money(say: (text: string) => void = () => {}, reach: Onlooker["reach"] = () => {}) {
+  async function money(isPressed: boolean, say: (text: string) => void = () => {}, reach: Onlooker["reach"] = () => {}) {
     const one = { say, reach };
     onlookers.add(one);
     try {
       if (coming && reached) reach(...reached);
-      await bring();
+      await bring(isPressed);
     } finally {
       onlookers.delete(one);
     }
@@ -494,9 +508,9 @@ export function startSignIn(options: SignInOptions): SignIn {
       const dialog = (now.dialog ??= ask(options, here, closed));
       const { view, reach, land, stop } = scene(arrival, "Your test money");
       dialog.put(view);
-      for (let isBack = false; !isBack && isOpen(); ) {
+      for (let isBack = false, isPressed = false; !isBack && isOpen(); ) {
         try {
-          await money(dialog.say, (...at) => {
+          await money(isPressed, dialog.say, (...at) => {
             dialog.say("");
             reach(...at);
           });
@@ -504,7 +518,7 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : /still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();
@@ -526,7 +540,12 @@ export function startSignIn(options: SignInOptions): SignIn {
       if (document.hidden || signal.aborted) return;
       mine.abort();
       try {
-        if (!(await (await options.arrival!()).isHere())) await bring();
+        if (await (await options.arrival!()).isHere()) {
+          late?.remove();
+          late = undefined;
+        } else if (!late) await bring(false);
+        // It may still come, so this looks again.
+        if (late) setTimeout(greet, 5000);
       } catch (e) {
         console.warn(e);
         setTimeout(greet, 5000);
@@ -592,5 +611,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: (say) => money(say), wanted, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: (say) => money(true, say), wanted, onChange: (tell) => void told.push(tell), out };
 }

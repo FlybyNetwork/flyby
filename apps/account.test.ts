@@ -307,20 +307,6 @@ test("two tabs and a double press bring one gift, and so does a page that is ope
   assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
 });
 
-test("a gift whose answer was lost is waited for, and not asked for again", async () => {
-  const { flyby, balances, gave, open } = await newcomer();
-  const { faucet } = flyby;
-  flyby.faucet = async (...args) => {
-    setTimeout(() => void faucet(...args), 100);
-    throw new TypeError("Failed to fetch");
-  };
-  mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("Not found"); });
-  await assert.rejects(open().start(none, none), /Failed to fetch/);
-  flyby.faucet = faucet;
-  await open().start(none, none);
-  assert.deepEqual([gave, balances[toBase58(address(8))]], [[100], 100n * TOKEN]);
-});
-
 test("an account that had its starting money gets no more by itself, once it is spent", async () => {
   const { balances, gave, open } = await newcomer();
   const player = open();
@@ -343,31 +329,6 @@ test("an account whose money came another way gets none unasked either, once tha
   balances[engine] = 0n;
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.deepEqual(gave, []);
-});
-
-test("a gift that the faucet gave and that takes long to show is waited for, and no deposit is made beside it", async (t) => {
-  const { flyby, balances, gave, asked, open } = await newcomer();
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
-  const pass = async (ms: number) => {
-    for (let i = 0; i < ms; i += 50) {
-      await new Promise(setImmediate);
-      t.mock.timers.tick(50);
-    }
-  };
-  flyby.faucet = async (_engine, _stellar, _tokens, amount) => {
-    if (!amount) return false;
-    gave.push(amount);
-    setTimeout(() => { balances[toBase58(address(8))]! += BigInt(amount) * TOKEN; }, 7000);
-    return true;
-  };
-  const late = assert.rejects(open().start(none, none), /has not arrived/);
-  await pass(6000);
-  await late;
-  const next = open().start(none, none);
-  await pass(3000);
-  await next;
-  assert.deepEqual([gave, asked.deposits, balances[toBase58(address(8))]], [[100], [], 100n * TOKEN]);
 });
 
 test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {

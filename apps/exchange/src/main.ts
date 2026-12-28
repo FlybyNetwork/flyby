@@ -80,11 +80,11 @@ const signIn = startSignIn({
     const given = trader!.arrival($("have"));
     return {
       ...given,
-      bring: async (at) => {
+      bring: async (...how) => {
         arriving = true;
         const settle = putIn.begin(all(), 0);
         try {
-          await given.bring(at);
+          await given.bring(...how);
         } finally {
           arriving = false;
         }
