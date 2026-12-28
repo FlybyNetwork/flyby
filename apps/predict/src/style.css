@@ -61,8 +61,8 @@ main::before { content: ""; grid-area: 3 / 1; z-index: 1; margin: 1.5rem 0; back
 .chart .ahead { stroke: var(--soft); }
 .chart .line { stroke-width: 2; stroke-linejoin: round; }
 .chart .area { fill: currentColor; stroke: none; opacity: 0.07; }
-[data-how="won"] :is(.chart, #running), #ended.won { color: var(--mine); }
-[data-how="lost"] :is(.chart, #running), #ended.lost { color: var(--lost); }
+[data-how="won"] :is(.chart, #running), #ended .won { color: var(--mine); }
+[data-how="lost"] :is(.chart, #running), #ended .lost { color: var(--lost); }
 .head { position: absolute; z-index: 2; width: 0; height: 0; color: currentColor; white-space: nowrap; }
 .head::before { content: ""; position: absolute; width: 9px; height: 9px; background: currentColor; border-radius: 50%; translate: -50% -50%; }
 /* On the far side of the line from the middle, and never past the end of the round. */
@@ -115,7 +115,8 @@ label { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem var(--
 input { width: 7rem; min-height: 2.75rem; padding: 0 0.75rem; font: 500 1.25rem var(--mono); color: var(--ink); background: none; border: 1px solid var(--edge-line); border-radius: 8px; }
 
 #said { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; min-height: 4.5rem; padding: 0 var(--edge); border-top: 1px solid var(--line); }
-#said div { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); }
+#said > div { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); }
+#ended { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 #claim { color: #08090a; background: var(--ink); border-color: var(--ink); }
 #before { grid-area: 1 / 2; display: flex; gap: 1.1rem; margin: 1.1rem var(--edge) 0 2.5rem; font: 0.8125rem/1.5rem var(--sign-font); }
 #before a { margin-left: auto; white-space: nowrap; }
@@ -153,8 +154,8 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   label { gap: 0.5rem; white-space: nowrap; }
   input { width: 100%; min-width: 0; padding: 0 0.5rem; font-size: 1.125rem; }
   /* As high with the buttons as without, or the sides would move under the thumb. */
-  #said { flex-wrap: wrap; align-content: center; gap: 0.5rem; min-height: 8.5rem; }
-  #said div { flex: 1 1 100%; }
+  #said { flex-wrap: wrap; align-content: center; gap: 0.5rem; min-height: 9.75rem; }
+  #said > div { flex: 1 1 100%; font-size: 0.9375rem; }
   #before { grid-area: 5 / 1 / 6 / -1; margin: 0 var(--edge) 0.75rem; }
 }
 /* A phone on its side. */
@@ -168,5 +169,5 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   #sides button#stakeup, #sides button#stakedown { grid-template: auto auto / 5rem 1fr; align-content: center; padding-block: 0.4rem; }
   #sides strong { grid-row: span 2; margin: 0; font-size: 1.5rem; }
   #said { flex-wrap: nowrap; min-height: 3.75rem; }
-  #said div { flex: 1; }
+  #said > div { flex: 1; }
 }

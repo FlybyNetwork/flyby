@@ -66,7 +66,7 @@ test("a round is remembered until it owes nothing, and one nobody staked in unti
 
 test("a bet that ended is told with what was on it, a lost one once, and one that was never taken not at all", async () => {
   const { player } = playing(app, ["1", "2", "3", "5"]);
-  const told = async () => (await player.ended()).map(({ round, staked, amount }) => [round, staked, amount]);
+  const told = async () => (await player.bets()).filter(({ over }) => over).map(({ round, staked, amount }) => [round, staked, amount]);
   assert.deepEqual(await told(), [[1n, 10n, 13n], [2n, 10n, 0n]]);
   assert.deepEqual(await told(), [[1n, 10n, 13n]]);
 });
@@ -82,15 +82,31 @@ test("how a bet ended is kept until some tab has told of it, whoever found it an
   assert.deepEqual(news(tab), both);
   tab.told(tab.news);
   assert.deepEqual([news(), news(tab)], [[], []]);
-  await player.ended();
+  await player.bets();
   assert.deepEqual(news(), []);
+});
+
+test("a bet that another tab told of and forgot, while this one still read it, is not told again", async () => {
+  const { player } = playing(app, ["2"]), { player: tab } = playing(app, ["2"]);
+  const read = player.result;
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  mock.method(player, "result", async (round: bigint) => (await held, read(round)));
+  const late = player.bets();
+  await tab.bets();
+  tab.told(tab.news);
+  await tab.bets();
+  assert.deepEqual(kept(app), []);
+  answer();
+  await late;
+  assert.deepEqual(player.news, []);
 });
 
 test("one that was told and could not be collected is not told again", async () => {
   const { player } = playing(app, ["1"]);
-  await player.ended();
+  await player.bets();
   player.told(player.news);
-  await player.ended();
+  await player.bets();
   assert.deepEqual(player.news, []);
 });
 

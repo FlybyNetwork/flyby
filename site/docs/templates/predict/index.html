@@ -62,6 +62,7 @@ won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
       <li>The market is one record, and the contract's owner can release it. A round that isn't over then gives every stake back, even if one side was ahead. Stakes can still be claimed on the session.</li>
       <li>If you replace the contracts, the old ones still pay what they owe, as long as the session is the same.</li>
       <li>Stellar keeps the last ten rounds that had stakes, with their prices, how many there were in all, and what the market holds and owes. <code>market</code> gives all of it, and <code>round</code> one of the ten. The operator signs it, and Stellar doesn't check it.</li>
+      <li><code>round</code> gives <code>None</code> before a round has ended, and again once ten newer ones have pushed it out. With bets in every round, that's after about five minutes. To tell which it is, compare the number with the oldest one in <code>market</code>, and settle in time.</li>
       <li>A round that nobody ends for almost a week gives every stake back, as its prices are about to go.</li>
       <li>The operator brings the price and orders the calls, so it shouldn't bet against players for real stakes.</li>
     </ul>

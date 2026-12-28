@@ -60,17 +60,18 @@ export class Player extends Account {
 
   /** The rounds that owe this player something. */
   async owed() {
-    return (await this.ended()).filter(({ amount }) => amount > 0n);
+    return (await this.bets()).filter(({ amount }) => amount > 0n);
   }
 
-  /** This player's bets on rounds that are over, also on contracts that this one replaced. Each stays in `news` until it was told. */
-  async ended() {
+  /** This player's bets that weren't collected, also on contracts that this one replaced. One on a round that is over stays in `news`
+   * until it was told. */
+  async bets() {
     const mine = `-${toBase58(this.address)}`;
     const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
       .map((key) => key.slice(ROUNDS.length, -mine.length));
     const all = apps.map((app) => engineAddress(app)).map(async (app) => {
       try {
-        return await this.#endedOn(app);
+        return await this.#betsOn(app);
       } catch (e) {
         if (toBase58(app) === toBase58(this.app)) throw e;
         // An earlier session's contract is gone with it.
@@ -81,7 +82,7 @@ export class Player extends Account {
   }
 
   /** Rounds that are over and owe nothing are forgotten. */
-  async #endedOn(app: ContractAddress) {
+  async #betsOn(app: ContractAddress) {
     const rounds = this.#rounds(app);
     if (!rounds.length) return [];
     // Before the stakes, so that one in a round found over is among them.
@@ -102,7 +103,7 @@ export class Player extends Account {
       // The contract pays for the storage of a lost stake until it is deleted.
       if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
     }
-    return seen.filter((s) => s.over && s.staked);
+    return seen.filter((s) => s.staked);
   }
 
   /** Bets that ended and that no page has told of yet, whichever tab found them. */
