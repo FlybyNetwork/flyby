@@ -44,6 +44,7 @@ const signIn = startSignIn({
   arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your XLM and your bets are kept by this browser. Cash out before you clear its data.",
   stays: () => {
     const down = inBets();
     const all = balance + toCollect();

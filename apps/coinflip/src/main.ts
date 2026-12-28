@@ -66,6 +66,7 @@ const signIn = startSignIn({
   arrival: async () => (await joined, me.arrival(part(".money"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your XLM and your flips are kept by this browser. Cash out before you clear its data.",
   stays: () => {
     const down = (seat?.stake ?? 0n) + (air?.stake ?? 0n) + (behind?.flip.stake ?? 0n);
     return [balance ? `${xlm(balance)} XLM` : "", down ? `${xlm(down)} XLM on a flip` : ""].filter(Boolean).join(" and ") || undefined;

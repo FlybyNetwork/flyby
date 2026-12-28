@@ -29,8 +29,7 @@ function playing(there: bigint) {
   assert.equal(claim("roulette", me), true);
   const stellar = { there, sent: [] as string[], signed: 0, isSilent: false, fees: [] as bigint[] };
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: `TESTUSD:${asset.getIssuer()}` }));
-  mock.method(rpc.Server.prototype, "getTrustline", async () => ({}));
-  mock.method(rpc.Server.prototype, "getAssetBalance", async () => ({ balanceEntry: { amount: String(stellar.there) } }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [{ val: { value: { balance: stellar.there } } }] }));
   flyby.deposit = async (from, token, _to, sum, kept?: Kept) => {
     assert.equal(token, asset.contractId("Test"));
     if (!kept!.get()) {
@@ -125,8 +124,11 @@ test("a wallet that says no leaves everything as it was, and can be asked again"
 test("an account without dollars is told so, and asked for nothing", async () => {
   const { open, stellar, who, fill } = playing(0n);
   await assert.rejects(open().bringBack(who, { ...isNew, asks: () => assert.fail("asked") }, fill), /no test dollars/);
-  mock.method(rpc.Server.prototype, "getTrustline", async () => { throw new Error("Trustline for TESTUSD not found"); });
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
   assert.equal(await open().there(), 0n);
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error("429 Too Many Requests"); });
+  await assert.rejects(open().there(), /429/);
+  await assert.rejects(open().bringBack(who, { ...isNew, asks: () => assert.fail("asked") }, fill), /Stellar didn't answer, so nothing was sent/);
   assert.deepEqual([stellar.sent, stellar.fees], [[], []]);
 });
 

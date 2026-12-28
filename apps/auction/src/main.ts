@@ -50,6 +50,7 @@ const signIn = startSignIn({
   arrival: async () => (await joined, me.arrival(part(".money"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your test XLM and your bids are kept by this browser. Cash out before you clear its data.",
   stays: () => {
     const parts = [balance >= TOKEN / 100n ? `${xlm(balance)} test XLM` : "", seen.bid ? "a sealed bid" : ""];
     return parts.filter(Boolean).join(" and ") || undefined;

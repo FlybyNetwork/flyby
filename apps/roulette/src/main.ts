@@ -56,6 +56,7 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your dollars and your bets are kept by this browser. Cash out before you clear its data.",
   stays: () => {
     const down = total([...rounds.values()].filter(({ isTold }) => !isTold).flatMap(({ mine }) => mine));
     const parts = [money !== undefined && money >= LEAST ? dollars(money) : "", down ? `${dollars(down)} in bets` : "", me?.comingBack ? `${dollars(me.comingBack)} on its way` : ""];

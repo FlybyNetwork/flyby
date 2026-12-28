@@ -44,6 +44,7 @@ try {
     app: "tapline", name: "Tapline",
     arrival: async () => (await joined).arrival($("balance")),
     network: () => network, button: $("account"),
+    keeps: "Your dollars and your squares are kept by this browser. Cash out before you clear its data.",
     stays: () => {
       const open = bets.running.length;
       const parts = [money !== undefined && money >= DOLLAR / 100n ? dollars(money) : "", open ? `${open} open ${open === 1 ? "square" : "squares"}` : ""];

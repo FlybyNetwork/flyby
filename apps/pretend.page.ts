@@ -19,10 +19,12 @@ export class Element extends EventTarget {
   }
   replaceChildren(...inside: Element[]) {
     this.children = [];
+    this.textContent = "";
     this.append(...inside);
   }
   remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
   setAttribute() {}
+  getBoundingClientRect() { return { bottom: 0, right: 0 }; }
   get all(): Element[] { return this.children.flatMap((one) => [one, ...one.all]); }
   querySelectorAll(tag: string) { return this.all.filter((one) => one.tag === tag); }
   querySelector(tag: string) { return this.querySelectorAll(tag)[0]; }
@@ -49,7 +51,7 @@ export function leave() {
 const addEventListener = (...given: Parameters<EventTarget["addEventListener"]>) => events.addEventListener(...given);
 export const page = { reloads: 0 };
 export const document = ({
-  body, activeElement: null, hidden: false, createElement: (tag: string) => Object.assign(new Element(), { tag }), addEventListener,
+  body, documentElement: { clientWidth: 0 }, activeElement: null, hidden: false, createElement: (tag: string) => Object.assign(new Element(), { tag }), addEventListener,
 });
 Object.assign(globalThis, {
   document,

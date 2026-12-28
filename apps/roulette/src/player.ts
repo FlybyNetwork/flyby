@@ -239,7 +239,10 @@ export class Player extends Account {
       flyby: this.flyby, me: this, who, token: this.token, deposit,
       sum: async (signer, isNew) => {
         // Another tab may have left one meanwhile.
-        deposit.sum = this.comingBack || (await this.there());
+        deposit.sum = this.comingBack || (await this.there().catch((e) => {
+          console.warn("Could not read the account on Stellar:", e);
+          throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.");
+        }));
         if (!deposit.sum) throw new Told("There are no test dollars in that account right now.");
         steps.all?.(deposit.sum);
         if (!isNew) return deposit.sum;
