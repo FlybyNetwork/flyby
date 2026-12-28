@@ -1,6 +1,6 @@
 28 December 2026, our public session, read from a Mac: a sample of the runs of all apps' timers, spread evenly over 105 minutes, with
-people on the pages part of the time. No load was made for it. The session stood still twice, and the sample alone doesn't show how many
-timers that made late, so the last lines have every timer that was due then. We don't know yet why it stood still.
+people on the pages part of the time. No load was made for it. We restarted the session twice in that time, once with a hard kill. The
+sample alone doesn't show how many timers that made late, so the last lines have every timer that was due then.
 
 $ node evidence/updown-late.mjs https://session.flyby.network 105
 2026-12-28T21:16:32.499Z to 2026-12-28T23:01:45.113Z
