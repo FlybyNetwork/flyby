@@ -74,6 +74,8 @@ function counter() {
 function template(from: string) {
   copy(`apps/${from}`, ".");
   rmSync(join(app, "src", `${from}.ts`));
+  // Its address is its own, and no app of ours comes after it.
+  change("vite.config.ts", [`VITE_${from.toUpperCase()}`, "VITE_ADDRESS"]);
   // Where the template's name stands for the package, and not for a word in its code.
   const names = new RegExp(
     [
