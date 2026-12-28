@@ -1,0 +1,29 @@
+2026-12-28T11:47:02.826Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
+Hub CBGXFWOMUMJQSXH5Z7TOBVF26ZU2XTEE4W7EHXFWUJ5JELLEL6UNWYKQ, new, and byte for byte contracts/stellar/flyby_hub.wasm
+The hub wants 4 signatures from operator 1: its own, and those of any 3 of these 4 members
+  member 1  GDOXP5HBYY25S7UBNVYRZYFUZJK7MKQR7OHHPXXNWJCAEKC6LF6W7GX3, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 2  GCTTGTSABG3V6B4WSD3HK2PNRKOLONMLPG7AXDVEN6THM2YD354G6G2K, asks rpc.ankr.com
+  member 3  GDPLPK23QM75STLQIJGLWQ7ZNPAMDP7VMNGQWLNXY3HFLKZIT3ALAOUG, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 4  GDLEDDF4EA4A6QOUPSPIPWGCQPALCHYLFSZT5T4TYNSTE6W7DCMXOX2Y, asks rpc.ankr.com
+App CDGZNWZJ5MEIGKHRSWD5MLZF2VWTFKXD3BPTGAZZQXU3PN5MEGHDM2KA
+Owner of the counter GBPFCESDDSNDH2HHOQ2Y3LE6BFJRIPRLMCCCT3LVKKFIV76GJBUWIEOG
+Engine thruput 0.49.1 (commit e68283df) flyby.1, a block every 10 ms at most
+
+It signs what is right
+The owner locks the counter for the session, at 0
+  https://testnet.steexp.com/tx/e6b09ac0950683e8ddc9eb7576d69a05a6070bb8e81fdf8181d4a334f1a2c9a2
+Five taps, and a commit of 5, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/66dd5bbba931412b9772cfb74fad57b872f7fb1fb061ec2364c737110bf90ff2
+20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/082ba1581b0380f6d470b602cb994d04db017657bd197d3c015836ca32c4d642
+
+What it costs
+10 commits one after another. A member's answer took 2533 ms at the median and 4084 at most (40 answers).
+  The members ran 19 blocks a second, and were 73 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.3 s at the median
+Memory after 3460 blocks:
+  member 1  1254 MB, 1030 of it its engine's
+  member 2  1254 MB, 1030 of it its engine's
+  member 3  1256 MB, 1032 of it its engine's
+  member 4  1256 MB, 1032 of it its engine's
+  the session 1270 MB, 984 of it its engine's

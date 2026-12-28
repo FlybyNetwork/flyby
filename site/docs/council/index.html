@@ -68,10 +68,11 @@
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>
       <li>While too few are up, play goes on but nothing reaches Stellar.</li>
-      <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
-      <li>A commit or a cash-out waits until enough of them have run its block. A new session opens slowly
-        for its members, but its first commits still take longer. On a busy PC with two members and the engine that <code>npm start</code> installs,
-        the first two took about 22 and 15&nbsp;s.</li>
+      <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least. A new session keeps to that until enough of them are there.</li>
+      <li>A commit or a cash-out waits until enough of them have run its block. In a new session they first
+        have to run what was made while it opened.</li>
+      <li>If an app commits the same records over 200 times while the council is that far behind, only their newest states wait, and none may reach
+        Stellar until it has caught up.</li>
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
   </section>

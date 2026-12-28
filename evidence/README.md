@@ -63,8 +63,9 @@ can use a little more than the file says.
 
 - **Time.** A member's answer took 0.47 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.3 s after the
   call, most of it Stellar's own ledger.
-- **Pace.** That was with a block every 100 ms. With a block every 10 ms the members didn't keep up on this PC, even with the faster engine
-  that our public session runs: they made 19 blocks a second, the session slowed down for them, and an answer took 2.5 s.
+- **Pace.** That was with a block every 100 ms. With a block every 10 ms (`node evidence/council.ts 9881 10`) the members didn't keep up on this PC, even
+  with the faster engine that our public session runs: they made 19 blocks a second, the session slowed down for them, and an answer took
+  2.5 s. [council-10ms.txt](council-10ms.txt) is that run, which we ended once it had these numbers.
 - **Memory.** About 1.2 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 

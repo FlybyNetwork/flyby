@@ -5,6 +5,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { cpus, tmpdir } from "node:os";
@@ -38,7 +39,12 @@ function start(name: string, args: string[]) {
   const pid = child.pid!;
   running.add(pid);
   child.once("exit", () => running.delete(pid));
-  return { child, pid, stop: () => new Promise<void>((done) => (child.once("exit", () => done()), child.kill("SIGTERM"))) };
+  return { child, pid, stop: async () => {
+    if (!running.has(pid)) return;
+    const ended = once(child, "exit");
+    child.kill("SIGTERM");
+    await ended;
+  } };
 }
 process.once("exit", () => {
   for (const pid of [...running].flatMap(family)) try { process.kill(pid, "SIGKILL"); } catch {}
