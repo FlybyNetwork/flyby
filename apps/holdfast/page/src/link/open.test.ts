@@ -6,11 +6,18 @@ const order = vi.hoisted(() => [] as string[]);
 vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in"), playing: () => order.push("playing") }));
 vi.mock("../../../src/session.ts", () => ({
   ready: () => order.push("key"),
-  enter: () => {
+  enter: (_: unknown, on: { connected(): void }) => {
     order.push("key");
+    connects.now = () => on.connected();
+    if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [] });
     return Promise.reject(new Error(refuse.why));
   },
 }));
+const connects = vi.hoisted(() => ({ now: () => {} }));
+const player = vi.hoisted(() => ({ name: "me", hasWon: async () => false }));
+const won = vi.hoisted(() => [] as string[]);
+vi.mock("./firstWin.ts", () => ({ wonRound: (who: string) => won.push(who) }));
+vi.mock("./link.ts", () => ({ ContractLink: class {} }));
 const at = (name: string) => ({ name, title: name === "us" ? "US West" : "Europe", gateway: "", site: "" });
 vi.mock("../../../src/arenas.ts", async (own) => ({ ...(await own<object>()), ARENAS: arenas }));
 const arenas = vi.hoisted(() => [] as { name: string }[]);
@@ -22,6 +29,7 @@ vi.mock("./solid.ts", () => ({ dock: () => ({ blocks: [] }) }));
 
 it("reads the player's key only after the sign-in, which may hand it to an account", async () => {
   const { contractLink, early } = await import("./open.ts");
+  refuse.why = "no";
   early();
   await contractLink({} as never).catch(() => {});
   expect(order).toEqual(["sign-in", "playing", "key", "sign-in", "playing", "key"]);
@@ -55,4 +63,24 @@ it("names the region that a player picked and that keeps them out, and none that
   expect((await of("You are playing in another window.")) as unknown[]).toHaveProperty("1", undefined);
   near.region = "us";
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
+});
+
+it("notes a win of a round that ended while the line was down, on getting in again and on connecting again", async () => {
+  const { contractLink } = await import("./open.ts");
+  refuse.why = "";
+  const settle = () => new Promise((done) => setTimeout(done));
+  await contractLink({} as never);
+  await settle();
+  expect(won).toEqual([]);
+  player.hasWon = async () => true;
+  connects.now();
+  await settle();
+  expect(won).toEqual(["me"]);
+  await contractLink({} as never);
+  await settle();
+  expect(won).toEqual(["me", "me"]);
+  player.hasWon = async () => Promise.reject(new Error("Failed to fetch"));
+  connects.now();
+  await settle();
+  expect(won.length).toBe(2);
 });

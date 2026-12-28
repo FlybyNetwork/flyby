@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toBase58 } from "@thruputchain/client";
-import { EVERY_MS, winnersOf } from "./winners.ts";
+import { EVERY_MS, LATE_MS, winnersOf } from "./winners.ts";
 
 const key = (n: number) => new Uint8Array(32).fill(n);
 const stellar = vi.hoisted(() => ({ passphrase: "Test", asked: [] as string[], read: async (_: string): Promise<{ player: Uint8Array; score: number }[]> => [] }));
@@ -140,5 +140,16 @@ it("has no link where the explorer does not know the network", async () => {
   winners.watch(EU);
   await settle();
   expect(box.links).toEqual([]);
+  winners.stop();
+});
+
+it("asks again after a question that nothing answers", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let asked = 0;
+  vi.stubGlobal("fetch", () => (asked++, new Promise(() => {})));
+  const { winners } = shown();
+  winners.watch(EU);
+  await vi.advanceTimersByTimeAsync(LATE_MS + EVERY_MS);
+  expect(asked).toBe(2);
   winners.stop();
 });

@@ -11,6 +11,8 @@ import { namedIn } from "../link/signIn.ts";
 const MOST = 5;
 /** A win is on Stellar some seconds after its round. */
 export const EVERY_MS = 20_000;
+/** How long a read may take. */
+export const LATE_MS = 10_000;
 
 export interface Winners {
   watch(arena: Arena | undefined): void;
@@ -23,7 +25,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, more: object = {}, ..
   return node;
 };
 
-async function open(arena: Arena) {
+async function read(arena: Arena) {
   const game: Game = await fetch(`${arena.site}/game.json`, { cache: "no-store" }).then((r) => r.json());
   const { network } = (await openFlyby(arena.gateway, { background: true, expect: game })).status;
   const table = new Standings({
@@ -34,8 +36,11 @@ async function open(arena: Arena) {
     allowHttp: network.rpcUrl.startsWith("http:"),
   });
   const link = network.passphrase.startsWith("Test") ? pageOf(game.home) : undefined;
-  return { table, link, bots: new Set(game.bots) };
+  const best = (await table.standings()).result.unwrap().slice(0, MOST);
+  return { best, link, bots: new Set(game.bots) };
 }
+
+const late = () => new Promise<never>((_, fail) => setTimeout(() => fail(new Error("No answer in time")), LATE_MS));
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
@@ -57,9 +62,8 @@ export function winnersOf(box: HTMLElement): Winners {
   async function look(arena: Arena, mine: number) {
     if (!document.hidden || !shown) {
       try {
-        // Opened each time, as a new session has another contract, and the old one still answers.
-        const { table, link, bots } = await open(arena);
-        const best = (await table.standings()).result.unwrap().slice(0, MOST);
+        // All of it each time, as a new session has another contract, and the old one still answers.
+        const { best, link, bots } = await Promise.race([read(arena), late()]);
         if (mine !== turn) return;
         draw(arena, best.map(({ player, score }) => ({ name: toBase58(player), wins: `${score}`, isBot: bots.has(toBase58(player)) })), link);
       } catch (e) {

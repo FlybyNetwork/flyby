@@ -420,6 +420,11 @@ export class Shooter {
     return mine && Number(mine.rounds);
   }
 
+  /** Whether the session has them among the best players, whose wins it keeps. */
+  async hasWon() {
+    return (await best(this.#flyby, this.#app)).winners.some(({ name }) => name === this.name);
+  }
+
   /** Milliseconds to the session and back. */
   async ping() {
     const start = performance.now();

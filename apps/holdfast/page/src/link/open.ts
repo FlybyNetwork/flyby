@@ -4,6 +4,7 @@ import { enter, ready } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
+import { wonRound } from "./firstWin.ts";
 import { ContractLink, type Told } from "./link.ts";
 import { machines } from "./names.ts";
 import { playing, signing } from "./signIn.ts";
@@ -31,6 +32,8 @@ const KEPT_OUT: Record<string, string> = {
 
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
+  /** For a win in a round that ended while the line was down, of which no news comes. */
+  const look = () => void player.hasWon().then((has) => has && wonRound(player.name), () => {});
   signing();
   playing();
   const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
@@ -38,7 +41,10 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     spawned: (n) => told?.spawned(n),
     round: (winner) => told?.round(winner),
     seats: () => told?.seats(),
-    connected: () => told?.connected(),
+    connected: () => {
+      told?.connected();
+      look();
+    },
   }).catch((e: unknown) => {
     const message = e instanceof Error ? e.message : "",
       why = KEPT_OUT[message];
@@ -48,6 +54,7 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     const title = titleOf(region);
     throw new KeptOut(why ? `${title} doesn't let you in. ${why}` : `Can't get into ${title} right now`, region.name);
   });
+  look();
   net.region = region;
   net.me = player.name;
   bots.forEach((b) => machines.add(b));
