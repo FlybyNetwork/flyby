@@ -9,9 +9,11 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | A session in use makes a block about every 10 ms | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
+| Eight players of Holdfast behind one address, who all run and fire without a pause, have no call refused. An address that sends all it can adds 14 to 49 ms to the others' median | [one-address.txt](one-address.txt), made by [one-address.ts](one-address.ts) | The commands below, with `node evidence/one-address.ts http://127.0.0.1:8787` as the last | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
-| A tap from a home took 76 ms at the median, 158 at worst | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 26 December 2026 |
-| Tapline's Bitcoin odds kept 4.3% of blind taps on squares of $5, from 2.1% to 6.6% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 26 December 2026 |
+| A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
+| Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
+| On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
 | On XLM's board players got back 85 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices.csv.gz](xlm-prices.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded on 27 December 2026, 00:31 to 10:33 UTC, played again on 28 December |
 | Tests hold the hub's rules | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | Apple M1 Max, 27 December 2026 |
 | A build on a Mac gives the same bytes | [build.txt](build.txt) | `npm run contracts -- dice`, then `git status` | Apple M1 Max, 27 December 2026 |
@@ -23,6 +25,9 @@ engine, put `FLYBY_ENGINE=$PWD/.engine` before the first.
 npm start --workspace gateway -- --network testnet --behind-proxy
 node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls each, programs that make them
 ```
+
+For the players behind one address, Holdfast's bots have to run too: `node host/main.ts --gateway http://127.0.0.1:8787` in
+`apps/holdfast`.
 
 ## The way out
 
@@ -52,11 +57,16 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
   108,000 in all. The README has the middle round. With 200 players the release left six calls unanswered in one round, so
   that row is the mean of its other two. Our live session ran on the same server meanwhile. With 200 players the slowest
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
-- **The taps.** We clicked 40 squares, and the page showed a time for 33. We kept only the median and the worst, not each
-  time. `taps.mjs` is a tidied copy of that day's script, and prints each time.
-  It can't be run as it is: Tapline now asks who you are before the first bet, and the script doesn't sign in.
-- **Tapline on Bitcoin.** Squares are $10 now. Judged on those the pool kept 4.0%, from 1.5% to 6.7% by quarter, as
-  [the odds page](https://tapline.trade/odds/) says. We didn't keep that output, but `backtest.py` prints it again.
+- **The taps.** `taps.mjs` signs in with a passkey, clicks five places in turn, and prints what the page said of every click.
+  Of 40, one came as the odds moved and one was on a square that isn't sold. A second run a minute later had 38 of 40 too,
+  with a median of 69 ms.
+- **Tapline on Bitcoin.** These odds can be beaten, and the pool can run nearly dry. With 24 taps each half minute, a pool of
+  40,000 was down to 1% in the worst spell of 13 weeks, and had lost a fifth at some point in 9% of them. A program that had learnt
+  from months of prices gained 4.7%, give or take 0.5, on 13.8% of the squares, and 9.7% on 2.9%. The worst week cost the pool 7.1%
+  of the stakes.
+  `backtest.py` ends with an error, "Slices that paid go on paying". It fails on the odds fitted on the later days and judged on
+  the year and a half before: a player who kept to the kinds of square that had paid gained 0.9%, give or take 0.3. On the six
+  quarters themselves that player lost 1.5%, give or take 0.4.
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
   one second ahead. All ten hours gave back 85.0%, give or take 1.7, and the first eight 83.8%. It's one night of prices. The file
   also has the runs with the smaller squares of before, which gave back 87.9%, and 88.6% over all ten hours.

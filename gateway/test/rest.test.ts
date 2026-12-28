@@ -27,7 +27,8 @@ import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { startPace } from "../src/pace.ts";
 import { postPrices, together } from "../src/prices.ts";
-import { startServer, TORN } from "../src/server.ts";
+import { startServer } from "../src/server.ts";
+import { whole } from "../src/whole.ts";
 import { startServices } from "../src/services.ts";
 
 /** Longer than the minute of unbroken prices that Tapline asks for. */
@@ -38,16 +39,6 @@ const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : 
 const COLUMN = 5;
 const COLUMNS = 8n;
 const ROWS = 11n;
-
-/** Asks again if a new block came in the middle of a view, as the gateway does. */
-async function whole<T>(view: () => Promise<T>): Promise<T> {
-  for (let tries = 1; ; tries++)
-    try {
-      return await view();
-    } catch (e) {
-      if (tries === 5 || !TORN.test(String(e))) throw e;
-    }
-}
 
 /** The stock engine makes blocks on demand too, but takes no steady ones besides. */
 async function translated(url: string) {
@@ -121,7 +112,7 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
       tasks: "", random: "", keys: "", blockMs: 10,
     },
     room: () => ({ freeGb: 42, memory: 0.1 }), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
-    isLow: () => false, isFull: () => false, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
+    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
   }));
   // Tapline's own keeper opens the columns and settles, as it does in a session.
   const [seed, file] = [randomBytes(32), join(dir, "keeper.json")];

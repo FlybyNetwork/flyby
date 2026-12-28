@@ -36,8 +36,9 @@
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
     <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays.</p>
-    <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says when either happens.</p>
-    <p>Commits and the faucet's orders share an account on Stellar. When two meet, the commit goes out some seconds later, or up to a minute if that happens several times in a row.</p>
+    <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says so if it brings none, and once it runs low because that half is reached.</p>
+    <p>With a small limit one address can empty the faucet: at 36,000 XLM in about half an hour, at 100,000 in an hour and a half. So give it room, or set no limit. Without one, an order brings up to 45,000 XLM in about a minute, as much as an address may take in 90 minutes.</p>
+    <p>Commits and the faucet's orders share an account on Stellar. Stellar takes one transaction of an account at a time, so when two meet, one waits for the other: some seconds, or up to a minute if Stellar is too busy to take it.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>
@@ -53,6 +54,7 @@
     <p>What contracts store has to fit in the engine's memory, or the engine stops until you give it more.</p>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
+      <li>What one address gets from the faucet follows it: 600 storage tokens at once with 2&nbsp;GB, enough for 100 new players, and 1,200 with 4&nbsp;GB, for 200. Each hour brings up to 600 more.</li>
       <li>On Linux, the session slows down at 35% in use. From 55% it takes only cash-outs: timers and random values wait, the faucet rests, and arriving records are released again. <code>/status</code> shows the share.</li>
       <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> does so for every 10% that fills up. The stock engine waits until 90%, so restart it before 35%.</li>
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
@@ -61,6 +63,7 @@
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
+      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>

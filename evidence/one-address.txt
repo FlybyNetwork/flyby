@@ -1,0 +1,19 @@
+28 December 2026, 08:51 to 08:56 UTC. A PC with Linux under WSL2, our engine (pub8), a session on Stellar testnet, Holdfast's host with
+its seven bots. Players, session and host on the same machine, and nothing else measured or tested there meanwhile. Three times:
+
+$ node evidence/one-address.ts http://127.0.0.1:8947
+
+Eight behind one address: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 45 ms, p99 107 ms
+Two behind each of four: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 42 ms, p99 84 ms
+The same beside a fifth: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 65 ms, p99 149 ms
+  The fifth address: 415 calls a second taken, 484 requests refused
+
+Eight behind one address: 288 calls and 200 KB a second taken, 0 requests refused, sign to confirmed: median 46 ms, p99 84 ms
+Two behind each of four: 287 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 67 ms, p99 232 ms
+The same beside a fifth: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 116 ms, p99 297 ms
+  The fifth address: 415 calls a second taken, 850 requests refused
+
+Eight behind one address: 287 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 108 ms, p99 324 ms
+Two behind each of four: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 103 ms, p99 280 ms
+The same beside a fifth: 286 calls and 199 KB a second taken, 0 requests refused, sign to confirmed: median 117 ms, p99 292 ms
+  The fifth address: 415 calls a second taken, 1375 requests refused

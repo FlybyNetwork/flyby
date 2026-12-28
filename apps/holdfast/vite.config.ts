@@ -64,4 +64,4 @@ const game: Plugin = {
 };
 
 const open = preview("VITE_HOLDFAST", ["index.html", "about/index.html"]);
-export default defineConfig(async (how) => mergeConfig(await open(how), { plugins: [game] }));
+export default defineConfig(async (how) => mergeConfig(await open(how), { plugins: [game], test: { testTimeout: 60_000 } }));

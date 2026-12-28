@@ -6,9 +6,10 @@ import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
 import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
+import type { Winners } from "./winners.ts";
 
 const CSS = `
-.hf-door{position:fixed;inset:0;z-index:50;display:grid;grid-template:56px minmax(0,1fr) auto / minmax(0,1fr);overflow:auto;background:var(--ground);color:var(--ink);font:400 14px/1.45 var(--sans)}
+.hf-door{position:fixed;inset:0;z-index:50;display:grid;grid-template:56px 1fr auto / minmax(0,1fr);overflow:auto;background:var(--ground);color:var(--ink);font:400 14px/1.45 var(--sans)}
 .hf-door *{box-sizing:border-box}
 .hf-door header,.hf-door footer{position:relative;z-index:2;display:flex;align-items:center;gap:4px 8px;padding:0 24px}
 .hf-door header{border-bottom:1px solid var(--line)}
@@ -21,7 +22,7 @@ const CSS = `
 .hf-door nav{display:flex}
 .hf-door [data-sign]{margin-left:8px}
 .hf-door .hf-sign:not([data-sign]){visibility:hidden;width:132px;height:36px}
-.hf-door .hf-cols{position:relative;display:flex;align-items:center;min-height:0;padding:20px 24px 20px clamp(24px,4.4vw,96px)}
+.hf-door .hf-cols{position:relative;display:flex;align-items:center;padding:20px 24px 20px clamp(24px,4.4vw,96px)}
 .hf-door form{position:relative;z-index:1;display:flex;flex-direction:column;flex:none;width:372px;max-width:100%}
 .hf-door h1{margin:0;font:500 44px/1.05 var(--sans);letter-spacing:-.04em;text-wrap:balance}
 .hf-door .hf-lead{margin:12px 0 0;font-size:16px;color:var(--text)}
@@ -46,14 +47,17 @@ const CSS = `
 .hf-door .hf-stage{position:absolute;inset:28px 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
 .hf-door .hf-stage.on{opacity:1}
 .hf-door .hf-stage canvas{position:absolute;inset:0;width:100%;height:100%}
-.hf-door .hf-list{position:absolute;top:20px;right:24px;width:248px}
-.hf-door .hf-list p{display:flex;justify-content:space-between;margin:0 0 8px;font-size:13px;color:var(--soft)}
+.hf-door .hf-side{position:absolute;top:20px;right:24px;width:248px}
+.hf-door .hf-winners:not(:empty){margin:12px -8px 0;padding:8px;background:rgb(8 9 10/.84)}
+.hf-door .hf-side p{display:flex;justify-content:space-between;margin:0 0 8px;font-size:13px;color:var(--soft)}
 .hf-door .hf-list.on p span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--live)}
-.hf-door .hf-list b{font:400 13px/1.45 var(--mono);color:var(--text)}
-.hf-door .hf-list ol{margin:0;padding:0;list-style:none}
-.hf-door .hf-list li{display:flex;align-items:center;gap:10px;height:25px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
-.hf-door .hf-list li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hf-door .hf-list li i{width:9px;font:400 12px/1 var(--mono);color:var(--soft)}
+.hf-door .hf-side b{font:400 13px/1.45 var(--mono);color:var(--text)}
+.hf-door .hf-side ol{margin:0;padding:0;list-style:none}
+.hf-door .hf-side li{display:flex;align-items:center;gap:10px;height:25px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
+.hf-door .hf-side li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hf-door .hf-side li i{width:9px;font:400 12px/1 var(--mono);color:var(--soft)}
+.hf-door .hf-winners small{display:block;margin-top:8px;font-size:12px;line-height:1.4;color:var(--soft)}
+.hf-door :is(.hf-winners a,.hf-keep button){min-height:24px;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .hf-door .hf-list li.best :is(span,b){color:var(--live)}
 .hf-door .hf-keys{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 0 auto;padding:0;list-style:none}
 .hf-door .hf-keys li{display:flex;align-items:center;gap:7px}
@@ -69,6 +73,7 @@ const CSS = `
 .hf-door .hf-warn[hidden]{display:none}
 @media (max-height:760px){.hf-door h1{font-size:36px}.hf-door .hf-lead{margin-top:8px}.hf-door .hf-where{margin-top:14px}}
 @media (max-height:800px){.hf-door .hf-list li:nth-child(n+5){display:none}}
+@media (min-width:1101px){.hf-door .hf-stage{right:200px}}
 @media (max-width:1100px){.hf-door .hf-list{display:none}}
 /* what a phone gets, and a small window */
 @media (max-width:760px),(pointer:coarse),(orientation:landscape) and (max-height:560px){
@@ -76,8 +81,10 @@ const CSS = `
 .hf-door header,.hf-door footer{padding-inline:16px}
 .hf-door .hf-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:auto;padding:0 16px 24px}
 .hf-door .hf-stage{position:relative;inset:auto;height:min(62vw,46vh);margin-inline:-8px}
-.hf-door .hf-list li:nth-child(n){display:flex;height:32px}
-.hf-door .hf-list{display:block;position:static;order:2;width:auto}
+.hf-door .hf-list li:nth-child(n){display:flex}
+.hf-door .hf-side li{height:32px}
+.hf-door .hf-list{display:block}
+.hf-door .hf-side{position:static;order:2;width:auto}
 .hf-door form{order:1;width:auto}
 .hf-door h1{font-size:30px}
 .hf-door .hf-warn{position:static;width:auto}
@@ -87,7 +94,7 @@ const CSS = `
 @media (orientation:landscape) and (max-height:560px){
 .hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
 .hf-door .hf-stage{height:calc(100dvh - 80px);grid-row:1/3}
-.hf-door .hf-list{margin-top:20px}
+.hf-door .hf-side{margin-top:20px}
 .hf-door h1{font-size:clamp(24px,3.6vw,30px)}
 .hf-door .hf-where{margin-top:4px}
 .hf-door .hf-big{min-height:48px;margin-top:12px}
@@ -106,7 +113,7 @@ export const noAnswerFrom = (title: string) => `${title} isn't answering. Pick a
 
 /** On a page built without the bought files. */
 const STAND_INS =
-  "The soldiers, their gun and how they move are bought files that this copy was built without. Plain shapes stand in for them.";
+  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place.";
 
 /** Whether a session answered: its status, not a static host's page or error for an unknown path. */
 export async function offered(url: string, net = fetch): Promise<boolean> {
@@ -118,9 +125,6 @@ export async function offered(url: string, net = fetch): Promise<boolean> {
 const answers = (net: typeof fetch) =>
   offered(`${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"}/status`, net).catch(() => false);
 
-/** What was wanted when the sign-in asked, and what Play says once that goes on by itself. */
-const PLAY = "play",
-  GOES_ON = "You go in when it has loaded";
 const FIRST_VOLUME = 0.8;
 /** The keys worth knowing before the first match, by their actions. */
 const KEYS: [string[], string][] = [
@@ -249,15 +253,12 @@ export function frontDoor(
     asking = false,
     next: ReturnType<typeof setTimeout> | undefined;
   let regions: RegionList | undefined;
-  /** Pressed before the page started over for whoever signed in. */
-  let goesOn = false;
   const draw = () => {
     play.disabled = held || !up;
     const region = regions?.region(),
       none = region ? noAnswerFrom(titleOf(region)) : NO_ANSWER;
-    note.replaceChildren(held ? (goesOn ? GOES_ON : "") : up ? "" : up === null ? ASKING : none);
+    note.replaceChildren(held || up ? "" : up === null ? ASKING : none);
     show();
-    if (goesOn && !play.disabled) return form.requestSubmit();
     if (held || up === null || up === told) return;
     told = up;
     voice.replaceChildren(`Play: ${up ? ANSWERS : none}`);
@@ -275,12 +276,32 @@ export function frontDoor(
   };
   const handheld = isHandheld();
   const stage = el("div", { class: "hf-stage" }),
-    list = el("div", { class: "hf-list" });
-  let view: ArenaView | undefined;
+    list = el("div", { class: "hf-list" }),
+    best = el("div", { class: "hf-winners" });
+  let view: ArenaView | undefined,
+    winners: Winners | undefined;
   // One region is watched by nobody else.
   const one: Arena | undefined =
     arenas.length > 1 ? undefined : (arenas[0] ?? { name: "", site: "", gateway: import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787" });
-  const show = () => view?.watch(regions ? (regions.people() ? regions.region() : undefined) : one);
+  const show = () => {
+    if (left) return;
+    view?.watch(regions ? (regions.people() ? regions.region() : undefined) : one);
+    winners?.watch(regions ? regions.region() : one);
+  };
+  let isTold = false;
+  /** Not before the game has loaded, whose download it would slow down. */
+  const tellWinners = () => {
+    if (isTold) return;
+    isTold = true;
+    void import("./winners.ts").then(
+      ({ winnersOf }) => {
+        if (left) return;
+        winners = winnersOf(best);
+        show();
+      },
+      (e: unknown) => console.warn(e),
+    );
+  };
   void import("./arenaView.ts").then(
     ({ arenaView }) => {
       if (left) return;
@@ -310,10 +331,12 @@ export function frontDoor(
   const leave = () => {
     left = true;
     view?.stop();
+    winners?.stop();
     regions?.stop();
     document.removeEventListener("visibilitychange", ask);
   };
   const about = el("a", { href: "/about/" }, "How it works");
+  const offer = el("p", { class: "hf-keep", hidden: "" });
   const load = el("div", { class: "hf-load", "aria-live": "polite" });
   const warning = el("div", { class: "hf-warn", role: "status", hidden: "" });
   // The player's own keys, once their settings are read.
@@ -354,7 +377,8 @@ export function frontDoor(
     "form",
     {},
     el("h1", {}, "A shooter in your browser"),
-    el("p", { class: "hf-lead" }, "Eight players, first to 20 kills."),
+    el("p", { class: "hf-lead" }, "Eight players, first to 20 kills. Every step and every shot is a call to a contract, and the winners are kept on Stellar."),
+    offer,
     ...(query.has("idle") ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
     ...(handheld ? [el("p", {}, "You need a mouse and a keyboard to play. Open it on a computer."), send] : []),
     ...(regions || !handheld
@@ -374,35 +398,28 @@ export function frontDoor(
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (held || handheld) return;
-    goesOn = false;
-    if (signing && !signIn?.who) return void comeIn();
     leave();
     const region = regions?.region();
     if (region) keep(region.name, !willed(arenas));
     enter(playSearch(location.search));
   });
-  let signIn: SignIn | undefined;
   const account = el("button", { type: "button", class: "hf-sign" });
-  const signed = signing?.(account);
-  signed?.then(
-    (s) => {
-      signIn = s;
-      goesOn = s.wanted() === PLAY;
-      draw();
+  signing?.(account).then(
+    async (signIn) => {
+      const [{ player }, { offersToKeep }] = await Promise.all([import("../link/signIn.ts"), import("../link/firstWin.ts")]);
+      if (signIn.who || !offersToKeep(player())) return;
+      const sign = el("button", { type: "button" }, "Sign up");
+      sign.addEventListener("click", () => {
+        signIn.need().catch((e: unknown) => console.info(e));
+      });
+      signIn.onChange((who) => {
+        if (who) offer.hidden = true;
+      });
+      offer.append("You won a round. ", sign, " to keep it. An account that has played here before keeps its own wins, and this one stays in this browser.");
+      offer.hidden = false;
     },
     (e: unknown) => console.warn("Nobody can sign in:", e),
   );
-  /** Asks who plays, and then goes in, unless the dialog is closed. */
-  const comeIn = async () => {
-    try {
-      await (await signed!).need(PLAY);
-    } catch (e) {
-      if (!signIn) load.replaceChildren(el("p", { role: "alert" }, "The sign-in could not load. Reload the page."));
-      return console.info(e);
-    }
-    goesOn = true;
-    draw();
-  };
   const grey = (on: boolean) => {
     held = on;
     if (on) voice.replaceChildren();
@@ -414,7 +431,7 @@ export function frontDoor(
     "div",
     { class: "hf-door" },
     el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
-    el("div", { class: "hf-cols" }, stage, list, form, warning),
+    el("main", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",
       {},
@@ -453,6 +470,7 @@ export function frontDoor(
   };
   for (const t of gestures) document.body.addEventListener(t, music);
   play.focus();
+  if (handheld) tellWinners();
   if (query.has("credits")) credits(open);
   return {
     account,
@@ -471,9 +489,11 @@ export function frontDoor(
       load.replaceChildren();
       grey(false);
       void ask();
+      tellWinners();
     },
     fail: (why) => {
       grey(true);
+      tellWinners();
       load.replaceChildren(typeof why === "string" ? el("p", { role: "alert" }, why) : why);
     },
     warn: (found, dismissed) => {

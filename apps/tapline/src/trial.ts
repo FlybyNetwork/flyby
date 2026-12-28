@@ -1,0 +1,84 @@
+// A practice round on the board itself, for whoever has not signed in: the session's odds and prices, and points in this
+// page instead of a call to the contract.
+
+import { Bets } from "./bets.ts";
+import type { Mark } from "./chart.ts";
+import { COLUMN, inUnits } from "./market.ts";
+
+/** What each square costs, in points. */
+export const COSTS = 5;
+export const START = 100;
+
+/** What a square that ended says. */
+export const ending = (state: "won" | "lost" | "back", paid: number) =>
+  ({ won: `Touched, ${paid.toFixed(2)} points back.`, lost: `Missed, ${COSTS} points gone.`, back: "Too few prices came in, so your points are back." })[state];
+
+export class Trial {
+  readonly bets: Bets;
+  points = START;
+  hasTapped = false;
+  /** The latest price's time. */
+  private at = 0;
+  /** Seconds whose prices may be missing. No square ends until they are here. */
+  private behind: number[] | undefined;
+
+  constructor(row: bigint, clock?: () => number) {
+    this.bets = new Bets(row, clock);
+  }
+
+  /** Puts points on a square that pays so many hundredths. False if too few are left. */
+  tap(column: number, row: number, pays: number) {
+    if (this.points < COSTS) return false;
+    this.points -= COSTS;
+    this.hasTapped = true;
+    this.bets.open({ fields: { column: BigInt(column), row: BigInt(row), stake: inUnits(COSTS), payout: (inUnits(COSTS) * BigInt(pays)) / 100n } } as Parameters<Bets["open"]>[0]);
+    return true;
+  }
+
+  /** A price as the session has it. Returns the squares that ended with it, as the contract would have ended them. */
+  price(price: number, at: number) {
+    this.bets.price(price, at);
+    this.at = at;
+    return this.ended();
+  }
+
+  /** The stream broke. Returns the seconds so far of columns with open squares, for `caughtUp`, and the next one: the
+   * page's clock is a little behind the session's. */
+  missed(now: number) {
+    const columns = [...new Set(this.bets.running.map(({ column }) => column))];
+    return (this.behind = columns.flatMap((column) => Array.from({ length: COLUMN }, (_, i) => column * COLUMN + i)).filter((second) => (second - 1) * 1000 <= now));
+  }
+
+  /** What the feed has of the seconds from `missed`. Returns the squares that ended, once the latest break is made up for. */
+  caughtUp(seconds: number[], bars: { second: number; low: number; high: number }[]) {
+    for (const { second, low, high } of bars) this.bets.recall(second, low, high);
+    if (seconds === this.behind) this.behind = undefined;
+    return this.ended();
+  }
+
+  private ended() {
+    const { at } = this;
+    return this.behind ? [] : this.bets.running.filter((mark) => mark.state === "hit" || at >= (mark.column + 1) * COLUMN * 1000).map((mark) => this.end(mark));
+  }
+
+  /** Ends the round: open squares are taken back, with what they cost. */
+  stop() {
+    for (const { stake } of this.bets.running) this.points += stake;
+    this.bets.mine.clear();
+  }
+
+  /** New points, once none are left to play with. False while some are on a square, as those may come back. */
+  again() {
+    if (this.bets.running.length) return false;
+    this.points = START;
+    return true;
+  }
+
+  private end(mark: Mark) {
+    const { column, row, stake, payout } = mark;
+    const paid = { won: payout, lost: 0, back: stake }[this.bets.outcome(mark)];
+    this.points += paid;
+    this.bets.settle({ fields: { column: BigInt(column), row: BigInt(row), stake: inUnits(stake), paid: inUnits(paid) } } as Parameters<Bets["settle"]>[0]);
+    return { mark, paid };
+  }
+}

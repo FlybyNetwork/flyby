@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, test, type TestContext } from "node:test";
 import type { Flyby } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import * as rules from "./game.ts";
 import { CROUCHED, eye, GLIDE_MS, Match, placed, type Point } from "./game.ts";
 import { Holdfast, holdfast } from "./holdfast.ts";
@@ -283,6 +283,17 @@ test("whoever crouches to fire has their feet where they are", async (t) => {
   await (await read(last, last, fighter(0, 0n, true)))();
   hear("ShotEvent", { ...shot(0, 100, { x: 5, y: 0, z: 259 + eye(CROUCHED) }), stance: BigInt(CROUCHED) });
   assert.deepEqual(match.fighters.get(0)!.trail.at(-1)!.at, { x: 5, y: 0, z: 259 });
+});
+
+test("a player's wins are kept if they are in the table, which has no room for one more first win", async (t) => {
+  t.after(() => mock.restoreAll());
+  const winners = Array.from({ length: rules.WINNERS }, (_, n) => ({ player: new Uint8Array(32).fill(n + 1), wins: 1n }));
+  mock.method(Holdfast.v0_1.standings, "view", (async () => ({ value: winners, stateBlockHeight: 9n })) as never);
+  const flyby = { url: "", wallet: () => ({ account: { address: new Uint8Array(32).fill(99) } }) } as unknown as Flyby;
+  const me = new rules.Shooter(flyby, toBase58(new Uint8Array(32).fill(100)), new Uint8Array(32));
+  assert.deepEqual([await me.isKept(), await me.isKept(toBase58(winners[19]!.player as ContractAddress))], [false, true]);
+  winners[19] = { player: new Uint8Array(32).fill(99), wins: 2n };
+  assert.equal(await me.isKept(), true);
 });
 
 test("the page's rules are the contract's", () => {
