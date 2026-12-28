@@ -1,5 +1,5 @@
 b47a9ec846087ee508f5e9951955e63ede427b51 apps/holdfast/page/rules/Cargo.lock
 8cb82a10ba601daa9c89cb8bac40a3639508ce73 apps/holdfast/page/rules/Cargo.toml
-821a2617d87a612c1243fb32fcd6812b7d98198c apps/holdfast/page/rules/bots.wasm
-565aecafdf146fc3eaac35d25415122a97435baf apps/holdfast/page/rules/rules.wasm
-b644e8727043e8d1713b787d7267d460087c1d4a apps/holdfast/page/rules/src
+3f452798df1fd8b16473e535e94e9e8ad7c86b4f apps/holdfast/page/rules/bots.wasm
+b994e724a702ee96756e66900ecb1f2ba96bbb75 apps/holdfast/page/rules/rules.wasm
+46a85891ef22048dea163b679bf9300acb553584 apps/holdfast/page/rules/src
