@@ -52,6 +52,10 @@ const MAX_UNREADY = 200_000_000;
 const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
 export const BYTES_A_CALL = 20_000;
+/** So does a long answer, which only has to be passed on. A page of 200 events is about this long. */
+const ANSWERED_A_CALL = 100_000;
+/** What a read of blocks counts as whose caller left before the end, as nobody knows how far it came. */
+const LEFT_READ = 100;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 250;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
@@ -191,7 +195,7 @@ export async function startServer(options: ServerOptions) {
   const asked = tally();
   const unready = tally();
   const unread = tally();
-  const lanes = new Map<string, { told: bigint; stop: () => Promise<void> }>();
+  const lanes = new Map<string, { told: bigint; heard: number; close: () => void; stop: () => Promise<void> }>();
   /** Contracts that logged more than can be passed on, and until when they are left alone. */
   const busy = new Map<string, number>();
   const streams = new Set<Stream>();
@@ -259,6 +263,14 @@ export async function startServer(options: ServerOptions) {
       if (!behind) return;
       // They are read together, so one that logs without end would hold up every other.
       const [loudest] = [...Map.groupBy(wire, (e) => e.contract)].reduce((a, b) => (b[1].length > a[1].length ? b : a));
+      if (lanes.size >= MAX_LANES) {
+        // One that has nothing to tell keeps no other from a line. Its followers come back at once, to the shared one.
+        const [name, lane] = [...lanes].reduce((a, b) => (b[1].heard < a[1].heard ? b : a));
+        if (performance.now() > lane.heard + BEHIND_MS) {
+          cutOff(name);
+          lane.close();
+        }
+      }
       if (lanes.size < MAX_LANES) return setApart(loudest, BigInt(wire.at(-1)!.block));
       busy.set(loudest, Date.now() + REST_MS);
       cutOff(loudest);
@@ -267,11 +279,18 @@ export async function startServer(options: ServerOptions) {
   );
 
   function pass(events: ReturnType<typeof toWire>[]) {
+    // Written out once for all who follow the same, as most of a crowd does.
+    const lines = new Map<string, Buffer | undefined>();
     for (const stream of streams) {
       const { since } = stream;
       if (since === undefined) continue;
-      const mine = events.filter((e) => stream.wanted.has(e.contract) && e.block > since);
-      if (mine.length) write(stream.response, `data: ${JSON.stringify(mine)}\n\n`);
+      const key = `${since < events[0]!.block ? "" : since} ${[...stream.wanted.keys()].join()}`;
+      if (!lines.has(key)) {
+        const mine = events.filter((e) => stream.wanted.has(e.contract) && e.block > since);
+        lines.set(key, mine.length ? Buffer.from(`data: ${JSON.stringify(mine)}\n\n`) : undefined);
+      }
+      const line = lines.get(key);
+      if (line) write(stream.response, line);
     }
   }
 
@@ -293,6 +312,8 @@ export async function startServer(options: ServerOptions) {
     };
     const lane = {
       told,
+      heard: performance.now(),
+      close,
       stop: tail(
         client,
         (told) => {
@@ -304,6 +325,7 @@ export async function startServer(options: ServerOptions) {
         (events, behind) => {
           pass(events.map(toWire));
           lane.told = events.at(-1)!.blockHeight;
+          lane.heard = performance.now();
           if (!behind) keptUp = performance.now();
           if (performance.now() < keptUp + BEHIND_MS) return;
           cutOff(contract);
@@ -374,9 +396,12 @@ export async function startServer(options: ServerOptions) {
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
         return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
-      case "POST /rpc":
+      case "POST /rpc": {
         if (!background) await pace.called();
-        return json(who, response, await forward(who, await read(who, request), response, url.searchParams.has("receipt")));
+        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"));
+        if (typeof answer === "string") calls(who, answer.length / ANSWERED_A_CALL, true);
+        return json(who, response, answer);
+      }
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
@@ -393,6 +418,9 @@ export async function startServer(options: ServerOptions) {
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           return json(who, response, blocks);
+        } catch (e) {
+          if (left.signal.aborted) calls(who, LEFT_READ, true);
+          throw e;
         } finally {
           readers.add(who, -1);
         }
@@ -459,7 +487,7 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  async function body(who: string, request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
+  async function read(who: string, request: IncomingMessage): Promise<Record<string, any>> {
     const parts: Buffer[] = [];
     let size = 0, held = 0;
     try {
@@ -481,22 +509,15 @@ export async function startServer(options: ServerOptions) {
       }
     } finally {
       unready.add(who, -held);
-    }
-    if (size > MAX_BODY) {
+      // Also if it was no good, or its caller left.
       calls(who, size / BYTES_A_CALL, true);
-      throw new Refusal(413, "Too large");
     }
+    if (size > MAX_BODY) throw new Refusal(413, "Too large");
     try {
       const value = JSON.parse(Buffer.concat(parts).toString());
-      if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
+      if (value && typeof value === "object" && !Array.isArray(value)) return value;
     } catch {}
     throw new Refusal(400, "Expected one JSON object");
-  }
-
-  async function read(who: string, request: IncomingMessage) {
-    const { value, size } = await body(who, request);
-    calls(who, size / BYTES_A_CALL, true);
-    return value;
   }
 
   async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean) {
@@ -684,7 +705,7 @@ function whenGone(response: ServerResponse, act: () => void) {
   socket.on("close", once);
 }
 
-function write(response: ServerResponse, text: string) {
+function write(response: ServerResponse, text: string | Buffer) {
   response.write(text);
   if (response.writableLength > MAX_BACKLOG) response.destroy();
 }
