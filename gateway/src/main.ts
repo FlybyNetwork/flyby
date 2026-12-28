@@ -1,7 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=50000] [--take-over <number>]
+//   [--cap XLM=5000000] [--take-over <number>]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -82,11 +82,11 @@ const extra = values.feed.map((given) => {
 });
 const caps = new Map(values.cap.map((given) => {
   const [, symbol, most] = /^([A-Z]+)=(\d{1,15})$/.exec(given) ?? [];
-  if (!symbol || !most) throw new Error(`Write a limit as XLM=50000, not ${given}`);
+  if (!symbol || !most) throw new Error(`Write a limit as XLM=5000000, not ${given}`);
   return [symbol, BigInt(most) * TOKEN] as const;
 }));
 const takeOver = values["take-over"];
-if (takeOver && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
+if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;

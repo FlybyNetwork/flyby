@@ -443,7 +443,7 @@
             }
           },
           "502": {
-            "description": "The session did not answer",
+            "description": "The session did not answer, or cannot tell whether the XLM came. Look at the balance before you ask again",
             "content": {
               "text/plain": {
                 "schema": {

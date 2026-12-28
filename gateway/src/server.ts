@@ -404,7 +404,11 @@ export async function startServer(options: ServerOptions) {
         // What did not come is not counted. What may have is.
         const giveBack = () => more && coins(range, -more, true);
         const came = await options.faucet(to, stellar, isOurs(who), tokens, more).catch((e) => {
-          if (!(e instanceof Unsure)) giveBack();
+          if (e instanceof Unsure) {
+            options.onError(e);
+            throw new Refusal(502, "Nobody knows whether the XLM came. Look at the balance before you ask again");
+          }
+          giveBack();
           throw e;
         });
         if (!came) giveBack();

@@ -22,7 +22,7 @@
         <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
         <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
         <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of the faster engine that <code>fast-engine</code> in the repository builds. You can switch a session back</td></tr>
-        <tr id="cap"><td><code>--cap XLM=50000</code></td><td>The most of a token the hub may hold for your session, in whole tokens. Repeatable. Kept until you give another</td></tr>
+        <tr id="cap"><td><code>--cap XLM=5000000</code></td><td>The most of a token the hub may hold for your session, in whole tokens. Repeatable. Kept until you give another</td></tr>
         <tr><td><code>--take-over</code></td><td>Go on after <a href="#take-over">your owner key was used outside the gateway</a></td></tr>
         <tr><td><code>--closing</code></td><td>Take no more deposits, to <a href="#close">end a session</a></td></tr>
       </tbody>
@@ -36,7 +36,7 @@
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
     <p>The hub limits how much of a token your session may hold. Set that with <code>--cap</code>, not by calling <code>set_cap</code> yourself: the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. One from before 28 December 2026 has its old limit of 1,000,000 lifted once, at its next start. Any other you set stays.</p>
-    <p>The faucet leaves half of each limit to your users' own deposits. When it stops for that, the log says so once.</p>
+    <p>The faucet leaves half of each limit to your users' own deposits. When it stops for that, the log says so once. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token, and the log says so at the start.</p>
     <p>Commits and the faucet's orders come from the same account on Stellar. When two meet, a commit can go out some seconds later, or up to a minute if that happens several times in a row.</p>
   </section>
   <section id="disk">
@@ -79,11 +79,11 @@
       <li>To move a session, stop it, move the folder and start it there.</li>
     </ul>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
-    <p>Then nothing more goes to Stellar, and the gateway doesn't start again. It could be another copy of the folder, and two would pay the same cash-outs. Keep the folder: it says what each user has.</p>
+    <p>Then commits and the faucet's orders no longer go to Stellar, and the gateway may refuse to start. Cash-outs go on, from an account of their own. It could be another copy of the folder, and two would pay the same cash-outs. Keep the folder: it says what each user has.</p>
     <ul>
       <li>If another copy runs, or ran since, stop this one and go on with that copy.</li>
       <li>If you know that none did, and someone sent a transaction with the owner's key, start once with <code>--take-over</code> and the number in the message: <code>npm start -- --take-over 1234567</code>. The number counts for that one time only.</li>
-      <li>If the account that pays cash-outs was used, another copy has paid. There is no option for that. Go on with that copy.</li>
+      <li>If the account that pays cash-outs was used too, another copy may have paid some. There is no option for that. Go on with that copy.</li>
     </ul>
   </section>
   <section id="fees">

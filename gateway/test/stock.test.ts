@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Networks } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
-import { raised } from "../src/session.ts";
+import { leastLimit, raised } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
@@ -184,6 +184,12 @@ test("the faucet says whether a gift came, and that it does not know when nobody
   assert.equal(await said(Promise.reject(new Error("InsufficientBalance"))), false);
   assert.equal(errors.length, 1);
   await assert.rejects(said(Promise.reject(new NoAnswer("No answer to the call"))), Unsure);
+});
+
+test("a limit is enough if the faucet can be filled from half of it", () => {
+  assert.equal(leastLimit(9000n, 13_500n), 36_000n);
+  assert.equal(leastLimit(1_000_000n, 500_000n), 2_000_000n);
+  assert.equal(leastLimit(10n, 20n), 40n);
 });
 
 test("only the limit that every session had is raised, for test XLM only", () => {

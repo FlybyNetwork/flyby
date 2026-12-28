@@ -4,7 +4,7 @@ import { rpc, type Transaction } from "@stellar/stellar-sdk";
 import { load, save } from "./text.ts";
 
 /** The folder may be all that knows who the deposits belong to, so neither tells anyone to give it up. */
-const PAID = "The account that pays this session's cash-outs was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again what that one paid. Delete neither: they say what each user has";
+const PAID = "The account that pays this session's cash-outs was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again whatever that one paid. Delete neither: they say what each user has";
 const USED = (number: bigint) =>
   `The account of this session's owner was used from outside this folder. If another copy of the folder runs, or ran since, stop this one and go on with that copy, as both would pay the same cash-outs. If not, someone sent a transaction with the owner's key. Only then, start this one once with --take-over ${number}. Keep the folder in any case: it says what each user has`;
 
@@ -41,7 +41,7 @@ export class Numbers {
   }
 
   /** `accounts` and the last number that Stellar has seen from each. Only the owner's can be taken over: the other
-   * one sends nothing but what a session pays, so whatever else used it has paid too. */
+   * one sends only cash-outs and the hub's rent, for which nobody else needs its key, so another copy may have paid. */
   static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
     const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
     const last: Record<string, Last> = {};

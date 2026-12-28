@@ -511,7 +511,7 @@ test("a session from before may hold more XLM from its next start, and one with 
   assert.equal(await limit(1_000_000n * TOKEN, true), 100_000_000_000n * TOKEN);
   // From then on it is one that the operator chose.
   assert.equal(await limit(1_000_000n * TOKEN), 1_000_000n * TOKEN);
-  const own = 30_000n * TOKEN;
+  const own = 40_000n * TOKEN;
   await assert.rejects(open(next, { caps: new Map([["EUR", own]]) }), /no EUR/);
   await session.stop();
   session = await open(next, { caps: new Map([["XLM", own]]) });
@@ -600,4 +600,20 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
+});
+
+test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
+  await session.stop();
+  const at = join(dir, "least");
+  const limits = (xlm: bigint, dollars: bigint) => ({ caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", dollars * TOKEN]]) });
+  const inFaucet = (i: number) => whole(() =>
+    ERC20.v0_1.getBalanceOf.view({ client: session.client, address: session.tokens[i]!.engine, args: { addr: session.wallet.account.address } })).then(({ value }) => value);
+  const none = () => errors.map((e) => /The faucet brings no (\w+):.* (\d+) or more/.exec(String(e))?.slice(1).join(" ")).filter(Boolean);
+  errors.length = 0;
+  session = await open(at, limits(36_000n, 2_000_000n));
+  await until("both stocks", async () => (await inFaucet(0)) >= XLM_LOW && (await inFaucet(1)) === 1_000_000n * TOKEN);
+  assert.deepEqual(none(), []);
+  await session.stop();
+  session = await open(at, limits(35_999n, 1_999_999n));
+  assert.deepEqual(none().sort(), ["TESTUSD 2000000", "XLM 36000"]);
 });
