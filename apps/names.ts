@@ -203,7 +203,7 @@ function whyRefused(code: number, said: string) {
 
 /** Why the player cannot be called that, if so. Without a name they get their default one back. */
 async function rename(text: string): Promise<string | undefined> {
-  const rules = await import("@flyby/sdk/names");
+  const rules = await import("../gateway/src/name-rules.ts");
   const name = rules.tidy(text);
   const why = (name && rules.whyNotName(name)) || (await send(name || defaultOf(mine!.account))).why;
   if (why) return why;

@@ -1,7 +1,7 @@
 // What players call themselves. Each name is signed by the key that plays, and kept beside the session.
 
 import { nameMessage, playerOf } from "@flyby/sdk";
-import { likeness, tidy, whyNotName } from "@flyby/sdk/names";
+import { likeness, tidy, whyNotName } from "./name-rules.ts";
 import { fromBase58 } from "@thruputchain/client";
 import { isSigned } from "./signature.ts";
 import { load, replaceAside, toText } from "./text.ts";
