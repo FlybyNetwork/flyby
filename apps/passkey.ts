@@ -223,7 +223,7 @@ async function open(net: StellarNetwork, name: string, { address, id, key }: Who
       func: xdr.HostFunction.fromXdr(func, "base64"),
       auth: auth.map((entry) => xdr.SorobanAuthorizationEntry.fromXdr(entry, "base64")),
     });
-    const plain = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: "100000", networkPassphrase: net.passphrase });
+    const plain = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: "1000000", networkPassphrase: net.passphrase });
     const tx = await server.prepareTransaction(plain.addOperation(operation).setTimeout(60 + (await lateBy(server))).build());
     tx.sign(payer);
     return tx;
