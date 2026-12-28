@@ -65,7 +65,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   }
 
   /** Reads what their account on Stellar has. */
-  async function look() {
+  async function read() {
     const mine = ++latest;
     if (!signIn.who) return;
     isRead = false;
@@ -74,11 +74,16 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
     away = sum;
     isRead = true;
     show(...shown);
-    if (!isBusy && !isHearing && back.hidden && me.isComing) await hear();
+  }
+
+  async function look() {
+    await read();
+    await hear();
   }
 
   /** With nothing left there, no button would tell what became of the last transfer. */
   async function hear() {
+    if (isBusy || isHearing || !back.hidden || !me.isComing) return;
     isHearing = true;
     try {
       const landed = await me.hear();
@@ -129,9 +134,10 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       console.error(e);
       const isOpen = me.isComing && !(e instanceof Told || e instanceof NotTaken || e instanceof WalletError);
       say(isOpen ? "No answer yet. Press it again to continue. It won't be sent twice." : whyNotReady(e, "That didn't go through, and nothing was sent. Try again."));
-      look().catch(console.warn).then(() => {
-        if (isOpen && back.hidden && me.isComing) say("No answer yet. Your balance shows it once it has arrived.");
-      });
+      read().then(() => {
+        if (isOpen && back.hidden) say("No answer yet. Your balance shows it once it has arrived.");
+        return hear();
+      }).catch(console.warn);
     } finally {
       goOn();
     }

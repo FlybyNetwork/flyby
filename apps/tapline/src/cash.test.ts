@@ -328,10 +328,13 @@ test("dollars that landed without an answer are told of, as there is no button t
     [isComing, world.outside] = [true, 0n];
     throw new sdk.NoAnswer("no answer");
   };
-  tab.player.hear = async () => { throw new sdk.NoAnswer("no answer"); };
+  let give = (_: Error) => {};
+  tab.player.hear = () => new Promise((_, no) => (give = no));
   await tab.send("back");
   await turns();
-  assert.deepEqual(tab.said, ["No answer yet. Press it again to continue. It won't be sent twice.", "No answer yet. Your balance shows it once it has arrived."]);
+  assert.deepEqual(tab.said, ["No answer yet. Press it again to continue. It won't be sent twice.", "No answer yet. Your balance shows it once it has arrived."], "while Stellar is still being asked");
+  give(new sdk.NoAnswer("no answer"));
+  await turns();
   tab.player.hear = async () => ((isComing = false), { hash: "hash", sum: FIFTY });
   assert.equal(tab.cash.looksAgain, true);
   await tab.cash.look();
