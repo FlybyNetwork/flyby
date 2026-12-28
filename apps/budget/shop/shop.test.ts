@@ -626,3 +626,16 @@ test("payments that are answered while the budgets are compared hide none of tho
   await buyer.look();
   assert.deepEqual([files.read(1n), buyer.may(1n)], [sold, true]);
 });
+
+test("each budget is compared with its own payments, up to and with the block that it was read at", async () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  shop.compares();
+  // Read one after the other: the first lost one payment, and the second none.
+  const standings = [{ budget: 1n, spent: 3n * PRICE, block: 10n }, { budget: 2n, spent: 2n * PRICE, block: 12n }];
+  const paid = [pay(9), pay(10), pay(11), pay(11, 2), pay(12, 2), pay(13), pay(13, 2), pay(14, 2)];
+  shop.take(paid, 14n);
+  await shop.answer();
+  shop.settle(standings);
+  const of = (id: bigint) => { const sold = files.read(id); return [sold?.count, sold?.missed]; };
+  assert.deepEqual([of(1n), of(2n)], [[4, String(PRICE)], [4, undefined]]);
+});
