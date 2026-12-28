@@ -101,8 +101,8 @@ export class Program {
     }
   }
 
-  /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so that a slow
-   * one holds up no other. One is found by the money put into it. */
+  /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so one
+   * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it. */
   async work(amount: bigint, told: Told, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
     const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
     /** Those that got money and were not looked at yet. */
