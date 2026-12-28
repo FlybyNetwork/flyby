@@ -9,9 +9,9 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { bringUp, tell, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -94,37 +94,15 @@ process.on("SIGHUP", () => void stop(0));
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
 
-/**
- * Runs a part and waits until it prints a line that has `ready` in it. If it
- * stops, everything does, unless it is `again`: then only it is started again.
- * Gives whether it said that its contracts are older than this code.
- */
-function start(name: string, cwd: string, args: string[], ready: string, again = false) {
-  return new Promise<boolean>((done) => {
-    let old = false;
-    const run = () => {
-      const child = spawn(process.execPath, ["--import", ORPHANED, ...args], {
-        cwd: join(root, cwd),
-        stdio: ["pipe", "pipe", "inherit"],
-        detached: true,
-      });
-      children.push(child);
-      child.once("exit", async (code) => {
-        if (stopping) return;
-        console.error(`${name} stopped (${code})`);
-        if (!again) return void stop(1);
-        await sleep(5000);
-        if (!stopping) run();
-      });
-      createInterface(child.stdout!).on("line", (line) => {
-        console.log(`${name}: ${line}`);
-        old ||= line.includes('"kind":"old contract"');
-        if (line.includes(ready)) done(old);
-      });
-    };
-    run();
-  });
-}
+/** Runs a part until it prints a line that has `ready` in it. Gives whether it said that its contracts are older than this code. */
+const start = (name: string, cwd: string, args: string[], ready: string, again = false, old = false) => untilReady(name, {
+  spawn: () => {
+    const child = spawn(process.execPath, ["--import", ORPHANED, ...args], { cwd: join(root, cwd), stdio: ["pipe", "pipe", "inherit"], detached: true });
+    children.push(child);
+    return child;
+  },
+  ready, again, old, isStopping: () => stopping, stop: () => void stop(1),
+});
 
 /** Once all is up, a part that fails stops nothing. */
 let up = false;
@@ -238,7 +216,10 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
       stays ? "So the page that is up stays too, and is not made again" : "The page is made for the new ones, so it may not work"
     }.`);
   }
-  if (stays) return;
+  if (stays) {
+    const file = join(root, cwd, "public/app.json");
+    return existsSync(file) ? tell(join(root, "dist", basename(cwd)), file) : undefined;
+  }
   if (live) return build(`${name} page`, cwd);
   await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 }
@@ -257,14 +238,14 @@ function keepOracle() {
   return asked;
 }
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
-function letOut(file: string) {
+function letOut(file: string, old: boolean) {
   // A market that could not be made.
   if (!existsSync(join(root, file))) return;
-  const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
+  const its = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
   const list = join(root, "gateway/data", network, "ways-out.json");
   try {
     const listed = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
-    writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [app]: waysOut ?? [] }, null, 2), { flush: true });
+    writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [its.app]: waysOf(listed, its, old) }, null, 2), { flush: true });
     renameSync(`${list}.new`, list);
   } catch (e) {
     // An operator edits it by hand. The session goes on with the last list that could be read.
@@ -276,19 +257,20 @@ const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy
 const parts = {
   site: () => Promise.all([setUpSite(), keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`)), page("tapline", "apps/tapline", ports.tapline, old))),
+    .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("overgrow", "apps/overgrow", ports.overgrow, old)),
   exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", ports.exchange, old))),
+    .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
-  ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, async () => {
-    await setUp(name);
-    letOut(`apps/${name}/public/app.json`);
-    if (["auction", "predict", "roulette", "coinflip"].includes(name)) await start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live);
-    await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
-  }])) as Record<keyof typeof templates, () => Promise<void>>),
+  ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
+    setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
+    isOld: () => isOld(`apps/${name}/public/app.json`),
+    program: ["auction", "predict", "roulette", "coinflip"].includes(name)
+      ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old) : undefined,
+    page: (old) => page(name, `apps/${name}`, port, old), say, network,
+  })])) as Record<keyof typeof templates, () => Promise<void>>),
 };
 await Promise.all(wanted.map((name) => parts[name as keyof typeof parts]()));
 say(live ? "Live: the pages are in dist/" : `
