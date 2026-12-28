@@ -10,14 +10,14 @@ class Part {
   hidden = false;
   disabled = false;
   ariaDisabled = "false";
-  dataset = {};
+  dataset: Record<string, string> = {};
   classList = { toggle() {} };
   children = [0, 1, 2, 3].map(() => ({ classList: { toggle() {} } }));
   heard: Record<string, (e: object) => Promise<void>> = {};
   addEventListener(kind: string, heard: Part["heard"][string]) { this.heard[kind] = heard; }
   click() { void this.heard.click!({ preventDefault() {} }); }
   checkVisibility = () => true;
-  replaceChildren() {}
+  replaceChildren(...all: (string | Part)[]) { this.textContent = all.map((one) => (typeof one === "string" ? one : one.textContent)).join(""); }
   focus() {}
 }
 const parts = new Map<string, Part>();
@@ -90,6 +90,7 @@ let first: (id: string) => void;
 const coin: string[] = [];
 mock.module("../../first.ts", { namedExports: { pressAgain: (button: Part) => button.click(), signInFirst: (_who: object, _in: object, _of: string, pressed: (id: string) => string) => { first = (id) => words.push(pressed(id)); } } });
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn } });
+mock.module("../../names.ts", { namedExports: { nameTag: (textContent: string) => Object.assign(new Part(), { textContent }) } });
 mock.module("../../arrival.ts", { namedExports: { countUp: (box: Part, to: bigint) => { box.textContent = String(to / X); } } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "11111111111111111111111111111111" }, flyby: { status: {}, watch: (given: typeof page) => {
   page = given;
@@ -165,7 +166,7 @@ test("a coin that never landed gives the stake back, and a refused one costs not
   await press("flip");
   await fall(null);
   assert.deepEqual([text("balance"), text("notice")], [before, "The coin never landed, and your stake is back."]);
-  refuse = "It is more than our computer takes";
+  refuse = "BankTooSmall";
   await press("flip");
   refuse = undefined;
   assert.deepEqual([text("balance"), isOn("flip")], [before, true]);
@@ -200,7 +201,7 @@ test("whoever waits for a person is told who came, and can leave before", async 
   seats = [];
   flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X };
   page.take([{ toss: flying }]);
-  assert.match(part("#against span").textContent, /Against GBri/);
+  assert.match(part("#against span").textContent, /Against GBrival/);
   await fall(true);
   assert.deepEqual([text("what"), kept], ["Won", undefined]);
 });

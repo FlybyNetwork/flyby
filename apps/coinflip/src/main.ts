@@ -5,7 +5,8 @@ import { $, buttons, choices } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
-import { xlm } from "../../money.ts";
+import { Told, xlm } from "../../money.ts";
+import { nameTag } from "../../names.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { startCoin } from "./coin.ts";
@@ -87,8 +88,12 @@ const { on, say, draw } = buttons(
     $("check").classList.toggle("known", !!last && last.heads !== null && !air);
     STAKES.forEach((one, i) => $("stakes").children[i]!.classList.toggle("waits", !!(waiting(true, one) || waiting(false, one))));
     for (const button of document.querySelectorAll<HTMLButtonElement>(".row button")) button.disabled = !!air || !!seat;
-    const [line, link] = against();
-    part("#against span").textContent = line;
+    const [link, ...line] = against();
+    // Written anew only if it says something else, as the card of whoever is named may be open.
+    if (String(line) !== part("#against").dataset.line) {
+      part("#against").dataset.line = String(line);
+      part("#against span").replaceChildren(...line.map((words, i) => (i === 1 ? nameTag(words) : words)));
+    }
     $("wait").textContent = link;
     $("wait").hidden = !link;
     $("last").replaceChildren(...past.slice(0, 5).map((one) => {
@@ -100,23 +105,28 @@ const { on, say, draw } = buttons(
     }));
     $("count").textContent = count?.flips ? `${count.heads.toLocaleString("en")} of ${count.flips.toLocaleString("en")} flips were heads` : "";
   },
+  {
+    NotHere: "The coin is on its way to Stellar. Try again in a few seconds.",
+    InTheAir: "Your last coin hasn't landed yet.",
+    SeatTaken: "Somebody else waits on that side now. Take the other one, and you flip against them.",
+    BankTooSmall: "That's more than our computer takes right now. Try a smaller amount, or wait for a person.",
+  },
 );
-const brief = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
-/** Who has the other side, and what the link beside it says. */
-function against(): [string, string] {
-  if (!now) return ["", ""];
-  if (!now.is_open) return ["The coin is on its way to Stellar.", ""];
-  if (seat) return [`Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`, ""];
+/** What the link says, and before it, who has the other side: words, their address, and words. */
+function against(): [link: string, ...line: string[]] {
+  if (!now) return [""];
+  if (!now.is_open) return ["", "The coin is on its way to Stellar."];
+  if (seat) return ["", `Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`];
   if (air) {
     const other = air.flip && me.other(air.flip);
-    return [air.flip ? `Against ${other ? brief(other) : "our computer"}` : "", ""];
+    return other ? ["", "Against ", other] : ["", air.flip ? "Against our computer" : ""];
   }
   const rival = waiting(!heads);
-  if (rival) return [`Against ${brief(toBase58(rival.player))}, who waits on ${name(!heads)}`, ""];
+  if (rival) return ["", "Against ", toBase58(rival.player), `, who waits on ${name(!heads)}`];
   const same = waiting(heads);
-  if (same) return [`${brief(toBase58(same.player))} waits on ${name(heads)} too.`, `Take ${name(!heads)}`];
-  return stake <= now.most ? ["Against our computer.", "Wait for a person"] : [`Our computer takes up to ${xlm(now.most)} XLM.`, "Wait for a person"];
+  if (same) return [`Take ${name(!heads)}`, "", toBase58(same.player), ` waits on ${name(heads)} too.`];
+  return ["Wait for a person", stake <= now.most ? "Against our computer." : now.most >= TOKEN ? `Our computer takes up to ${xlm(now.most)} XLM right now.` : "Our computer is out of XLM right now."];
 }
 
 /** For who cannot see it on the screen. */
@@ -147,7 +157,7 @@ async function has(on: bigint) {
     await again();
     say("");
   }
-  if (balance < on) throw new Error(`You have ${xlm(balance)} XLM`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM.`);
 }
 
 async function toss(on: bigint, isRide = false) {
@@ -326,7 +336,7 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   tell("Checking", "");
   const one = last;
   try {
-    if (!one.seed) throw new Error("this page was opened after the coin went up");
+    if (!one.seed) throw new Told("This page was opened after the coin went up, so it can't check it.");
     const { value, seed, key, asked, answered, isRight } = await me.proof(one, one.seed);
     if (one !== last) return tell("You have flipped again. Open the proof of the new flip.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
@@ -334,11 +344,12 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     $("whose").textContent = one.flip.rival ? "Both browsers' seeds, as one" : "Your browser's seed";
     $("seed").textContent = seed;
     $("key").textContent = key;
-    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}. It lay here ${(one.ms / 1000).toFixed(2)} s after it went up`;
+    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}. The answer was here ${(one.ms / 1000).toFixed(2)} s after the coin went up`;
     if (isRight) tell("This flip checks out. The seed and the operator's key could give no other number. Your browser worked it out just now.", "right");
     else tell("This flip does not check out. The seed and the operator's key do not give this number.", "wrong");
   } catch (why) {
-    tell(`It could not be checked: ${(why as Error).message}`, "");
+    console.warn(why);
+    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
   }
 });
 

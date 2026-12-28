@@ -78,6 +78,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 .do { grid-area: do; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0.75rem; text-align: center; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 22rem; max-width: 100%; }
 .row button { position: relative; min-width: 0; padding: 0; font-family: var(--mono); font-weight: 400; color: var(--soft); border-radius: 0; }
+#sides button { font-family: inherit; }
 .row button + button { margin-left: -1px; }
 .row button:first-child { border-radius: 6px 0 0 6px; }
 .row button:last-child { border-radius: 0 6px 6px 0; }
@@ -87,7 +88,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; width: 22rem; max-width: 100%; }
 #buttons button { min-width: 0; padding: 0; }
 #ride:not([aria-disabled="true"]) { color: var(--mine); border-color: var(--mine); }
-#against { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; min-height: 2.75rem; }
+#against { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; min-height: 2.75rem; }
 #wait { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #notice { max-width: 36rem; min-height: 1.5em; color: var(--ink); text-wrap: balance; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

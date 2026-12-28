@@ -54,7 +54,7 @@ test("a flip holds only with its own side and the seed that was sent", async (t)
 
 test("a number that was asked for with another seed is not taken for this flip", async (t) => {
   const { me, flip, heads, sent } = await flipped(t, { others: { seed: bytes(4) } });
-  await assert.rejects(me.proof({ flip, heads }, sent), /too many others/);
+  await assert.rejects(me.proof({ flip, heads }, sent), /Too many others/);
 });
 
 test("the first digit says the side", () => {

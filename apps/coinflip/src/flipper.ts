@@ -5,6 +5,7 @@ import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
+import { Told } from "../../money.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
 
 const { flip, leave, giveBack, look, count } = Coinflip.v0_1;
@@ -30,13 +31,6 @@ export interface Seat {
   seed: string;
   since: number;
 }
-/** What the contract refuses with, for whoever pressed. */
-const WHY: Record<string, string> = {
-  NotHere: "The coin is on its way to Stellar",
-  InTheAir: "Your last coin has not landed yet",
-  SeatTaken: "Somebody waits on that side already",
-  BankTooSmall: "It is more than our computer takes",
-};
 
 export const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 const same = (a: Uint8Array, b: Uint8Array) => hex(a) === hex(b);
@@ -84,9 +78,7 @@ export class Flipper extends Account {
   async flip(heads: boolean, stake: bigint, seed: ReturnType<typeof randomSeed>, waits = false) {
     // Read before the first flip: a key that was read after it proves less.
     this.#key ??= await this.#readKey();
-    await this.call(flip.invocation(this.app, gas(), { heads, stake, seed, waits }), flip).catch((e) => {
-      throw e.message in WHY ? new Error(WHY[e.message], { cause: e }) : e;
-    });
+    await this.call(flip.invocation(this.app, gas(), { heads, stake, seed, waits }), flip);
   }
 
   async leave(heads: boolean, stake: bigint) {
@@ -135,7 +127,7 @@ export class Flipper extends Account {
     const [seed, tag] = [seedOf(flip), tagOf(flip.player.address)];
     const asked = asks.events.find(({ fields }) => fields.tag === tag && same(fields.seed, seed));
     const answered = answers.events.find(({ fields }) => fields.tag === tag && fields.count === asked?.fields.count);
-    if (!asked || !answered) throw new Error("too many others flipped since");
+    if (!asked || !answered) throw new Told("Too many others have flipped since, so it can't be checked any more.");
     const key = this.#key ?? await this.#readKey();
     const { value } = answered.fields;
     return {
