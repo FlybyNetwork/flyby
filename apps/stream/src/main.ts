@@ -33,12 +33,15 @@ document.getElementById("flow")!.innerHTML = Array.from({ length: LINES }, (_, i
   return `<path ${line}/><path class="coin" ${line} style="animation-delay:${-((i * 7) % LINES) / 6}s"/>`;
 }).join("");
 
+/** The stream that a link shows to whoever is paid: whose session it is on, its number there, and the contract. */
+const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(new URLSearchParams(location.search).get("stream") ?? "") ?? [];
 const joined = join();
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "stream",
   name: "Stream",
-  arrival: async () => (await joined, me.arrival($("balance"))),
+  // Whoever is paid needs no money to start with.
+  ...(!watched && { arrival: async () => (await joined, me.arrival($("balance"))) }),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   names: false,
@@ -53,8 +56,6 @@ const { CollectEvent } = stream.v0_1;
 
 /** Sets apart the numbers of this contract's streams from those of one that it replaced. */
 const mark = contracts.home.slice(0, 8);
-/** The stream that a link shows to whoever is paid: whose session it is on, its number there, and the contract. */
-const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(new URLSearchParams(location.search).get("stream") ?? "") ?? [];
 const isEarlier = !!watched && (Number(operator) !== flyby.status.operator || made !== mark);
 if (watched) {
   $("title").textContent = "Someone pays you by the second";
@@ -327,7 +328,7 @@ async function start() {
   // On a slow line the passkey would never be asked for in time if the second press asked all of this again. What it asks is
   // whether another one was opened meanwhile, which is a single question.
   const isLooked = looked?.of === `${who.address} ${named}` && performance.now() - looked.at < 60_000;
-  await found().catch((e) => {
+  const isComing = await found().catch((e) => {
     console.warn("Could not read Stellar:", e);
     throw new Told("Stellar didn't answer, so nothing was started. Try again in a moment.");
   });
@@ -335,6 +336,7 @@ async function start() {
     isAsking = false;
     return RUNS;
   }
+  if (isComing) return "You signed a stream that is still on its way to the session. It shows here when it arrives.";
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
@@ -440,16 +442,15 @@ const { again } = flyby.watch({
 /** Reads how things stand, and if no stream runs that was opened here, looks for one that another browser opened. */
 async function found() {
   await again();
-  if (watched || !signIn.who || (now && !now.over)) return;
-  await me.find(signIn.who.address);
+  if (watched || !signIn.who || (now && !now.over)) return false;
+  const isComing = await me.find(signIn.who.address);
   await again();
+  return isComing;
 }
-/** The same, until Stellar answers. */
+/** The same, until Stellar answers and what is signed is on the session. */
 async function seek() {
-  await found().catch((e) => {
-    console.warn("Could not read Stellar:", e);
-    setTimeout(() => void seek(), 5000);
-  });
+  const isComing = await found().catch((e) => (console.warn("Could not read Stellar:", e), true));
+  if (isComing) setTimeout(() => void seek(), 5000);
 }
 signIn.onChange(() => void seek());
 void seek();

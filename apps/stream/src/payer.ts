@@ -30,8 +30,6 @@ interface Place {
 
 export class Payer extends Account {
   #contract: string;
-  /** Up to which number none of a payer's runs any more. */
-  #done = new Map<string, number>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -130,27 +128,31 @@ export class Payer extends Account {
   }
 
   /** Looks on Stellar for the last stream of whoever signed in that still runs, and keeps it as the last one here: another
-   * browser may have opened it. */
+   * browser may have opened it. Gives whether one is signed that the session has yet to hear of. */
   async find(payer: string, home: Pick<Home, "streams" | "stream"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const before = localStorage.getItem(this.#saved);
-    const all = Number((await home.streams({ payer })).result);
-    let areDone = true;
-    for (let count = all; count > (this.#done.get(payer) ?? 0); count -= ABREAST) {
-      const ids = Array.from({ length: Math.min(count, ABREAST) }, (_, i) => BigInt(count - 1 - i));
-      const newest = await Promise.all(ids.map(async (id) => {
-        const one = { id, ...(await home.stream({ payer, id })).result.unwrap() };
-        if (one.over || one.operator !== this.flyby.status.operator) return { ...one, runs: false };
+    // Those that are over stay so, and there can be hundreds.
+    const place = `stream-done-${this.#contract}-${this.flyby.status.operator}-${payer}`;
+    const done = new Set<number>(JSON.parse(localStorage.getItem(place) ?? "[]"));
+    const count = Number((await home.streams({ payer })).result);
+    const ids = Array.from({ length: count }, (_, i) => count - 1 - i).filter((id) => !done.has(id));
+    for (let i = 0; i < ids.length; i += ABREAST) {
+      const newest = await Promise.all(ids.slice(i, i + ABREAST).map(async (number) => {
+        const one = { id: BigInt(number), ...(await home.stream({ payer, id: BigInt(number) })).result.unwrap() };
+        if (one.over || one.operator !== this.flyby.status.operator) return void done.add(number);
         // The session knows first that one is over, but only what Stellar has is final.
-        areDone = false;
-        return { ...one, runs: !(await this.look(one.session))?.over };
+        const here = await this.look(one.session);
+        return here?.over ? undefined : { ...one, isComing: !here };
       }));
-      const one = newest.find(({ runs }) => runs);
+      localStorage.setItem(place, JSON.stringify([...done]));
+      const one = newest.find((one) => one);
       if (!one) continue;
+      if (one.isComing) return true;
       // Another tab may have opened one meanwhile.
       if (localStorage.getItem(this.#saved) === before) localStorage.setItem(this.#saved, JSON.stringify({ id: String(one.id), session: String(one.session), payer }));
-      return;
+      return false;
     }
-    if (areDone) this.#done.set(payer, all);
+    return false;
   }
 
   /** Pays everyone, in case the timer did not. */

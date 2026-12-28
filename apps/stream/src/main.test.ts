@@ -54,6 +54,8 @@ const did: string[] = [];
 let [place, put] = [{ id: 1n, session: 2n } as { id: bigint; session: bigint } | undefined, 0n];
 /** The stream that this account opened in another browser. */
 let there: typeof place;
+/** That one is signed, and the session has yet to hear of it. */
+let isComing = false;
 /** Stellar does not answer. */
 let isSilent = false;
 /** It ended just before the call. */
@@ -80,7 +82,9 @@ mock.module("./payer.ts", { namedExports: {
     find = async () => {
       stellarAsked.push("find");
       if (isSilent) throw new Error("Stellar is silent");
+      if (isComing) return true;
       if (there) place = there;
+      return false;
     };
     open = async (_who: object, to: string) => {
       did.push(`open for ${to}`);
@@ -124,8 +128,10 @@ mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`,
-  startSignIn: () => ({ who: { address: "ME", how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
+  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { address: "ME", how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
+/** For each page whether it brings money to start with. */
+const brings: boolean[] = [];
 /** Holds up a cash-out. */
 let paying = Promise.resolve();
 /** Holds up what an end on Stellar does on the session. */
@@ -364,6 +370,24 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   part("to").value = "";
 });
 
+test("while a signed stream is on its way to the session no second one is started", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  part("steps").hidden = true;
+  [place, there, isComing, did.length] = [undefined, { id: 5n, session: 6n }, true, 0];
+  await look();
+  await start(worker);
+  assert.match(part("notice").textContent, /still on its way to the session/);
+  assert.deepEqual(did, []);
+  // It shows by itself once it is there.
+  told.at(-1)!();
+  await settled();
+  isComing = false;
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(place, there);
+  [place, there] = [undefined, undefined];
+});
+
 test("a press that comes too late for the passkey spares the next one what Stellar said", async (t) => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
@@ -419,6 +443,7 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
   await settled();
   const hidden = () => ["account", "balance", "open", "fund", "pause", "end", "hand", "collect"].filter((id) => !part(id).hidden);
   assert.deepEqual(hidden(), ["collect"]);
+  assert.deepEqual(brings, [true, false], "whoever is paid needs none");
   assert.deepEqual([part("payer").textContent, part("worker").textContent], [`${payer.slice(0, 4)}…${payer.slice(-4)} pays`, "You earn"]);
   stream = { ...stream, paused: at(0), owed: 10n * TOKEN, left: 100n * TOKEN };
   await look();
