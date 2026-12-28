@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
-import { add, COVER, cover, due, type House, NONE, ours, outcome, type Pair, promise, reply, standing, worth } from "./bet.ts";
+import { add, amountIn, COVER, cover, due, type House, NONE, ours, outcome, type Pair, promise, reply, standing, together, worth } from "./bet.ts";
 
 const xlm = (amount: number) => BigInt(amount) * TOKEN;
 const pots = (up: number, down: number): Pair => [xlm(up), xlm(down)];
@@ -39,6 +39,23 @@ test("a bet that is there pays as the round stands, and one that nobody covers s
   assert.equal(standing(true, xlm(5), pots(5, 5)), "Your 5 gets 10 if it rises");
   assert.equal(standing(false, xlm(30), pots(10, 30)), "Your 30 gets 40 if it falls, or 20 back");
   assert.equal(worth(pots(5, 0), pots(5, 0), false), xlm(5));
+});
+
+test("with bets on both sides, each button says what they pay together, also before the second is placed", () => {
+  assert.equal(together(true, pots(5, 5), pots(5, 5)), "Your 10 on both sides gets 10 if it rises");
+  assert.equal(together(false, pots(20, 5), pots(25, 25)), "Your 25 on both sides gets 10 if it falls");
+  // Our bot has covered the 5 on up, so 5 on down leave it 5 to add there.
+  const its: House = { stake: pots(0, 5), has: xlm(995) };
+  assert.equal(promise(false, xlm(5), pots(5, 5), its, pots(5, 0)), "With this, your 10 on both sides gets 10 if it falls");
+  assert.equal(promise(true, xlm(5), pots(5, 5), its, pots(5, 0)), "5 gets 10 if it rises");
+});
+
+test("a comma before one or two digits is a decimal one, and what can't be read is said", () => {
+  assert.deepEqual(["5", " 2.5 ", "1,5", ",50", "1000", "0.1000001"].map(amountIn), [xlm(5), 25_000_000n, 15_000_000n, 5_000_000n, xlm(1000), 1_000_001n]);
+  for (const text of ["", ".", "1,000", "1,234.5", "1.2.3", "-5", "1e3", "five"]) assert.throws(() => amountIn(text), /^Error: Type an amount such as/, text);
+  assert.throws(() => amountIn("5.123456789"), /at most seven decimal places/);
+  assert.throws(() => amountIn("2000000000"), /too much/);
+  assert.throws(() => amountIn("0"), /above zero/);
 });
 
 test("the page tells how much of a side is our bot's, and how much it can still cover", () => {

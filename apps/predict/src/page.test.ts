@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import { register } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
+import { StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
 import { Player } from "./player.ts";
@@ -89,6 +90,7 @@ async function visit(rounds: Record<string, number | "runs">) {
     watch: ({ read, show }: Watch) => ({ again: (again = async () => show(await read())) }), follow() {},
   });
   const has = (method: keyof Player, does: unknown) => mock.method(Player.prototype, method, does as never);
+  const place = `predict-rounds-${app}-${toBase58(address(2))}`;
   const bet = (round: bigint) => at.rounds[String(round - open)];
   has("market", async () => ({ id: 1n, open: at.open, start: 1n }));
   has("approved", async () => true);
@@ -99,9 +101,11 @@ async function visit(rounds: Record<string, number | "runs">) {
     const paid = bet(round);
     return typeof paid === "number" ? { outcome: paid ? 0n : 1n, start: 1n, end: 2n, up: 5n * TOKEN, down: 5n * TOKEN } : undefined;
   });
-  has("stake", async () => {});
+  has("stake", async (round: bigint) => {
+    at.rounds[String(round - open)] = "runs";
+    localStorage.setItem(place, JSON.stringify([...new Set([...JSON.parse(localStorage.getItem(place) ?? "[]"), String(round)])]));
+  });
   has("claim", async ({ round }: { round: bigint; app: ContractAddress }) => void delete at.rounds[String(round - open)]);
-  const place = `predict-rounds-${app}-${toBase58(address(2))}`;
   localStorage.setItem(place, JSON.stringify(Object.keys(rounds).map((round) => String(open + BigInt(round)))));
   await import(`./main.ts?visit=${++visits}`);
   await wait(20);
@@ -370,6 +374,85 @@ test("once a round's bets have closed, the buttons are for the next, but for a b
   } finally {
     mock.restoreAll();
   }
+});
+
+test("a bet that landed is told before the market is read again, and no longer once its round is over", async () => {
+  let now = Number(open) * 30_000 + 1000;
+  mock.method(Date, "now", () => now);
+  const { at, again, notice, ended } = await visit({});
+  await again();
+  let answer = () => {};
+  const landed = Player.prototype.stake as unknown as (round: bigint) => Promise<void>;
+  mock.method(Player.prototype, "stake", async (round: bigint) => {
+    await landed(round);
+    mock.method(Player.prototype, "market", () => new Promise((done) => { answer = () => done({ id: 1n, open: at.open, start: 1n }); }));
+  });
+  await elements.get("stakeup")!.click();
+  await wait(5);
+  assert.match(notice(), /^5 XLM is on up for .* You were in after \d+ ms\.$/);
+  answer();
+  await wait(5);
+  mock.method(Player.prototype, "market", async () => ({ id: 1n, open: at.open, start: 1n }));
+  now += 30_000;
+  at.open += 1n;
+  await again();
+  assert.match(notice(), /^5 XLM is on up for /, "it runs");
+  now += 30_000;
+  at.open += 1n;
+  at.rounds["0"] = 0;
+  await again();
+  assert.match(ended(), /^You lost 5 XLM on /);
+  assert.equal(notice(), "");
+});
+
+test("a bet that landed isn't said to have failed when the market can't be read after it", async () => {
+  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  const { at, again, notice } = await visit({});
+  await again();
+  mock.method(Player.prototype, "stake", async () => { at.fails = true; });
+  await elements.get("stakeup")!.click();
+  await wait(5);
+  assert.match(notice(), /^5 XLM is on up for /);
+  mock.method(Player.prototype, "stake", async () => { throw new sdk.NoAnswer("lost"); });
+  await elements.get("stakeup")!.click();
+  await wait(5);
+  assert.match(notice(), /^No answer yet/);
+});
+
+test("the open round's bets are asked for with the market, and again if it has another round open", async () => {
+  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  const { at, again } = await visit({});
+  await again();
+  const asked: bigint[] = [];
+  let answer = () => {};
+  mock.method(Player.prototype, "stakes", async (round: bigint) => { asked.push(round); return { pots: [round * TOKEN, 0n], mine: [0n, 0n] }; });
+  mock.method(Player.prototype, "market", () => new Promise((done) => { answer = () => done({ id: 1n, open: at.open, start: 1n }); }));
+  at.open = open - 1n;
+  const read = again();
+  await wait(5);
+  assert.ok(asked.includes(open) && !asked.includes(open - 9n));
+  asked.splice(0);
+  answer();
+  await read;
+  assert.ok(asked.includes(open - 1n) && asked.includes(open - 2n), "the session is a little behind");
+});
+
+test("an amount that can't be read says so on the button, and a decimal comma doesn't make it larger", async () => {
+  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  const { again } = await visit({});
+  await again();
+  const says = async (text: string) => { elements.get("amount")!.value = text; await again(); return elements.get("ifup")!.textContent; };
+  assert.equal(await says("1,5"), "1.5 comes back unless somebody bets on down");
+  assert.equal(await says("5.123456789"), "Use at most seven decimal places");
+  assert.equal(await says("0.05"), "Bet at least 0.1 XLM");
+  assert.equal(await says("101"), "You have 100 XLM");
+});
+
+test("the command to read the market from Stellar has all that the tool asks for", async () => {
+  await visit({});
+  const [, options] = /^stellar contract invoke (.*) -- market$/.exec(elements.get("ask")!.textContent)!;
+  assert.deepEqual(options!.split(" ").filter((_, i) => i % 2 === 0).sort(), ["--id", "--network", "--source-account"]);
+  assert.ok(StrKey.isValidEd25519PublicKey(/--source-account (\S+)/.exec(options!)![1]!));
 });
 
 test("what they are told on coming back stays beside what comes of the side they had pressed", async () => {
