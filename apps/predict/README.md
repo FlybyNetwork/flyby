@@ -15,8 +15,8 @@ itself, and nobody would have to trust an operator with them. Whoever sends the 
 ## The same price
 
 A bet that ends at the price it started at gives the stake back. On Binance's prices from 25 September to 24 December 2026 that was
-11 times in 100 for 10 seconds, and 47 in 100 on the quietest day ([how we counted](../../evidence/rounds.py)). Longer bets do it less:
-5 in 100 at 30 seconds.
+13 times in 100 for 10 seconds, and 42 in 100 on the quietest day ([how we counted](../../evidence/rounds.py)). Longer bets do it less:
+5.5 in 100 at 30 seconds.
 
 ## Where things are
 
@@ -33,21 +33,24 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 
 - **The operator** brings the price, orders the calls, holds the money and owns the bank that bets against players. With real money that
   would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
-- **The end price** is the newest one when the timer comes. On the live session on 28 December 2026, with visitors there, that was 26 ms
-  after the end in the middle of 19,581 cases, over 45 ms in one of 100, and over 100 ms in 7. Anyone can end a bet once it is due, so the
+- **The end price** is the newest one when the timer comes. On the live session on 28 December 2026, with visitors there, that was 22 ms
+  after the end in the middle of 1,110 cases, over 35 ms in one of 100, and 45 ms at worst. Anyone can end a bet once it is due, so the
   newest price counts for 100 ms only: with longer, a player could choose the moment. After that the middle of that second's lowest and
   highest price counts. That is often so when nobody is on a page, as the session then makes a block or two a second. If there was no
   price for 5 seconds, the stake goes back.
 - **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. So when more than about ten
   players' bets end within the same 0.1 seconds, the last of them go by the middle of that second instead of the newest price.
-- **Choosing the moment** within those 100 ms gains little. Whoever ends their own bet at the first possible moment gains 0.13% of a stake,
-  in a replay of three days. Somebody with many accounts could hold off the end of a bet for up to 0.1 seconds and take a better price,
-  which is worth 2% of a stake at most.
+- **Choosing the moment** within those 100 ms gains little. In a replay of three days, whoever ended their own bet at the first possible
+  moment got 0.13% of a stake more than by waiting for the timer. Somebody with many accounts could hold off the end of a bet for up to
+  0.1 seconds and take a better price. That is worth about 2% of a stake on average, and 2.5% on the best of three days for somebody
+  who also times the press.
 - **If a timer gets lost**, nothing ends that bet by itself. Anyone can call `settle` for it, and its player's page does so 10
   seconds after the end. If nobody does for a week, the stake goes back.
+- **Timers can be used up.** The session runs only 1,000 of them for one app. Somebody with 50 accounts and about 1,000 XLM in open bets
+  could use them all, and then other players' bets have no timer.
 - **Whoever sees the price first** has an edge. The session's price is a fraction of a second behind the exchange it comes from. For
   somebody who only looks at the board, up or down is even. A program that watches the exchange knows a little of what comes next. On
-  Binance's prices of 24 to 26 December 2026, with a feed 200 ms behind and a press of 100 ms, it would have been right in 59 to 67 of
+  Binance's prices of 24 to 26 December 2026, with a feed 200 ms behind and a press of 100 ms, it would have been right in 56 to 67 of
   100 bets, more the longer it waited for a big move. Letting each bet start a second after the press takes most of that away. Do that
   where money is real. Here a bet starts at the price on the board, because it's test money.
 - **The bank** puts at most a tenth of what is free on one bet, and a quarter of all it has on the open bets of one side. A bet over
