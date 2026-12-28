@@ -58,8 +58,8 @@ const DOLLAR = "TESTUSD";
 const STOCK = 1_000_000n * TOKEN;
 const GIFT = 1000n * TOKEN;
 const XLM_STOCK = 9000n * TOKEN;
-/** It orders more XLM below this, which is more than one address may have at once. */
-export const XLM_LOW = (3n * XLM_STOCK) / 2n;
+/** It orders more XLM below this, one order after the other: on a slow day Stellar takes minutes for each, and a player of the exchange gets 1,000. */
+export const XLM_LOW = 20n * XLM_STOCK;
 /** How long an order may take to land, as the other token's waits for it. */
 const ORDER_SECONDS = 60;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use

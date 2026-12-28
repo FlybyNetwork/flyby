@@ -333,12 +333,12 @@ test("one caller cannot take every stream", async () => {
       headers: { "x-forwarded-for": from },
       signal: stop.signal,
     });
-  const mine = await Promise.all(Array.from({ length: 51 }, () => open("4.4.4.4")));
-  assert.equal(mine.filter((r) => r.status === 200).length, 50);
+  const mine = await Promise.all(Array.from({ length: 251 }, () => open("4.4.4.4")));
+  assert.equal(mine.filter((r) => r.status === 200).length, 250);
   assert.equal(mine.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("5.5.5.5")).status, 200);
   // One home has all the addresses that share the first half.
-  const home = await Promise.all(Array.from({ length: 51 }, (_, i) => open(`2001:db8:0:1::${i + 1}`)));
+  const home = await Promise.all(Array.from({ length: 251 }, (_, i) => open(`2001:db8:0:1::${i + 1}`)));
   assert.equal(home.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("2001:db8::1:0:0:0:1")).status, 429);
   assert.equal((await open("2001:db8:0:2::1")).status, 200);
@@ -895,7 +895,7 @@ test("a name is set by its player, read with others in one request, and refused 
   assert.equal((await fetch(`${url}/names?of=${",".repeat(100)}`)).status, 400);
 });
 
-test("one address cannot empty the faucet of XLM, and 100 players behind one get theirs", async (t) => {
+test("one address cannot empty the faucet of XLM, and 300 players behind one get theirs", async (t) => {
   const gave = new Map<string, number>();
   let from = "";
   let gift = async () => true;
@@ -904,7 +904,7 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
     ...options,
     port: 9759,
     onError: (e) => failed.push(e),
-    limits: { callsPerSecond: 2000, faucetPerHour: 30 },
+    limits: { callsPerSecond: 2000, faucetPerHour: 90 },
     faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), !!xlm && gift()),
   }));
   const engine = toBase58(operator.account.address);
@@ -918,12 +918,12 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
     return came;
   };
   // Those past it get the rest, and hear that no XLM came.
-  assert.deepEqual(await ask("4.1.1.1", 12, 1000), [...Array(10).fill(true), false, false]);
+  assert.deepEqual(await ask("4.1.1.1", 32, 1000), [...Array(30).fill(true), false, false]);
   assert(BigInt(gave.get("4.1.1.1")!) * TOKEN < XLM_LOW, "less than the faucet holds");
-  assert.deepEqual(await ask("4.1.1.2", 100, 100), Array(100).fill(true));
+  assert.deepEqual(await ask("4.1.1.2", 300, 100), Array(300).fill(true));
   // Anyone can rent a range that shares three parts.
-  assert.deepEqual(await ask("2001:db8:7:1::1", 6, 1000), Array(6).fill(true));
-  assert.deepEqual(await ask("2001:db8:7:2::1", 6, 1000), [...Array(4).fill(true), false, false]);
+  assert.deepEqual(await ask("2001:db8:7:1::1", 16, 1000), Array(16).fill(true));
+  assert.deepEqual(await ask("2001:db8:7:2::1", 16, 1000), [...Array(14).fill(true), false, false]);
   assert.deepEqual(await ask("2001:db8:8:1::1", 1, 1000), [true]);
   // What did not come is not counted, and what may have come is.
   gift = async () => false;
@@ -933,7 +933,7 @@ test("one address cannot empty the faucet of XLM, and 100 players behind one get
   gift = async () => { throw new Unsure("Nobody knows"); };
   assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
   gift = async () => true;
-  assert.deepEqual(await ask("4.1.1.3", 6, 1000), [...Array(5).fill(true), false]);
+  assert.deepEqual(await ask("4.1.1.3", 26, 1000), [...Array(25).fill(true), false]);
   assert.equal(failed.length, 17);
 });
 

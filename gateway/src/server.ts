@@ -52,7 +52,7 @@ const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
 const BYTES_A_CALL = 20_000;
 const MAX_STREAMS = 1000;
-const MAX_STREAMS_EACH = 50;
+const MAX_STREAMS_EACH = 250;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
 const MAX_WATCHED_EACH = 50;
 /** Reads of whole blocks at once, each of which is hundreds of questions to the engine. */
@@ -166,7 +166,7 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 }, here } = options;
+  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 90 }, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
@@ -669,8 +669,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
-/** And one address at once, and as much again over each hour: 100 for each of 100 players. */
-export const XLM_EACH = 10_000;
+/** And one address at once, and as much again over each hour: 100 for each of 300 players, as a school or an office has one address. */
+export const XLM_EACH = 30_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
 /** Fewer count as this many, as the test dollars that come with them stay the same. */
