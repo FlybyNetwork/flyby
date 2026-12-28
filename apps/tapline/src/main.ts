@@ -8,6 +8,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
+import { Distance } from "../../distance.ts";
 import { whenMoved } from "../../moved.ts";
 import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
@@ -245,6 +246,23 @@ async function bring() {
   if (isLate && $("start").hidden) notice("Your test dollars are here. Tap a square.");
 }
 
+const distance = new Distance();
+let measuredAt = Number.NEGATIVE_INFINITY;
+/** How long the last tap took, and how much of that was the way to the server. */
+async function showSpeed(ms: number) {
+  const said = document.createElement("span");
+  const show = () => {
+    const split = distance.split(ms);
+    said.textContent = split ? `: ${split}` : "";
+  };
+  show();
+  $("speed").replaceChildren(`Last tap confirmed in ${Math.round(ms)} ms`, said);
+  if (performance.now() - measuredAt < 5000) return;
+  measuredAt = performance.now();
+  await distance.measure(GATEWAY);
+  show();
+}
+
 async function tap(column: number, row: number, seen: number) {
   if ((isIn() && !player) || (isIn() ? bets : trial.bets).has(column, row)) return;
   const pays = column < firstOnSale(engineNow(), closing()) ? 0 : payAt(board, column, row);
@@ -280,7 +298,7 @@ async function tap(column: number, row: number, seen: number) {
     const from = performance.now();
     await player!.tap(column, row, cost, leastOf(seen || pays));
     landed.add(mark);
-    $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
+    void showSpeed(performance.now() - from);
   } catch (e) {
     console.warn(e);
     const isKnown = !ready || refusal(e) || e instanceof NotTaken;

@@ -9,7 +9,7 @@ import { hero } from "./hero.ts";
 import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
-import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
+import { distance, GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
@@ -123,6 +123,7 @@ function added(ms: number) {
   const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
   $("tap").textContent = spent(middle);
+  $("split").textContent = distance.split(middle)?.replace(", ", ",\n") ?? "";
 }
 
 async function choose() {
@@ -385,6 +386,7 @@ onSession((s, crowded) => {
     : s.perSecond === undefined ? "Measuring its pace" : isResting(s)
       ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
+  if (!s && !crowded) $("split").textContent = "";
   if (!s && !closed) $("layer").textContent = "Its address comes from the session";
 }, 1000);
 onLedger((l) => {
