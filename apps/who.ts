@@ -10,6 +10,8 @@ export interface Who {
   key?: string;
   /** What they chose to be called. Empty if they wanted none any more. */
   name?: string;
+  /** Until they have opened their menu once or picked a name: the button asks them for one. */
+  asks?: boolean;
 }
 
 /** An address as people compare it. */
@@ -25,10 +27,10 @@ const isShared = () => site() === SHARED;
 
 function read(text: string | null | undefined): Who | undefined {
   try {
-    const { address, how, id, key, name } = JSON.parse(text!);
+    const { address, how, id, key, name, asks } = JSON.parse(text!);
     const isRight = how === "wallet" ? StrKey.isValidEd25519PublicKey(address) : how === "passkey" && StrKey.isValidContract(address);
     if (!isRight || typeof id !== "string" || !/^[\w-]{1,1400}$/.test(id)) return;
-    const more = typeof name === "string" && name.length <= 32 ? { name } : {};
+    const more = { ...(typeof name === "string" && name.length <= 32 && { name }), ...(asks === true && { asks }) };
     if (how === "wallet") return { address, how, id, ...more };
     // 65 bytes, the first of them a 4.
     if (typeof key === "string" && /^B[\w-]{86}$/.test(key)) return { address, how, id, key, ...more };

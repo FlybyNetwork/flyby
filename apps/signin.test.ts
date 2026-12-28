@@ -5,7 +5,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
-import type { Who } from "./who.ts";
+import { signedIn, type Who, whoIs } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
@@ -21,10 +21,15 @@ class NoAccount extends Error {}
 const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
-/** The offer of a name, if one is made here. */
-let isUnnamed = () => false;
+/** Whether the session tells names yet, and has one for the page's key. */
+let [isOn, isNamed] = [false, false];
+/** The menu's button may say something else now. */
+let redraw = () => {};
 const names = await import("./names.ts");
-modules.module("./names.ts", { namedExports: { ...names, isUnnamed: () => isUnnamed() } });
+modules.module("./names.ts", { namedExports: {
+  ...names, hasName: () => isNamed, isAsked: () => isOn && !!whoIs()?.asks && whoIs()!.name === undefined,
+  nameField: (draw: () => void) => ((redraw = draw), names.nameField()),
+} });
 modules.module("./passkey.ts", { namedExports: {
   createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, _name: unknown, who: Who) => void behind.push(who.address), NoAccount,
 } });
@@ -59,7 +64,7 @@ const look = async (event = "storage") => {
 beforeEach(() => {
   page.reloads = prompts = 0;
   behind = [];
-  isUnnamed = () => false;
+  [isOn, isNamed] = [false, false];
   asksMemo = false;
   makes = async () => PASSKEY;
   picks = async () => address;
@@ -72,7 +77,7 @@ afterEach(() => {
 });
 
 test("a name is asked for in the button and never in the way: what they wanted goes on at once", async () => {
-  isUnnamed = () => true;
+  isOn = true;
   const { signIn, button } = await open();
   const need = signIn.need();
   await press("Create New Passkey Wallet");
@@ -82,6 +87,57 @@ test("a name is asked for in the button and never in the way: what they wanted g
   const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
   for (const _ of [1, 2]) (menu.ontoggle as (e: object) => void)({ newState: "open" });
   assert.deepEqual([button.textContent, button.ariaLabel], [short, `Your account ${short}`], "once");
+  assert.equal((await open()).button.textContent, short, "nor by the next page");
+});
+
+test("the button asks for a name until they have one or opened the menu, whatever page they are on", async () => {
+  const { signIn, button } = await open();
+  void signIn.need();
+  await press("Create New Passkey Wallet");
+  assert.notEqual(button.textContent, "Pick a name", "the session tells no names yet");
+  isOn = true;
+  redraw();
+  assert.equal(button.textContent, "Pick a name");
+  // The session has the usual name for them by now.
+  isNamed = true;
+  const next = await open();
+  assert.equal(next.button.textContent, "Pick a name", "after a reload");
+  signedIn({ ...whoIs()!, name: "Ash" });
+  await look();
+  assert.notEqual(next.button.textContent, "Pick a name", "picked in another tab");
+  // From before the button asked.
+  signedIn(PASSKEY);
+  assert.notEqual((await open()).button.textContent, "Pick a name");
+});
+
+test("one with keys of their own is asked for a name after the page started over, and one the session knows is not", async () => {
+  isOn = true;
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  for (const [knows, says] of [[false, "Pick a name"], [true, "CC7E…OM3F"]] as const) {
+    isNamed = knows;
+    page.reloads = 0;
+    const { signIn } = await open();
+    void signIn.need().catch(() => {});
+    await press("Create New Passkey Wallet");
+    assert.equal(page.reloads, 1);
+    leave();
+    assert.equal((await open()).button.textContent, says);
+    signedIn();
+    leave();
+  }
+});
+
+test("the menu stays open when a keyboard takes some of the height, and closes with another width", async () => {
+  signedIn(PASSKEY);
+  await open();
+  let closed = 0;
+  Object.assign(body.all.findLast(({ id }) => id === "sign-menu")!, { hidePopover: () => closed++ });
+  tell("resize");
+  assert.equal(closed, 0);
+  Object.assign(globalThis, { innerWidth: 390 });
+  tell("resize");
+  Object.assign(globalThis, { innerWidth: 0 });
+  assert.equal(closed, 1);
 });
 
 test("once somebody is in, the dialog does not go back to the ways to sign in, and nobody signs in twice", async () => {
@@ -527,9 +583,9 @@ test("the dialog shows the money come, and closes and goes on only once it is th
 
 test("an app that shows no names asks for none, and goes on once the money is there", async () => {
   slowly();
-  isUnnamed = () => assert.fail("no name is asked for");
+  isOn = true;
   const { it, open } = money();
-  const { signIn } = await open({ names: false });
+  const { signIn, button } = await open({ names: false });
   let isIn = false;
   void signIn.need().then(() => (isIn = true));
   await press("Create New Passkey Wallet");
@@ -538,6 +594,7 @@ test("an app that shows no names asks for none, and goes on once the money is th
   it.come();
   await pass(3);
   assert.deepEqual([isIn, dialog()], [true, undefined]);
+  assert.notEqual(button.textContent, "Pick a name");
 });
 
 test("an account that has money already sees the dialog close", async () => {

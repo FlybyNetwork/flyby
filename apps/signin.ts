@@ -6,7 +6,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { Told } from "./money.ts";
-import { copyButton, isUnnamed, nameField } from "./names.ts";
+import { copyButton, hasName, isAsked, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
@@ -347,8 +347,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 const WIDE = 288;
 
 /** The address, and the way out. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asked: () => boolean, keeps = "") {
-  const name = nameField();
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asked: () => boolean, draw: () => void, keeps = "") {
+  const name = nameField(draw);
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = answerOf(stays);
@@ -383,7 +383,12 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     button.ariaExpanded = String(isOpen);
     if (isOpen) (asked() ? name.form.querySelector("input")! : copy).focus();
   };
-  addEventListener("resize", () => menu.hidePopover());
+  // A keyboard on the screen may take some of the height, for the name.
+  let width = innerWidth;
+  addEventListener("resize", () => {
+    if (innerWidth !== width) menu.hidePopover();
+    width = innerWidth;
+  });
   // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
   (button as HTMLButtonElement).popoverTargetElement = menu;
 }
@@ -398,8 +403,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
-  /** While the button asks for a name, in the place of the address: a dialog would take the presses that are for the app. */
-  let asksName = false;
+  /** Whether the button asks for a name, in the place of the address: a dialog would take the presses that are for the app. */
+  const asksName = () => options.names !== false && isAsked();
   const later = `${app}-wanted`;
   /** Kept while the dialog shows the money, so that it is there again if the page starts over. */
   const arriving = `${app}-arriving`;
@@ -416,11 +421,11 @@ export function startSignIn(options: SignInOptions): SignIn {
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
     menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), () => {
-      const was = asksName;
-      asksName = false;
+      if (!asksName()) return false;
+      signedIn({ ...whoIs()!, asks: undefined });
       draw();
-      return was;
-    }, options.keeps);
+      return true;
+    }, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {
@@ -435,15 +440,17 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   function draw() {
+    const asks = asksName();
     button.dataset.sign = who ? "in" : "out";
-    button.textContent = asksName ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
-    button.ariaLabel = who ? `${asksName ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
+    button.textContent = asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
+    button.ariaLabel = who ? `${asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
     button.ariaHasPopup = "dialog";
   }
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
-    isKept = signedIn(kept);
+    // One who has the usual name was here before.
+    isKept = signedIn(hasName() ? kept : { ...kept, asks: true });
     const now = asking!;
     if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
@@ -458,9 +465,6 @@ export function startSignIn(options: SignInOptions): SignIn {
       return;
     }
     for (const tell of told) tell(who);
-    // Asked now, as they have a name of the usual kind before the money is there.
-    asksName = options.names !== false && isUnnamed();
-    draw();
     void settle(now, who!);
   }
 
@@ -639,7 +643,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (answerOf(() => options.isBusy?.())) return void answerOf(() => isOutdated(app) && saveKeys(app));
     if (who && !isKept) return;
     // Somebody may have come and gone while this tab slept.
-    if (now?.address === who?.address) return isOutdated(app) ? startOver() : undefined;
+    if (now?.address === who?.address) return isOutdated(app) ? startOver() : draw();
     if (who || !now) return startOver();
     // Of a round that went to another account meanwhile, nothing stays for the next one.
     const stays = isOutdated(app) ? undefined : answerOf(() => options.stays?.());
