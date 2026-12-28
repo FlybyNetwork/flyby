@@ -651,3 +651,22 @@ test("a link to a lot that is not there says so, after a second look", async () 
     assert.deepEqual([part("#notice").textContent, part("#title").textContent], [answer, title]);
   }
 });
+
+test("a listener hears how long is left to bid, once at first and once near the end", async () => {
+  await choose("Lot 2");
+  sales["11"] = open();
+  await choose("Lot 1");
+  const said = () => (ticks.forEach((tick) => tick()), part("#said").textContent);
+  assert.match(said(), /^(59|60) seconds left to bid\. Other bidders/);
+  sales["11"] = { ...open(), ends: at(30_000) };
+  await again();
+  assert.match(said(), /^(59|60) seconds/, "not again for each second");
+  sales["11"] = { ...open(), ends: at(14_000) };
+  await again();
+  assert.match(said(), /^1[34] seconds left to bid\.$/);
+  sales["11"] = { ...open(), ends: at(600_000) };
+  await choose("Lot 2");
+  await choose("Lot 1");
+  assert.match(said(), /^10 minutes left to bid\. Other/);
+  sales["11"] = open();
+});
