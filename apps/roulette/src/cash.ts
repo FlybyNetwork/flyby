@@ -62,7 +62,7 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
       go.ariaDisabled = "false";
       step("");
       show();
-      if (held) $("cash").hidden ? toNotice() : $("cash").focus();
+      if (held) toNotice();
     }
   }
 
