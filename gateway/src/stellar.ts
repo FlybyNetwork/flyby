@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -98,7 +98,7 @@ async function submit(
   footprint?: xdr.SorobanTransactionData,
 ) {
   const builder = new TransactionBuilder(await server.getAccount(key.publicKey()), {
-    fee: "1000000",
+    fee: BID,
     networkPassphrase: passphrase,
   });
   if (footprint) builder.setSorobanData(footprint);
@@ -115,22 +115,45 @@ async function submit(
   signal?.throwIfAborted();
   await sending?.(ready);
   signal?.throwIfAborted();
-  const sent = await asked(server.sendTransaction(ready));
-  if (sent.status === "ERROR") {
-    const why = sent.errorResult?.result.type ?? "unknown";
-    const text = `Stellar refused the transaction: ${why}`;
-    throw PASSING.has(why) ? new Error(text) : new Refused(text);
-  }
-  if (sent.status === "TRY_AGAIN_LATER") throw new Error("Stellar is busy");
-  for (const end = Date.now() + (VALID_SECONDS + 5) * 1000; Date.now() < end; ) {
-    await sleep(500, undefined, { signal });
-    const { status } = await server.getTransaction(sent.hash);
-    if (status === rpc.Api.GetTransactionStatus.SUCCESS) return sent.hash;
-    if (status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new Refused(`Transaction ${sent.hash} failed`);
+  return (await land(server, ready, { signal })).txHash;
+}
+
+/** Refusals that can also come when the same transaction has landed already. */
+const UNTOLD = new Set(["txBadSeq", "txTooLate", "txInsufficientFee", "txInternalError"]);
+
+/** Sends a signed transaction and waits until it has landed or no longer can, as Stellar takes no other of its account before.
+ * An answer that does not come says nothing, so it looks for it and sends it again. Calls `queued` once Stellar has it, or may have it. */
+export async function land(
+  server: Pick<rpc.Server, "sendTransaction" | "getTransaction">,
+  tx: Transaction,
+  { signal, queued }: { signal?: AbortSignal; queued?: () => void } = {},
+) {
+  const hash = Buffer.from(tx.hash()).toString("hex");
+  const last = Number(tx.timeBounds!.maxTime);
+  let [isIn, isUnsure] = [false, false];
+  // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
+  for (; Date.now() < (last + 30) * 1000; await sleep(500, undefined, { signal })) {
+    if (isIn || isUnsure) {
+      const found = await server.getTransaction(hash).catch(() => undefined);
+      if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
+      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Refused(`Transaction ${hash} failed`);
+      if (found && found.latestLedgerCloseTime > last) break;
+      if (isIn) continue;
     }
+    const sent = await asked(server.sendTransaction(tx)).catch((e) => {
+      if (e instanceof Refused) throw e;
+    });
+    if (sent?.status === "ERROR") {
+      const why = sent.errorResult?.result.type ?? "unknown";
+      const text = `Stellar refused the transaction: ${why}`;
+      if (!isUnsure || !UNTOLD.has(why)) throw PASSING.has(why) ? new Error(text) : new Refused(text);
+    }
+    if (sent?.status === "TRY_AGAIN_LATER" && !isUnsure) throw new Error("Stellar is busy: TRY_AGAIN_LATER");
+    queued?.();
+    if (sent?.status === "PENDING" || sent?.status === "DUPLICATE") isIn = true;
+    else isUnsure = true;
   }
-  throw new Error(`Transaction ${sent.hash} did not land`);
+  throw new Error(`Transaction ${hash} did not land`);
 }
 
 /** The RPC server answers a transaction it finds too large with an error of its own. */

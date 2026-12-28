@@ -21,7 +21,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { allOf, readEvents } from "../src/tail.ts";
-import { whole } from "./whole.ts";
+import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));

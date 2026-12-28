@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -46,15 +46,49 @@ import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
 import { keysIn, stocked } from "./stocked.ts";
-import { whole } from "./whole.ts";
+import { whole } from "../src/whole.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
 const errors: unknown[] = [];
+/** What the sessions send to Stellar with commits and with the faucet's orders, in turn, and those that met another. */
+const sent: string[] = [];
+const met: string[] = [];
+const failed = new Set<string>();
+let under: { hash: string; what: string } | undefined;
+/** Passes everything on to Stellar, and looks at each of an owner's transactions. */
+const watch = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const body = Buffer.concat(chunks).toString();
+  const { method, params } = JSON.parse(body);
+  let tx: { hash: string; what: string } | undefined;
+  if (method === "sendTransaction") {
+    const call = TransactionBuilder.fromXdr(params.transaction, net.passphrase) as Transaction;
+    const [op] = call.operations;
+    const what = op?.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? String(op.func.value.functionName) : "";
+    if (what === "commit" || what === "deposit") tx = { hash: Buffer.from(call.hash()).toString("hex"), what };
+  }
+  // Stellar does not answer when it is first asked for one, which must not let the next one go.
+  if (method === "getTransaction" && params.hash === under?.hash && !failed.has(params.hash)) {
+    failed.add(params.hash);
+    return void response.destroy();
+  }
+  if (tx && under && under.hash !== tx.hash) met.push(`${tx.what} while ${under.what} was under way`);
+  if (tx) sent.push(tx.what);
+  if (tx) under = tx;
+  const answer = await fetch(net.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body }).then((r) => r.text(), () => undefined);
+  if (answer === undefined) return void response.destroy();
+  const { status } = JSON.parse(answer).result ?? {};
+  const isOver = method === "getTransaction" ? params.hash === under?.hash && status !== "NOT_FOUND" : tx && status !== "PENDING" && status !== "DUPLICATE";
+  if (isOver) under = undefined;
+  response.setHeader("content-type", "application/json").end(answer);
+}).listen(9614, "127.0.0.1");
+const watched = { ...net, rpcUrl: "http://127.0.0.1:9614" };
 const open = (at = dir, more: Partial<Parameters<typeof startSession>[0]> = {}) =>
-  startSession({ dir: at, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)), ...more });
+  (under = undefined, startSession)({ dir: at, stellar: watched, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)), ...more });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -89,6 +123,7 @@ before(async () => {
 
 after(async () => {
   await session?.stop();
+  watch.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -184,7 +219,8 @@ test("whoever knows the hub finds the session that holds a record", async (t) =>
   const on = { network: net, hub: hub.options.contractId };
   const key = new Address(user).toScVal().toXdr();
   const find = () => findSession(on, counter.options.contractId, key);
-  const say = async (url: string) => (await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap();
+  // Stellar takes one transaction at a time from an account, and the faucet's orders come from this one too.
+  const say = (url: string) => until(`Stellar to take ${url}`, async () => ((await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap(), true));
   assert.equal(await find(), undefined);
   await arrived(await delegate(game));
   await assert.rejects(find(), /has not said where/);
@@ -260,7 +296,7 @@ test("tokens go in, move at engine speed, and come out once", async () => {
   const stock = await until("the faucet's stock", async () => {
     const { amount } = await stocked({ hub: session.hub.options.contractId, tokens: session.tokens }, dir, since);
     return amount >= XLM_LOW && amount === (await inFaucet()) ? amount : undefined;
-  });
+  }, 400);
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
   assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN + stock, 25n * TOKEN]);
   // With nothing on its way, what Stellar holds is what all accounts have, to the last unit.
@@ -484,9 +520,7 @@ const xlmPool = async () => {
   const { cap, deposited, paid } = (await session.hub.pool({ operator: session.operator, token: session.tokens[0]!.stellar })).result;
   return { cap, held: deposited - paid };
 };
-const giveAway = async (times: number) => {
-  for (let i = 0; i < times; i++) assert.equal(await session.giveXlm(randomBytes(32) as Uint8Array as ContractAddress, 1000n * TOKEN), true);
-};
+const giveAway = async (amount: bigint) => assert.equal(await session.giveXlm(randomBytes(32) as Uint8Array as ContractAddress, amount * TOKEN), true);
 
 test("a session from before may hold more XLM from its next start, and one with a limit of its own keeps it, with room for its users", async () => {
   const next = join(dir, "next");
@@ -499,11 +533,11 @@ test("a session from before may hold more XLM from its next start, and one with 
     session = await open(next);
     return (await xlmPool()).cap;
   };
-  await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW);
+  await until("the faucet's stock", async () => (await xlmPool()).held >= XLM_LOW, 400);
   assert.equal(await limit(1_000_000n * TOKEN, true), 100_000_000_000n * TOKEN);
   // From then on it is one that the operator chose.
   assert.equal(await limit(1_000_000n * TOKEN), 1_000_000n * TOKEN);
-  const own = 40_000n * TOKEN;
+  const own = 2n * (await xlmPool()).held;
   await assert.rejects(open(next, { caps: new Map([["EUR", own]]) }), /no EUR/);
   await session.stop();
   session = await open(next, { caps: new Map([["XLM", own]]) });
@@ -512,11 +546,10 @@ test("a session from before may hold more XLM from its next start, and one with 
   session = await open(next);
   assert.equal((await xlmPool()).cap, own);
   const { held } = await xlmPool();
-  await giveAway(8);
-  // Long enough for an order, which would leave less than this deposit.
+  await giveAway(60_000n);
+  // Long enough for an order, which would take from the half that is left for deposits.
   await sleep(20_000);
   assert.equal((await xlmPool()).held, held);
-  assert.equal(errors.filter((e) => String(e).includes("The faucet brings no more XLM")).length, 1);
   const args = { from: user, operator: session.operator, token, player: wallet.account.address, amount: 5000n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
 });
@@ -526,7 +559,7 @@ async function silent(t: TestContext) {
   const server = createServer(() => {}).listen(0, "127.0.0.1");
   t.after(() => void (server.closeAllConnections(), server.close()));
   await once(server, "listening");
-  return { ...net, friendbot: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { ...watched, friendbot: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 test("a session that people use already does not wait for the faucet's stock", async (t) => {
@@ -561,12 +594,12 @@ test("after a transaction with the owner's key from outside, the session goes on
   await fromOutside("http://one");
   const takeOver = await told(open(next));
   session = await open(next, { takeOver });
-  await url(session.hub, "http://two");
+  await until("Stellar to take http://two", async () => (await url(session.hub, "http://two"), true));
   await session.stop();
   await fromOutside("http://three");
   assert((await told(open(next, { takeOver }))) > takeOver, "it does not cover the next time");
   session = await open(next, { takeOver: await told(open(next)) });
-  await url(session.hub, "http://four");
+  await until("Stellar to take http://four", async () => (await url(session.hub, "http://four"), true));
   assert.equal((await session.hub.url({ operator })).result, "http://four");
 });
 
@@ -580,7 +613,7 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await until("the deposit before", async () => (await balance()) === 5000n * TOKEN);
   (await (await deposit()).signAndSend()).result.unwrap();
   // So that the faucet would order more.
-  await giveAway(8);
+  await giveAway(60_000n);
   await session.stop();
   errors.length = 0;
   session = await open(join(dir, "next"), { closing: true });
@@ -598,6 +631,9 @@ test("a session that closes takes no deposits, and still pays out", async () => 
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
   await session.stop();
+  // All that came before did both, often at the same time.
+  assert(sent.includes("commit") && sent.includes("deposit"), `${sent}`);
+  assert.deepEqual(met, []);
   const at = join(dir, "least");
   const limits = (xlm: bigint, dollars: bigint) => ({ caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", dollars * TOKEN]]) });
   const inFaucet = (i: number) => whole(() =>
@@ -605,8 +641,16 @@ test("the faucet is filled with the least limits it takes, and says so when it b
   const none = () => errors.map((e) => /The faucet brings no (\w+):.* (\d+) or more/.exec(String(e))?.slice(1).join(" ")).filter(Boolean);
   errors.length = 0;
   session = await open(at, limits(36_000n, 2_000_000n));
-  await until("both stocks", async () => (await inFaucet(0)) >= XLM_LOW && (await inFaucet(1)) === 1_000_000n * TOKEN);
+  await until("both stocks", async () => (await inFaucet(0)) === 18_000n * TOKEN && (await inFaucet(1)) === 1_000_000n * TOKEN);
   assert.deepEqual(none(), []);
+  // Half of the limit is used up, which is told once the faucet runs low, and once.
+  const isTold = () => errors.filter((e) => String(e).includes("The faucet brings no more XLM")).length;
+  await giveAway(1000n);
+  await sleep(5000);
+  assert.equal(isTold(), 0);
+  await giveAway(5000n);
+  await until("the operator to hear of it", () => isTold() > 0, 100);
+  assert.equal(isTold(), 1);
   await session.stop();
   session = await open(at, limits(35_999n, 1_999_999n));
   assert.deepEqual(none().sort(), ["TESTUSD 2000000", "XLM 36000"]);

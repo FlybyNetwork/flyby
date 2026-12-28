@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, Keypair, scValToNative, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -41,12 +41,14 @@ import { Numbers } from "./numbers.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
-import { came, startStock, type StockOptions } from "./stock.ts";
-import { assetContract, hubCalls, payRent, uploadCode } from "./stellar.ts";
+import { came, startStock } from "./stock.ts";
+import { assetContract, hubCalls, land, payRent, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
+import { whole } from "./whole.ts";
+import { answered } from "./within.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -58,10 +60,18 @@ const DOLLAR = "TESTUSD";
 const STOCK = 1_000_000n * TOKEN;
 const GIFT = 1000n * TOKEN;
 const XLM_STOCK = 9000n * TOKEN;
-/** It orders more XLM below this, which is more than one address may have at once. */
-export const XLM_LOW = (3n * XLM_STOCK) / 2n;
+/** A new session lets people in once the faucet has this much XLM. */
+const XLM_ENOUGH = (3n * XLM_STOCK) / 2n;
+/** And meanwhile it goes on ordering up to this: a player of the exchange gets 1,000. */
+const XLM_FULL = 20n * XLM_STOCK;
+/** In larger orders then, as commits wait for each. */
+const XLM_MOST = 5n * XLM_STOCK;
+/** With this much a session without a limit orders no more. */
+export const XLM_LOW = (XLM_FULL * 3n) / 4n;
 /** How long an order may take to land, as the other token's waits for it. */
 const ORDER_SECONDS = 60;
+/** And how long the engine may take to say what the faucet has, while commits wait. */
+const ANSWER_MS = 10_000;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
@@ -194,7 +204,8 @@ export async function startSession(options: SessionOptions) {
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
-      (await (await hub.set_url({ operator, url: options.url })).signAndSend()).result.unwrap();
+      // For a minute, as an order from before the start can still be on its way.
+      await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 8);
     }
     let isRaised = true;
     const caps = new Map<string, bigint>();
@@ -206,8 +217,8 @@ export async function startSession(options: SessionOptions) {
       caps.set(symbol, wanted);
       if (wanted === cap) continue;
       const set = async () => (await (await hub.set_cap({ operator, token, cap: wanted })).signAndSend()).result.unwrap();
-      // A few times, as Stellar can be busy.
-      const done = patiently(set, options.onError, undefined, 4);
+      // As long as for the address, as Stellar can also be busy.
+      const done = patiently(set, options.onError, undefined, 8);
       // A session with too low a limit still works.
       await (asked !== undefined ? done : done.catch((e) => {
         options.onError(e);
@@ -259,12 +270,15 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
+    /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
+    const turns = new Turns(1, 1);
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
       payments,
       stellar,
-      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),
+      calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
       client,
       wallet,
       port,
@@ -286,43 +300,61 @@ export async function startSession(options: SessionOptions) {
     fill();
     const dollar = tokens.find((t) => t.symbol === DOLLAR)!;
     const xlm = tokens.find((t) => t.symbol === "XLM")!;
-    const turns = new Turns(1, 1);
     /** Those whose limit on the hub the log has told of. */
     const told = new Set<string>();
     /** What the faucet gives comes from Stellar like anyone's, so it can go back there. */
-    const stocked = (token: typeof dollar, amount: bigint, low: bigint, before = async () => {}) => {
-      const [cap, least] = [caps.get(token.symbol)!, leastLimit(amount, low)];
-      if (cap >= least) return startStock(orders(token, amount, low, before));
-      if (!options.closing) options.onError(new Error(`The faucet brings no ${token.symbol}: the hub may hold ${cap / TOKEN} for this session, and that takes a limit of ${least / TOKEN} or more`));
-    };
-    const orders = (token: typeof dollar, amount: bigint, low: bigint, before: () => Promise<void>): StockOptions => ({
-      held: () => balanceOf(client, token.engine, wallet.account.address),
-      due: async () => (await FlybyPort.v0_1.nextArrival.view({ client, address: port })).value,
-      newest: async () => (await hub.operator({ operator })).result.unwrap().arrivals,
-      order: async (queued) => {
-        const { cap, deposited, paid } = (await hub.pool({ operator, token: token.stellar })).result;
+    const stocked = (token: typeof dollar, unit: bigint, enough: bigint, full = enough, most = unit, before = async (_amount: bigint) => {}) => {
+      const [limit, least] = [caps.get(token.symbol)!, leastLimit(unit, enough)];
+      if (limit < least) {
+        if (!options.closing) options.onError(new Error(`The faucet brings no ${token.symbol}: the hub may hold ${limit / TOKEN} for this session, and that takes a limit of ${least / TOKEN} or more`));
+        return;
+      }
+      const held = () => balanceOf(client, token.engine, wallet.account.address);
+      const size = async () => {
+        const [{ result: { cap, deposited, paid } }, has] = await Promise.all([hub.pool({ operator, token: token.stellar }), held()]);
         // Half of what the hub takes is left for everyone's own deposits.
-        if (deposited - paid + amount > cap / 2n) {
-          if (!told.has(token.symbol)) options.onError(new Error(`The faucet brings no more ${token.symbol}, as half of the ${cap / TOKEN} that the hub may hold is kept for deposits`));
+        const amount = orderSize({ has, enough, full, unit, most, room: cap / 2n - (deposited - paid) });
+        if (amount) told.delete(token.symbol);
+        else if (has < enough && !told.has(token.symbol)) {
+          options.onError(new Error(`The faucet brings no more ${token.symbol}, as half of the ${cap / TOKEN} that the hub may hold is kept for deposits`));
           told.add(token.symbol);
-          return;
         }
-        told.delete(token.symbol);
-        await before();
-        const [from, player] = [keys.owner.publicKey(), wallet.account.address];
-        const args = { from, operator, token: token.stellar, player, amount };
-        // Stellar takes one transaction of an account at a time.
-        return turns.run("", async () => (await (await hub.deposit(args, { timeoutInSeconds: ORDER_SECONDS })).signAndSend({ watcher: { onSubmitted: queued } })).result.unwrap());
-      },
-      low,
-      onError: options.onError,
-    });
+        return amount;
+      };
+      return startStock({
+        held,
+        enough,
+        low: refillBelow(limit, unit, enough, full),
+        due: async () => (await FlybyPort.v0_1.nextArrival.view({ client, address: port })).value,
+        newest: async () => (await hub.operator({ operator })).result.unwrap().arrivals,
+        order: async (queued) => {
+          const wanted = await size();
+          if (!wanted) return;
+          await before(wanted);
+          return turns.run("", async () => {
+            // Others may have made deposits since. An engine that does not answer must not hold up the commits.
+            const now = await answered(size(), ANSWER_MS);
+            const amount = now < wanted ? now : wanted;
+            if (!amount) return;
+            const args = { from: keys.owner.publicKey(), operator, token: token.stellar, player: wallet.account.address, amount };
+            const tx = await hub.deposit(args, { timeoutInSeconds: ORDER_SECONDS });
+            // What the hub refuses is not sent.
+            tx.result.unwrap();
+            await tx.sign();
+            return scValToNative((await land(stellar, tx.signed!, { queued })).returnValue!) as bigint;
+          });
+        },
+        onError: options.onError,
+      });
+    };
     const stock = stocked(dollar, STOCK, STOCK / 2n);
     const give = (token: typeof dollar, receiver: ContractAddress, amount: bigint) =>
       run(wallet, ERC20.v0_1.transfer.invocation(token.engine, gas(), { receiver, amount }));
     const filling = setInterval(fill, 600_000);
     // From test accounts, each of which starts with 10,000.
-    const coins = stocked(xlm, XLM_STOCK, XLM_LOW, () => refill(options.stellar, keys.owner.publicKey(), XLM_STOCK + 500n * TOKEN));
+    const coins = stocked(xlm, XLM_STOCK, XLM_ENOUGH, XLM_FULL, XLM_MOST, async (amount) => {
+      for (let has = 0n; has < amount; has += XLM_STOCK) await refill(options.stellar, keys.owner.publicKey(), amount + 500n * TOKEN);
+    });
     // Whoever asks the faucet first must not find it empty. A session that people use already does not keep them waiting.
     if (saved.isNew) {
       await Promise.all([stock?.ready(), coins?.ready()]);
@@ -362,6 +394,8 @@ export async function startSession(options: SessionOptions) {
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),
+      /** What the faucet has of it. */
+      xlmLeft: async () => Number((await balanceOf(client, xlm.engine, wallet.account.address)) / TOKEN),
       giveDollars: (receiver: ContractAddress) => give(dollar, receiver, GIFT),
       /** Whether it came. Throws `Unsure` if nobody knows. */
       giveXlm: (receiver: ContractAddress, amount: bigint) => came(give(xlm, receiver, amount), options.onError),
@@ -378,6 +412,21 @@ export async function startSession(options: SessionOptions) {
 /** The least limit with which a stock can be filled from half of it. */
 export const leastLimit = (amount: bigint, low: bigint) => 2n * amount * ((low + amount - 1n) / amount);
 
+/** A stock is ordered for once a quarter of it is gone, as an order for each gift would hold up the commits: of `full`, or of
+ * as many whole orders as half of a smaller limit takes. */
+export const refillBelow = (cap: bigint, unit: bigint, enough: bigint, full: bigint) => {
+  const most = (cap / 2n / unit) * unit;
+  const low = ((most < full ? most : full) * 3n) / 4n;
+  return low > enough ? low : enough;
+};
+
+/** What to order now, in whole units: one while people wait for it, and up to `most` once there is enough. Nothing without room for it. */
+export function orderSize({ has, enough, full, unit, most, room }: Record<"has" | "enough" | "full" | "unit" | "most" | "room", bigint>) {
+  const lacks = ((full - has + unit - 1n) / unit) * unit;
+  const amount = [has < enough ? unit : most, lacks, (room / unit) * unit].reduce((a, b) => (a < b ? a : b));
+  return amount > 0n ? amount : 0n;
+}
+
 /** What a limit on the hub should be now. Only the one that every session used to get is raised,
  * as any other was set by the session's operator. */
 export function raised(symbol: string, { passphrase }: StellarNetwork, cap: bigint) {
@@ -386,7 +435,7 @@ export function raised(symbol: string, { passphrase }: StellarNetwork, cap: bigi
 }
 
 async function balanceOf(client: Client, token: ContractAddress, addr: ContractAddress) {
-  return (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } })).value;
+  return (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }))).value;
 }
 
 /** Everyone's records and timers use up our contracts' storage. */
