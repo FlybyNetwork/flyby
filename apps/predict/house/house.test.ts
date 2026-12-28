@@ -1,32 +1,45 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { type Flyby, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { COVER, reply } from "../src/bet.ts";
 import { Predict } from "../src/predict.ts";
-import { MOST, reply, startHouse } from "./house.ts";
+import { sign, startHouse } from "./house.ts";
 
 const NONE = [0n, 0n] as const;
 
 test("it adds to the smaller side what that lacks", () => {
-  assert.deepEqual(reply([5n * TOKEN, 0n], NONE, MOST), { up: false, amount: 5n * TOKEN });
-  assert.deepEqual(reply([0n, 7n * TOKEN], NONE, MOST), { up: true, amount: 7n * TOKEN });
-  assert.equal(reply([5n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], MOST), undefined);
+  assert.deepEqual(reply([5n * TOKEN, 0n], NONE, COVER), { up: false, amount: 5n * TOKEN });
+  assert.deepEqual(reply([0n, 7n * TOKEN], NONE, COVER), { up: true, amount: 7n * TOKEN });
+  assert.equal(reply([5n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], COVER), undefined);
   // They put more on it, or bet on both sides.
-  assert.deepEqual(reply([9n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], MOST), { up: false, amount: 4n * TOKEN });
-  assert.deepEqual(reply([5n * TOKEN, 20n * TOKEN], [0n, 5n * TOKEN], MOST), { up: true, amount: 15n * TOKEN });
-  assert.equal(reply([2n * MOST, MOST], [0n, MOST], MOST), undefined);
+  assert.deepEqual(reply([9n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], COVER), { up: false, amount: 4n * TOKEN });
+  assert.deepEqual(reply([5n * TOKEN, 20n * TOKEN], [0n, 5n * TOKEN], COVER), { up: true, amount: 15n * TOKEN });
+  assert.equal(reply([2n * COVER, COVER], [0n, COVER], COVER), undefined);
 });
 
 test("it stays out of an empty round and an even one, and stakes no more than its most or than it has", () => {
-  assert.equal(reply(NONE, NONE, MOST), undefined);
-  assert.equal(reply([5n * TOKEN, 5n * TOKEN + 1n], NONE, MOST), undefined);
-  assert.equal(reply([1000n * TOKEN, 0n], NONE, 1000n * TOKEN)!.amount, MOST);
+  assert.equal(reply(NONE, NONE, COVER), undefined);
+  assert.equal(reply([5n * TOKEN, 5n * TOKEN + 1n], NONE, COVER), undefined);
+  assert.equal(reply([1000n * TOKEN, 0n], NONE, 1000n * TOKEN)!.amount, COVER);
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 3n * TOKEN)!.amount, 3n * TOKEN);
   // The contract takes no less than a tenth.
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 0n), undefined);
+});
+
+test("its sign of life is in the page's folder, also if that has a space and an accent in its name", () => {
+  const folder = mkdtempSync(join(tmpdir(), "my dir é ")), word = { app: "a", bot: "b", at: 1 };
+  const page = new URL("public/", pathToFileURL(`${folder}/`));
+  for (const at of [1, 2]) {
+    const file = sign(page, { ...word, at });
+    assert.equal(file, join(folder, "public", "house.json"));
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...word, at });
+  }
+  assert.deepEqual([readdirSync(folder), readdirSync(join(folder, "public"))], [["public"], ["house.json"]]);
 });
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -56,10 +69,10 @@ async function house(t: TestContext, left: object, balance: bigint, other: objec
     follow: () => () => {},
     ...other,
   } as unknown as Flyby;
-  const said: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]));
+  const said: { kind: string; job?: string; why?: string }[] = [], signs: number[] = [];
+  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]), () => signs.push(calls.length));
   t.after(stop);
-  return { calls, said, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { calls, said, signs, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("a deposit that arrived while it was away is not waited for again", async (t) => {
@@ -89,4 +102,19 @@ test("it plays while its deposit takes long, and one that cannot be made is not 
   const refused = await house(t, { app: toBase58(address(6)) }, 20n * TOKEN, { approve: async () => { throw new Error("no"); } });
   for (let i = 0; i < 5; i++) await refused.act();
   assert.deepEqual(refused.calls, ["faucet"], "nor does it stake in a market that may not take its tokens");
+});
+
+test("it gives a sign of life only while it can cover bets", async (t) => {
+  const executeAndWait = async () => ({ receipt: { outcome: {} } });
+  const refused = await house(t, { app: toBase58(address(6)) }, COVER, { approve: async () => { throw new Error("no"); } });
+  await refused.act();
+  assert.deepEqual(refused.signs, [], "the market may not take its tokens");
+  const failing = await house(t, {}, COVER);
+  await failing.act();
+  assert.deepEqual(failing.signs, [], "its stake did not go through");
+  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
+  const idle = await house(t, {}, COVER, { wallet: () => ({ account: { address: address(9) }, executeAndWait }) });
+  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
+  await idle.act();
+  assert.ok(idle.signs.length > 0, "nobody bet");
 });
