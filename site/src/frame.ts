@@ -65,6 +65,7 @@ export const FOOTER = `<footer class="ground">
       <a href="/security/">Security</a>
       <a href="/security/#unfinished">Known limits</a>
       <a href="/docs/changelog/">Changelog</a>
+      <a href="https://github.com/FlybyNetwork/flyby">GitHub</a>
     </nav>
     <p class="legal">Apache 2.0. Sessions run on <a href="https://github.com/thruputchain">Thruput</a>, also Apache 2.0.</p>
   </div>

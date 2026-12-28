@@ -1,130 +1,33 @@
 // Both speeds of a price, side by side: the session's feed as it is posted, and the oracle's copy on Stellar.
 
-import { engineAddress, NETWORKS, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
-import { read, when } from "./guard.ts";
-import { GATEWAY, isTestnet } from "./pulse.ts";
+import { dollars } from "./guard.ts";
+import { askGuard, EXPLORER, tell } from "./guard-table.ts";
+import { GATEWAY, isTestnet, soon } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
-/** The others change every few minutes at most. */
-const GUARD_MS = 15_000;
 /** The least the picture is high, as a part of the price, so that a still market looks still. */
 const LEAST = 0.0004;
+/** The page asks for the past in so many parts, one a second, as visitors behind one address share a limit. The SDK asks again for what is refused. */
+const PARTS = 3;
+/** After this long without an answer from Stellar the page says so: one may get lost, or be slow. */
+const SILENT_MS = 15_000;
 /** A price not posted for this long has stopped. */
 const QUIET_MS = 5000;
 
-const EXPLORER = "https://testnet.steexp.com";
-
 interface Mark { at: number; price: number }
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const dollars = (price: number) =>
-  `$${price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: price < 10 ? 5 : 2 })}`;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** Our price on Stellar, of the feed that is shown. */
-let posted: { price: number; seconds: number } | undefined;
-
-/** Only testnet has one, as other networks have no other oracles. */
-let guard: { home: string; client: Guard } | undefined;
-/** Asks for the guard's address each time, as a new one takes its place when an oracle moves. */
-async function findGuard() {
-  const answer = fetch("/oracle.json", { cache: "no-store" }).then((r) => r.json() as Promise<{ guard?: string; worth?: string }>);
-  const told = await (guard ? answer.catch(() => undefined) : answer);
-  // The one that is known goes on.
-  if (!told) return guard?.client;
-  if (told.guard !== guard?.home) guard = told.guard ? { home: told.guard, client: new Guard({ contractId: told.guard, ...readOptions(NETWORKS.testnet) }) } : undefined;
-  $("used").hidden = !told.guard || !told.worth;
-  $("used").querySelector("a")!.href = `${EXPLORER}/tx/${told.worth}`;
-  return guard?.client;
-}
-
-const table = $("guard-table");
-/** The cells with a time, and when the guard was heard last. */
-let times: { cell: HTMLElement; second: number; ours?: number }[] = [];
-let heard = 0;
-/** What the guard is asked for now, and the number of that turn: the loop of an earlier one ends. */
-let asked = "";
-let turn = 0;
-let wake = () => {};
-const say = (text: string) => {
-  if ($("guard-note").textContent !== text) $("guard-note").textContent = text;
-};
-/** Lets the ages count on, and takes the answer away once it is old: the tab was away, or Stellar is silent. */
-function ageGuard() {
-  if (table.hidden) return;
-  if (Date.now() - heard > 2 * GUARD_MS) {
-    table.hidden = true;
-    return say("Asking the guard");
-  }
-  for (const time of times) {
-    // Ours comes with the start of its minute, and the tile above has the second, once it has the same price.
-    if (time.ours === posted?.price && posted && posted.seconds - (posted.seconds % 60) === time.second) time.second = posted.seconds;
-    if (time.cell.textContent !== when(time.second)) time.cell.textContent = when(time.second);
-  }
-}
-/** Shows what the guard says of one feed, until it is called for another. */
-async function askGuard(base: string, quote: string, isAlone = false) {
-  const what = `${base}/${quote}${isAlone ? " alone" : ""}`;
-  if (what === asked) return;
-  asked = what;
-  const mine = ++turn;
-  wake();
-  table.hidden = true;
-  if (quote !== "USD") return say("It has prices in dollars alone.");
-  if (isAlone) return say("There's one source here, ours, and no guard: this network has no other oracle. On testnet it asks Reflector, RedStone and Chainlink.");
-  say("Asking the guard");
-  for (; mine === turn; await new Promise<void>((done) => (wake = done, setTimeout(done, GUARD_MS)))) {
-    if (document.hidden) continue;
-    let failed = "The guard's address didn't load. Trying again.";
-    try {
-      const found = await findGuard();
-      failed = "Stellar isn't answering. Trying again.";
-      const look = (await found?.look({ asset: base }))?.result;
-      if (mine !== turn) return;
-      if (!look) {
-        table.hidden = true;
-        say("There's no guard here yet.");
-        continue;
-      }
-      const { price, note, rows } = read(look);
-      say(note);
-      times = [];
-      table.querySelector("tbody")!.replaceChildren(...rows.map((row) => {
-        const line = document.createElement("tr");
-        const cell = () => line.appendChild(document.createElement("td"));
-        const [name, cost, from, state] = [cell(), cell(), cell(), cell()];
-        name.append(Object.assign(document.createElement("a"), { href: `${EXPLORER}/contract/${row.address}`, title: row.address, textContent: row.name }));
-        cost.textContent = row.price === undefined ? "–" : dollars(row.price);
-        if (row.seconds === undefined) from.textContent = "–";
-        else times.push({ cell: from, second: row.seconds, ours: row.name === "Ours" ? row.price : undefined });
-        state.textContent = row.note;
-        return line;
-      }));
-      table.querySelector("tfoot th")!.textContent = `${base} price`;
-      table.querySelector("tfoot td")!.textContent = price === undefined ? "None now" : dollars(price);
-      table.hidden = !rows.length;
-      heard = Date.now();
-      ageGuard();
-    } catch {
-      if (mine !== turn) return;
-      // The last answer would grow old unseen.
-      table.hidden = true;
-      say(failed);
-    }
-  }
-}
-setInterval(ageGuard, 100);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
-  ageGuard();
-  wake();
-});
-// It needs Stellar alone, so it doesn't wait for the session.
-void askGuard("BTC", "USD");
+const linked = new URLSearchParams(location.search).get("feed");
+// The guard needs Stellar alone, so it doesn't wait for the session.
+const [first, other] = (linked && /^\w{1,32}\/\w{1,32}$/.test(linked) ? linked : "BTC/USD").split("/") as [string, string];
+void askGuard(first, other);
 
 const flyby = await (async () => {
   for (;;) {
@@ -133,7 +36,7 @@ const flyby = await (async () => {
     } catch (e) {
       $("fast-note").textContent = `${e instanceof NotTaken ? "Too many calls from your network" : "The session isn't answering"}. Trying again`;
       $("slow-note").textContent = "Its address comes from the session";
-      await new Promise((done) => setTimeout(done, ASK_MS));
+      await wait(ASK_MS);
     }
   }
 })();
@@ -144,6 +47,7 @@ async function findOracle() {
   if (oracle) return oracle;
   const { home } = (await (await fetch("/oracle.json")).json()) as { home: string };
   oracle = new Oracle({ contractId: home, ...readOptions(network) });
+  $<HTMLAnchorElement>("commits").href = `/explorer/?contract=${home}#lookup`;
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
     const address = $<HTMLAnchorElement>("home");
@@ -157,10 +61,12 @@ function show(feed: (typeof feeds)[number]) {
   let run: Mark[] = [];
   let stair: Mark[] = [];
   let open = true;
-  posted = undefined;
+  let posted: { price: number; seconds: number } | undefined;
+  tell(undefined);
   $("fast").textContent = $("slow").textContent = "–";
   $("fast-note").textContent = "Waiting for a price";
   $("slow-note").textContent = "Asking the contract";
+  $("slow-range").textContent = "";
 
   const address = engineAddress(feed.engine);
   /** The time of a price that was posted before this page asked for it. */
@@ -185,9 +91,20 @@ function show(feed: (typeof feeds)[number]) {
       else if (!filled) {
         const now = performance.now() - ago;
         filled = true;
-        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3).catch(() => []);
-        const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
-        run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
+        const part = SPAN_MS / PARTS;
+        for (let i = 0; i < PARTS; i++) {
+          if (i) await wait(1000);
+          if (!open) return;
+          const read = () => lately(flyby.client, address, at - i * part, part / 1000);
+          const kept = await read().catch(() => wait(1000).then(read)).catch(() => undefined);
+          // What is older would leave a gap. The next connection asks again.
+          if (!kept) {
+            filled = false;
+            break;
+          }
+          const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
+          run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
+        }
       }
     },
     take: (events) => {
@@ -200,27 +117,41 @@ function show(feed: (typeof feeds)[number]) {
 
   const [base, quote] = feed.name.split("/") as [string, string];
   void askGuard(base, quote, !isTestnet(flyby.status));
+  /** Since when Stellar has been asked without an answer that is of use, and what is wrong. */
+  let asking: number | undefined;
+  let trouble = "Stellar isn't answering";
   async function ask() {
     while (open) {
-      if (!document.hidden) {
+      if (document.hidden) asking = undefined;
+      else {
+        asking ??= performance.now();
         let failed = "The oracle's address didn't load. Trying again";
         try {
-          const contract = quote === "USD" ? await findOracle() : undefined;
+          const contract = quote === "USD" ? await soon(findOracle()) : undefined;
           failed = "Stellar isn't answering";
-          const last = (await contract?.last_save({ asset: { tag: "Other", values: [base] } }))?.result;
+          const answer = contract && (await soon(contract.last_save({ asset: { tag: "Other", values: [base] } })));
+          failed = "The oracle's call failed";
+          const last = answer?.result;
           if (!open) return;
+          asking = undefined;
+          trouble = "Stellar isn't answering";
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
+            tell({ price: last.price * 10n ** 6n, seconds: posted.seconds });
+            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8, Number(last.price) / 1e8));
+            const span = Number(last.second - last.since) + 1;
+            $("slow-range").textContent = `Between ${low} and ${high} in the ${span === 1 ? "second" : `${span} seconds`} before`;
             const before = stair.at(-1);
             // The first step was there before this page: it starts when its price was new.
             const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
             if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
           } else $("slow-note").textContent = "The oracle doesn't have this one";
         } catch {
+          trouble = failed;
           if (open && !posted) $("slow-note").textContent = failed;
         }
       }
-      await new Promise((done) => setTimeout(done, ASK_MS));
+      await wait(ASK_MS);
     }
   }
   void ask();
@@ -234,17 +165,20 @@ function show(feed: (typeof feeds)[number]) {
     const last = run.at(-1);
     if (last) {
       $("fast").textContent = dollars(last.price);
-      const lately = run.filter((m) => m.at > now - 1000).length;
+      const since = run.findIndex((m) => m.at > now - 1000);
+      const marks = since < 0 ? [] : run.slice(since);
+      const changes = marks.filter((m, i) => m.price !== (i ? marks[i - 1] : run[since - 1])?.price).length;
+      const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
       $("fast-note").textContent = old
         ? `Stopped. Posted ${new Date(old).toLocaleString()}`
         : now - last.at > QUIET_MS
         ? `Not posted for ${Math.round((now - last.at) / 1000)} seconds`
-        : `Posted ${lately} ${lately === 1 ? "time" : "times"} in the last second`;
+        : `Changed ${times(changes)}, posted ${times(marks.length)} in the last second`;
     }
     if (posted) {
       $("slow").textContent = dollars(posted.price);
       const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
-      $("slow-note").textContent = `From ${age} ${age === 1 ? "second" : "seconds"} ago`;
+      $("slow-note").textContent = `${asking && now - asking > SILENT_MS ? `${trouble}. Price from` : "From"} ${age} ${age === 1 ? "second" : "seconds"} ago`;
     }
     const all = [...run, ...stair].map((m) => m.price);
     if (!all.length) return;
@@ -257,7 +191,7 @@ function show(feed: (typeof feeds)[number]) {
       marks.map((m, i) => `${i ? "H" : "M"}${x(m.at).toFixed(1)}${i ? "V" : " "}${y(m.price).toFixed(1)}`).join("") + (marks.length ? "H1000" : "");
     $("run").setAttribute("d", steps(run));
     $("stair").setAttribute("d", steps(stair));
-    $("span").textContent = `${dollars(tall)} from top to bottom`;
+    $("span").textContent = `${dollars(tall, high)} from top to bottom`;
   }, 100);
 
   return () => {
@@ -272,7 +206,10 @@ const buttons = feeds.map((feed) => {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = feed.name;
-  button.onclick = () => {
+  button.onclick = (e) => {
+    // Only a visitor's own click, so that the page's plain address stays plain.
+    if (e.isTrusted) history.replaceState(null, "", `?feed=${feed.name}${location.hash}`);
+    $("absent").hidden = true;
     stop();
     for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
     $("run").removeAttribute("d");
@@ -282,4 +219,6 @@ const buttons = feeds.map((feed) => {
   return button;
 });
 $("feeds").append(...buttons);
-buttons[0]?.click();
+const found = feeds.findIndex((feed) => feed.name === linked);
+buttons[Math.max(0, found)]?.click();
+$("absent").hidden = linked === null || found >= 0;
