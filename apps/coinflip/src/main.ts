@@ -41,6 +41,10 @@ let own: Sent | undefined;
 let gone: { id: string; at: number } | undefined;
 /** The coin in the air. The session says who has the other side. `sent` is when its stake went out, if this page sent it. */
 let air: { heads: boolean; stake: bigint; since: number; sent?: number; flip?: Flip } | undefined;
+/** The flip that this player's stake waited for, if this page saw it wait. */
+let met: string | undefined;
+/** Whom somebody chose to flip against before they were signed in. */
+let chosen: { rival: string; heads: boolean; stake: bigint } | undefined;
 /** The last one that landed, until another stake is picked. */
 let last: Done | undefined;
 /** The same until the next one lands, also after a reload: it can be checked. */
@@ -74,6 +78,7 @@ const signIn = startSignIn({
 const { flyby, contracts } = await joined;
 const me = new Flipper(flyby, contracts);
 done = me.done;
+void me.readKey();
 
 /** Whoever waits on a side with this stake, but for this player. */
 const others = () => now?.seats.filter((one) => toBase58(one.player) !== toBase58(me.address)) ?? [];
@@ -157,7 +162,7 @@ const TITLE = document.title;
 function title() {
   if (isShared()) return "Waiting for a person: Coin flip";
   const flip = air?.flip ?? last?.flip;
-  if (!flip || !(sentFor(flip) ?? last?.sent)?.waits) return TITLE;
+  if (!flip || !(met === idOf(flip) || (sentFor(flip) ?? last?.sent)?.waits)) return TITLE;
   return `${air ? "Somebody joined" : `You ${last!.won ? "won" : "lost"} ${xlm(flip.stake)} XLM`}: Coin flip`;
 }
 
@@ -213,8 +218,17 @@ const amount = choices($("stakes"), STAKES, stake, xlm, (one) => {
   draw();
 });
 
+/** Whoever is on the other side of this. */
+const rival = (heads: boolean, on: bigint) => {
+  const one = waiting(!heads, on);
+  return one && toBase58(one.player);
+};
 /** What was pressed, for a page that starts over for whoever signs in. */
-const pressed = (id: string) => JSON.stringify({ id, heads, stake: String(stake) });
+function pressed(id: string) {
+  const other = rival(heads, stake);
+  chosen = other ? { rival: other, heads, stake } : undefined;
+  return JSON.stringify({ id, heads, stake: String(stake), rival: other });
+}
 /** What they pressed is not to be had any more. */
 const off = () => say("That changed while you logged in, so nothing was sent. Choose again.");
 signInFirst(signIn, document, "#flip, #wait", pressed, off);
@@ -224,6 +238,7 @@ async function pays(on: bigint) {
   if (!ready) {
     say("Getting your test money");
     await signIn.moneyAgain(say);
+    void me.ahead();
     await again();
     say("");
   }
@@ -233,10 +248,10 @@ async function pays(on: bigint) {
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
 async function send(heads: boolean, stake: bigint, waits = false) {
   const [seed, before] = [randomSeed(), me.sent];
+  own = me.sent = me.note(heads, stake, seed, waits);
+  if (air) air.sent = performance.now();
   sending = true;
   try {
-    own = me.sent = await me.note(heads, stake, seed, waits);
-    if (air) air.sent = performance.now();
     await me.flip(heads, stake, seed, waits);
   } catch (e) {
     // Without an answer it may still land.
@@ -249,8 +264,10 @@ async function send(heads: boolean, stake: bigint, waits = false) {
 
 async function toss(heads: boolean, on: bigint, isRide = false) {
   await pays(on);
+  const was = { balance, last }, before = chosen;
+  chosen = undefined;
+  if (before?.heads === heads && before.stake === on && before.rival !== rival(heads, on)) throw new Told("That person isn't waiting any more, so nothing was sent. Choose again.");
   if (!isRide) row = 0;
-  const was = { balance, last };
   const mine = air = { heads, stake: on, since: performance.now() } as NonNullable<typeof air>;
   turn++;
   [balance, last] = [balance - on, undefined];
@@ -291,11 +308,14 @@ async function land({ flip, heads: up }: Landed) {
     return;
   }
   landing = flip;
+  void me.ahead();
+  wasMet(flip);
   const mine = me.side(flip);
   const landedAt = performance.now(), since = air?.since ?? landedAt;
   const ms = air?.sent === undefined || !isOwn(flip) ? undefined : landedAt - air.sent;
   if (up === null) {
     done = me.done = undefined;
+    over("Your last coin never landed, so there's nothing to check.");
     air = seat = undefined;
     turn++;
     coin.drop(mine);
@@ -312,6 +332,7 @@ async function land({ flip, heads: up }: Landed) {
     air = undefined;
     turn++;
     last = done = me.done = { flip, heads: up, won, stake: flip.stake, ms, sent };
+    over("You have flipped again. Open the proof of the new flip.");
     quick = ms === undefined ? [] : [...quick, since].filter((one) => landedAt - one < LEDGER_MS);
     row = won ? row + 1 : 0;
     past.unshift({ heads: up, won });
@@ -424,6 +445,7 @@ const { again } = flyby.watch({
     if (found.flip) up(found.flip);
     follow(old);
     if (done) void land(done);
+    if (ready && !air && !sending && !me.isAhead) void me.ahead();
     if (lost) miss(lost);
     else gone = undefined;
     draw();
@@ -439,6 +461,11 @@ const { again } = flyby.watch({
     return true;
   },
 });
+
+/** Has the tab say that somebody joined, also if this browser did not send the stake that waited. */
+function wasMet(flip: Flip) {
+  if (seat && !seat.app && !air) met = idOf(flip);
+}
 
 /** Whether this page sent it. */
 const isOwn = (flip: Flip) => me.seedIn(flip) === own?.seed;
@@ -480,6 +507,7 @@ function up(flip: Flip) {
   // Also another tab's. What this page is sending gets refused, and then that one shows.
   if ((landing && idOf(flip) === idOf(landing)) || isOver(flip)) return;
   if (!air) {
+    wasMet(flip);
     // Somebody came for one who waited, or the page was opened just now. This page can't tell when it went up.
     air = { heads: me.side(flip), stake: flip.stake, since: performance.now() };
     [seat, last] = [undefined, undefined];
@@ -501,14 +529,20 @@ setInterval(() => {
 
 /** This opening of the proof. What was asked for in an earlier one says nothing any more. */
 let shown: object | undefined;
+function tell(text: string, state: string) {
+  $("verdict").textContent = text;
+  $("proof").dataset.state = state;
+}
+/** What an open proof says is of a flip that is not the last one any more. */
+function over(why: string) {
+  if (!shown) return;
+  shown = undefined;
+  tell(why, "");
+}
 $("proof").addEventListener("beforetoggle", async (e) => {
   const one = done, mine = shown = (e as ToggleEvent).newState === "open" ? {} : undefined;
   if (!mine || !one) return;
   const isShown = () => shown === mine;
-  const tell = (text: string, state: string) => {
-    $("verdict").textContent = text;
-    $("proof").dataset.state = state;
-  };
   tell("Checking", "");
   $("operator").textContent = one.flip.rival ? ""
     : "The operator learns the number first, and also runs the bot you flip against. It could refuse to answer when you win, and you'd only get your stake back.";
@@ -517,12 +551,11 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     if (!one.sent) throw new Told("This page didn't send this flip, so it can't check it.");
     const { value, seed, key, asked, answered, is } = await me.proof(one, one.sent);
     if (!isShown()) return;
-    if (one !== done) return tell("You have flipped again. Open the proof of the new flip.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("rule").innerHTML = `It begins with <b>${value[0]}</b>. From 0 to 7 is heads, and from 8 to f is tails.`;
     $("whose").textContent = one.flip.rival ? "Both browsers' seeds, as one" : "Your browser's seed";
     $("seed").textContent = seed;
-    $("key").textContent = key;
+    $("key").textContent = key!;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after your stake was sent`}`;
     if (is === "shared") $("operator").textContent = "The operator learns the number first. It could have told whoever joined second how the coin would land.";
     tell(...sayDraw(is, "This flip", "flips"));
@@ -575,8 +608,9 @@ coin.lay(heads);
 draw();
 const wanted = signIn.wanted();
 if (wanted) {
-  const { id, heads: one, stake: xlms }: { id: string; heads: boolean; stake: string } = JSON.parse(wanted);
+  const { id, heads: one, stake: xlms, rival }: { id: string; heads: boolean; stake: string; rival?: string } = JSON.parse(wanted);
   [heads, stake, isWanted] = [one, BigInt(xlms), true];
+  if (rival) chosen = { rival, heads, stake };
   side(heads);
   amount(stake);
   coin.lay(heads);

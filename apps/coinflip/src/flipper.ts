@@ -30,8 +30,9 @@ export interface Sent {
   stake: bigint;
   /** What tells its flip from this player's others. */
   seed: string;
-  /** The operator's key as it was before. One that is read after the flip proves less. */
-  key: string;
+  /** The operator's key as it was before. One that is read after the flip proves less, so there is none if that got no answer. */
+  /** As read before. Nothing if that got no answer. */
+  key?: string;
   /** What its request would be known by, as read before. Nothing if that got no answer, or if it was sent to wait. */
   slot?: Slot;
   /** It was sent to wait for a person. */
@@ -119,6 +120,9 @@ export class Flipper extends Account {
   #random;
   #home: string;
   #key?: Uint8Array;
+  /** What this player's next coin will be known by, and the read of it that counts. */
+  #next?: Slot;
+  #reading?: object;
   /** The newest block that `look` has seen. */
   #block = 0;
   /** Where stakes were kept for coins that are gone with their session. */
@@ -198,14 +202,23 @@ export class Flipper extends Account {
     return (await count.view({ ...this.#at, args: undefined })).value ?? undefined;
   }
 
-  /** What to keep of a stake before it is sent. */
-  async note(heads: boolean, stake: bigint, seed: Uint8Array, waits = false): Promise<Sent> {
-    const [key, slot] = await Promise.all([
-      this.#key ?? this.#readKey(),
-      waits ? undefined : nextRequest((signal) => flip.view({ ...this.#at, args: { heads, stake, seed: NO_SEED, waits }, caller: this.address, signal })),
-    ]);
-    this.#key = key;
-    return { heads, stake, seed: hex(seed), key: hex(key), slot, waits, block: this.#block, since: Date.now() };
+  /** Reads what the proof of the next flip has to know from before it. Any side and stake do for that, but it takes money, and
+   * no coin in the air. */
+  async ahead() {
+    const mine = this.#reading = {};
+    this.#next = undefined;
+    void this.readKey();
+    const next = await nextRequest((signal) => flip.view({ ...this.#at, args: { heads: true, stake: STAKES[0]!, seed: NO_SEED, waits: false }, caller: this.address, signal }));
+    if (this.#reading === mine) [this.#next, this.#reading] = [next, undefined];
+  }
+  /** Whether that is read, or on its way. */
+  get isAhead() { return !!this.#next || !!this.#reading; }
+
+  /** What to keep of a stake before it is sent, with what is read by now: the press waits for nothing. */
+  note(heads: boolean, stake: bigint, seed: Uint8Array, waits = false): Sent {
+    const slot = this.#next;
+    this.#next = this.#reading = undefined;
+    return { heads, stake, seed: hex(seed), key: this.#key && hex(this.#key), slot, waits, block: this.#block, since: Date.now() };
   }
 
   /** `waits` leaves the stake for a person if nobody is there with the same on the other side. */
@@ -249,7 +262,13 @@ export class Flipper extends Account {
     return other && toBase58(other.address);
   }
 
-  #readKey = async () => (await FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined })).value;
+  async readKey() {
+    try {
+      this.#key ??= (await FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined })).value;
+    } catch (e) {
+      console.warn(e);
+    }
+  }
 
   /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. */
   async landed(one: Sent | Flip, app = this.app): Promise<Landed | undefined> {
@@ -269,6 +288,7 @@ export class Flipper extends Account {
   /** The number behind a flip, and what it `is`: wrong also if it lands on the other side, or if the flip is not the one that
    * this browser `sent`. */
   async proof({ flip, heads }: Landed, sent: Pick<Sent, "seed" | "key" | "slot" | "heads" | "stake">) {
+    if (!sent.key) throw new Told("Your browser hadn't got the operator's key before this flip, so it can't check it.");
     const [seed, key, { tag }] = [seedOf(flip), unhex(sent.key), flip];
     const about = { addresses: [this.#random], topics: { app: this.app } };
     const asks: Asked[] = [], answers: Answered[] = [];
