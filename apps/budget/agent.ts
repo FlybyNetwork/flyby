@@ -20,11 +20,12 @@ const app = engineAddress(contract);
 const flyby = await openFlyby(gateway, { background: true });
 const { key } = load(join(import.meta.dirname, "data", `agent-${contract}.json`), () => ({ key: randomBytes(32).toString("hex") }));
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
-console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`);
+console.log("Getting ready. In a busy session that can take a few minutes.");
 
 const REFUSED: Record<string, string> = { NotEnough: "The money is spent.", TooLate: "Its time is up.", NotHere: "It is over." };
 let last = "";
 await program.work(PRICE, {
+  ready: () => console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`),
   found: (id, { left, per_minute, to }) => console.log(`Budget ${id}: ${xlm(left)} XLM, ${xlm(per_minute)} at once, all for ${toBase58(to)}`),
   paid: (id, order) => {
     last = "";

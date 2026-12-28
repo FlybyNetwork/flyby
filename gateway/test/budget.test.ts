@@ -88,7 +88,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   assert.deepEqual([await flyby.balance(engineAddress(coin.engine), shop), over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
 
   assert.equal(over.returned, AMOUNT - over.spent);
-  await me.returned(id, over);
+  assert.equal(await me.returned(id, over), true);
   const hub = openHub(net, flyby.status.hub);
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);

@@ -60,7 +60,7 @@ test("a clock that is set back stops neither the payments nor the look for new b
     }
     return at.ms - back;
   });
-  assert.deepEqual(said, ["found 2", "found 3"]);
+  assert.deepEqual(said, ["ready", "found 2", "found 3"]);
   assert.ok(paidOf(2n) >= 15, String(paidOf(2n)));
   const { it, at: one, orders } = program({ perMinute: TOKEN / 10n });
   await it.spend(1n, TOKEN / 100n, { now: () => (one.ms > start + 20_000 ? one.ms - 3_600_000 : one.ms), isOn: () => one.ms < start + MINUTE });
@@ -111,10 +111,10 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
   const work = (ms: number, now = () => at.ms) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
-      found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
+      ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
     }, { now, isOn: () => at.ms < end });
   };
-  return { it, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
+  return { it, client: flyby.client, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
 
 test("a program elsewhere finds its budget however much happened since, and goes on with it after calls that failed", async () => {
@@ -122,7 +122,7 @@ test("a program elsewhere finds its budget however much happened since, and goes
   const start = at.ms;
   Object.defineProperty(at, "fails", { get: () => at.ms > start + 5000 && at.ms < start + 10_000 });
   await work(MINUTE);
-  assert.deepEqual([said[0], new Set(said.slice(1))], ["found 2", new Set(["No answer"])]);
+  assert.deepEqual([said.slice(0, 2), new Set(said.slice(2))], [["ready", "found 2"], new Set(["No answer"])]);
   // A hundred at once, and nearly a hundred more in the minute.
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
 });
@@ -141,7 +141,7 @@ test("budgets that can buy nothing, or little, hold up no other", async () => {
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
   assert.ok(paidOf(4n) >= 1 && paidOf(4n) <= 2);
   assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"]], [undefined, 1, undefined, undefined]);
-  assert.deepEqual(said, ["found 2", "found 4", "found 5", "done 5 TooLate"]);
+  assert.deepEqual(said, ["ready", "found 2", "found 4", "found 5", "done 5 TooLate"]);
 });
 
 test("a budget that comes later, or gets more money once it was spent, is spent too", async () => {
@@ -167,6 +167,22 @@ test("one that couldn't get what its calls cost asks again at once, and spends w
   mock.method(it, "ready", async () => { if (++asked < 3) throw new Error("The faucet is empty"); });
   await work(10_000);
   assert.equal(asked, 3);
-  assert.deepEqual(said.filter((line) => line !== "The faucet is empty"), ["found 2", "done 2 NotEnough"]);
+  assert.deepEqual(said, ["The faucet is empty", "found 2", "done 2 NotEnough", "The faucet is empty", "ready"]);
   assert.equal(paidOf(2n), 2);
+});
+
+test("it says that it is ready only once it has read all that came before", async () => {
+  const { said, work, client } = elsewhere({}, Array(2500).fill(0n));
+  const { getEvents } = client;
+  let fails = 2;
+  client.getEvents = (async (asked: { cursor?: string }) => {
+    const page = await getEvents(asked as never);
+    if (asked.cursor && fails-- > 0) throw new Error("busy");
+    said.push("page");
+    return page;
+  }) as never;
+  await work(5000);
+  // The newest block, and three pages of a thousand.
+  assert.deepEqual(said.slice(0, 7), ["page", "page", "busy", "busy", "page", "page", "ready"]);
+  assert.equal(said.filter((line) => line === "ready").length, 1);
 });

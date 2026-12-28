@@ -42,6 +42,8 @@ type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
 
 /** What a program that spends all budgets it gets tells of. */
 export interface Told {
+  /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
+  ready(): void;
   found(id: bigint, budget: Budget): void;
   paid(id: bigint, order: bigint): void;
   done(id: bigint, why: string): void;
@@ -92,6 +94,7 @@ export class Program {
     /** Those that got money and were not looked at yet. */
     const fresh = new Set<bigint>();
     const all = new Map<bigint, Running>();
+    let isReady = false;
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
       if (!until(looked + LONGEST_MS, now())) {
         looked = now();
@@ -106,6 +109,10 @@ export class Program {
         }
         try {
           for (const id of await funded()) if (!all.has(id)) fresh.add(id);
+          if (!isReady && readied > -Infinity) {
+            isReady = true;
+            told.ready();
+          }
           for (const id of fresh) {
             const budget = await look(this.#flyby, this.#app, id);
             fresh.delete(id);
