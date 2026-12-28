@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { whyNotName } from "../sdk/src/names.ts";
 import { FOOTER } from "../site/src/frame.ts";
 import { CELL, named as filled } from "./cell.ts";
-import { APPS, footed } from "./preview.ts";
+import { APPS, footed, switched } from "./preview.ts";
 
 const text = (path: string): string =>
   // Each region serves Holdfast, and the rest is in one place.
@@ -32,7 +32,7 @@ test("every list of the apps has all of them", () => {
   ];
   for (const [path, what] of lists) assert.deepEqual(sorted(found(path, what)), apps, path);
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
-  assert.deepEqual(APPS, named, "apps/preview.ts");
+  assert.deepEqual(APPS.map(([name, title, port]) => [name, title, port]), named, "apps/preview.ts");
   // The same order wherever people see them.
   for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), APPS.map(([name]) => name), path);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
@@ -96,6 +96,46 @@ test("every page of every app leads to Flyby, and to the next app until all were
   assert.deepEqual(sorted(seen), apps);
   assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
+});
+
+test("the name on every page of every app opens the list of them all, in the site's order", () => {
+  const names = { VITE_DICE: "https://dice.test" };
+  const site = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name === "dice" ? "https://dice.test" : `http://localhost:${ports.get(name!)}`, title]);
+  for (const [app, title, port] of APPS) {
+    const root = new URL(`${app}/`, import.meta.url);
+    const pages = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) => /^(\w[\w-]*\/)?index\.html$/.test(path) && !/^(dist|data|public)\//.test(path));
+    assert.ok(pages.includes("index.html"), app);
+    for (const page of pages) {
+      const html = filled(text(`apps/${app}/${page}`)), at = `${app}/${page}`;
+      // It only sends on to another page.
+      if (html.includes('http-equiv="refresh"')) continue;
+      const open = switched(html, `VITE_${app.toUpperCase()}`, names, `/${page}`);
+      assert.equal(open.match(/<button [^>]*popovertarget="apps-list"/g)?.length, 1, at);
+      assert.ok(open.includes(`<span>${title}</span>`), at);
+      const [, list] = /<div id="apps-list" popover [^>]+>(.*)<\/div>/.exec(open)!;
+      const rows = [...list!.matchAll(/<(?:a(?: autofocus)? href="([^"]+)"|p aria-current="true")><b>([^<]+)<\/b> <span>[^<]+</g)].map(([, href, name]) => [href, name]);
+      assert.deepEqual(rows, [...site.map(([href, name]) => [name === title ? undefined : href, name]), ["http://localhost:5172", "Flyby"]], at);
+      assert.equal(list!.match(/ autofocus/g)?.length, 1, at);
+      assert.equal(port, Number(ports.get(app)));
+    }
+  }
+  // Its front door draws its header itself, with the name from the page.
+  assert.match(text("apps/holdfast/page/src/play/frontDoor.ts"), /el\("header", \{\}, .*getElementById\("name"\)/);
+});
+
+test("where an app's name was a link, the list begins with it, but not on the page that it leads to", () => {
+  const home = (path: string, page = path) => /<a autofocus class="home" href="([^"]+)">([^<]+)</.exec(switched(text(`apps/tapline${page}index.html`), "VITE_TAPLINE", {}, `${path}index.html`))?.slice(1);
+  assert.deepEqual([home("/"), home("/odds/"), home("/about/")], [["/about/", "How Tapline works"], ["/about/", "How Tapline works"], undefined]);
+  const about = switched(text("apps/exchange/about/index.html"), "VITE_EXCHANGE", {}, "/about/index.html");
+  assert.match(about, /<a autofocus class="home" href="\/">Open Exchange</);
+});
+
+test("an app made from a template has no list of ours", () => {
+  for (const app of ["starter", "dice", "auction", "predict", "budget", "stream"]) {
+    const html = text(`apps/${app}/index.html`);
+    assert.equal(switched(html, "VITE_ADDRESS"), html, app);
+    assert.doesNotMatch(html, /apps-list|data-apps/, app);
+  }
 });
 
 test("the cell game has one name wherever people read it", () => {

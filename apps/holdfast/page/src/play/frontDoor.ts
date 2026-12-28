@@ -430,7 +430,7 @@ export function frontDoor(
   const root = el(
     "div",
     { class: "hf-door" },
-    el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
+    el("header", {}, el("b", {}, (document.getElementById("name") as HTMLTemplateElement | null)?.content.cloneNode(true) ?? "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
     el("main", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",

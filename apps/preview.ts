@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import { CELL, named } from "./cell.ts";
 
@@ -11,19 +12,21 @@ export const license = { fileName: "licenses.txt" };
 export const pictured = (html: string, at = "") => html.replace(/content="(\/social\.\w+)"/, `content="${at}$1"`);
 
 /** In the order of the site's own list: each app's foot leads to the one after it, and the last one's to the first. */
-export const APPS: [name: string, title: string, port: number][] = [
-  ["tapline", "Tapline", 5173],
-  ["holdfast", "Holdfast", 5181],
-  ["budget", "Budget", 5179],
-  ["stream", "Stream", 5171],
-  ["exchange", "Exchange", 5175],
-  ["auction", "Sealed bids", 5177],
-  ["engulf", CELL, 5184],
-  ["predict", "Up or down", 5178],
-  ["roulette", "Roulette", 5182],
-  ["coinflip", "Coin flip", 5183],
-  ["dice", "Dice", 5176],
+export const APPS: [name: string, title: string, port: number, about: string][] = [
+  ["tapline", "Tapline", 5173, "Tap where Bitcoin's price will go"],
+  ["holdfast", "Holdfast", 5181, "A shooter for eight, with a mouse"],
+  ["budget", "Budget", 5179, "Give a bot money, with limits"],
+  ["stream", "Stream", 5171, "Pay someone by the second"],
+  ["exchange", "Exchange", 5175, "An order book for XLM"],
+  ["auction", "Sealed bids", 5177, "An auction with hidden bids"],
+  ["engulf", CELL, 5184, "Sixteen cells eat each other"],
+  ["predict", "Up or down", 5178, "Guess Bitcoin in 12 seconds"],
+  ["roulette", "Roulette", 5182, "One table for everyone"],
+  ["coinflip", "Coin flip", 5183, "Double or nothing"],
+  ["dice", "Dice", 5176, "Bank your pot before a one"],
 ];
+const addressOf = ([name, , port]: (typeof APPS)[number], names: Record<string, string>) => names[`VITE_${name.toUpperCase()}`] ?? `http://localhost:${port}`;
+const isAt = (at: string) => ([name]: (typeof APPS)[number]) => at === `VITE_${name.toUpperCase()}`;
 const BUILT = '<a href="http://localhost:5172">Built on Flyby</a>';
 const LOOK = `<style>
       :is(nav, footer):has(> .flyby) { flex-wrap: wrap; }
@@ -35,13 +38,34 @@ const LOOK = `<style>
 
 /** Puts the next app beside the link to Flyby. An app that is not ours has none. */
 export function footed(html: string, at: string, names: Record<string, string> = {}) {
-  const i = APPS.findIndex(([name]) => at === `VITE_${name.toUpperCase()}`);
+  const i = APPS.findIndex(isAt(at));
   if (i < 0 || !html.includes(BUILT)) return html;
-  const [name, title, port] = APPS[(i + 1) % APPS.length]!;
-  const next = names[`VITE_${name.toUpperCase()}`] ?? `http://localhost:${port}`;
-  return html.replace(BUILT, `<span class="flyby">${BUILT} <a href="${next}">Next app: ${title}</a></span>`).replace("</head>", `  ${LOOK}
+  const next = APPS[(i + 1) % APPS.length]!;
+  return html.replace(BUILT, `<span class="flyby">${BUILT} <a href="${addressOf(next, names)}">Next app: ${next[1]}</a></span>`).replace("</head>", `  ${LOOK}
   </head>`);
 }
+
+/** Makes the app's name a button for the list of them all. An app that is not ours keeps its name alone. */
+export function switched(html: string, at: string, names: Record<string, string> = {}, path = "/") {
+  const own = APPS.find(isAt(at)), title = own?.[1];
+  const name = new RegExp(`<h1>(?:<a href="([^"]+)"[^>]*>)?${title}(?:</a>)?|<a class="(\\w+)" href="([^"]+)">${title}</a>|<template id="name">${title}`).exec(html);
+  if (!own || !name) return html;
+  const button = `<button type="button" data-apps popovertarget="apps-list" title="Other apps"><span>${title}</span><svg viewBox="1 1 8 8" aria-hidden="true"><path d="M2 3.5l3 3 3-3" /></svg></button>`;
+  const [all, , look] = name, home = name[1] ?? name[3];
+  // What the name led to before.
+  const back = home && home !== path.replace(/index\.html$/, "") ? `<a class="home" href="${home}">${home === "/" ? `Open ${title}` : `How ${title} works`}</a>` : "";
+  const rows = APPS.map((app) => {
+    const row = `<b>${app[1]}</b> <span>${app[3]}</span>`;
+    return app === own ? `<p aria-current="true">${row}</p>` : `<a href="${addressOf(app, names)}">${row}</a>`;
+  });
+  const list = `<div id="apps-list" popover role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
+  return html
+    .replace(all, look ? `<span class="${look}">${button}</span>` : `${/^<[^>]+>/.exec(all)![0]}${button}`)
+    // Before the app's own script, which may wait for the session.
+    .replace("</head>", `  <script type="module" src="${SWITCHER}"></script>\n  </head>`)
+    .replace("</body>", `  ${list}\n  </body>`);
+}
+const SWITCHER = "/switcher.ts";
 
 /** An app's build settings. `at` names the variable with its public address. */
 export const preview = (at: string, pages = ["index.html"]) =>
@@ -50,10 +74,16 @@ export const preview = (at: string, pages = ["index.html"]) =>
     build: { license, rolldownOptions: { input: pages } },
     plugins: [
       {
+        name: "switcher",
+        resolveId: (id) => (id === SWITCHER ? join(import.meta.dirname, "switcher.ts") : undefined),
+        // Before the build looks for the page's scripts.
+        transformIndexHtml: { order: "pre", handler: (html, { path }) => switched(named(html), at, loadEnv(mode, process.cwd(), "VITE_"), path) },
+      },
+      {
         name: "addresses",
         transformIndexHtml: (html) => {
           const names = loadEnv(mode, process.cwd(), "VITE_");
-          return footed(pictured(named(html), names[at]), at, names).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
+          return footed(pictured(html, names[at]), at, names).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
         },
       },
     ],
