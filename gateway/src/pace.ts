@@ -46,6 +46,7 @@ export function startPace(
   owes = () => false,
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
+  const restMs = Math.max(REST_MS, fastMs);
   const stop = new AbortController();
   // By a clock that nobody sets.
   let until = performance.now() + lingerMs;
@@ -73,7 +74,7 @@ export function startPace(
   function driver(ms: number) {
     if (!onDemand) return { mode: "interval", intervalMilliseconds: String(ms) };
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
-    const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
+    const gap = sparing ? Math.min(ms, idleMs) : quickMs > fastMs ? quickMs : GAP_MS;
     // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
     const steady = ms === fastMs && performance.now() < here && !sparing && !busy && keepsUp;
     return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : ms === REST_MS ? REST_HEARTBEAT_MS : Math.max(ms, HEARTBEAT_MS) };
@@ -111,11 +112,23 @@ export function startPace(
   function wake() {
     if (!resting) return waking;
     resting = false;
+    // Also with little room left, or the price of now would wait for the next slow block.
+    void hurry();
     const all = Promise.all([...wakers].map((waker) => waker().catch(onError)));
     const mine = Promise.race([all, sleep(WAKE_MS, undefined, { ref: false })]).then(() => {
       if (waking === mine) waking = undefined;
     });
     return (waking = mine);
+  }
+
+  /** Without an answer it is taken to owe. */
+  function isOwing() {
+    try {
+      return owes();
+    } catch (e) {
+      onError(e);
+      return true;
+    }
   }
 
   /** Those who ask meanwhile share the answer, or a silent engine would keep the last of them waiting for all. */
@@ -142,14 +155,15 @@ export function startPace(
       count();
       const now = performance.now();
       const isAlone = now >= until;
-      resting = onDemand && isAlone && now >= open && !owes();
-      await set(!isAlone && !sparing ? quickMs : resting ? Math.max(REST_MS, fastMs) : idleMs);
+      resting = onDemand && isAlone && now >= open && !isOwing();
+      await set(!isAlone && (!sparing || waking) ? quickMs : resting ? restMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
 
   return {
-    blockMs: () => blockMs,
+    /** One that was just woken takes calls at once, before the engine confirms its new speed. */
+    blockMs: () => (!resting && blockMs === restMs ? quickMs : blockMs),
     /** Whether nobody is there, so that no program has to wait for anyone. That is so on any engine. */
     alone: () => performance.now() >= until,
     /** Whether besides that nobody has anything open or waits for a payout, so that a price a second will do. */

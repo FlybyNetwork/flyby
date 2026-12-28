@@ -66,7 +66,7 @@ export interface FollowOptions {
    * again each second, for as long as this connection lasts. */
   connected?: () => unknown;
   /** Called with every sign that the session goes on: before each batch of events, and
-   * about twice a second without any. When it stops, the line or the session has. */
+   * about twice a second without any, or once a second at rest. When it stops, the line or the session has. */
   heard?: () => void;
 }
 

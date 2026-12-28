@@ -188,9 +188,6 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   }
   if (trouble.length) t.diagnostic(`the keeper: ${JSON.stringify(trouble).slice(0, 600)}`);
   t.diagnostic(`visits in ms: ${JSON.stringify(visits)}`);
-  const sorted = (of: "age" | "took") => visits.map((v) => v[of]).sort((a, b) => a - b);
-  // Sessions rest on our own engine only. The stock one, on a computer that does other things too, is held to the middle.
-  const held = node.onDemand ? 9 : 5;
-  assert(sorted("took")[held]! < 1000 && sorted("age")[held]! < 500, JSON.stringify(visits));
+  assert(Math.max(...visits.map((v) => v.took)) < 1000 && Math.max(...visits.map((v) => v.age)) < 500, JSON.stringify(visits));
   assert.deepEqual(errors, []);
 });

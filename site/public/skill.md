@@ -169,7 +169,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 
 - Don't take `blockMs` in `/status` as a measurement. It's the target or, if `onDemand` is true, the least time between
   two blocks. Measure how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer
-  while a council is behind), then about ten, and 2 after five idle minutes.
+  while a council is behind), then about ten, and 1 to 2 after five idle minutes.
 - Open with `{ background: true }` in a program that runs all day, or it keeps the session awake.
 - A commit may be skipped once there's a newer one. Send whole state, not differences.
 - An action runs once or not at all, and never before its record's commit. It's dropped if Stellar can't run it, your

@@ -102,6 +102,11 @@ export class Payments {
     return new Map(rows.map(({ token, size }) => [String(token), BigInt(Math.floor(Number(size) * (1 - 1e-9)))]));
   }
 
+  /** Whether anyone waits whom Stellar has not refused. */
+  owes() {
+    return !!this.#db.prepare("SELECT 1 FROM payment WHERE refusals = 0 LIMIT 1").get();
+  }
+
   /** How many wait and for how long the first of them, and how many Stellar has refused. */
   health() {
     const { fresh, first, failed } = this.#db

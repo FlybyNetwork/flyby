@@ -6,7 +6,7 @@ import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
-import { crowdedOut, silent, whenClosing } from "../../closing.ts";
+import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { Breaks, secondsLeft } from "./breaks.ts";
 import { past } from "../../past.ts";
@@ -617,8 +617,7 @@ async function open() {
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
-    const { resting } = (await (await fetch(`${GATEWAY}/status`)).json()) as { resting?: boolean };
-    if (resting) {
+    if (await restsNow(GATEWAY)) {
       noneSince = undefined;
       return ASLEEP;
     }

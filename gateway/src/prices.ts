@@ -20,7 +20,6 @@ const DEAD_MS = 10_000;
 const INTO_SECOND_MS = 100;
 /** Prices due at the same moment are this little apart. */
 const JOIN_MS = 5;
-const WOKEN_MS = 50;
 const PUSH_GAS = 50_000_000n;
 
 const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
@@ -128,8 +127,7 @@ export function postPrices(
     clearTimeout(timer);
     const rests = !!pace.resting?.();
     const now = source.latest();
-    // Just woken, it is told to be quick, but is not yet.
-    const next = wakes ? Math.max(leastMs, WOKEN_MS) : !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
+    const next = !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;
     // A price that a busy engine held up is worth nothing. But resting blocks are far apart,

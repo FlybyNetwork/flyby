@@ -298,6 +298,21 @@ test("with nobody there it takes its offers away, and has them back within a sec
   assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
 });
 
+test("it fetches the tokens it has run low on while nobody is there, so that the first who comes finds offers", async (t) => {
+  afresh();
+  balances[XLM] = 1000n * UNIT;
+  let rests = true;
+  const deposit = async (_from: unknown, _token: unknown, _to: unknown, amount: bigint) => ((balances[XLM]! += amount), "hash");
+  const { said } = await start(t, { deposit }, undefined, () => rests);
+  await until("sleep", () => said.at(-1) === "asleep");
+  assert(said.includes("stocked"), `${said}`);
+  assert.equal(open.length, 0);
+  rests = false;
+  const from = Date.now();
+  await until("offers", () => open.length > 0);
+  assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
 test("an order left in the book does not keep it up, and still fills once its price comes, never at an old one", async (t) => {
   afresh();
   t.after(() => ([theirs, priced, pricedAt] = [[], 40_000_000n, () => Date.now()]));

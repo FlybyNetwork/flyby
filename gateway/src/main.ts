@@ -131,7 +131,7 @@ const behind = signers && signers.threshold > 1
       return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
     }
   : undefined;
-const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, () => !!session.cashOuts().waiting);
+const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, session.owes);
 parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.

@@ -239,7 +239,6 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (Date.now() < steady.from) return wait("the price jumped");
     // A deposit on its way is seen through first.
     const others = isAlone?.() && !saved.deposit ? await alone() : undefined;
-    if (others && !others.bids.length && !others.asks.length) return now("asleep");
     const held = await holdings();
     if (!held) {
       // Whoever trades with it all the time must not hold its offers at an old price.
@@ -277,6 +276,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       restocked = Date.now();
       return;
     }
+    if (others && !others.bids.length && !others.asks.length) return now("asleep");
     if (!day.began) {
       day.began = funds;
       store();

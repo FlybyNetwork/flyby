@@ -134,10 +134,12 @@ test("whoever wakes the session has the price of now posted at once, though it d
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_400 });
   let waker!: () => Promise<unknown>;
   let rests = true;
-  const pace = { blockMs: () => 1000, resting: () => rests, onWake: (w: typeof waker) => ((waker = w), () => {}) };
+  const pace = { blockMs: () => (rests ? 1000 : 10), resting: () => rests, onWake: (w: typeof waker) => ((waker = w), () => {}) };
   const joined: number[] = [];
   const alone: number[] = [];
-  const wallet = { execute: async () => alone.push(Date.now()), join: async () => void joined.push(Date.now()) };
+  let woken: Uint8Array | undefined;
+  const join = async ({ calldata }: { calldata: Uint8Array }) => ((woken = calldata), void joined.push(Date.now()));
+  const wallet = { execute: async () => alone.push(Date.now()), join };
   const source = { latest: () => ({ price: 100, at: Date.now() }), stop: () => {} };
   const stop = postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError);
   t.after(stop);
@@ -145,8 +147,10 @@ test("whoever wakes the session has the price of now posted at once, though it d
   rests = false;
   await waker();
   assert.deepEqual(joined, [1_000_400, 1_000_450]);
+  // One that is held up must not come in as new.
+  const [price, seen, until] = [100n * 100_000_000n, 1_000_450_000_000n, 1_000_950_000_000n];
+  assert.deepEqual(woken, FlybyFeed.v0_1.push.invocation(new Uint8Array(32) as ContractAddress, gas(), { price, seen, until }).calldata);
   // It then goes on at the usual pace, not at that of the rest.
-  pace.blockMs = () => 10;
   t.mock.timers.tick(200);
   assert.ok(alone.length >= 1);
 });
