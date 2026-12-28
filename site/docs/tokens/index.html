@@ -39,7 +39,9 @@ pub fn deposit(
 <pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
 fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
-<li>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and are tried again until it has one.</li>
+<li>Cash-outs go one a ledger. What the account can't take yet waits and is tried again.</li>
+<li>Tokens other than XLM need a trustline on the receiving account. <code>withdraw</code> refuses without one, but doesn't notice one that is full or frozen. A contract's <code>exit</code> can't see Stellar, so check the address on your page first: <code>await lacksTrustline(flyby.status.network, xlm.stellar, address)</code> with your token in place of <code>xlm</code>, and <code>await needsMemo(flyby.status.network, address)</code> for an exchange's. Both are in <code>@flyby/sdk</code>, and pay only if both are false.</li>
+<li>An account that doesn't exist yet needs 1 XLM or more. Less waits until the account exists or the same player is owed 1 XLM at that address, and <code>withdraw</code> doesn't warn you.</li>
 <li>If the operator goes silent, deposits are stuck. They need its signature to leave.</li>
 </ul>
 </section>

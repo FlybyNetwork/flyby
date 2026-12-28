@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, endsEarly, mappingsOf, pagesIn, roomIn, shortOf, usedOf, giftsFor } from "../src/space.ts";
+import { bytesOf, endsEarly, lasting, mappingsOf, pagesIn, roomIn, shortOf, usedOf, giftsFor } from "../src/space.ts";
 import { GIFT } from "../src/server.ts";
 
 /** As Linux writes it. */
@@ -48,6 +48,23 @@ test("without an engine to look at, a session still tells what is left on its di
   const { freeGb, memory } = await roomIn(import.meta.dirname);
   assert(freeGb >= 0);
   assert.equal(memory, undefined);
+});
+
+test("how long the disk lasts is told from its last hour, and only while it fills", () => {
+  const [minute, GB] = [60_000, 1e9];
+  let after = lasting();
+  // Four an hour, looked at each minute.
+  const said = Array.from({ length: 61 }, (_, i) => after((30 - i / 15) * GB, i * minute));
+  assert.deepEqual([said[0], said[9], said[10], said[60]], [undefined, undefined, 6, 6]);
+  // Then it stands still. Within an hour it's forgotten that it ever filled.
+  assert.equal(after(26 * GB, 90 * minute), 12);
+  assert.equal(after(26 * GB, 121 * minute), undefined);
+  after = lasting();
+  after(10 * GB, 0);
+  assert.equal(after(110 * GB, 30 * minute), undefined, "it got a larger disk");
+  after = lasting();
+  after(3 * GB, 0);
+  assert.equal(after(1 * GB, 30 * minute), 0, "it takes only cash-outs already");
 });
 
 test("a session slows down before it takes only cash-outs, for its disk and for its memory", () => {

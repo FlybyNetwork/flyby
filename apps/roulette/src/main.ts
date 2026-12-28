@@ -17,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** The ball is taken off the wheel so long after it was thrown: shortly before the next one. */
@@ -39,13 +39,14 @@ const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, a
 const signIn = startSignIn({
   app: "roulette",
   name: "Roulette",
+  names: false,
   arrival: async () => {
     const { player } = await joined;
     return {
       beside: document.querySelector<HTMLElement>(".money")!,
       amount: 1000,
       text: (amount) => `$${amount.toLocaleString("en")}`,
-      isHere: async () => (await player.funds()).held >= LEAST,
+      isHere: async () => !!player.comingBack || (await player.funds()).held >= LEAST,
       bring: async (at) => {
         at(0, SHORT);
         await gift.ready();
@@ -55,10 +56,13 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your dollars and your bets are kept by this browser. Cash out before you clear its data.",
   stays: () => {
-    const down = total([...rounds.values()].filter(({ isTold }) => !isTold).flatMap(({ mine }) => mine));
-    const parts = [money !== undefined && money >= LEAST ? dollars(money) : "", down ? `${dollars(down)} in bets` : ""];
-    return parts.filter(Boolean).join(" and ") || undefined;
+    const stuck = (me?.stuck ?? []).filter(({ round }) => !rounds.get(round)?.isTold);
+    const running = [...rounds].filter(([of, { isTold }]) => !isTold && !stuck.some(({ round }) => round === of));
+    const down = total([...running.flatMap(([, { mine }]) => mine), ...stuck.map(({ staked }) => staked)]);
+    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", uncollected ? `${dollars(uncollected)} to collect` : "", down ? `${dollars(down)} in bets` : "", me?.comingBack ? `${dollars(me.comingBack)} on its way` : ""];
+    return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
   },
 });
 const play = startSounds($<HTMLButtonElement>("mute"));
@@ -168,7 +172,7 @@ function draw() {
   const net = me?.last?.net;
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
-  put($("people"), seen.people ? `${seen.people} ${computers.length ? (seen.people === 1 ? "person" : "people") : seen.people === 1 ? "player" : "players"} at the table` : "");
+  put($("people"), atTable(seen, computers.length > 0));
   drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
@@ -290,6 +294,7 @@ function land(round: number, seen: Round) {
   seen.isTold = true;
   const late = clock.now() - rests(round);
   const { staked, back: won, net } = broughtBy(seen.mine, seen.run!.number);
+  if (!told.has(round) && !counted.includes(round)) uncollected += won;
   // Of an older round `settle` tells, and of one with a chip or an Undo that has no answer yet.
   if (late > 1500 || !staked || total(seen.asked) || isUndoing || told.has(round)) return;
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
@@ -301,6 +306,10 @@ function land(round: number, seen: Round) {
 }
 
 let settling = false;
+/** What the rounds that are over brought, as long as the table still has it. */
+let uncollected = 0n;
+/** Whose winnings are in that by the latest read. */
+let counted: number[] = [];
 /** Collects what the rounds that are over brought. */
 async function settle() {
   if (settling || !me) return;
@@ -310,12 +319,19 @@ async function settle() {
     let last = roundAt(now).round;
     while (now < rests(last)) last--;
     let [away, back, lost] = [0n, 0n, 0n];
-    for (const one of await me.owed(last, now)) {
+    const all = await me.owed(last, now);
+    uncollected = total(all.map(({ amount }) => amount));
+    counted = all.map(({ round }) => round);
+    for (const one of all) {
       const { amount, round, staked, net } = one;
       me.ended(round, net, true);
-      if (money !== undefined) money += amount;
+      const comes = (sum: bigint) => {
+        if (money !== undefined) money += sum;
+        uncollected -= sum;
+      };
+      comes(amount);
       try {
-        await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
+        await guess.until(() => me!.collect(one), () => comes(-amount), again);
       } catch (e) {
         // The next round tries again, and the other rounds do not wait for it.
         console.warn("Could not collect:", e);
@@ -345,7 +361,7 @@ const joined = join().then(({ flyby, contracts }) => {
   showCash = startCash(flyby, me, signIn, say, () => {
     play("cashed");
     again().catch(console.warn);
-  });
+  }, () => void again().catch(console.warn));
   const player = me;
   const findComputers = async () => {
     const house: { app: string; bots: string[] } = await (await fetch("/house.json", { cache: "no-store" })).json();

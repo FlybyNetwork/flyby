@@ -4,7 +4,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "maker": "node maker/main.ts",
+    "maker": "node --disable-warning=ExperimentalWarning maker/main.ts",
     "dev": "vite",
     "build": "vite build",
     "test": "node --experimental-test-module-mocks --test src/*.test.ts maker/*.test.ts"

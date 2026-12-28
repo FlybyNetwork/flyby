@@ -34,13 +34,14 @@ export interface NodeOptions {
 
 /** Takes the folder for this process, as opening it stops any engine found there. The
  * system lets go of it when the process ends, however it does. */
-export function holdFolder(dir: string) {
+export function holdFolder(dir: string, who = "gateway") {
   const lock = new DatabaseSync(join(dir, "lock.db"));
   try {
     lock.exec("BEGIN EXCLUSIVE");
-  } catch {
+  } catch (e) {
     lock.close();
-    throw new Error(`Another gateway is using ${dir}`);
+    const BUSY = 5;
+    throw (e as { errcode?: number }).errcode === BUSY ? new Error(`Another ${who} is using ${dir}`) : e;
   }
   return () => lock.close();
 }

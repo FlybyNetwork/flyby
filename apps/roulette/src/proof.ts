@@ -64,7 +64,7 @@ export async function check(round: number, number: number, table: ContractAddres
 /** What to say of that: the verdict, what it leaves open, what the number follows from, and what to add beside the hash on Stellar. */
 export function sayHeld(is: Held, number: number): { verdict: string; limits: string; from: string; beside: string } {
   const from = "The operator's key, the table's address and the round. No bet has a part in it.";
-  const beside = ". Another number can't be ruled out";
+  const beside = "Another number can't be ruled out. ";
   if (is === "only") return { from, beside: "",
     verdict: `Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`,
     limits: "The operator could work the number out before bets closed, but not change it: your browser had the operator's key by then, going by your device's clock." };

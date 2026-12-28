@@ -1,8 +1,10 @@
 // The hub's events as people read them, for the home page and the explorer.
 
 import type { Status } from "@flyby/sdk";
+import { homes } from "./homes.ts";
 import type { Entry } from "./ledger.ts";
 import { isTestnet } from "./pulse.ts";
+import { APPS } from "./shell.ts";
 
 export const NAMES: Record<string, string> = {
   operator_registered: "Operator joined",
@@ -31,6 +33,14 @@ export async function learnNames(status: Status) {
   known.set(contracts.home, "The counter on this site");
   await fetch("/oracle.json").then(async (r) => known.set(((await r.json()) as { home: string }).home, "The price oracle")).catch(() => {});
   return contracts;
+}
+
+/** Our own apps go by the names that the foot of the page has. */
+export function learnApps({ hub }: Status, learned: () => void) {
+  return homes(APPS, hub, (address, app) => {
+    known.set(address, document.querySelector(`footer [data-app="${app}"]`)!.textContent!);
+    learned();
+  });
 }
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
