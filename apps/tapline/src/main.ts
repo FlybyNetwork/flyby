@@ -9,7 +9,7 @@ import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
-import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
+import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
@@ -539,12 +539,8 @@ function showPrice(price: number) {
 const DOWN = "The session isn't answering";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
-const NO_PRICE = "No live price right now";
 const WAKING_MS = 5000;
 const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
-const LATE = "Short break: the price is late. Your squares stay.";
-const RACING = "Short break: the price moves too fast. Your squares stay.";
-const REFUSED = "Stellar refused this board's last totals, so no new squares open until it accepts some. Your squares play on.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
   const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
@@ -703,15 +699,7 @@ async function open() {
   });
 
   let noneSince: number | undefined;
-  let isRefused = false;
-  let askedStellar = Number.NEGATIVE_INFINITY;
-  /** Stellar may take long, and the board waits for no answer of its. */
-  const askStellar = () => {
-    if (performance.now() - askedStellar < 10_000) return;
-    askedStellar = performance.now();
-    import("./totals.ts").then(async (totals) => (isRefused = await totals.isRefused(flyby, app))).catch(console.warn);
-  };
-  // The contract sells nothing until it has a minute of unbroken prices.
+  const refusal = new Refusal(async () => (await import("./totals.ts")).isRefused(flyby, app));
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
     if (await restsNow(GATEWAY)) {
@@ -719,29 +707,19 @@ async function open() {
       return ASLEEP;
     }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    if (performance.now() - heard > 3000) return NO_PRICE;
-    // Nothing below would bring squares back, and a short break must not hide it.
-    if (isRefused) {
-      askStellar();
-      return REFUSED;
-    }
-    const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
-    if (left > 0) return `Squares open in ${left} s`;
-    // It takes no taps on a price older than half a second.
-    const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
-    if (late) return LATE;
-    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * height);
-    if (racing) return RACING;
+    if (refusal.is) refusal.look();
+    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), fastest: BigInt(FASTEST) * height });
+    if (paused) return paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
     // With nobody there the keeper opens none, and does within a moment of the first who comes.
     noneSince ??= performance.now();
+    const since = performance.now() - noneSince;
+    if (since > 1500) refusal.look();
     const why = await whyShut(client, app, next + 1).catch(console.warn);
     if (why) return why;
-    const since = performance.now() - noneSince;
-    if (since > 1500) askStellar();
     return since < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
   };
 
@@ -774,7 +752,10 @@ async function open() {
       showTrip(performance.now() - from);
       board = { column, row, pays: value.map(Number) };
       const isOpen = !!prices.length && board.pays.some(Boolean);
-      if (isOpen) [noneSince, isRefused] = [undefined, false];
+      if (isOpen) {
+        noneSince = undefined;
+        refusal.over();
+      }
       closed(isOpen ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;

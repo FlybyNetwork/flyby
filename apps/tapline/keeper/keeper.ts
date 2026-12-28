@@ -1,8 +1,9 @@
 // Runs a Tapline market through a public Flyby gateway: deploys and funds it
 // once, then opens and closes columns, settles taps, and has the contract write
-// its totals to Stellar. All it does after setting up is allowed to anyone, so a
-// second keeper can take over. The pool is in the session's test dollars, which
-// come from its faucet.
+// its totals to Stellar. After setting up, only its owner may hand over the record
+// and have totals sent anew that Stellar refused. The rest is allowed to anyone, so
+// a second keeper can take that over. The pool is in the session's test dollars,
+// which come from its faucet.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -302,9 +303,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       store();
       report({ kind: before ? "accepted" : "refused", home: saved.home, number: saved.verdict.number });
     } catch (e) {
-      // Stellar may no longer have where this left off.
-      delete saved.verdict?.cursor;
-      report({ kind: "retrying", job: "hear Stellar's answer", why: String(e) });
+      // What Stellar's server answers is thrown as it is, not as an Error.
+      report({ kind: "retrying", job: "hear Stellar's answer", why: (e as Error).message });
     } finally {
       isLooking = false;
     }
@@ -312,9 +312,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   /** Has the totals written to Stellar. Whether there are new ones the contract knows, whatever changed them. The market
    * goes on meanwhile, and without this if the session refuses or Stellar is silent. */
   async function tell() {
+    void look();
     if (telling || rest-- > 0) return;
     telling = true;
-    void look();
     try {
       // Its owner can call it home while nobody plays. Lent again only after the next bet, that one's prices may be too old to hash.
       if (kept !== undefined && !(await flyby.arrived(kept, async () => true))) kept = undefined;

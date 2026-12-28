@@ -79,6 +79,7 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
     totals.until = BigInt(NOW - 600);
     assert.match((await lent()).note!, /taken over none since/);
   }
+  settled = totals.taps;
   const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
     ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isRefused: false, isLent: false, now: NOW }))],
     ["not lent", /doesn't have the record yet/, await look(session, app, async () => ({ totals: undefined, isRefused: false, isLent: false, now: NOW }))],
@@ -87,6 +88,8 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
     ["an older contract", /older one, which this page can't read/, await look(session, app, async () => ({ totals: { from: 5n, held: 4n, owed: 3n, paid: 2n, prices: 1n } as never, isRefused: false, isLent: true, now: NOW }))],
     ["refused", /refused the latest totals, so these are the last good ones\. No new squares/, await look(session, app, async () => ({ totals, isRefused: true, isLent: true, now: NOW }))],
     ["refused from the start", /refused the latest totals and has none yet/, await look(session, app, async () => ({ totals: undefined, isRefused: true, isLent: true, now: NOW }))],
+    ["perhaps refused", /^Stellar didn't say whether it refused/, await look(session, app, async () => ({ totals, isRefused: undefined, isLent: true, now: NOW }))],
+    ["perhaps refused from the start", /^nothing is written yet, and Stellar didn't say/, await look(session, app, async () => ({ totals: undefined, isRefused: undefined, isLent: true, now: NOW }))],
     ["Stellar is down", /Stellar didn't answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
     ["no session", /session didn't answer/, await look(Promise.reject(new Error("offline")), app)],
     ["no such board", /doesn't know where that board is/, await look(session, undefined)],

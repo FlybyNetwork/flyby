@@ -1,5 +1,6 @@
 import { type Flyby, gas } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
+import type { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Tapline } from "./tapline.ts";
 
 /** Most breaks are over before anyone could read of them, and what is shown stays as long as it takes to read. */
@@ -38,6 +39,57 @@ export class Breaks {
     this.#shown = undefined;
     if (why || now - this.#last > SAME_MS) this.#began = undefined;
     return why;
+  }
+}
+
+export const NO_PRICE = "No live price right now";
+export const LATE = "Short break: the price is late. Your squares stay.";
+export const RACING = "Short break: the price moves too fast. Your squares stay.";
+export const REFUSED = "Stellar refused this board's last totals, so no new squares open until it accepts some. Your squares play on.";
+
+type Quote = Awaited<ReturnType<typeof FlybyFeed.v0_1.quote.view>>["value"];
+
+/** Why nothing can be on sale at `now`, if the price or a refusal is the reason. `silent` is how long no price came, in
+ * milliseconds. After a refusal nothing further down would bring squares back. */
+export function whyPaused({ silent, isRefused, quote, now, fastest }: { silent: number; isRefused: boolean; quote: Quote; now: number; fastest: bigint }) {
+  if (silent > 3000) return NO_PRICE;
+  if (isRefused) return REFUSED;
+  // The contract sells nothing until it has a minute of unbroken prices.
+  const left = quote ? Number(quote.since) + 60 - Math.floor(now / 1000) : 60;
+  if (left > 0) return `Squares open in ${left} s`;
+  // It takes no taps on a price older than half a second.
+  if (now - Number(quote!.at / 1_000_000n) > 500) return LATE;
+  if ([quote!.fast, quote!.slow].some((level) => level > fastest)) return RACING;
+}
+
+/** What a page knows of a refusal. Stellar may take long, so nothing waits for its answer. */
+export class Refusal {
+  is = false;
+  #askedAt = Number.NEGATIVE_INFINITY;
+  #asked = 0;
+  #heard = 0;
+  readonly #ask: () => Promise<boolean>;
+  readonly #clock: () => number;
+
+  constructor(ask: () => Promise<boolean>, clock = () => performance.now()) {
+    [this.#ask, this.#clock] = [ask, clock];
+  }
+
+  /** Asks again, every ten seconds at most. */
+  look() {
+    if (this.#clock() - this.#askedAt < 10_000) return;
+    this.#askedAt = this.#clock();
+    const turn = ++this.#asked;
+    this.#ask().then((is) => {
+      // A later one was quicker.
+      if (turn > this.#heard) [this.#heard, this.is] = [turn, is];
+    }).catch(console.warn);
+  }
+
+  /** Squares are open, so an answer that is still on its way is an old one. */
+  over() {
+    this.is = false;
+    this.#heard = this.#asked;
   }
 }
 

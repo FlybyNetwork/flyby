@@ -26,7 +26,15 @@ export async function verdictOf(
   let verdict = last;
   let { cursor } = last;
   for (;;) {
-    const page = await server.getEvents(cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: await start(server), limit: 100 });
+    let page;
+    try {
+      page = await server.getEvents(cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: await start(server), limit: 100 });
+    } catch (e) {
+      // Stellar names one error for a place it no longer has and for one that a slower server of its has yet to reach.
+      if (!cursor || sequenceOf(cursor) >= (await server.getHealth()).oldestLedger) throw e;
+      cursor = undefined;
+      continue;
+    }
     for (const { value } of page.events) {
       const { number, ok } = scValToNative(value) as { number: bigint; ok: boolean };
       if (number > BigInt(verdict.number ?? -1)) verdict = { number: String(number), ok };

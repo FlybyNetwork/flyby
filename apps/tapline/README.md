@@ -27,6 +27,7 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
   reports with a gap in their prices, and doesn't say so.
 - After a refusal the keeper opens no columns on that board until Stellar accepts some totals. Open taps are settled and paid. If Stellar
   is only silent, the board goes on. Totals that Stellar takes over as the record comes home don't end the pause. The next accepted report does.
+  A report that reaches Stellar together with that record is refused as older and starts a pause, though Stellar has the newest totals.
 
 ## Run it
 

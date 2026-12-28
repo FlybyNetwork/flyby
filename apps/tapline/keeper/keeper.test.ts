@@ -309,25 +309,24 @@ test("a market that is ending opens nothing, and is done once its last bet is se
 /** The hub's log on Stellar, with its answers to the reports of any market. It gives two events a page. */
 function hubLog() {
   const log: { app: string; number: bigint; ok: boolean; ledger?: number }[] = [];
-  /** `cuts` counts how often Stellar let go of what a cursor from before points to. */
-  const world = { isDown: false, cuts: 0, oldest: 10, slow: 0 };
-  const cursorAt = (n: number) => `${(BigInt(LATEST) << 32n) + BigInt(n)}-${world.cuts}`;
+  const world = { isDown: false, latest: LATEST, oldest: 10, slow: 0 };
+  const cursorAt = (n: number) => `${(BigInt(world.latest) << 32n) + BigInt(n)}-0`;
   const server = {
     // The oldest ledger goes right after it was told.
-    getHealth: async () => ({ latestLedger: LATEST, oldestLedger: world.oldest++ }),
+    getHealth: async () => ({ latestLedger: world.latest, oldestLedger: world.oldest++ }),
     getEvents: async ({ filters: [filter], cursor, startLedger = 0 }: { filters: { contractIds: string[]; topics: string[][] }[]; cursor?: string; startLedger?: number }) => {
       await new Promise((done) => setTimeout(done, world.slow));
-      if (!cursor && (startLedger < world.oldest || startLedger > LATEST)) throw new Error("startLedger must be within the ledger range");
       if (world.isDown) throw new Error("Stellar does not answer");
-      if (cursor && !cursor.endsWith(`-${world.cuts}`)) throw new Error("the cursor is older than what is kept");
+      const first = cursor ? Number(BigInt(cursor.split("-")[0]!) >> 32n) : startLedger;
+      if (first < world.oldest || first > world.latest) throw { code: -32600, message: "startLedger must be within the ledger range" };
       assert.deepEqual(filter!.contractIds, [HUB]);
       const [, operator, app] = filter!.topics[0]!;
       assert.equal(operator, nativeToScVal(1, { type: "u32" }).toXDR("base64"));
-      const from = cursor ? Number(BigInt(cursor.split("-")[0]!) & 0xffffffffn) : log.filter(({ ledger = LATEST }) => ledger < startLedger).length;
+      const from = cursor ? Number(BigInt(cursor.split("-")[0]!) & 0xffffffffn) : log.filter(({ ledger = world.latest }) => ledger < startLedger).length;
       const page = log.slice(from, from + 2);
       const events = page.filter((one) => nativeToScVal(one.app, { type: "address" }).toXDR("base64") === app)
         .map(({ number, ok }) => ({ value: nativeToScVal({ number, ok }, { type: { number: ["symbol", "u64"], ok: ["symbol", null] } }) }));
-      return { events, cursor: cursorAt(from + page.length), latestLedger: from + 2 < log.length ? LATEST + 1 : LATEST };
+      return { events, cursor: cursorAt(from + page.length), latestLedger: from + 2 < log.length ? world.latest + 1 : world.latest };
     },
   };
   return { log, world, verdict: (home: string, last?: Parameters<typeof verdictOf>[2]) => verdictOf({ network: NETWORKS.local, hub: HUB, operator: 1 }, home, last, server as never) };
@@ -438,6 +437,14 @@ async function keeping(t: TestContext, saved: object) {
     world.told = false;
     world.free += amount;
   };
+  /** Someone bets on row 12,000 of a column, or its price comes to that row. */
+  const bets = (player: number, column: number) => stream.take([{ contract: app, ...event("TapEvent", player, BigInt(column)).event, block: 8, tx: "t" }]);
+  const touches = (column: number) => {
+    const data = new CxsWriter();
+    data.writeUint64(12_000n * rules.row + 1n);
+    data.writeUint64(BigInt(column * 5) * 1_000_000_000n);
+    stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8, tx: "t" }]);
+  };
   let running!: Awaited<ReturnType<typeof start>>;
   /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
   const pause = async () => {
@@ -475,7 +482,7 @@ async function keeping(t: TestContext, saved: object) {
     await pause();
     return did("open") - before;
   };
-  return { calls, did, kept, said, hub, world, begin, settled, moves, minutes, opened, soon, pause, file };
+  return { calls, did, kept, said, hub, world, begin, settled, bets, touches, moves, minutes, opened, soon, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
@@ -646,6 +653,28 @@ test("while Stellar refuses the totals no column is opened, but bets are settled
   assert.equal(did("withdraw"), 4);
 });
 
+test("while Stellar refuses the totals a bet is settled as soon as it is touched, and any other as its column ends", async (t) => {
+  const { did, said, world, begin, bets, touches, minutes, opened, soon } = await keeping(t, { ...OWNER, home: HOME });
+  world.says = false;
+  const keeper = await begin();
+  await minutes();
+  assert.equal(await opened(), 0);
+  assert.deepEqual(refusals(said), ["refused"]);
+  const column = Math.floor(Date.now() / 5000) + 3;
+  bets(1, column);
+  await soon();
+  assert.deepEqual([did("settle"), keeper.openTaps()], [0, 1]);
+  touches(column);
+  await soon();
+  assert.deepEqual([did("settle"), keeper.openTaps()], [1, 0], "touched");
+  bets(2, column);
+  await soon();
+  assert.deepEqual([did("settle"), keeper.openTaps()], [1, 1]);
+  assert.equal(await opened(), 0, "still refused");
+  await soon();
+  assert.deepEqual([did("settle"), keeper.openTaps()], [2, 0], "its column ended");
+});
+
 test("a keeper that starts again while its totals are refused opens nothing, also if Stellar is silent then", async (t) => {
   const { did, hub, world, begin, minutes, opened, file } = await keeping(t, { ...OWNER, home: HOME });
   world.says = false;
@@ -660,7 +689,7 @@ test("a keeper that starts again while its totals are refused opens nothing, als
   assert.equal(await opened(), 0);
   assert.equal(did("open"), before, "not even at the start");
   // Its place in Stellar's log is gone by now, so it reads from further back.
-  [world.says, hub.world.isDown, hub.world.cuts] = [true, false, 1];
+  [world.says, hub.world.isDown, hub.world.latest, hub.world.oldest] = [true, false, LATEST + 1000, LATEST + 1];
   await minutes(4);
   assert(await opened() > 0);
 });
@@ -727,6 +756,48 @@ test("a refusal that came while no keeper ran is heard before a column opens, an
   await begin();
   assert.equal(await soon(), 0);
   assert(await opened() > 0, "a few seconds later");
+});
+
+test("a look that fails, or reaches a server that is behind, goes on from the same place later", async (t) => {
+  const cursor = `${BigInt(LATEST - 9000) << 32n}-0`;
+  const { said, hub, world, begin, opened } = await keeping(t, { ...OWNER, home: HOME, verdict: { number: "4", ok: true, cursor } });
+  world.told = true;
+  hub.log.push({ app: HOME, number: 5n, ok: false, ledger: LATEST - 8999 });
+  hub.world.isDown = true;
+  await begin();
+  assert(await opened() > 0);
+  [hub.world.isDown, hub.world.latest] = [false, LATEST - 9001];
+  assert(await opened() > 0);
+  assert.deepEqual(new Set(said.filter(({ job }) => job === "hear Stellar's answer").map(({ why }) => why)),
+    new Set(["Stellar does not answer", "startLedger must be within the ledger range"]));
+  hub.world.latest = LATEST;
+  assert.equal(await opened(), 0, "further back than a first look goes");
+  assert.deepEqual(refusals(said), ["refused"]);
+});
+
+test("a report's answer is heard within ten seconds, however long there was none before", async (t) => {
+  const { did, said, world, begin, settled, minutes, opened } = await keeping(t, { ...OWNER, home: HOME });
+  await begin();
+  await minutes(4);
+  assert.equal(did("report"), 1);
+  world.says = false;
+  settled();
+  await minutes();
+  assert.equal(did("report"), 2);
+  assert.equal(await opened(), 0);
+  assert.deepEqual(refusals(said), ["refused"]);
+});
+
+test("an answer is heard while the next hand-over waits its turn", async (t) => {
+  const { did, hub, world, begin, minutes, opened } = await keeping(t, { ...OWNER, home: HOME, verdict: { number: "4", ok: false } });
+  world.refuses = true;
+  await begin();
+  await minutes(4);
+  assert.equal(did("lend"), 3, "after 1 and 2 minutes, and the next is due after 4");
+  hub.log.push({ app: HOME, number: 5n, ok: true });
+  await minutes();
+  assert(await opened() > 0);
+  assert.equal(did("lend"), 3);
 });
 
 test("a page finds a refusal of the last 8,000 ledgers, or as far back as Stellar goes", async () => {
