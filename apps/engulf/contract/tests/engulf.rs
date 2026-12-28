@@ -60,6 +60,7 @@ impl Session {
                 tasks: Address::new(who("tasks")),
                 token: Address::new(who("token")),
                 house: who("house"),
+                bots: vec![who("bot")],
             });
         })
         .assert_success();
@@ -1526,6 +1527,29 @@ fn the_standings_keep_the_most_that_each_got_out_with() {
     assert_eq!(s.standings().len(), BEST);
     assert!(!go(STAKE), "less than before changes nothing");
     assert_eq!(mine(&s), Some(at));
+}
+
+#[test]
+fn a_bot_is_paid_and_counted_in_the_round_but_has_no_place_in_the_standings() {
+    let s = Session::open(&["ann", "bot"]);
+    s.enter("ann", 0).assert_success();
+    s.enter("bot", 1).assert_success();
+    s.tick();
+    s.put(|arena, _, _| {
+        arena.viruses.clear();
+        arena.pieces.iter_mut().find(|p| seat(p) == 1).unwrap().worth = STAKE * 3 / 2;
+    });
+    s.steer("bot", 1, 1, Wish { leaves: true, ..aim(0, 0) });
+    let out = s.tick_to_out();
+    assert_eq!((out.seat, out.why), (1, Why::Left));
+    s.tick();
+    assert_eq!(s.held("bot"), PURSE - STAKE as i128 + out.worth as i128);
+    assert!(s.standings().is_empty());
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    let ran = (0..400).map(|_| s.tick()).find(|ran| !Session::outs(ran).is_empty()).unwrap();
+    let last = Session::outs(&ran)[0];
+    assert_eq!(s.standings(), [Winner { player: who("ann"), worth: (last.worth / CENT) as u32 }]);
+    assert_eq!(s.records(&ran)[0].best, out.worth, "the biggest of the round is whoever it was");
 }
 
 #[test]
