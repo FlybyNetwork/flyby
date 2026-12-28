@@ -2,12 +2,12 @@ import { type Note, note, startSounds as start } from "../../sounds.ts";
 
 export type Sound = "dot" | "split" | "shoot" | "ate" | "eaten" | "in" | "out" | "over";
 
-/** What an event sounds like. `size` is a stake's part that it is worth. */
-export function notes(sound: Sound, { size = 0 } = {}): Note[] {
+/** What an event sounds like. `size` is a stake's part that it is worth, `row` how many dots went right before this one. */
+export function notes(sound: Sound, { size = 0, row = 0 } = {}): Note[] {
   const up = Math.min(8, Math.round(4 * size));
   switch (sound) {
     case "dot":
-      return [note(8 + (up % 5), 0, 0.05, 0.022)];
+      return [note(7 + Math.min(row, 8), 0, 0.05, 0.022)];
     case "split":
       return [note(3, 0, 0.09, 0.06), note(8, 0.03, 0.12, 0.05)];
     case "shoot":

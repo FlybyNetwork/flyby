@@ -78,13 +78,14 @@ const worthOf = (of: number) => [...(game.frames.at(-1)?.pieces.values() ?? [])]
 
 /** Whether the player has a cell in the arena, as far as the page knows. */
 let isPlaying = false;
-let isEntering = false, isAlone = false;
+let isEntering = false, isAlone = false, isElsewhere = false;
 const alone = new Alone("engulf");
 let taking: Promise<boolean> | undefined;
 /** Asks again every second, until the other window is closed or its player is out. */
 function take() {
   return (taking ??= alone.hold().then((has) => {
     isAlone = has;
+    isElsewhere = !has;
     if (has) taking = undefined;
     else setTimeout(() => { taking = undefined; show(); }, 1000);
     show();
@@ -233,14 +234,14 @@ function show() {
     want({}, true);
   }
   $("panel").hidden = isPlaying;
-  $("hand").hidden = !isPlaying;
+  $("hand").hidden = $("map").hidden = !isPlaying;
   $("panel").classList.toggle("won", !!result?.isWon);
   put("title", result?.title ?? "Eat, grow, cash out");
-  put("line", result?.line ?? "Enter with 5 test XLM. Whatever you eat is yours if you get out.");
+  put("line", result?.line ?? "4 of your 5 test XLM are your cell, 1 is scattered as dots. What you eat is yours once you get out.");
   const isFull = game.isRead && !isSeated && game.sitters.every(Boolean);
   if (!isEntering) {
     start.disabled = !me || !game.isRead || isFull || isSeated;
-    put("play", isFull ? `All ${SEATS} places taken` : isSeated ? (isIn ? "Playing in another window" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
+    put("play", isFull ? `All ${SEATS} places taken` : isSeated ? (isElsewhere ? "Playing in another window" : isIn ? "Entering" : "You are in the next round") : result ? "Play again for 5 XLM" : "Play for 5 XLM");
   }
   $("purse").hidden = !signIn.who;
   put("balance", `${xlm(balance + owed)} XLM`);
@@ -344,6 +345,12 @@ async function standings() {
 let example: Example | undefined, exampleSight: Sight | undefined, exampleAt = 0, isExample = false;
 /** Watching, the page follows whoever is biggest. */
 let followed: Spot | undefined;
+let watched: number | undefined, watchedAt = 0;
+/** Stays with one for a while, or it would jump about with every change of the lead. */
+function watch(pieces: Shown[], now: number) {
+  if (now - watchedAt > 8000 || !pieces.some((p) => p.seat === watched)) [watched, watchedAt] = [biggest(pieces), now];
+  return watched;
+}
 let most = 0, shownWorth = 0;
 
 function middleOf(pieces: Shown[], of: number): Spot {
@@ -379,13 +386,13 @@ function frame() {
     reach = game.round.isOver ? ARENA : side(game.round.ends - game.now());
     scene = sight.scene(now, game.now() - now, game.late, reach);
   }
-  const hot = isPlaying ? seat() : biggest(scene.pieces);
+  const hot = isPlaying ? seat() : watch(scene.pieces, now);
   if (hot !== undefined && scene.pieces.some((p) => p.seat === hot)) {
     const own = scene.pieces.filter((p) => p.seat === hot), at = middleOf(own, hot);
     const wide = Math.max(Math.sqrt(own.reduce((sum, p) => sum + p.radius ** 2, 0)), ...own.map((p) => (length(between(at, p.at)) + p.radius) * 0.7));
     if (isPlaying) followed = at;
     else followed = followed ? { x: followed.x + (at.x - followed.x) * (1 - Math.exp(-passed / 500)), y: followed.y + (at.y - followed.y) * (1 - Math.exp(-passed / 500)) } : at;
-    painter.look(followed, wide, now);
+    painter.look(followed, isPlaying ? wide : wide * 2.2, now);
     if (isPlaying) {
       const worth = own.reduce((sum, p) => sum + p.worth, 0);
       most = Math.max(most, worth);
@@ -404,7 +411,7 @@ function frame() {
   // Green is this player, so who is only watched is not.
   const mine = isPlaying || isExample ? hot : undefined;
   painter.draw(scene, { hot: mine, side: reach, touch, worth: (p) => money(p.worth) });
-  map.draw(scene.pieces, scene.viruses, reach, mine);
+  if (isPlaying) map.draw(scene.pieces, scene.viruses, reach, mine);
   clock();
   ranking(now);
 }
@@ -422,7 +429,13 @@ function clock() {
 }
 
 let trouble = "";
-sight.onBite = (dot) => play("dot", { size: dot.worth / STAKE });
+let bitten = 0, bittenAt = 0;
+sight.onBite = () => {
+  const now = performance.now();
+  bitten = now - bittenAt < 700 ? bitten + 1 : 0;
+  bittenAt = now;
+  play("dot", { row: bitten });
+};
 requestAnimationFrame(frame);
 whenMoved("/game.json", () => location.reload());
 for (;;) {

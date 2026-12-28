@@ -130,8 +130,9 @@ kbd { margin-left: 0.35rem; font: 500 0.75rem var(--mono); color: var(--soft); }
   #panel h2 { font-size: 1.6rem; }
   #best { margin-top: 1.1rem; padding-top: 0.9rem; }
   :root { --edge: max(1rem, env(safe-area-inset-left)); }
-  #ranking { width: 10rem; top: 3.75rem; }
-  #ranking li { font-size: 0.8125rem; line-height: 1.5rem; }
+  #ranking { width: 12rem; top: 3.75rem; }
+  #ranking li { gap: 0.3rem; font-size: 0.8125rem; line-height: 1.5rem; }
+  #ranking li:nth-child(n + 4):not(.me) { display: none; }
   #clock { top: 3.75rem; }
   #left { font-size: 2rem; }
   #notice { top: 9.5rem; }
