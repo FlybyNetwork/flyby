@@ -8,7 +8,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
+import { beganAgain, type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -183,7 +183,10 @@ export async function startSession(options: SessionOptions) {
     }
     const stellar = openRpc(net);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
-    const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
+    const { oldestLedger, latestLedger } = await patiently(() => stellar.getHealth(), options.onError);
+    if (beganAgain(saved.progress, latestLedger)) {
+      throw new Error(`Stellar's network was reset: it is at ledger ${latestLedger}, and this session was further. Its hub and all in it are gone. Move ${dir} away to start a new one`);
+    }
     if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
@@ -400,6 +403,7 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
+      closing: isClosing(caps),
       owes: () => payments.owes(),
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
       link: bridge.health,
@@ -438,6 +442,9 @@ export function orderSize({ has, enough, full, unit, most, room }: Record<"has" 
   const amount = [has < enough ? unit : most, lacks, (room / unit) * unit].reduce((a, b) => (a < b ? a : b));
   return amount > 0n ? amount : 0n;
 }
+
+/** Whether the hub takes no deposit any more, by its limits: a start without `--closing` leaves them at nothing. */
+export const isClosing = (caps: Map<string, bigint>) => [...caps.values()].every((cap) => cap === 0n);
 
 /** What a limit on the hub should be now. Only the one that every session used to get is raised,
  * as any other was set by the session's operator. */

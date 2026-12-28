@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
-import { comesTrue, leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
+import { comesTrue, isClosing, leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
@@ -355,6 +355,11 @@ test("only the limit that every session had is raised, for test XLM only", () =>
     assert.equal(raised("TESTUSD", net, old), old);
   }
   assert.equal(raised("XLM", { ...NETWORKS.testnet, passphrase: Networks.PUBLIC }, old), old);
+});
+
+test("a session is closing for as long as the hub takes nothing for it", () => {
+  assert.equal(isClosing(new Map([["XLM", 0n], ["TESTUSD", 0n]])), true);
+  assert.equal(isClosing(new Map([["XLM", 0n], ["TESTUSD", 1n]])), false);
 });
 
 test("a server that answers late and is then behind is asked again, and one that never comes round is given up", async () => {

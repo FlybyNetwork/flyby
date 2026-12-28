@@ -13,7 +13,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { type BridgeEvent, type BridgeOptions, type Progress, remembered, startBridge } from "../src/bridge.ts";
+import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -1241,6 +1241,10 @@ test("a place in Stellar's events is lost once the ledger it is in was forgotten
     assert.equal(remembered(place, 1000), true);
     assert.equal(remembered(place, 1001), false);
   }
+  // A server a few ledgers behind is no other network.
+  assert.equal(beganAgain(after, 950), false);
+  assert.equal(beganAgain(after, 850), true);
+  assert.equal(beganAgain({ ledger: 1000, cursor: undefined }, 850), true);
 });
 
 /** An app with room for one record, which takes a while to let go of it. */

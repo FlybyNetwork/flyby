@@ -259,7 +259,7 @@ const stopServer = await startServer({
     keys: toBase58(session.keys),
     blockMs: session.onDemand ? GAP_MS : blockMs,
     ...(session.onDemand && { onDemand: true }),
-    closing: values.closing,
+    closing: session.closing,
   },
   here: 10,
   xlmLeft: session.xlmLeft,

@@ -156,6 +156,10 @@ const recordId = (app: string, key: Uint8Array) => `${app}/${Buffer.from(key).to
 export const remembered = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor">, oldestLedger: number) =>
   (cursor ? heardUpTo(cursor) + 1 : ledger) >= oldestLedger;
 
+/** Whether Stellar has begun again since, as a test network does now and then. A server may be this many ledgers behind. */
+export const beganAgain = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor">, latestLedger: number) =>
+  (cursor ? heardUpTo(cursor) : ledger) > latestLedger + 100;
+
 /** The last ledger whose events have all been read. */
 export function heardUpTo(cursor: string | undefined) {
   const position = /^\d+/.exec(cursor ?? "")?.[0] ?? "0";

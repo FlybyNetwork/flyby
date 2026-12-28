@@ -664,6 +664,11 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
+  // Nobody has to say it again: the hub's limits stay as they are.
+  assert.equal(session.closing, true);
+  await session.stop();
+  session = await open(join(dir, "next"));
+  assert.equal(session.closing, true);
 });
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
