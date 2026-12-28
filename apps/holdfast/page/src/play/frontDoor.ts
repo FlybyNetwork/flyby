@@ -9,7 +9,7 @@ import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 import type { Winners } from "./winners.ts";
 
 const CSS = `
-.hf-door{position:fixed;inset:0;z-index:50;display:grid;grid-template:56px minmax(0,1fr) auto / minmax(0,1fr);overflow:auto;background:var(--ground);color:var(--ink);font:400 14px/1.45 var(--sans)}
+.hf-door{position:fixed;inset:0;z-index:50;display:grid;grid-template:56px 1fr auto / minmax(0,1fr);overflow:auto;background:var(--ground);color:var(--ink);font:400 14px/1.45 var(--sans)}
 .hf-door *{box-sizing:border-box}
 .hf-door header,.hf-door footer{position:relative;z-index:2;display:flex;align-items:center;gap:4px 8px;padding:0 24px}
 .hf-door header{border-bottom:1px solid var(--line)}
@@ -22,7 +22,7 @@ const CSS = `
 .hf-door nav{display:flex}
 .hf-door [data-sign]{margin-left:8px}
 .hf-door .hf-sign:not([data-sign]){visibility:hidden;width:132px;height:36px}
-.hf-door .hf-cols{position:relative;display:flex;align-items:center;min-height:0;padding:20px 24px 20px clamp(24px,4.4vw,96px)}
+.hf-door .hf-cols{position:relative;display:flex;align-items:center;padding:20px 24px 20px clamp(24px,4.4vw,96px)}
 .hf-door form{position:relative;z-index:1;display:flex;flex-direction:column;flex:none;width:372px;max-width:100%}
 .hf-door h1{margin:0;font:500 44px/1.05 var(--sans);letter-spacing:-.04em;text-wrap:balance}
 .hf-door .hf-lead{margin:12px 0 0;font-size:16px;color:var(--text)}
@@ -414,7 +414,7 @@ export function frontDoor(
       signIn.onChange((who) => {
         if (who) offer.hidden = true;
       });
-      offer.append("You won a round. ", sign, " to keep it with an account. If yours has played here before, it keeps its own wins, and this one stays in this browser for whoever signs up next.");
+      offer.append("You won a round. ", sign, " to keep it. An account that has played here before keeps its own wins, and this one stays in this browser.");
       offer.hidden = false;
     },
     (e: unknown) => console.warn("Nobody can sign in:", e),
