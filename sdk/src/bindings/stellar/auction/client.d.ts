@@ -10,13 +10,14 @@ export interface Client {
      */
     lots(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
-     * Puts something up for sale and returns its number. Bids are taken for
-     * `phase_ms` milliseconds and can then be shown for as long again.
+     * Puts something up for sale and returns its number. Bids of at
+     * most `top` are taken for `time_ms` milliseconds.
      */
     open(args: {
         seller: string | Address;
         title: string;
-        phase_ms: number;
+        top: bigint;
+        time_ms: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     /**
      * Up to twenty lots, starting from `from`.

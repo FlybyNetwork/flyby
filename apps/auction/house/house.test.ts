@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
 import { type Flyby, NotTaken, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import nacl from "tweetnacl";
 import { Auction } from "../src/auction.ts";
 
 /** What Stellar has. */
@@ -23,14 +24,15 @@ mock.module("@flyby/sdk/bindings/stellar/auction/index.js", {
   },
 });
 const { LENGTH_MS, MOST, NAMES, plan, startHouse } = await import("./house.ts");
-const { sealOf } = await import("../src/bidder.ts");
+const { readCopy, sealOf } = await import("../src/seal.ts");
+const reads = nacl.box.keyPair();
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7));
 const KEYS = ["22".repeat(32), "33".repeat(32)];
 const START = 1_800_000_000_000;
-type Sale = { shows: bigint; ends: bigint; over: boolean };
-const sale = (shows: number, over = false): Sale => ({ shows: BigInt(shows) * 1_000_000n, ends: BigInt(shows + LENGTH_MS) * 1_000_000n, over });
+type Sale = { ends: bigint; top: bigint; over: boolean };
+const sale = (ends: number, over = false): Sale => ({ ends: BigInt(ends) * 1_000_000n, top: MOST, over });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
 async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, blocks = 100, other = {} }: {
@@ -40,22 +42,19 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), bidders: KEYS.map((engine) => ({ engine })), app: APP, lots: [], ...left }));
   const calls: string[] = [];
-  const bids: Record<string, { shown: boolean; seal: unknown; deposit: bigint }> = {};
-  const { sale: saleOf, bidOf, ...doing } = Auction.v0_1;
+  const bids: Record<string, { seal: unknown; copy: Uint8Array }> = {};
+  const { sale: saleOf, bidOf, reader, bid } = Auction.v0_1;
   t.mock.method(saleOf, "view", async ({ args }: { args: { auction: bigint } }) => ({ value: sales[String(args.auction)] }));
   t.mock.method(bidOf, "view", async ({ args }: { args: { auction: bigint; bidder: Uint8Array } }) => ({ value: bids[`${args.auction} ${args.bidder[0]}`] }));
+  t.mock.method(reader, "view", async () => ({ value: reads.publicKey }));
   let height = 0;
-  const call = (who: number) => async ({ invocation: { name, args } }: { invocation: { name: string; args: { auction: bigint; seal: unknown; deposit: bigint } } }) => {
+  const call = (who: number) => async ({ invocation: { name, args } }: { invocation: { name: string; args: { auction: bigint; seal: unknown; copy: Uint8Array } } }) => {
     const one = `${args.auction} ${who}`;
     calls.push(`${name} ${one}`);
-    if (name === "bid") bids[one] = { shown: false, seal: args.seal, deposit: args.deposit };
-    if (name === "show") bids[one]!.shown = true;
-    if (name === "refund") delete bids[one];
+    if (name === "bid") bids[one] = { seal: args.seal, copy: args.copy };
     return { receipt: { success: true, events: [] } };
   };
-  for (const name of ["bid", "show", "refund", "settle"] as const) {
-    t.mock.method(doing[name], "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name, args }));
-  }
+  t.mock.method(bid, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "bid", args }));
   const flyby = {
     client: { getChainTip: async () => ({ blockHeight: BigInt(height = Math.max(height + 1, Math.floor((Date.now() - START) * blocks / 1000))) }) },
     status: { operator: 1, tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } },
@@ -80,12 +79,9 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   return { calls, said, bids, to, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
-test("a computer bids and deposits within its limits, and the same again after a restart", async () => {
+test("a computer bids within its limits, and the same again after a restart", async () => {
   const all = Array.from({ length: 500 }, (_, i) => plan(KEYS[0]!, APP, String(i)));
-  for (const { amount, deposit, bidMs, showMs } of all) {
-    assert.ok(amount >= TOKEN && amount <= MOST && deposit >= amount && deposit <= amount + MOST);
-    assert.ok(bidMs < LENGTH_MS - 10_000 && showMs >= 3000 && showMs < LENGTH_MS - 10_000);
-  }
+  for (const { amount, bidMs } of all) assert.ok(amount >= TOKEN && amount <= MOST && bidMs < LENGTH_MS - 10_000);
   assert.ok(new Set(all.map(({ amount }) => amount)).size > 50);
   assert.deepEqual(plan(KEYS[0]!, APP, "4"), all[4]);
   assert.notDeepEqual(plan(KEYS[1]!, APP, "4").salt, all[4]!.salt);
@@ -116,27 +112,24 @@ test("it rests while nobody is there, and lots that never arrive do not pile up"
   assert.equal(shop.length, 4);
 });
 
-test("both computers bid on its lots, show in time and take the rest back, also over a restart", async (t) => {
+test("both computers bid on its lots, once, with a copy for the opener, also over a restart", async (t) => {
   shop = [];
-  const shows = START + LENGTH_MS;
-  const sales = { 9: sale(shows) };
+  const sales = { 9: sale(START + LENGTH_MS) };
   const lots = [{ app: APP, auction: "9", at: START }];
   const { to, calls, bids, saved } = await house(t, { left: { lots }, sales, blocks: 0 });
-  await to(LENGTH_MS - 1000);
+  await to(LENGTH_MS + 20_000);
   assert.deepEqual(calls.toSorted(), ["bid 9 34", "bid 9 51"]);
-  const { amount, deposit, salt } = plan(KEYS[0]!, APP, "9");
-  assert.deepEqual(bids["9 34"], { shown: false, deposit, seal: await sealOf(9n, address(34), { amount, salt }) });
-  await to(LENGTH_MS + 2000);
-  assert.equal(calls.length, 2, "not before the session surely takes them, as anyone can read one that it refuses");
-  await to(LENGTH_MS + 30_000);
-  assert.deepEqual(calls.slice(2).toSorted(), ["show 9 34", "show 9 51"]);
+  const { amount, salt } = plan(KEYS[0]!, APP, "9");
+  assert.deepEqual(bids["9 34"]!.seal, await sealOf(9n, address(34), { amount, salt }));
+  assert.deepEqual(readCopy(reads, bids["9 34"]!.copy), { amount, salt });
+  assert.equal(saved().lots.length, 1);
   sales[9].over = true;
-  await to(2 * LENGTH_MS + 10_000);
-  assert.deepEqual(calls.slice(4).toSorted(), ["refund 9 34", "refund 9 51"]);
+  await to(LENGTH_MS + 30_000);
+  assert.equal(calls.length, 2);
   assert.deepEqual(saved().lots, []);
 });
 
-test("a computer without the money for a deposit stays out, and an empty faucet is asked slowly", async (t) => {
+test("a computer without the money for a bid stays out, and an empty faucet is asked slowly", async (t) => {
   shop = [];
   const sales = { 9: sale(START + LENGTH_MS) };
   let asked = 0;

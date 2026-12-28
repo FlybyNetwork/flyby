@@ -9,5 +9,6 @@ export const Error = {
     2: { message: "NoSession" },
     3: { message: "NoLot" },
     4: { message: "BadTitle" },
-    5: { message: "BadTime" }
+    5: { message: "BadTime" },
+    6: { message: "BadTop" }
 };
