@@ -1,6 +1,16 @@
 import { DefaultWallet } from "@thruputchain/client/contracts";
-import type { Level } from "./chart.ts";
 import { Exchange } from "./exchange.ts";
+
+export interface Level {
+  price: number;
+  lots: number;
+}
+
+export interface Trade extends Level {
+  at: number;
+  /** Someone bought what was on offer. */
+  buy: boolean;
+}
 
 /** What became of each order of a `place`. An account made the call, so the answer is inside its own. */
 export function answers(receipt: Parameters<typeof DefaultWallet.v0_1.execute.decodeReceipt>[0]) {
@@ -67,4 +77,40 @@ export function rejoin<T extends { id: string; block: number }>(listed: T[], bef
 /** Drops what is older than `since`, but for the last of it, which still held then. */
 export function forget(prices: { at: number }[], since: number) {
   while (prices.length > 1 && prices[1]!.at < since) prices.shift();
+}
+
+interface Row extends Level {
+  /** All that is offered at this price and at the better ones. */
+  total: number;
+  /** Lots of it that are the player's own. */
+  mine: number;
+}
+
+/** The best `most` prices of a side, each with what is on offer up to there. */
+export function rows(levels: Level[], own: Offer[], most = Infinity): Row[] {
+  let total = 0;
+  return levels.slice(0, most).map(({ price, lots }) => ({
+    price, lots, total: (total += lots), mine: Math.min(lots, own.reduce((sum, o) => (o.price === price ? sum + o.lots : sum), 0)),
+  }));
+}
+
+/** How far from the middle a depth chart has to reach for all but the last 3% of what is offered on either side, as one offer
+ * left far away must not press the rest together. */
+export function reach(bids: Level[], asks: Level[], middle: number) {
+  return Math.max(...[bids, asks].map((side) => {
+    const all = rows(side, []);
+    const enough = all.find((r) => r.total >= 0.97 * all.at(-1)!.total);
+    return enough ? Math.abs(enough.price - middle) : 0;
+  }));
+}
+
+/** A side as it is once the player's offers that have no answer yet are in it. */
+export function withNew(levels: Level[], own: Offer[], buy: boolean): Level[] {
+  const all = levels.map((l) => ({ ...l }));
+  for (const { price, lots } of own.filter((o) => o.id < 0n && o.buy === buy)) {
+    const same = all.find((l) => l.price === price);
+    if (same) same.lots += lots;
+    else all.push({ price, lots });
+  }
+  return all.sort((a, b) => (buy ? b.price - a.price : a.price - b.price));
 }

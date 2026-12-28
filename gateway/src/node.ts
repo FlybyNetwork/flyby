@@ -224,6 +224,8 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
+  // Nothing else is said until it is done, which looks like a hang.
+  if (last >= 0n) console.warn(`The engine first reads back its ${last + 1n} blocks. The stock one takes 5 to 7 seconds for each 40,000, and several times as long on a busy machine`);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,

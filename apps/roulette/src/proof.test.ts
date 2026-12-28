@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { randomProver } from "@flyby/sdk";
+import { checkRandom, randomProver } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { isProven, landsOn, roundsOf } from "./proof.ts";
 
@@ -8,15 +8,15 @@ const table = new Uint8Array(32).fill(3) as ContractAddress;
 const ROUND = 99_911_250;
 
 /** A round as the session's events tell it, and the operator's key. */
-async function drawn(round = ROUND) {
+async function drawn({ round = ROUND, count = 1n, seed = 0 } = {}) {
   const { key, prove } = randomProver(new Uint8Array(32).fill(5));
-  const request = { app: table, tag: BigInt(round), count: 1n, seed: new Uint8Array(32).fill(7) };
+  const request = { app: table, tag: BigInt(round), count, seed: new Uint8Array(32).fill(seed) };
   const proof = await prove(request);
   const name = new TextEncoder().encode("flyby_random/val");
   const value = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...name, ...proof.point])));
   const { app, ...rest } = request;
   const asked = { topics: { app }, fields: { ...rest, key: await key } } as Parameters<typeof isProven>[3];
-  const answered = { topics: { app }, fields: { tag: rest.tag, count: 1n, proof, value } } as Parameters<typeof isProven>[4];
+  const answered = { topics: { app }, fields: { tag: rest.tag, count, proof, value } } as Parameters<typeof isProven>[4];
   return { asked, answered, key: await key, number: landsOn(value) };
 }
 
@@ -29,6 +29,14 @@ test("a round holds only with its own number, table, round and key", async () =>
   assert.equal(await isProven(ROUND, number, table, asked, answered, new Uint8Array(32).fill(9)), false);
   const other = { ...asked, fields: { ...asked.fields, seed: new Uint8Array(32).fill(8) as typeof asked.fields.seed } };
   assert.equal(await isProven(ROUND, number, table, other, answered, key), false);
+});
+
+test("a number that somebody could have picked among several does not hold, however good its proof", async () => {
+  for (const request of [{ seed: 7 }, { count: 2n }]) {
+    const { asked, answered, key, number } = await drawn(request);
+    assert.equal(await checkRandom(asked, answered, key), true);
+    assert.equal(await isProven(ROUND, number, table, asked, answered, key), false);
+  }
 });
 
 test("a value lands where the contract says", () => {

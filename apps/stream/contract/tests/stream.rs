@@ -80,7 +80,7 @@ impl World {
         w.start = (*now / 1_000_000_000 + 2) * 1000;
         w.env
             .advance_block_at(TimePoint::new((w.start - 500) * 1_000_000));
-        w.receive(ID, HOME, RATE, w.start + ENDS).assert_success();
+        w.receive(ID, HOME, RATE, ENDS).assert_success();
         w.at(0);
         w.fund(FUNDS).assert_success();
         w
@@ -109,12 +109,12 @@ impl World {
         arrival: u64,
         app: StellarAddress,
         rate: i128,
-        ends_ms: u64,
+        time_ms: u64,
     ) -> TransactResult {
         let payer = PAYER.to_stellar();
         let data = [
             &rate.to_be_bytes(),
-            &(ends_ms / 1000).to_be_bytes()[..],
+            &(time_ms / 1000).to_be_bytes()[..],
             &[payer.len() as u8],
             payer.as_slice(),
             TO.to_stellar().as_slice(),
@@ -146,7 +146,9 @@ impl World {
 
     fn has_timer(&self) -> bool {
         let task = || FlybyTasksClient::new(&who("tasks")).task(&who("streams"), ID);
-        self.run("operator", task).assert_return_as::<Option<Task>>().is_some()
+        self.run("operator", task)
+            .assert_return_as::<Option<Task>>()
+            .is_some()
     }
 
     fn stream(&self) -> Stream {
@@ -245,7 +247,7 @@ fn two_payouts_in_one_block_do_not_pay_twice() {
 #[test]
 fn calls_in_every_block_do_not_eat_a_low_rate() {
     let w = World::new();
-    w.receive(ID + 1, HOME, 99, w.start + ENDS).assert_success();
+    w.receive(ID + 1, HOME, 99, ENDS).assert_success();
     let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
     w.at(1);
     add(1000).assert_success();
@@ -296,6 +298,26 @@ fn no_order_of_calls_makes_or_loses_money() {
 }
 
 #[test]
+fn all_that_was_promised_is_paid_however_long_the_signing_took() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, RATE, 40_000).assert_success();
+    w.at(15_000);
+    let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
+    add(40 * RATE).assert_success();
+    // More money brings no more time, and what cannot be earned in it goes back.
+    w.at(20_000);
+    add(RATE).assert_success();
+    let tick = || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID + 1);
+    w.at(54_999);
+    assert!(!w.run("operator", tick).is_success());
+    w.at(55_001);
+    assert_eq!(
+        paid(&w.run("operator", tick)),
+        [(TO, 40 * RATE), (PAYER, RATE)]
+    );
+}
+
+#[test]
 fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
     let w = World::new();
     w.at(ENDS - 1);
@@ -325,8 +347,7 @@ fn a_stream_holds_no_more_than_the_most_in_all_its_time() {
 #[test]
 fn one_stream_never_pays_for_another() {
     let w = World::new();
-    w.receive(ID + 1, HOME, RATE, w.start + ENDS)
-        .assert_success();
+    w.receive(ID + 1, HOME, RATE, ENDS).assert_success();
     w.at(5000);
     let other = w.run("anyone", || streams().collect(ID + 1));
     fails(other, StreamError::TooLittle);
@@ -336,13 +357,13 @@ fn one_stream_never_pays_for_another() {
 fn records_that_make_no_sense_are_refused() {
     let w = World::new();
     w.at(1);
-    let (next, ends) = (ID + 1, w.start + ENDS);
-    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, ends);
+    let (next, time) = (ID + 1, ENDS);
+    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, time);
     fails(elsewhere, StreamError::Stranger);
-    fails(w.receive(next, HOME, 0, ends), StreamError::BadTerms);
-    fails(w.receive(next, HOME, MOST + 1, ends), StreamError::BadTerms);
+    fails(w.receive(next, HOME, 0, time), StreamError::BadTerms);
+    fails(w.receive(next, HOME, MOST + 1, time), StreamError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), StreamError::BadTerms);
-    let mut data = [&RATE.to_be_bytes()[..], &(ends / 1000).to_be_bytes()].concat();
+    let mut data = [&RATE.to_be_bytes()[..], &(time / 1000).to_be_bytes()].concat();
     fails(
         w.receive_raw(next, HOME, data.clone()),
         StreamError::BadTerms,
@@ -357,10 +378,13 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.run("anyone", tick), StreamError::NotAllowed);
     let forged = move || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
         FlybyAppClient::new(&who("streams")).flyby_receive(next, &HOME, key, state, data)
     };
     fails(w.run("anyone", forged), StreamError::NotAllowed);
-    // One that arrives after its time still ends.
-    w.receive(next, HOME, 1, w.start - 5000).assert_success();
+    // One without any time still ends.
+    w.receive(next, HOME, 1, 0).assert_success();
 }

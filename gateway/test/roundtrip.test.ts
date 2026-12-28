@@ -30,6 +30,7 @@ import {
   gas,
   NETWORKS,
   openFlyby,
+  openRpc,
   openWallet,
   randomSeed,
   readBacking,
@@ -43,6 +44,7 @@ import { TORN } from "../src/server.ts";
 import { startSession } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { stocked } from "./stocked.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
@@ -58,8 +60,10 @@ let session: Awaited<ReturnType<typeof open>>;
 let counter: Counter;
 let game: ContractAddress;
 let wallet: Wallet;
+let since: number;
 
 before(async () => {
+  since = (await openRpc(net).getLatestLedger()).sequence;
   [session] = await Promise.all([open(), friendbot(net, alice.publicKey())]);
   const wasmHash = await uploadCode(net, alice, "flyby_counter");
   const hub = session.hub.options.contractId;
@@ -255,8 +259,15 @@ test("tokens go in, move at engine speed, and come out once", async () => {
       .result;
   await until("the cash-out", async () => (await paid()) === 25n * TOKEN);
   assert.equal(await balance(), 25n * TOKEN);
+  // The faucet's own comes beside it, and nobody has asked for any.
+  const inFaucet = async () =>
+    (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args: { addr: session.wallet.account.address } }))).value;
+  const stock = await until("the faucet's stock", async () => {
+    const { amount } = await stocked({ hub: session.hub.options.contractId, tokens: session.tokens }, dir, since);
+    return amount === (await inFaucet()) ? amount : undefined;
+  });
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
-  assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN, 25n * TOKEN]);
+  assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN + stock, 25n * TOKEN]);
   // With nothing on its way, what Stellar holds is what all accounts have, to the last unit.
   const where = {
     network: net,
@@ -265,7 +276,7 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
   };
   const behind = await readBacking(where, session.client);
-  assert.deepEqual(behind[0], { symbol: "XLM", held: 25n * TOKEN, owed: 25n * TOKEN });
+  assert.deepEqual(behind[0], { symbol: "XLM", held: 25n * TOKEN + stock, owed: 25n * TOKEN + stock });
   assert(behind[1]!.owed > 0n && behind[1]!.held === behind[1]!.owed);
 
   const over = await session.hub.deposit(

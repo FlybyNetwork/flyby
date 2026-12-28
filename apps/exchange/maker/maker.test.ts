@@ -247,7 +247,7 @@ test("a price that grew old while it counted trades is not one to quote at", asy
 
 test("a price that jumps takes its offers away, until the new one has held", async (t) => {
   const { said } = await start(t);
-  await until("its offers are in the book", () => open.length === 10);
+  await until("its offers are in the book", () => open.length === 16);
   priced = 20_000_000n;
   t.after(() => (priced = 40_000_000n));
   await until("they are gone", () => !open.length && said.at(-1) === "the price jumped");
@@ -258,14 +258,14 @@ test("a price that jumps takes its offers away, until the new one has held", asy
 test("after a gap in the prices it does not take silence for calm", async (t) => {
   const gap = () => Math.min(...side(false).map((o) => Number(o.price))) - Math.max(...side(true).map((o) => Number(o.price)));
   const calm = await start(t);
-  await until("its offers are in the book", () => open.length === 10);
+  await until("its offers are in the book", () => open.length === 16);
   const usual = gap();
   await calm.stop();
   since = BigInt(Math.floor(Date.now() / 1000));
   t.after(() => (since = 0n));
   replace([]);
   await start(t);
-  await until("they are there again", () => open.length === 10);
+  await until("they are there again", () => open.length === 16);
   assert(gap() > 3 * usual, `${gap()} is no wider than ${usual}`);
 });
 

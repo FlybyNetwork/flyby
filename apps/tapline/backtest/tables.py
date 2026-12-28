@@ -5,7 +5,7 @@ import subprocess
 
 import numpy as np
 
-from model import ACROSS, GAPS, LEANS, LOOKS, MOVES, WAITS, ROW, asked, chances, is_open, spreads
+from model import ACROSS, GAPS, LEANS, LOOKS, MOVES, WAITS, FITTED, asked, chances, is_open, spreads
 from prices import boards, pick
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -65,7 +65,7 @@ def squares(p, tables, days, many=150):
     draw, rows, wants = np.random.default_rng(7), [], []
     while len(rows) < many:
         moment = int(draw.integers(2700))
-        taps = boards(pick(days[draw.integers(len(days))], slice(moment, moment + 1)))
+        taps = boards(pick(days[draw.integers(len(days))], slice(moment, moment + 1)), FITTED)
         spread, level, lean = spreads(taps, p)
         found = chances(taps, spread, level, lean, tables)
         want = 100 / asked(taps, level, found)[0]
@@ -75,15 +75,16 @@ def squares(p, tables, days, many=150):
             continue
         then = [taps[f"was{back}"][0] for back in (1, 10, *LOOKS)]
         known = [taps[k][0] for k in ("price", "fast", "slow", "low5", "high5")] + then
-        square = taps["begin"][0, column], taps["wait"][0, column] * 1000, taps["low"][0, row] / ROW
+        square = taps["begin"][0, column], taps["wait"][0, column] * 1000, taps["low"][0, row] / FITTED
         rows.append([round(x * UNIT) for x in known] + [int(n) for n in square])
         wants.append(want[column, row])
     ask = """
+const fitted = { row: BigInt(process.argv[1]), more: 0n };
 import { price } from "./odds.ts";
 const rows = JSON.parse(await new Response(process.stdin).text());
 console.log(JSON.stringify(rows.map(([p, fast, slow, low, high, a, b, c, d, e, f, starts, wait, row]) =>
-  price({ price: p, fast, slow, low, high, then: [a, b, c, d, e, f] }, starts / 5, wait, row).pays)));"""
-    node = subprocess.run(["node", "--input-type=module", "-e", ask], input=json.dumps(rows), cwd=SRC, stdout=subprocess.PIPE, text=True, check=True)
+  price({ price: p, fast, slow, low, high, then: [a, b, c, d, e, f] }, starts / 5, wait, row, fitted).pays)));"""
+    node = subprocess.run(["node", "--input-type=module", "-e", ask, str(round(FITTED * UNIT))], input=json.dumps(rows), cwd=SRC, stdout=subprocess.PIPE, text=True, check=True)
     got = json.loads(node.stdout)
     off = max(abs(a - b) / b for a, b in zip(got, wants))
     assert off < 0.04, f"whole numbers are up to {off:.1%} off"

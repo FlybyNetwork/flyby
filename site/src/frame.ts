@@ -36,6 +36,7 @@ export const FOOTER = `<footer class="ground">
     </nav>
     <nav aria-label="Look around">
       <h2>Look around</h2>
+      <a href="/docs/concepts/">How a session works</a>
       <a href="/fly/">Fly a counter</a>
       <a href="/use/">What to build</a>
       <a href="/explorer/">Explorer</a>
@@ -57,6 +58,7 @@ export const FOOTER = `<footer class="ground">
     </nav>
     <nav aria-label="Decide">
       <h2>Decide</h2>
+      <a href="/docs/project/">The project</a>
       <a href="/security/">Security</a>
       <a href="/security/#unfinished">Known limits</a>
       <a href="/docs/changelog/">Changelog</a>

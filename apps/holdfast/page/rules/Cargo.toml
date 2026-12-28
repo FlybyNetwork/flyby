@@ -1,0 +1,19 @@
+[package]
+name = "holdfast-sim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# The computer players' host (src/bot_host.rs), for page/bots: never in the page's wasm.
+bots = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

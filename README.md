@@ -6,7 +6,8 @@ Stellar closes a ledger about every five seconds, which is too slow for a game o
 a piece of its state for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
 
 It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#what-youre-trusting).
-See it at <https://flyby.network>.
+We run a public one at <https://flyby.network>, and you can [run your own](https://flyby.network/docs/operator/) without
+asking us. For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
 ## Run it
 
@@ -49,7 +50,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 [`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
 `contracts/stellar/flyby_hub.wasm` byte for byte.
 
-<!-- Replace these and the hub above with transactions of the final session. -->
+<!-- Replace these and the hub above when the public session moves to a new hub. -->
 
 | App | Transaction | What it shows |
 |---|---|---|
@@ -62,6 +63,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
 | Pay by the second | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
+| Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball. This one is on a later session's hub, [`CALE2O77…4LDP`](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), of the same code |
 | Overgrow | [191a7f43…](https://testnet.steexp.com/tx/191a7f439dfeeb9ad00371026668cb7f60573aa2f30d1fb0949c82675e19bd5d) | The table of winners is committed after a round |
 | Holdfast | [a95a39c6…](https://testnet.steexp.com/tx/a95a39c65031d1076c26eeb126457447e201170609674a5d5afe0e7e01af771d) | The same for the shooter |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
@@ -137,7 +139,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - **If the operator goes silent**, an app can take its record back about an hour after asking, as of the last commit. Tokens
   can't leave, and nor can the auction's records.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
-  or steer a value that players share with a last bet of its own. Our code for this has had no outside audit.
+  or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
+  bets close and could refuse a bet that would win. Our code for this has had no outside audit.
 - **Passkey accounts** live on Stellar, and any device that has the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
@@ -152,9 +155,9 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
   session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, only cash-outs and the ways out
   its operator lists still pass.
 - Tapline and Exchange are for test money. Tapline's bets stay on the session, and only their totals reach Stellar. Its odds
-  [can be beaten](https://tapline.trade/odds/): the pool lost 4.9 of every 100 staked in the week of a crash. Someone who sees
-  Binance's prices before the board got back about 118 on Bitcoin's, though squares close five seconds ahead. A program that
-  learnt from months of prices got about 105.
+  [can be beaten](https://tapline.trade/odds/): the pool lost 7.1 of every 100 staked in the week of a crash. Someone who sees
+  Binance's prices before the board got back about 121 on Bitcoin's nearest squares, though they close five seconds ahead. A program that
+  learnt from months of prices got about 105, on squares half as tall as today's.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot). With more than
   two players behind one internet address, they're held back now and then.
 
@@ -169,7 +172,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.
 
-Holdfast's page isn't here, because its bought models may not be passed on as files.
+Some of Holdfast's models, moves and sounds are bought and may not be passed on as files, so they aren't here. Without them, plain
+shapes stand in for its soldiers and guns.
 
 ### Tests
 
@@ -182,6 +186,17 @@ npm run check:templates        # makes, builds and tests an app from every templ
 
 `gateway/test/crash.test.ts` kills the gateway five times and counts every token after. In `gateway/test/council.test.ts` the
 operator lies. CI doesn't prove that a built contract came from its source, but [you can check](evidence/).
+
+## Versions
+
+There are no numbered releases yet, and any part can still change. The [changelog](https://flyby.network/docs/changelog/)
+lists changes by day, with those that affect your code first. A hub on Stellar can't be upgraded, so a new version is a
+new hub. [What's missing for real money](https://flyby.network/docs/project/#real-money) has no date.
+
+## Contributing
+
+Open an issue for a bug, with the commit you're on and what the gateway printed. Send changes as pull requests, after
+running the tests above. If you change a contract, run `npm run contracts` and commit what it builds.
 
 ## Docs
 

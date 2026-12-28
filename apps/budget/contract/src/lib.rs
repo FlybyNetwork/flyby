@@ -59,6 +59,7 @@ pub struct Budget {
     pub agent: ContractAddress,
     /// The most it can spend at once. That much comes back over a minute.
     pub per_minute: i128,
+    /// Counted from the first money, as that is when it can be spent.
     pub ends: TimePoint,
     pub left: i128,
     pub spent: i128,
@@ -109,6 +110,16 @@ impl Budgets {
         budget
     }
 
+    /// Has the timer end it once `time` is over, and says when that is.
+    fn timer(&self, id: u64, time: u64) -> TimePoint {
+        let wait = u32::try_from((time / MS + 1).max(SOON_MS)).ok();
+        let tasks = self.config.get().tasks;
+        tasks
+            .client()
+            .schedule(id, wait.or_throw(BudgetError::BadTerms), 1);
+        TimePoint::new(*get_block_timepoint() + time)
+    }
+
     fn finish(&mut self, id: u64, mut budget: Budget) {
         let Budget { owner, spent, .. } = budget;
         let returned = core::mem::take(&mut budget.left);
@@ -146,8 +157,14 @@ impl Budgets {
     /// Adds to a budget. Anyone may, but what is left goes to its owner.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut budget = self.running(id);
-        ensure(get_block_timepoint() < budget.ends, BudgetError::TooLate);
+        let now = get_block_timepoint();
+        ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0 && amount <= MOST, BudgetError::BadAmount);
+        if budget.left + budget.spent == 0 {
+            // Nothing was paid yet, so `full_at` is when it came here.
+            budget.ends = self.timer(id, *budget.ends - *budget.full_at);
+            budget.full_at = now;
+        }
         budget.left += amount;
         ensure(budget.left <= MOST, BudgetError::BadAmount);
         self.budgets.at_mut(&id).set_exclusive(&budget);
@@ -214,25 +231,21 @@ impl FlybyApp for Budgets {
         let terms = data.as_slice().split_first_chunk::<32>();
         let (agent, rest) = terms.or_throw(BudgetError::BadTerms);
         let (per_minute, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
-        let (ends, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
+        let (time, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
         let per_minute = i128::from_be_bytes(*per_minute);
         ensure(per_minute > 0 && per_minute <= MOST, BudgetError::BadTerms);
-        let ends = u64::from_be_bytes(*ends).checked_mul(SECOND);
-        let ends = ends.or_throw(BudgetError::BadTerms);
-        let now = get_block_timepoint();
-        let wait = (ends.saturating_sub(*now) / MS + 1).max(SOON_MS);
-        let wait = u32::try_from(wait).ok().or_throw(BudgetError::BadTerms);
+        let time = u64::from_be_bytes(*time).checked_mul(SECOND);
+        let ends = self.timer(delegation, time.or_throw(BudgetError::BadTerms));
         self.budgets.at_mut(&delegation).set_exclusive(&Budget {
             owner: StellarAddress::from_stellar(owner).or_throw(BudgetError::BadTerms),
             agent: ContractAddress::from(*agent),
             per_minute,
-            ends: TimePoint::new(ends),
+            ends,
             left: 0,
             spent: 0,
-            full_at: now,
+            full_at: get_block_timepoint(),
             over: false,
         });
-        config.tasks.client().schedule(delegation, wait, 1);
     }
 
     /// The owner ended it early, on Stellar.

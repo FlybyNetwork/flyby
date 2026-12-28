@@ -56,7 +56,7 @@ pub trait FlybyRandomApp {
 <li>Drop a call whose value it doesn't like, or not answer. Everyone can see a request without an answer.</li>
 <li>Ask first until the count or tag suits it, if others can use the same tag or your contract counts tags up. Use a tag that only this player can ask with, as above, and use it again next time.</li>
 <li>Tell which seeds of its own would win. An operator must not play for money.</li>
-<li>Choose the result where several players add to one seed, as in Roulette, by adding the last part.</li>
+<li>Choose the result where several players add to one seed, by adding the last part. Roulette takes no seed for that reason: its operator knows each number early, and no bet can change it.</li>
 </ul>
 <p>This is a verifiable random function (VRF), designed after <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> but on another curve. Our code has had no outside audit.</p>
 <p>If your contract keeps refusing a value, the operator tries for about a week.</p>

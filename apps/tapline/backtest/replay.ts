@@ -147,5 +147,5 @@ show("if prices ended after a second", done.map((bet) => ({ ...bet, got: bet.fir
 show("   after two", done.map((bet) => ({ ...bet, got: bet.second })));
 if (process.argv.includes("--write")) {
   const each = Math.ceil(kept.length / 150);
-  writeFileSync(new URL("../contract/tests/xlm.txt", import.meta.url), `${kept.filter((_, i) => i % each === 0).join("\n")}\n`);
+  writeFileSync(new URL(`../contract/tests/${feed === "xlm" ? "xlm" : "btc"}.txt`, import.meta.url), `${kept.filter((_, i) => i % each === 0).join("\n")}\n`);
 }

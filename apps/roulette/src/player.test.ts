@@ -60,6 +60,16 @@ test("a round is remembered until its bets are collected, also those that lost",
   assert.deepEqual(kept(), [9]);
 });
 
+test("what the newest round came to is there when the page is opened again, whichever is told of last", () => {
+  const { player } = playing([], {});
+  assert.equal(player.last, undefined);
+  player.ended(5, -125n * DOLLAR);
+  player.ended(4, 3n * DOLLAR);
+  assert.deepEqual(playing([], {}).player.last, { round: 5, net: -125n * DOLLAR });
+  player.ended(6, 0n);
+  assert.deepEqual(player.last, { round: 6, net: 0n });
+});
+
 test("a round without a ball is not forgotten while a bet may still be on its way", async () => {
   const { player } = playing([5], {});
   await player.owed(5, closes(5) + 60_000);

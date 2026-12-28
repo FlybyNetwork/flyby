@@ -39,7 +39,7 @@ struct World {
 }
 
 impl World {
-    /// Budget 2 opened at 0 ms with 1,000 of the owner's 5,000 in it.
+    /// Budget 2 opened, and at 0 ms the owner put 1,000 of their 5,000 in it.
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
@@ -71,10 +71,10 @@ impl World {
             .run("operator", get_block_timepoint)
             .assert_return_as::<TimePoint>();
         w.start = (*now / 1_000_000_000 + 2) * 1000;
+        w.env
+            .advance_block_at(TimePoint::new((w.start - 500) * 1_000_000));
+        w.receive(ID, HOME, PER_MINUTE, ENDS).assert_success();
         w.at(0);
-        w.receive(ID, HOME, PER_MINUTE, w.start + ENDS)
-            .assert_success();
-        w.at(1);
         w.fund(1000).assert_success();
         w.at(2);
         w
@@ -103,13 +103,13 @@ impl World {
         arrival: u64,
         app: StellarAddress,
         per_minute: i128,
-        ends_ms: u64,
+        time_ms: u64,
     ) -> TransactResult {
         self.run("operator", move || {
             let data = [
                 who("agent").as_slice(),
                 &per_minute.to_be_bytes(),
-                &(ends_ms / 1000).to_be_bytes(),
+                &(time_ms / 1000).to_be_bytes(),
                 OWNER.to_stellar().as_slice(),
             ]
             .concat();
@@ -134,7 +134,9 @@ impl World {
 
     fn has_timer(&self) -> bool {
         let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), ID);
-        self.run("operator", task).assert_return_as::<Option<Task>>().is_some()
+        self.run("operator", task)
+            .assert_return_as::<Option<Task>>()
+            .is_some()
     }
 
     fn budget(&self) -> Budget {
@@ -251,6 +253,40 @@ fn two_payments_in_one_block_do_not_spend_the_same_money() {
 }
 
 #[test]
+fn its_time_starts_with_the_first_money_and_only_with_that() {
+    let w = World::new();
+    let ends = TimePoint::new((w.start + ENDS) * 1_000_000);
+    assert_eq!(
+        w.budget().ends,
+        ends,
+        "though it came here half a second before"
+    );
+    w.pay(600).assert_success();
+    w.at(2 + MINUTE);
+    w.pay(400).assert_success();
+    w.at(3 + MINUTE);
+    // It is empty now, and more money brings no more time.
+    w.fund(100).assert_success();
+    w.at(4 + MINUTE);
+    assert_eq!(w.budget().ends, ends);
+    assert!(!w.tick().is_success());
+    w.at(ENDS + 1);
+    ended(&w.tick(), 1000, 100);
+}
+
+#[test]
+fn one_that_gets_no_money_ends_all_the_same() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
+    w.at(ENDS + 10);
+    let end = w.run("operator", || {
+        FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID + 1)
+    });
+    end.assert_success();
+    ended(&end, 0, 0);
+}
+
+#[test]
 fn nothing_is_spent_after_its_time() {
     let w = World::new();
     w.at(ENDS - 1);
@@ -289,8 +325,7 @@ fn an_owner_can_end_it_early() {
 #[test]
 fn one_budget_never_pays_for_another() {
     let w = World::new();
-    w.receive(ID + 1, HOME, PER_MINUTE, w.start + ENDS)
-        .assert_success();
+    w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
     w.at(3);
     let pay = w.run("agent", || budgets().pay(ID + 1, &who("shop"), 1, 1));
     fails(pay, BudgetError::NotEnough);
@@ -299,11 +334,11 @@ fn one_budget_never_pays_for_another() {
 #[test]
 fn records_that_make_no_sense_are_refused() {
     let w = World::new();
-    let (next, ends) = (ID + 1, w.start + ENDS);
-    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, ends);
+    let (next, time) = (ID + 1, ENDS);
+    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, time);
     fails(elsewhere, BudgetError::Stranger);
-    fails(w.receive(next, HOME, 0, ends), BudgetError::BadTerms);
-    fails(w.receive(next, HOME, MOST + 1, ends), BudgetError::BadTerms);
+    fails(w.receive(next, HOME, 0, time), BudgetError::BadTerms);
+    fails(w.receive(next, HOME, MOST + 1, time), BudgetError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), BudgetError::BadTerms);
     for amount in [0, -1, MOST, MOST + 1] {
         fails(w.fund(amount), BudgetError::BadAmount);
@@ -312,10 +347,13 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.run("agent", tick), BudgetError::NotAllowed);
     let forged = move || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
         FlybyAppClient::new(&who("budgets")).flyby_receive(next, &HOME, key, state, data)
     };
     fails(w.run("agent", forged), BudgetError::NotAllowed);
-    // One that arrives after its time still ends.
-    w.receive(next, HOME, 1, w.start - 5000).assert_success();
+    // One without any time still ends.
+    w.receive(next, HOME, 1, 0).assert_success();
 }

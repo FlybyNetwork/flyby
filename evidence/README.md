@@ -28,7 +28,7 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls 
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
 - **The taps.** We clicked 40 squares, and the page showed a time for 33. We kept only the median and the worst, not each
   time, and not the 47 ms there and back either. `taps.mjs` is a tidied copy of that day's script, and prints each time.
-  It hasn't been run for a new result yet, as the Mac was too busy for a fair one.
+  It hasn't been run for a new result yet.
 - **Tapline on XLM.** Those are the first eight hours of the recording: 87.9%. All ten hours give 88.6%. It's one night of prices.
 - **The hub.** Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
   sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.

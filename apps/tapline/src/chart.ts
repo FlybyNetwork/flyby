@@ -11,6 +11,10 @@ const LOWEST = matchMediaOf("(pointer: coarse)") ? 44 : 26;
 function matchMediaOf(query: string) {
   return typeof matchMedia === "function" && matchMedia(query).matches;
 }
+/** The board rests while the price is within this part of its height from the middle, so that squares hold still under a finger. */
+const REST = 0.18;
+/** How fast it goes to the price then, in radians a second: it is there in a second and a half, without a jerk. */
+const PULL = 4;
 /** A square that pays more than this many hundredths does not have to be in view. */
 const FAR = 1000;
 
@@ -90,6 +94,27 @@ export function rowsFor(middle: number, line: number[], board: Board | undefined
   return Math.min(ROWS, Math.max(FEWEST, 2 * far));
 }
 
+/** The price in the middle of the board, the one it is on its way to, and its speed. */
+export interface View {
+  middle: number;
+  centre: number;
+  speed: number;
+}
+
+/** Takes the board to the price once that is far from its middle. `height` is what it shows from top to bottom, and
+ * `passed` the seconds since the last time. */
+export function follow(view: View, price: number, height: number, passed: number) {
+  if (Math.abs(price - view.centre) > REST * height) view.centre = price;
+  // After a pause, or a jump that leaves nothing of what was shown, there is no way to go.
+  if (passed > 0.25 || Math.abs(price - view.middle) > 1.5 * height) Object.assign(view, { middle: price, centre: price, speed: 0 });
+  // In small steps, as a slow screen would overshoot.
+  for (let left = passed; left > 0; left -= 0.02) {
+    const time = Math.min(left, 0.02);
+    view.speed += (PULL * PULL * (view.centre - view.middle) - 2 * PULL * view.speed) * time;
+    view.middle += view.speed * time;
+  }
+}
+
 const NAMES = ["paper", "ink", "faint", "rule", "edge", "mark", "on-mark", "win", "loss", "panel", "cell", "cell-high"] as const;
 type Name = (typeof NAMES)[number];
 /** Shades between a square that hardly ever wins and one that mostly does. */
@@ -125,12 +150,12 @@ const EMPTY: Board = { column: 0, row: 0, pays: Array<number>(ROWS * COLUMNS).fi
 export class Chart {
   private canvas: HTMLCanvasElement;
   /** Row height in dollars. */
-  private step: number;
+  step: number;
   /** Kept, as to make one for every price would take a fifth of a frame's drawing. */
   private rowFormat: Intl.NumberFormat;
   private priceFormat: Intl.NumberFormat;
   private pen: CanvasRenderingContext2D;
-  private middle = 0;
+  private view: View = { middle: 0, centre: 0, speed: 0 };
   private rows = ROWS;
   private goal = 0;
   /** The last board that sold anything, which shows greyed while nothing is sold. */
@@ -191,11 +216,11 @@ export class Chart {
     canvas.addEventListener("keydown", (e) => {
       const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
       const first = firstOnSale(this.now, this.lead);
-      const at = this.aimed ?? { column: first, row: Math.floor(this.middle / this.step) };
+      const at = this.aimed ?? { column: first, row: Math.floor(this.view.middle / this.step) };
       if (move) {
         this.aim = {
           column: Math.min(columnAt(this.now) + COLUMNS, Math.max(first, at.column + move[0]!)),
-          row: Math.min(Math.floor(this.middle / this.step + this.rows / 2), Math.max(Math.floor(this.middle / this.step - this.rows / 2), this.bottom, at.row + move[1]!)),
+          row: Math.min(Math.floor(this.view.middle / this.step + this.rows / 2), Math.max(Math.floor(this.view.middle / this.step - this.rows / 2), this.bottom, at.row + move[1]!)),
         };
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.
@@ -262,13 +287,13 @@ export class Chart {
 
   private y(price: number) {
     const { height } = this.size;
-    return height / 2 - ((price - this.middle) / this.step) * (height / this.rows);
+    return height / 2 - ((price - this.view.middle) / this.step) * (height / this.rows);
   }
 
   private boxAt(x: number, y: number) {
     const { height, second, past } = this.size;
     const ms = this.now + (x / second - past) * 1000;
-    const price = this.middle + ((height / 2 - y) / (height / this.rows)) * this.step;
+    const price = this.view.middle + ((height / 2 - y) / (height / this.rows)) * this.step;
     return { column: Math.floor(ms / 1000 / COLUMN), row: Math.floor(price / this.step) };
   }
 
@@ -284,7 +309,7 @@ export class Chart {
 
   /** The lowest row to ask for. */
   get bottom() {
-    return Math.floor(this.middle / this.step - ROWS / 2) + 1;
+    return Math.floor(this.view.middle / this.step - ROWS / 2) + 1;
   }
 
   private font(size: number, weight = 400) {
@@ -315,24 +340,22 @@ export class Chart {
     const last = prices.at(-1);
     if (!last) return;
     this.now = now;
-    this.middle = this.middle && Math.abs(last.price - this.middle) < 20 * this.step
-      ? this.middle + (last.price - this.middle) * 0.04
-      : last.price;
-
     const at = performance.now();
+    const passed = at - this.drawn;
     /** How far a fade goes in this frame. */
-    const step = Math.min(1, (at - this.drawn) / FADE);
+    const step = Math.min(1, passed / FADE);
     this.drawn = at;
+    follow(this.view, last.price, this.rows * this.step, passed / 1000);
     const { width, height, second, past, small } = this.size;
     const mine = [...marks];
     const start = now - past * 1000;
-    const wanted = rowsFor(this.middle / this.step, prices.filter(({ at }) => at >= start).map(({ price }) => price / this.step), board, this.aimed ? [...mine, this.aimed] : mine);
+    const wanted = rowsFor(this.view.centre / this.step, prices.filter(({ at }) => at >= start).map(({ price }) => price / this.step), board, this.aimed ? [...mine, this.aimed] : mine);
     // On a low screen the far squares go, not the room for a finger.
     const rows = Math.min(wanted, Math.max(FEWEST, height / LOWEST));
     if (!this.goal) this.rows = this.goal = rows;
     // Squares under a finger should not grow and shrink with every price.
     else if (rows > this.goal || rows < this.goal - 2) this.goal = rows;
-    this.rows += (this.goal - this.rows) * (this.goal > this.rows ? 0.04 : 0.015);
+    this.rows += (this.goal - this.rows) * (1 - Math.exp(-passed / (this.goal > this.rows ? 400 : 1100)));
 
     const rowHeight = height / this.rows;
     const columnWidth = second * COLUMN;
