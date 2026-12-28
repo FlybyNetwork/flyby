@@ -35,6 +35,7 @@ A round takes bets for 11 seconds. Each chip and each Undo is confirmed at once,
 - With its key, the operator can work out every number before bets open, and the bank is its own. It could refuse a bet that would
   win, hold the ball back or bet on the number itself. It can't change a number without the proof failing.
 - It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only its signature.
+- What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 - The key to a player's dollars is kept by their browser. If its data is cleared before a cash-out, they are lost.
 - If no ball of a table ever landed and it goes back to Stellar, `last()` there gives nothing: neither the bank nor the stakes that
   players got back. They can still collect those on the session.

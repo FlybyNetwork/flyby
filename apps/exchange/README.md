@@ -35,6 +35,7 @@ npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.fl
 
 - It gets test money from the faucets by itself. Its keys and progress are in `apps/exchange/data/mine`. Two makers can't
   share a folder.
+- It lets the book's contract take its tokens. So give it only the address of a book whose code you trust.
 - Put your own numbers in `settings.json` there. `DEFAULTS` in `maker/quotes.ts` lists them, and how it sets its prices is in the same file.
 - Ctrl-C takes its offers out of the book, which can go on for up to 20 seconds after npm has ended.
 
@@ -62,7 +63,8 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each
   session starts a new one at a new address.
 - **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the best price
-  goes, and its owner gets the money back.
+  goes, and its owner gets the money back. So someone with a lot of test money can push others' offers out, and then cancel. One call in a
+  block can change the book, so someone who sends very many can hold up everyone's.
 - **TESTUSD** is our own test token. It can be cashed out to Stellar, but not deposited again.
 - **The key** to somebody's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - The contract can also end an offer at a set time, or replace all offers of an account in one call. The page doesn't use either.

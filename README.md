@@ -220,8 +220,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
 - **The engine** is a technology preview, and Thruput has only a development network so far. A session is one node of it, `thruput node`, which its
-  own help calls "a local development node".
-- **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).
+  own help calls "a local development node". Which engine and code it runs [can't be proven](https://flyby.network/docs/operator/#our-engine).
 - **Passkey accounts:** the library behind them hasn't been audited.
 
 ### Unfinished
@@ -269,8 +268,8 @@ npm run check:templates        # an app from every template. Needs what building
 
 ## Contributing
 
-Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds.
-For a bug, open an issue with your commit and what the gateway printed. A hole that could cost somebody something goes to
+Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds: CI checks that you did, but doesn't
+build it again. For a bug, open an issue with your commit and what the gateway printed. A hole that could cost somebody something goes to
 [SECURITY.md](SECURITY.md). [Anything can still change](https://flyby.network/docs/project/). More is in the
 [docs](https://flyby.network/docs/), and in [skill.md](https://flyby.network/skill.md) for a coding agent.
 

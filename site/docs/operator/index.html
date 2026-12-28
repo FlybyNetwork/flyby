@@ -35,7 +35,7 @@
     signers: Vec&lt;BytesN&lt;32>>,
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
-    <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays.</p>
+    <p>Set how much of a token the hub may hold for you with <code>--cap</code>. Don't call <code>set_cap</code> yourself, as the gateway takes any call it didn't make for <a href="#take-over">another copy of the session</a>. On test networks a new session has no limit on XLM. Any you set stays. A session knows only XLM and TESTUSD: if you allow another token on the hub, whatever is deposited of it stays there for good.</p>
     <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says so if it brings none, and once it runs low because that half is reached.</p>
     <p>With a small limit one address can empty the faucet: at 36,000 XLM in about half an hour, at 100,000 in an hour and a half. So give it room, or set no limit. Without one, an order brings up to 45,000 XLM in about a minute, as much as an address may take in 90 minutes.</p>
     <p>For each new player of Dice the gateway asks Friendbot to make an account on Stellar. All these requests come from the gateway's address. If Friendbot refuses them, new players of Dice can't start until it takes them again.</p>
@@ -44,7 +44,7 @@
   <section id="our-engine">
     <h2>The engine</h2>
     <p>The engine is <a href="https://github.com/thruputchain">Thruput</a>, the work of its developers. A session is one node of it: <code>thruput node</code>, which its own help calls "a local development node". <code>npm start</code> installs Thruput's release, and everything works on that.</p>
-    <p>The public session runs it with our patches, for Linux on x86-64. They're for how a session uses it: a block every 10&nbsp;ms, many small calls, one machine. Each patch in <code>engine-patches</code> says at its top what it does, and what it means for a power cut where that matters.</p>
+    <p>The public session runs it with our patches, for Linux on x86-64. They're for how a session uses it: a block every 10&nbsp;ms, many small calls, one machine. Each patch in <code>engine-patches</code> says at its top what it does, and what it means for a power cut where that matters. Nobody outside our team has reviewed them. Two leave less margin than Thruput's release: with over 40,000 calls waiting at once, and when the engine's database fails to write a block. No test in the repository covers either case.</p>
     <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1">The build with our patches</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
     <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
 echo "d8cab0b97e33dab606e63a7a8b0e4c090c3f6cd1d3e378711903f3702874b39e  flyby-engine-linux-x86-64.tgz" | sha256sum -c
@@ -79,7 +79,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
-      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute.</li>
+      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or cash-out reaches Stellar until it's right.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
@@ -132,7 +132,7 @@ process.exit();</code></pre>
       <li>Copy <code>keys.json</code> from the session's folder to one safe place. It only changes if you <a href="#new-keys">replace your key</a>. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
       <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
-      <li>To move a session, stop it, move the folder and start it there.</li>
+      <li>To move a session that <code>npm start</code> runs, stop it, move <code>gateway/data</code>, <code>site/data</code> and every <code>apps/*/data</code> together, and start it there. Without an app's folder it gets a new contract, and no page finds what users have in the old one.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
       <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>
     </ul>
@@ -179,15 +179,16 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
     <h2>Fees and balances</h2>
     <ul>
       <li>You pay Stellar's fees, from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
-      <li>Once a minute the gateway checks that Stellar holds what the session owes. If it's short twice in a row, the log says so and cash-outs wait until it isn't.</li>
+      <li>Once a minute the gateway compares the hub's books with what the session owes. If one token is short twice in a row, the log says so and cash-outs of every token wait until it isn't. A deposit doesn't help, as it's owed too, so there's no way yet to make up for a real loss.</li>
+      <li>The books don't show whether the hub really has the tokens. <code>live/check.ts</code> compares that too.</li>
     </ul>
   </section>
   <section id="close">
     <h2>End a session</h2>
     <p>Tokens left in a session that has stopped for good stay in the hub, so give users time to cash out.</p>
     <ol>
-      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session for good. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>.</li>
-      <li>Tell your users to cash out. The status page shows what Stellar still holds.</li>
+      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
+      <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
     </ol>
