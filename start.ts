@@ -12,7 +12,6 @@ import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
-import { CELL } from "./apps/cell.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
@@ -401,8 +400,6 @@ if (comes.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionU
 else await Promise.all(bring(comes).map((one) => one()));
 for (const name of comes) if (lost.has(name)) drop(name);
 say(live ? "Live: the pages are in dist/" : `
-${wanted.map((name) => `${({ site: "Flyby", engulf: CELL }[name] ?? name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
-Gateway   http://127.0.0.1:8787
 ${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787${
   missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
