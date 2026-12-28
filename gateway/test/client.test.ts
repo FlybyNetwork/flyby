@@ -602,3 +602,15 @@ test("a browser needs no leave of the gateway for what a page sends", async (t) 
   // Any other header, and any other type, has the browser ask first.
   assert.deepEqual([...new Set(kinds)], ["POST content-type: text/plain"]);
 });
+
+test("a gift that may have come is no answer, and not a refusal", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const flyby = await openFlyby(url);
+  const real = globalThis.fetch;
+  let status = 502;
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) =>
+    String(at).endsWith("/faucet") ? Promise.resolve(new Response("Nobody knows", { status })) : real(at, init));
+  await assert.rejects(flyby.faucet(contract), (e) => e instanceof NoAnswer && /Nobody knows/.test(e.message));
+  status = 400;
+  await assert.rejects(flyby.faucet(contract), (e) => !(e instanceof NoAnswer) && /refused: Nobody knows/.test(String(e)));
+});

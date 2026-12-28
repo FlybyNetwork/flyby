@@ -200,9 +200,13 @@ impl Table {
             .assert_return_as()
     }
 
-    fn pots(&self, round: u64) -> Vec<i128> {
-        self.run("operator", move || game().pots(round))
+    fn laid(&self, round: u64) -> Laid {
+        self.run("operator", move || game().laid(round))
             .assert_return_as()
+    }
+
+    fn pots(&self, round: u64) -> Vec<i128> {
+        self.laid(round).pots
     }
 
     /// What the bank has set aside for the first round, if that is the only one that is not over.
@@ -631,6 +635,12 @@ fn plays_at_random(seed: u64, bank: i128) {
             let staked: i128 = pots.iter().sum();
             let aside = bank - t.bank();
             assert_eq!(t.held("roulette"), t.bank() + aside + staked);
+            let own = PLAYERS.map(|name| t.bets_of(name, round));
+            for (spot, pot) in pots.iter().enumerate() {
+                assert_eq!(*pot, own.iter().map(|bets| bets[spot]).sum::<i128>());
+            }
+            let players = own.iter().filter(|bets| bets.iter().any(|bet| *bet > 0));
+            assert_eq!(t.laid(round).players, players.count() as u32);
             for number in 0..37 {
                 assert!(
                     to_pay(&pots, number) <= aside + staked,
@@ -643,6 +653,7 @@ fn plays_at_random(seed: u64, bank: i128) {
             assert!(bank < 2 * SEAT, "round {n}");
             break;
         }
+        let laid = t.laid(round);
         // The last ball never lands.
         if n == ROUNDS - 1 {
             t.at(n * ROUND_MS + BETS_MS + LOST_MS);
@@ -668,6 +679,7 @@ fn plays_at_random(seed: u64, bank: i128) {
         }
         t.env.advance_block();
         t.assert_settled();
+        assert_eq!(t.laid(round), laid);
     }
 }
 
@@ -763,6 +775,131 @@ fn a_round_that_never_lands_gives_back_only_what_was_left_on_it() {
     t.assert_settled();
 }
 
+#[test]
+fn players_are_counted_once_until_they_take_back_their_last_bet() {
+    let t = Table::new();
+    let round = t.first;
+    let players = || t.laid(round).players;
+    assert_eq!(players(), 0);
+    // A hundred bets of each.
+    for n in 0..100 {
+        for name in PLAYERS {
+            t.try_bet(name, round, 1 + n % 7, LEAST).assert_success();
+            if n == 0 {
+                // Of first bets in one block, one opens the round.
+                t.env.advance_block();
+            }
+        }
+        t.env.advance_block();
+        assert_eq!(players(), 3);
+    }
+    assert_eq!(t.pots(round).iter().sum::<i128>(), 300 * LEAST);
+    let back = |spot| t.take_back("alice", spot, t.bets_of("alice", round)[spot as usize]);
+    t.take_back("alice", 1, LEAST).assert_success();
+    for spot in 1..7 {
+        back(spot).assert_success();
+        assert_eq!(players(), 3);
+    }
+    back(7).assert_success();
+    assert_eq!(players(), 2);
+    // Two first bets in one block, and one bet that names a spot twice, are of one player.
+    let bet = |spot| t.try_bet("alice", round, spot, ONE).is_success();
+    assert_eq!([9, 10].map(bet), [true, false]);
+    t.env.advance_block();
+    assert_eq!(players(), 3);
+    back(9).assert_success();
+    let twice = [9, 9].map(|spot| Bet { spot, amount: ONE });
+    t.try_bets("alice", round, twice.to_vec()).assert_success();
+    t.env.advance_block();
+    assert_eq!(players(), 3);
+    back(9).assert_success();
+    assert_eq!(players(), 2);
+}
+
+#[test]
+fn what_lay_there_can_be_read_until_a_newer_ball_lands() {
+    let t = Table::new();
+    let (first, next) = (t.first, t.first + 1);
+    t.bet("alice", 17, 10);
+    t.bet("bob", RED, 5);
+    t.bet("bob", 18, 1);
+    t.take_back("bob", 18, ONE).assert_success();
+    let laid = t.laid(first);
+    assert_eq!(
+        (laid.pots[17], laid.pots[RED as usize]),
+        (10 * ONE, 5 * ONE)
+    );
+    assert_eq!((laid.pots[18], laid.players), (0, 2));
+    // While the ball is in the air, once it landed, and after everyone collected.
+    let proof = t.close();
+    assert_eq!(t.laid(first), laid);
+    t.land(proof).assert_success();
+    assert_eq!(t.laid(first), laid);
+    t.run("alice", move || game().collect(first, &vec![17]))
+        .assert_success();
+    t.env.advance_block();
+    assert_eq!(t.laid(first), laid);
+    // The next round has its own.
+    t.at(ROUND_MS + 1);
+    assert_eq!(t.laid(next).players, 0);
+    t.try_bet("alice", next, 3, ONE).assert_success();
+    t.env.advance_block();
+    assert_eq!((t.laid(first), t.laid(next).players), (laid, 1));
+    t.at(ROUND_MS + BETS_MS + 1);
+    t.tick(next).assert_success();
+    t.env.advance_block();
+    let (proof, _) = t.draw(next);
+    t.land_in(next, proof).assert_success();
+    assert_eq!((t.laid(first).players, t.laid(next).players), (0, 1));
+    assert_eq!(t.laid(next).pots[3], ONE);
+}
+
+#[test]
+fn a_round_whose_bets_were_all_taken_back_throws_no_ball() {
+    for by_a_player in [false, true] {
+        let t = Table::new();
+        let round = t.first;
+        t.bet("alice", 17, 10);
+        t.bet("bob", RED, 5);
+        t.take_back("alice", 17, 10 * ONE).assert_success();
+        t.take_back("bob", RED, 5 * ONE).assert_success();
+        assert_ne!(t.bank(), BANK * ONE);
+        t.at(BETS_MS + 1);
+        let thrown = if by_a_player {
+            t.run("bob", move || game().spin(round))
+        } else {
+            t.tick(round)
+        };
+        thrown.assert_success();
+        t.env.advance_block();
+        let asked = thrown.filter_events::<RandomRequestEvent>(&who("random"));
+        assert_eq!(asked.len(), 0);
+        let ball = t.run("bob", move || game().ball(round));
+        assert_eq!(ball.assert_return_as::<Option<Ball>>(), None);
+        // The whole bank is there again, and nothing is left to end or to land.
+        assert_eq!(t.bank(), BANK * ONE);
+        assert_eq!(t.pots(round).iter().sum::<i128>(), 0);
+        t.assert_settled();
+        fails(
+            t.run("bob", move || game().spin(round)),
+            RouletteError::NotNow,
+        );
+        t.at(BETS_MS + LOST_MS);
+        fails(
+            t.run("bob", move || game().void(round)),
+            RouletteError::NotNow,
+        );
+        assert_eq!(t.bank(), BANK * ONE);
+    }
+    // One bet that is left is enough for a ball.
+    let t = Table::new();
+    t.bet("alice", 48, 10);
+    t.take_back("alice", 48, 10 * ONE - LEAST).assert_success();
+    let proof = t.close();
+    t.land(proof).assert_success();
+    assert_eq!(t.bank(), BANK * ONE + LEAST);
+}
+
 /// The bank set aside enough for one player here, and what goes back makes room for as much again, not more.
 #[test]
 fn what_is_taken_back_makes_room_for_as_much_and_no_more() {
@@ -850,6 +987,23 @@ fn costs() {
     );
     let collect = move || game().collect(round, &vec![17]);
     measure("collecting", "alice", Box::new(collect));
+    let next = round + 1;
+    t.at(ROUND_MS + 1);
+    let bet = move || {
+        game().bet(
+            next,
+            &vec![Bet {
+                spot: 17,
+                amount: ONE,
+            }],
+        )
+    };
+    measure("the first bet of the next round", "alice", Box::new(bet));
+    let back = move || game().take_back(next, 17, ONE);
+    measure("taking the only bet back", "alice", Box::new(back));
+    t.at(ROUND_MS + BETS_MS + 1);
+    let end = move || FlybyTasksClient::new(&who("tasks")).run(&who("roulette"), next);
+    measure("ending a round without bets", "operator", Box::new(end));
 }
 
 #[test]
@@ -1061,7 +1215,11 @@ fn a_ball_that_lands_after_the_next_one_is_counted_and_not_the_latest() {
     t.tick(next).assert_success();
     t.env.advance_block();
     assert_eq!(sent(&t.land_in(next, two))[48..50], [number as u8, 255]);
+    let laid = t.laid(next);
+    assert_eq!(laid.pots[RED as usize], LEAST);
     let state = sent(&t.land_in(first, one));
+    // What everyone sees is the newer round.
+    assert_eq!(t.laid(next), laid);
     assert_eq!(state[..8], 2u64.to_be_bytes());
     assert_eq!(state[8..16], next.to_be_bytes());
     assert_eq!(state[48..50], [number as u8, 255]);

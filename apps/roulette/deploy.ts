@@ -6,7 +6,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
 import { launch } from "../launch.ts";
 import { Roulette } from "./src/roulette.ts";
 
-const { initialize, collect, spin, void: giveBack } = Roulette.v0_1;
+const { initialize, collect, takeBack, spin, void: giveBack } = Roulette.v0_1;
 
 await launch({
   stellar: "flyby_roulette",
@@ -16,7 +16,7 @@ await launch({
     initialize.invocation(at, gas(), { config: { port, home, tasks, random, token: token("TESTUSD") } }),
   // The only record of its contract, so it is open or it is home.
   joined: async (flyby, home) => !!(await flyby.record(home, new TextEncoder().encode("table"))),
-  // Nothing can be collected from a round whose ball is stuck until one of the other two is called.
-  waysOut: [collect, spin, giveBack],
+  // Nothing can be collected from a round whose ball is stuck until one of the last two is called.
+  waysOut: [collect, takeBack, spin, giveBack],
   join: (home, session) => home.open(session),
 });

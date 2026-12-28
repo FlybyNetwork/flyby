@@ -323,20 +323,23 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
-  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(30_000) });
+  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(30_000) }).catch((e) => {
+    // It may have made the account all the same.
+    if (e.name !== "TimeoutError") throw e;
+  });
   let answer = await ask();
   // It fails for a moment when many ask at once.
-  for (let wait = 1000; answer.status >= 500 && wait <= 4000; wait *= 2) {
+  for (let wait = 1000; answer && answer.status >= 500 && wait <= 4000; wait *= 2) {
     await new Promise((done) => setTimeout(done, wait));
     answer = await ask();
   }
-  if (answer.ok) return;
+  if (answer?.ok) return;
   const server = openRpc(net);
   const found = StrKey.isValidContract(address)
     ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
     : server.getAccount(address).then(() => true);
   const exists = await found.catch(() => false);
-  if (!exists) throw new Error(`Friendbot refused: ${answer.status}`);
+  if (!exists) throw new Error(answer ? `Friendbot refused: ${answer.status}` : "Friendbot did not answer in 30 seconds");
 }
 
 /** Tops up a test account that is low from a new one, which signs by itself: a

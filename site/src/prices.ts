@@ -4,8 +4,8 @@ import { engineAddress, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
-import { ownContracts } from "./entries.ts";
-import { GATEWAY } from "./pulse.ts";
+import { ownContracts, short } from "./entries.ts";
+import { GATEWAY, isTestnet } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
@@ -31,10 +31,24 @@ const flyby = await (async () => {
   }
 })();
 const { feeds, network } = flyby.status;
-const home = await fetch("/oracle.json").then(async (r) => ((await r.json()) as { home: string }).home).catch(() => undefined);
-const oracle = home
-  ? new Oracle({ contractId: home, ...readOptions(network) })
-  : undefined;
+let oracle: Oracle | undefined;
+/** Asks for the oracle's address until it is there. */
+async function findOracle() {
+  if (oracle) return oracle;
+  const { home, worth } = (await (await fetch("/oracle.json")).json()) as { home: string; worth?: string };
+  oracle = new Oracle({ contractId: home, ...readOptions(network) });
+  // Only testnet has an explorer.
+  if (isTestnet(flyby.status)) {
+    const explorer = "https://testnet.steexp.com";
+    const address = $<HTMLAnchorElement>("home");
+    Object.assign(address, { href: `${explorer}/contract/${home}`, textContent: short(home), title: home, hidden: false });
+    if (worth) {
+      $("used").querySelector("a")!.href = `${explorer}/tx/${worth}`;
+      $("used").hidden = false;
+    }
+  }
+  return oracle;
+}
 
 /** Draws one feed until the visitor picks another. */
 function show(feed: (typeof feeds)[number]) {
@@ -86,16 +100,21 @@ function show(feed: (typeof feeds)[number]) {
   async function ask() {
     while (open) {
       if (!document.hidden) {
+        let failed = "The oracle's address didn't load. Trying again";
         try {
-          const last = quote === "USD" ? (await oracle?.lastprice({ asset: { tag: "Other", values: [base] } }))?.result : undefined;
+          const contract = quote === "USD" ? await findOracle() : undefined;
+          failed = "Stellar isn't answering";
+          const last = (await contract?.last_save({ asset: { tag: "Other", values: [base] } }))?.result;
           if (!open) return;
           if (last) {
-            posted = { price: Number(last.price) / 1e8, seconds: Number(last.timestamp) };
+            posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
             const before = stair.at(-1);
-            if (before?.price !== posted.price) stair.push({ at: performance.now(), price: posted.price });
+            // The first step was there before this page: it starts when its price was new.
+            const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
+            if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
           } else $("slow-note").textContent = "The oracle doesn't have this one";
         } catch {
-          if (open && !posted) $("slow-note").textContent = "Stellar isn't answering";
+          if (open && !posted) $("slow-note").textContent = failed;
         }
       }
       await new Promise((done) => setTimeout(done, ASK_MS));
@@ -117,7 +136,7 @@ function show(feed: (typeof feeds)[number]) {
         ? `Stopped. Posted ${new Date(old).toLocaleString()}`
         : now - last.at > QUIET_MS
         ? `Not posted for ${Math.round((now - last.at) / 1000)} seconds`
-        : `${lately} ${lately === 1 ? "price" : "prices"} in the last second`;
+        : `Posted ${lately} ${lately === 1 ? "time" : "times"} in the last second`;
     }
     if (posted) {
       $("slow").textContent = dollars(posted.price);

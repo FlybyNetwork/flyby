@@ -57,20 +57,48 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 </section>
 <section id="from-a-contract-on-stellar">
 <h2>Prices on Stellar</h2>
-<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as with Reflector:</p>
-<pre data-src="apps/oracle/stellar/src/test.rs, on Stellar"><code>pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {
-    let oracle = OracleClient::new(&amp;env, &amp;oracle);
-    let last = oracle.lastprice(&amp;asset).unwrap();
-    assert!(last.timestamp + 180 >= env.ledger().timestamp());
-    amount * last.price / 10i128.pow(oracle.decimals())
+<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as with Reflector. This one reads both, and refuses if they're over 10% apart or either is old:</p>
+<pre data-src="stellar/worth/src/lib.rs, on Stellar"><code>pub fn worth(env: Env, asset: Asset, amount: i128) -> Result&lt;i128, Error> {
+    let (price, dollar) = read(&amp;env, Key::Oracle, &amp;asset, OLDEST)?;
+    let (other, other_dollar) = read(&amp;env, Key::Second, &amp;asset, SECOND_OLDEST)?;
+    // The two may have different decimals.
+    let (ours, theirs) = (price * other_dollar, other * dollar);
+    if (ours - theirs).abs() > theirs / 10 {
+        return Err(Error::Disagree);
+    }
+    let dollars = amount * price / dollar;
+    Worth {
+        asset,
+        amount,
+        dollars,
+    }
+    .publish(&amp;env);
+    Ok(dollars)
+}
+
+fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt;(i128, i128), Error> {
+    let oracle: Address = env.storage().instance().get(&amp;oracle).unwrap();
+    let oracle = OracleClient::new(env, &amp;oracle);
+    let last = oracle.lastprice(asset).ok_or(Error::NoPrice)?;
+    if last.price &lt;= 0 {
+        return Err(Error::NoPrice);
+    }
+    if last.timestamp.abs_diff(env.ledger().timestamp()) > oldest {
+        return Err(Error::TooOld);
+    }
+    Ok((last.price, 10i128.pow(oracle.decimals())))
 }</code></pre>
+<p>Don't read it from an action or <code>flyby_undelegate</code>, as Stellar would refuse the call. <a href="/docs/commits/#good-to-know">Send the price along in the data</a> instead.</p>
 <p id="oracle" hidden></p>
 <ul>
-<li>Check the time, as here. The last price stays when the session stops, and when our oracle moves to a new address.</li>
+<li>Check the time, as here. The last price stays when the session stops.</li>
 <li>These prices are the operator's word. Don't let real value hang on them alone.</li>
 <li>They're committed when either has moved 0.1%, or after 45 seconds.</li>
-<li>Only the last price is kept. <code>price</code> answers for its minute alone, and <code>prices</code> has no history.</li>
-<li>It follows the dollar prices the session had when it was deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
+<li>A <code>timestamp</code> is the start of the price's minute. <code>last_save</code> has the exact second.</li>
+<li><code>last_save</code> also has the lowest and highest price of the 100 seconds before it, or of fewer after a silence. They begin at <code>since</code>. If Stellar's last save before it is older than that, the time between isn't covered.</li>
+<li><code>price</code> and <code>prices</code> go back ten minutes, with the last price saved in each. A minute without one is left out. <code>lastprice</code> answers however old its price is.</li>
+<li>The address stays when a new session on the same hub takes over. Prices stand still until the old session releases them, for an hour or more if it's gone. <a href="/security/#unfinished">What our key can change</a></li>
+<li>It follows the first four dollar prices the session had when it was first deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
 </ul>
 </section>
 </article>
