@@ -120,8 +120,20 @@ function whyNot(e: unknown, way: Way) {
   return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
+/** What the app answers, or nothing if that throws, as before its session is there: it keeps nobody from signing in or out. */
+function answerOf<T>(hook: () => T) {
+  try {
+    return hook();
+  } catch (e) {
+    console.warn(e);
+  }
+}
+
 /** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
-function ask({ name, line, network }: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
+function ask(options: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
+  const { name } = options;
+  const line = answerOf(() => options.line);
+  const network = async () => options.network();
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
   let isBusy = false;
@@ -332,7 +344,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const name = nameField();
   const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
-    const left = stays();
+    const left = answerOf(stays);
     if (!left) return out();
     actions.hidden = true;
     sure.hidden = false;
@@ -411,7 +423,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   function here(kept: Who) {
     isKept = signedIn(kept);
     const now = asking!;
-    if (!enter(kept, options.goesAlong?.())) {
+    if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
       if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
@@ -510,7 +522,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
   async function settle(now: NonNullable<typeof asking>, as: SignedIn, offer?: HTMLElement) {
     const isOpen = () => asking === now;
-    const arrival = await options.arrival?.();
+    // Without it they are in all the same.
+    const arrival = await (async () => options.arrival?.())().catch((e) => void console.warn(e));
     if (arrival && !(await arrival.isHere().catch(() => false)) && isOpen()) {
       try {
         sessionStorage.setItem(arriving, String(Date.now()));
@@ -599,7 +612,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in. */
   function look() {
     const now = whoIs();
-    if (options.isBusy?.() || (who && !isKept) || now?.address === who?.address) return;
+    if (answerOf(() => options.isBusy?.()) || (who && !isKept) || now?.address === who?.address) return;
     if (who || !now || !enter(now)) return location.reload();
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
     asking?.dialog?.end();
