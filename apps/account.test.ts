@@ -219,6 +219,62 @@ test("a second account never gets the first one's keys, also in a tab that still
   assert.equal(stored("app-test-keys"), "three", "for whoever is next");
 });
 
+test("the keys that a page plays with replace an account's own only if they go along, and never another account's", async () => {
+  localStorage.setItem(`app-keys-${first}`, "one");
+  const { claim, playerKeys } = await page();
+  playerKeys("app-test-keys", () => "two");
+  // Not those that lie there while the page plays with others, or with none yet.
+  assert.equal((await page()).claim("app", first, true), true);
+  assert.equal(stored(`app-keys-${first}`), "one");
+  assert.equal(claim("app", first, true), true);
+  assert.deepEqual([stored(`app-keys-${first}`), stored("app-test-keys")], ["two", null]);
+  const next = await page();
+  next.playerKeys("app-test-keys", () => "five");
+  assert.equal(next.claim("app", first, true), true);
+  const older = Object.keys(localStorage).filter((place) => place.startsWith(`app-older-${first}-`)).map(stored);
+  assert.deepEqual(older.sort(), ["one", "two"], "none is gone for good");
+  localStorage.setItem(`app-keys-${first}`, "two");
+  // As after a crash, or in a tab that knows nothing of it yet.
+  localStorage.setItem("app-test-keys", "two");
+  localStorage.setItem(`app-keys-${second}`, "three");
+  const tab = await page();
+  tab.playerKeys("app-test-keys", () => "four");
+  assert.equal(tab.claim("app", second, true), false);
+  assert.deepEqual([stored(`app-keys-${first}`), stored(`app-keys-${second}`)], ["two", "three"]);
+});
+
+test("a page knows when its keys went to an account, or others took their place, while it slept", async () => {
+  const [one, asleep, other] = [await page(), await page(), await page()];
+  for (const { playerKeys } of [one, asleep]) playerKeys("app-test-keys", () => "one");
+  assert.equal(asleep.isOutdated("app"), false);
+  one.claim("app", first);
+  assert.deepEqual([one.isOutdated("app"), asleep.isOutdated("app")], [false, true]);
+  other.playerKeys("app-test-keys", () => "two");
+  assert.equal(asleep.isOutdated("app"), true);
+  other.claim("app", first, true);
+  // No account has the first keys any more, and nobody may play with them still.
+  assert.deepEqual([one.isOutdated("app"), other.isOutdated("app"), asleep.isOutdated("app")], [true, false, true]);
+  // Then this page has the only copy.
+  const guest = await page();
+  guest.playerKeys("app-test-keys", () => "three");
+  for (const place of Object.keys(localStorage)) localStorage.removeItem(place);
+  assert.deepEqual([other.isOutdated("app"), guest.isOutdated("app")], [false, false]);
+  assert.equal(guest.claim("app", second), true);
+  assert.equal(stored(`app-keys-${second}`), "three");
+  // Or no longer, once another tab has made new ones.
+  const [left, right] = [await page(), await page()];
+  left.playerKeys("app-test-keys", () => "four");
+  left.saveKeys("app");
+  const kept = () => Object.keys(localStorage).filter((place) => localStorage.getItem(place) === "four");
+  assert.deepEqual(kept(), ["app-test-keys"], "once is enough");
+  localStorage.removeItem("app-test-keys");
+  right.playerKeys("app-test-keys", () => "five");
+  assert.equal(left.isOutdated("app"), true);
+  left.saveKeys("app");
+  left.saveKeys("app");
+  assert.deepEqual(kept(), ["app-older-guest-0"]);
+});
+
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {
   localStorage.setItem(`app-keys-${first}`, "one");
   localStorage.setItem("app-test-keys", "one");
@@ -371,6 +427,19 @@ test("a gift whose answer got lost as the network went is looked for, and not as
     assert.equal(tries, 1);
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
   }
+});
+
+test("work that waits its turn gives what it did, and nothing if it was not to wait", { skip: !navigator.locks }, async () => {
+  const { inTurn } = await page();
+  let end = (_: string) => {};
+  const first = inTurn("app", () => new Promise<string>((done) => { end = done; }));
+  const [second, third] = [inTurn("app", async () => "second"), inTurn("app", async () => "third", true)];
+  assert.equal(await third, undefined);
+  end("first");
+  assert.deepEqual([await first, await second], ["first", "second"]);
+  assert.equal(await inTurn("app", async () => "free", true), "free");
+  await assert.rejects(inTurn("app", async () => { throw new Error("Refused"); }), /Refused/);
+  assert.equal(await inTurn("app", async () => "next"), "next", "a failure holds nobody up");
 });
 
 test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {

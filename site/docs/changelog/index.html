@@ -23,6 +23,7 @@
 <li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a signature, and whoever is paid has a page of their own.</li>
 <li><code>flyby.paidOut</code> takes the account as a third argument, for a call that paid several.</li>
 <li>The oracle follows the first four dollar prices of the session it was first deployed with. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
+<li>In the <a href="/docs/templates/dice/">dice</a> template people play at once and can keep their best round under an account later. Until then it belongs to the browser, and on a shared one whoever logs in next may keep it.</li>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
 <li>The standings on Stellar are a contract of their own, <code>stellar/standings</code>, for any game. In rooms deployed from now on, a player's number there is called <code>score</code> instead of <code>wins</code>.</li>
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM.</li>
@@ -49,7 +50,7 @@
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
-<li>A session in use aims for a block every 10 ms, even when no call comes in.</li>
+<li>A session in use makes a block about every 10 ms, even when no call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>

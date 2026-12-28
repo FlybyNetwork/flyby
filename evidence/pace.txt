@@ -1,0 +1,11 @@
+28 December 2026. Our public session on Stellar testnet, 8 cores of an AMD EPYC (Genoa), our engine, with the programs of all eleven apps.
+Counted from a Mac at a home for ten minutes. It asked as an open page does, every two seconds:
+
+$ node evidence/pace.mjs https://session.flyby.network 10
+
+2026-12-28T08:00:14Z to 2026-12-28T08:10:15Z, blocks 3959301 to 4021652
+103.7 blocks a second, one every 9.6 ms
+Of 58 stretches of ten seconds: slowest 77.4 a second, middle 106.5, fastest 108.6
+
+It slows down with nobody there (at-rest.txt), and with many calls at once: with 200 players a fresh session made
+73 to 81 blocks a second (the lines of pub3 in engines.txt).
