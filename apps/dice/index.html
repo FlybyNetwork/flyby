@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dice: roll as often as you dare</title>
-    <meta name="description" content="Every roll adds to the pot. A one loses it. Bank it in time and your score is kept on Stellar." />
+    <meta name="description" content="Every roll adds to the pot. A one loses it. Bank it in time and your best round is kept on Stellar." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Dice" />
     <meta property="og:title" content="Dice: roll as often as you dare" />
-    <meta property="og:description" content="Every roll adds to the pot. A one loses it. Bank it in time and your score is kept on Stellar." />
+    <meta property="og:description" content="Every roll adds to the pot. A one loses it. Bank it in time and your best round is kept on Stellar." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -21,7 +21,7 @@
   <body>
     <header>
       <h1>Dice</h1>
-      <p class="score">Score <b id="score">0</b> <a id="there" target="_blank" rel="noopener"></a></p>
+      <p class="score">Your best <b id="score">0</b> <a id="there" target="_blank" rel="noopener"></a></p>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
@@ -32,7 +32,7 @@
         <p id="pot">0</p>
         <p id="turn"></p>
         <p class="run" aria-hidden="true"></p>
-        <p id="check"><button type="button" popovertarget="proof">Proof of this <span id="last"></span></button></p>
+        <p id="check"><button type="button" popovertarget="proof">Proof of this roll</button></p>
       </section>
 
       <div id="die" aria-hidden="true"></div>
@@ -60,7 +60,7 @@
     <nav>
       <button type="button" popovertarget="best">Best rounds</button>
       <button type="button" popovertarget="about">How it works</button>
-      <p id="offer" hidden><span>You're in the top ten on Stellar.</span> <button id="save" type="button">Keep your round with an account</button> <button id="later" type="button">Not now</button></p>
+      <p id="offer" hidden><span>You're in the top ten on Stellar.</span> <button id="save" type="button">Keep your best round with an account</button> <button id="later" type="button">Not now</button></p>
       <a href="http://localhost:5172">Built on Flyby</a>
     </nav>
 
@@ -93,16 +93,16 @@
       <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
       <h2 id="about-name">How it works</h2>
       <p>The rules are those of Pig, an old dice game. A round has 10 turns, and a turn ends when you bank or roll a one. The table ranks what you bank in one round.</p>
-      <p>Your first roll lends your score to a fast session, which aims for a block every 10 milliseconds while people use it. Banking adds the pot to it and sends it to Stellar. "End game" ends the loan and the round, and a pot you haven't banked by then is lost.</p>
+      <p>Your first roll lends your record to a fast session, which aims for a block every 10 milliseconds while people use it. Banking adds the pot to your round. The session sends what you banked to Stellar. "End game" ends the loan and the round, and a pot you haven't banked by then is lost.</p>
       <h3>What is kept where</h3>
       <dl>
-        <div><dt>On the session</dt><dd>The round, the pot, each roll, and your score while you play.</dd></div>
-        <div><dt>On Stellar</dt><dd>The last score you banked, and the ten best rounds.</dd></div>
-        <div><dt>In your browser</dt><dd>The keys to your score, one pair for each account you log in with. In another browser you start a new score, but your account keeps one row in the table: its best.</dd></div>
+        <div><dt>On the session</dt><dd>The round, the pot, each roll, and your record while you play.</dd></div>
+        <div><dt>On Stellar</dt><dd>Your record, which is your best round and all you ever banked, and the ten best rounds.</dd></div>
+        <div><dt>In your browser</dt><dd>The keys to your record, one pair for each account you log in with. In another browser you start a new record, but your account keeps one row in the table: its best.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
       <p>One operator runs the session, and Stellar does not check its work. Its key and a seed from your browser leave one possible number for each roll, and the contract wants a proof of it. So neither of you can pick it, or knows it before you roll.</p>
-      <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the last score that reached Stellar.</p>
+      <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the record that last reached Stellar.</p>
       <p>This is a prototype on a test network and has not been audited. There is no money in it.</p>
       <h3>The code</h3>
       <p>Two small contracts and this page. <a href="http://localhost:5172/docs/templates/dice/">Read how they work</a></p>

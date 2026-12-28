@@ -266,6 +266,40 @@ test("an account with keys of its own has the page start over, and what was want
   assert.equal(signIn.wanted(), undefined);
 });
 
+test("a player goes along with whoever signs in with the dialog, if the app wants that, and the page goes on", async () => {
+  localStorage.setItem(`app-keys-${address}`, "older");
+  makes = async () => wallet(address);
+  const { signIn, keys } = await open(undefined, undefined, { goesAlong: () => true });
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  assert.equal((await need).address, address);
+  assert.deepEqual([page.reloads, stored()[`app-keys-${address}`], stored()["app-test-keys"]], [0, keys, undefined]);
+});
+
+test("the keys of a player who went along are off to nobody else before the app can sign with them, however that ends", async () => {
+  localStorage.setItem(`app-keys-${address}`, "older");
+  makes = async () => wallet(address);
+  const goesAlong = () => true;
+  const first = await open(undefined, undefined, { goesAlong });
+  const need = first.signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  // The app signs with them from here on, and may never hear that it worked.
+  assert(!Object.entries(stored()).some(([place, text]) => text === first.keys && place !== `app-keys-${address}`));
+  first.signIn.out();
+  leave();
+  makes = async () => wallet(another);
+  const second = await open(undefined, undefined, { goesAlong });
+  const wants = second.signIn.need();
+  await press("Create New Passkey Wallet");
+  await wants;
+  second.signIn.out();
+  leave();
+  const guest = await open();
+  assert.equal(new Set([first.keys, second.keys, guest.keys]).size, 3);
+  assert.deepEqual([stored()[`app-keys-${address}`], stored()[`app-keys-${another}`], stored()["app-test-keys"]], [first.keys, second.keys, guest.keys]);
+});
+
 test("a browser that keeps nothing signs in for this page only, and never starts over in vain", async () => {
   const { signIn } = await open();
   const set = localStorage.setItem;

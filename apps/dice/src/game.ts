@@ -19,16 +19,14 @@ const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
-/** The address on Stellar of a player with this key. */
-export const userOf = (seed: Uint8Array) => Keypair.fromRawEd25519Seed(seed).publicKey();
-/** A player's word that their place goes under this account, as `keep` in stellar/src/lib.rs reads it. */
+/** A player's word that their best round goes under this account, as `keep` in stellar/src/lib.rs reads it. */
 export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
   delegation?: bigint;
-  /** The seed of the last roll, and the operator's key as it was before. */
-  asked?: { seed: string; key: Uint8Array };
+  /** The seed of the last roll, the game it was in, and the operator's key as it was before. */
+  asked?: { delegation: bigint; seed: string; key: Uint8Array };
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -99,12 +97,15 @@ export class Game {
     return (await play.view({ client: this.#flyby.client, address: this.#app, args: this.#which })).value ?? undefined;
   }
 
-  async roll() {
+  /** Rolls. `asking` is told once `asked` is known, before anything is sent. */
+  async roll(asking: () => void) {
+    const { delegation } = this.#which;
     const seed = randomSeed();
     const { client, status } = this.#flyby;
     this.#key ??= (await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined })).value;
-    this.asked = { seed: hex(seed), key: this.#key };
-    await run(this.#player, roll.invocation(this.#app, gas(), { ...this.#which, seed })).catch((e) => {
+    this.asked = { delegation, seed: hex(seed), key: this.#key };
+    asking();
+    await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
       throw e;
     });
@@ -135,28 +136,32 @@ export class Game {
     });
   }
 
-  /** The number behind the last roll, and whether it is the only one there could be, and says this face. */
-  async proof(face: number) {
+  /** The face that the last roll had on the session, the number behind it, and whether that is the only one there could be and
+   * says this face. */
+  async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
-    const { seed, key } = this.asked;
+    const { delegation, seed, key } = this.asked;
     const { client, status } = this.#flyby;
-    const about = {
-      addresses: [engineAddress(status.random)], topics: { app: this.#app },
-      start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50,
-    } as const;
-    const [asks, answers] = await Promise.all([
+    const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
+    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...last };
+    const [asks, answers, rolls] = await Promise.all([
       client.getContractEvents({ event: RandomRequestEvent, ...about }),
       client.getContractEvents({ event: RandomEvent, ...about }),
+      client.getContractEvents({ event: RollEvent, addresses: [this.#app], topics: { delegation }, ...last }),
     ]);
     const asked = asks.events.find(({ fields }) => hex(fields.seed) === seed);
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
-    if (!asked || !answered) throw new Told("Too many others have rolled since, so it can't be checked any more.");
+    // It lands in the transaction that answers it.
+    const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
+    if (asked && !landed) throw new Told("This roll has not landed.");
+    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, so it can't be checked any more.");
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
+    const face = Number(landed.fields.face);
     return {
-      value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
+      face, value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
       isRight: 1 + first % 6 === face && await checkRandom(asked, answered, key),
     };
   }
@@ -186,15 +191,14 @@ export class Game {
     return { away: !!record, delegation: record?.delegation, asked: !!from, late };
   }
 
-  /** Puts this player's place in the table, or that of the one with `seed`, under the account of whoever signed in, who signs once. */
-  async keep(who: SignedIn, seed?: Uint8Array) {
-    const player = seed ? Keypair.fromRawEd25519Seed(seed) : this.#owner;
+  /** Puts this player's best round, now and later, under the account of whoever signed in, who signs once. */
+  async keep(who: SignedIn) {
     const { network } = this.#flyby.status;
     const from = await who.signer();
     // A wallet's account pays for the call, and may be new.
     if (!("payer" in from)) await openRpc(network).getAccount(from.address).catch(() => friendbot(network, from.address));
     const home = new Home({ ...clientOptions(network, "payer" in from ? from.payer : from), contractId: this.contracts.home });
-    (await sendAs(await home.keep({ user: player.publicKey(), account: who.address, signature: wordOf(player, this.contracts.home, who.address) }), from)).unwrap();
+    (await sendAs(await home.keep({ user: this.user, account: who.address, signature: wordOf(this.#owner, this.contracts.home, who.address) }), from)).unwrap();
   }
 
   /** The transaction that last brought this player's score to Stellar, if that was just now. */

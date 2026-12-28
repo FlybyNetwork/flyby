@@ -48,6 +48,8 @@ export interface SignInOptions {
   network: () => Promise<StellarNetwork>;
   /** In the header. What it says is up to this. */
   button: HTMLElement;
+  /** Whether the keys that the page plays with replace some that the account has here, for whoever signs in with the dialog now. */
+  goesAlong?: () => boolean;
   /** What would stay behind if they logged out now, such as "$12.00 and a bet on red". */
   stays?: () => string | undefined;
 }
@@ -378,8 +380,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   const arriving = `${app}-arriving`;
 
   /** False if the account has keys of its own here, and the page has others. */
-  function enter(kept: Who) {
-    if (!claim(app, kept.address)) return false;
+  function enter(kept: Who, goesAlong?: boolean) {
+    if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
     menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net));
@@ -407,7 +409,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   function here(kept: Who) {
     isKept = signedIn(kept);
     const now = asking!;
-    if (!enter(kept)) {
+    if (!enter(kept, options.goesAlong?.())) {
       // Started over, the page would know nothing of this, and ask again.
       if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {

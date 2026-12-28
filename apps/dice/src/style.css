@@ -74,7 +74,6 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 .bad b, [data-state="lost"] #pot { color: var(--bad); }
 #check button { padding: 0; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #check:not(.known) { visibility: hidden; }
-#last { font-family: var(--mono); }
 
 /* Seen from above, so the side that counts is the one on top. The die's outline is a hexagon too. */
 #die { --ring: min(45vw, 100dvh - 19rem, 40rem); grid-area: die; position: relative; display: grid; place-items: center; width: var(--ring); aspect-ratio: 1; }
