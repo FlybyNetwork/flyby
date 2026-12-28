@@ -264,9 +264,12 @@ test("if the session no longer tells how it ended, the wait for the rest ends to
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "warn", () => {});
   const { flyby } = session();
-  let seen: boolean | undefined;
-  Object.assign(flyby, { paidOut: async (_: unknown, receipt: object | null) => { if (!receipt) throw new Error("No receipt"); } });
-  Object.assign(flyby.client, { getEvents: async () => ({ events: [{ transactionHash: "end" }] }), getTransactionReceipt: async () => null });
+  let [seen, receipt, asked]: [boolean | undefined, object | null, number] = [undefined, null, 0];
+  Object.assign(flyby, { paidOut: async () => {
+    asked++;
+    throw new Error("Stellar does not show the cash-out yet");
+  } });
+  Object.assign(flyby.client, { getEvents: async () => ({ events: [{ transactionHash: "end" }] }), getTransactionReceipt: async () => receipt });
   void new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }).then((is) => { seen = is; });
   for (let i = 0; i < 60; i++) {
     assert.equal(seen, undefined);
@@ -274,5 +277,9 @@ test("if the session no longer tells how it ended, the wait for the rest ends to
     t.mock.timers.tick(1000);
   }
   await new Promise(setImmediate);
-  assert.equal(seen, false);
+  assert.deepEqual([seen, asked], [false, 0]);
+  // That waits for ten minutes itself, which is enough.
+  receipt = {};
+  assert.equal(await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }), false);
+  assert.equal(asked, 1);
 });

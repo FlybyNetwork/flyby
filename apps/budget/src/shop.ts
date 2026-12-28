@@ -7,6 +7,9 @@ const { PayEvent } = budget.v0_1;
 /** What it asks for one look at the price. */
 export const PRICE = TOKEN / 100n;
 
+/** An amount in full, as it is signed, spent or given back. */
+export const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 7 });
+
 export interface Payment {
   budget: bigint;
   /** The payer's own number, so another budget may use the same one. */

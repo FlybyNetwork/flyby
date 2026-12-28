@@ -13,8 +13,7 @@ import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, START } from "./owner.ts";
-import { back } from "./program.ts";
-import { newest, type Payment, PRICE, Shop } from "./shop.ts";
+import { exact, newest, type Payment, PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -93,7 +92,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const MOST = 1n << 50n;
 /** What the contract refuses, in words. */
 const REFUSED = {
-  NotEnough: "The budget is spent. Add to it, or open the next one once it ends.",
+  NotEnough: "Less is left than a purchase costs. Add to the budget, or open the next one once it ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
   NotAllowed: "The first money has to come from the browser that opened the budget.",
   NotHere: "This budget is over. Open a new one.",
@@ -116,8 +115,8 @@ const { on, say, draw } = buttons(() => [
   const open = isOpen(), secs = Math.max(0, left());
   $("balance").hidden = !signIn.who;
   countUp($("has"), balance, TOKEN, xlm);
-  $("left").textContent = xlm(now?.left ?? 0n);
-  $("spent").textContent = xlm(now?.spent ?? 0n);
+  $("left").textContent = exact(now?.left ?? 0n);
+  $("spent").textContent = exact(now?.spent ?? 0n);
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   const isEmpty = open && isWaiting(now!);
   $("until").textContent = isEmpty ? "Closes in" : "Ends in";
@@ -136,9 +135,11 @@ const { on, say, draw } = buttons(() => [
 
   // Before there is a budget, the board shows the one they are filling in.
   const [amount, limit] = open ? [now!.left + now!.spent, now!.per_minute] : [plan("amount"), plan("limit")];
-  const can = !open ? Number(amount < limit ? amount : limit) : secs ? allowed(now!) : 0;
-  $("can").textContent = (can / Number(TOKEN)).toFixed(2);
-  $("now").textContent = open ? `of ${xlm(limit)} XLM it can spend now` : "XLM it could spend at once";
+  const rest = open ? now!.left : amount, most = Number(rest < limit ? rest : limit);
+  const can = !open ? most : secs ? allowed(now!) : 0;
+  // In full once it no longer grows, and rounded down until then.
+  $("can").textContent = (can < most ? Math.floor(can / 1e5) / 100 : most / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
+  $("now").textContent = open ? `of ${exact(limit)} XLM it can spend now` : "XLM it could spend at once";
   $("none").textContent = earned < PRICE ? "Nothing bought yet. The program starts by itself once a budget is open."
     : `You have spent ${xlm(earned)} XLM here. The single purchases are too far back to show.`;
   $("none").hidden = !!$("orders").childElementCount || !$("there").hidden || (open && !isHere());
@@ -178,11 +179,8 @@ function pace() {
   if (!isHere() || isWaiting(now)) return "";
   if (length) return count;
   if (left() <= 0) return "The budget's time is up.";
-  return now.left < PRICE ? (now.spent ? "Your program has spent the budget." : `One purchase costs ${xlm(PRICE)} XLM. Add to the budget, or your program can't buy anything.`) : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
+  return now.left < PRICE ? (now.left ? `Less is left than the ${xlm(PRICE)} XLM that a purchase costs. Add to the budget, or your program can't buy anything.` : "Your program has spent the budget.") : allowed(now) < Number(PRICE) ? "Your program is at the limit, which refills over a minute." : "Waiting for your program to pay.";
 }
-
-/** An amount in full, where they sign it or get it back. */
-const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 7 });
 
 /** What they fill in before they press "open". */
 const FIELDS = ["amount", "limit", "time", "agent"];
@@ -378,6 +376,8 @@ on("open", "", async () => {
   say("Putting the money in");
   // Shown already if the money fails to go in: it waits for that, and a second one is not needed.
   await again();
+  // A reload may come right after the money.
+  if (!agent) sessionStorage.setItem(GOES_ON, String(id));
   await sure(me.fund(id, amount));
   await again();
   return agent ? "Your program can spend it now." : start(id);
@@ -443,6 +443,8 @@ const { again } = flyby.watch({
     }
     return ours;
   },
+  // They may have opened one elsewhere meanwhile.
+  connected: () => void lookFor(),
 });
 
 let looking: Promise<void> | undefined;
@@ -519,7 +521,8 @@ const wanted = signIn.wanted();
 if (wanted !== undefined) {
   // They may be watching their first money come, or close that.
   const isIn = await signIn.need().then(lookFor).then(() => true, () => false);
-  FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
+  // An older page may have kept fewer.
+  (JSON.parse(wanted) as string[]).forEach((kept, i) => { $<HTMLInputElement>(FIELDS[i]!).value = kept; });
   if (isOpen()) say(RUNS);
   else if (isIn) $("open").click();
 }
@@ -529,5 +532,5 @@ void lookFor().then(async () => {
   // Before that, a clock that is fast says the time is up.
   await clock.told();
   const { place } = me;
-  if (place?.key && running === undefined && now && left() > 0 && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place.session);
+  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place.session);
 });

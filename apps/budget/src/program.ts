@@ -1,4 +1,4 @@
-import { blocksIn, type Flyby, gas, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, needsTokens, refusal, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -16,7 +16,7 @@ const PAUSE_MS = 50;
 const LONGEST_MS = 1000;
 
 /** How many milliseconds `amount` takes to come back, counted as `pay` in contract/src/lib.rs does. */
-export const back = (amount: bigint, perMinute: bigint) => Number(amount * BigInt(MINUTE_MS)) / Number(perMinute);
+const back = (amount: bigint, perMinute: bigint) => Number(amount * BigInt(MINUTE_MS)) / Number(perMinute);
 
 /** A budget as it stands on the session. */
 export async function look({ client }: Pick<Flyby, "client">, app: ContractAddress, id: bigint) {
@@ -75,14 +75,20 @@ export class Program {
     await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
   }
 
-  /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. Throws what the contract refuses
-   * once the budget is done. */
+  /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
+   * tried again. Throws what the contract refuses once the budget is done. */
   async spend(id: bigint, amount: bigint, { isOn = () => true, now = Date.now }: { isOn?: () => boolean; now?: () => number } = {}) {
     const budget = await look(this.#flyby, this.#app, id);
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
     while (isOn()) {
-      await this.#once(one, amount, now);
+      try {
+        await this.#once(one, amount, now);
+      } catch (e) {
+        if (DONE.includes((e as Error).message) || refusal(e) || needsTokens(e)) throw e;
+        console.warn("Could not pay, trying again:", e);
+        one.next = now() + LONGEST_MS;
+      }
       await sleep(until(one.next, now()));
     }
   }
@@ -159,7 +165,8 @@ export class Program {
       one.fullAt = Number(((await look(this.#flyby, this.#app, one.id))?.full_at ?? 0n) / 1_000_000n);
     }
     const at = now();
-    one.next = at + Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS);
+    // One that came too soon by the contract's clock would again, if the one here is ahead.
+    one.next = at + (isPaid ? Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS) : LONGEST_MS);
     return isPaid ? order : undefined;
   }
 }

@@ -77,6 +77,8 @@ export interface WatchOptions<T> {
   show: (state: T) => void;
   /** Given each batch of events. Return false when they change nothing that `read` reads. */
   take?: (events: StreamEvent[]) => boolean | void;
+  /** The events come from now on, and those from before may be missing. `read` runs in any case. */
+  connected?: () => void;
 }
 
 export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
@@ -392,7 +394,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
      * Reads never overlap, so an older state never replaces a newer one. `again` reads once more,
      * and is done once a read that began after it is shown. One that fails is tried again each second. */
-    watch<T>({ contracts, read, show, take }: WatchOptions<T>) {
+    watch<T>({ contracts, read, show, take, connected }: WatchOptions<T>) {
       let stopped = false;
       const again = oneAtATime(async () => {
         while (!stopped) {
@@ -409,7 +411,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const soon = () => void again();
       const unfollow = followed({
         contracts,
-        connected: soon,
+        connected: () => {
+          soon();
+          connected?.();
+        },
         take: (events) => {
           let reads = true;
           try {

@@ -6,10 +6,9 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import { xlm } from "../money.ts";
 import { load } from "../saved.ts";
 import { Program } from "./src/program.ts";
-import { PRICE } from "./src/shop.ts";
+import { exact, PRICE } from "./src/shop.ts";
 
 const [gateway, contract] = process.argv.slice(2);
 if (!gateway || !contract) {
@@ -22,14 +21,14 @@ const { key } = load(join(import.meta.dirname, "data", `agent-${contract}.json`)
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
 console.log("Getting ready. In a busy session that can take a few minutes.");
 
-const REFUSED: Record<string, string> = { NotEnough: "The money is spent.", TooLate: "Its time is up.", NotHere: "It is over." };
+const REFUSED: Record<string, string> = { NotEnough: "Less is left than a purchase costs.", TooLate: "Its time is up.", NotHere: "It is over." };
 let last = "";
 await program.work(PRICE, {
   ready: () => console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`),
-  found: (id, { left, per_minute, to }) => console.log(`Budget ${id}: ${xlm(left)} XLM, ${xlm(per_minute)} at once, all for ${toBase58(to)}`),
+  found: (id, { left, per_minute, to }) => console.log(`Budget ${id}: ${exact(left)} XLM, ${exact(per_minute)} at once, all for ${toBase58(to)}`),
   paid: (id, order) => {
     last = "";
-    console.log(`Budget ${id}: paid ${xlm(PRICE)} XLM for order ${order}`);
+    console.log(`Budget ${id}: paid ${exact(PRICE)} XLM for order ${order}`);
   },
   done: (id, why) => console.log(`Budget ${id}: ${REFUSED[why]}`),
   trouble: (e) => {

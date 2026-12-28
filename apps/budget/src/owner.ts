@@ -100,7 +100,7 @@ export class Owner extends Account {
       if (e instanceof NotTaken) this.#key = key;
       throw e;
     })).unwrap();
-    const { session } = (await home.budget({ owner: who.address, id }).catch(unsure)).result.unwrap();
+    const { session } = await home.budget({ owner: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
     this.#keep(who.address, { id, session, agent: address });
     await this.flyby.arrived(session).catch(unsure);
     return session;
@@ -148,20 +148,22 @@ export class Owner extends Account {
   async returned(id: bigint, { over_in }: { over_in: bigint }) {
     const { client } = this.flyby;
     const filters = [OverEvent.filter({ addresses: [this.app], topics: { budget: id } })];
-    for (let i = 0; i < TRIES; i++) {
+    let receipt: Awaited<ReturnType<typeof client.getTransactionReceipt>> = null;
+    for (let i = 0; i < TRIES && !receipt; i++) {
       if (i) await new Promise((done) => setTimeout(done, AGAIN_MS));
       try {
         const { events: [over] } = await client.getEvents({ filters, limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: over_in } } });
         // The session tells of an event a moment after what it did.
-        if (!over) continue;
-        const receipt = (await client.getTransactionReceipt({ transactionHash: over.transactionHash }))!;
-        await this.flyby.paidOut(engineAddress(this.flyby.status.tokens[0]!.engine), receipt);
-        return true;
+        if (over) receipt = await client.getTransactionReceipt({ transactionHash: over.transactionHash });
       } catch (e) {
-        console.warn("Could not see the rest arrive yet:", e);
+        console.warn("Could not see how it ended yet:", e);
       }
     }
-    return false;
+    if (!receipt) return false;
+    return this.flyby.paidOut(engineAddress(this.flyby.status.tokens[0]!.engine), receipt).then(() => true, (e) => {
+      console.warn("Could not see the rest arrive:", e);
+      return false;
+    });
   }
 
   /** Sends back what is left, in case the timer did not. */

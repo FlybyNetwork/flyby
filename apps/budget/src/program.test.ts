@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { TOKEN } from "@flyby/sdk";
+import { NoTokens, TOKEN } from "@flyby/sdk";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
 import { Program } from "./program.ts";
@@ -45,6 +45,30 @@ test("a clock that is wrong by an hour neither stalls it nor lets it hurry", asy
     assert.ok(orders.length >= 15 && orders.length <= 20, `${ahead}: ${orders.length}`);
     mock.restoreAll();
   }
+});
+
+test("a clock that is ahead by seconds doesn't have it ask all the time", async () => {
+  for (const ahead of [0, 2000, 5000]) {
+    const { it, at, orders, now } = program({ perMinute: TOKEN / 10n, ahead });
+    await it.spend(1n, TOKEN / 100n, { now, isOn: () => at.ms < 1_000_000 + MINUTE });
+    assert.ok(orders.length >= 18 && at.asked <= 80, `${ahead}: ${orders.length} of ${at.asked}`);
+    mock.restoreAll();
+  }
+});
+
+test("the page's program goes on after calls that didn't get through, and stops at a refusal", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { it, orders, now } = program({ left: TOKEN / 50n });
+  const { pay } = it;
+  let asked = 0;
+  t.mock.method(it, "pay", async (...given: Parameters<typeof pay>) => {
+    if (++asked % 2) throw new TypeError("Failed to fetch");
+    return pay(...given);
+  });
+  await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);
+  assert.deepEqual([orders.length, asked], [2, 6]);
+  t.mock.method(it, "pay", async () => { throw new NoTokens("No tokens"); });
+  await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /No tokens/);
 });
 
 test("a clock that is set back stops neither the payments nor the look for new budgets", async () => {

@@ -38,7 +38,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   <section id="program">
     <h2>Program and shop</h2>
     <p>The program, <code>apps/budget/src/program.ts</code>, holds only its own key and runs in Node or in a page. Each payment carries an order number.</p>
-    <p>To run one outside the page, start <code>agent.ts</code> with the line that the page shows. It prints its address, which goes next to the limits, and finds its budgets by <code>FundEvent</code>'s <code>agent</code>. It spends all that name it in turn, whoever opened them. Its key stays in <code>apps/budget/data</code>.</p>
+    <p>To run one outside the page, run <code>npm ci</code> once in a copy of the repository, and then start <code>agent.ts</code> with the line that the page shows. It prints its address, which goes next to the limits, and finds its budgets by <code>FundEvent</code>'s <code>agent</code>. It spends all that name it in turn, whoever opened them. Its key stays in <code>apps/budget/data</code>.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);</code></pre>
     <p>The shop, <code>apps/budget/src/shop.ts</code>, reads the payment events and delivers what's paid, even if it was cut off at the time. Payers pick their own numbers, so it goes by budget and number together.</p>
   </section>
