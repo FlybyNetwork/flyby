@@ -439,7 +439,12 @@ async function supply(order: NewOrder, money: typeof signIn.money) {
       return say("Not finished", whyNot(e));
     }
   }
-  if (ready && wanted === order) goOn();
+  if (ready && wanted === order) return goOn();
+  // Whoever had their first money gets more only by a press here.
+  if (!ready && !settingUp) {
+    wanted = undefined;
+    say("Not sent", `Press again if you still want it. If you have no test XLM left, you get ${START.toLocaleString("en")} first.`);
+  }
 }
 
 /** Goes on with what was pressed before the page started over for whoever signed in. */

@@ -169,8 +169,10 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 
 - Don't take `blockMs` in `/status` as a measurement. It's the target or, if `onDemand` is true, the least time between
   two blocks. Measure how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer
-  while a council is behind), then about ten, and 2 after five idle minutes.
-- Open with `{ background: true }` in a program that runs all day, or it keeps the session awake.
+  while a council is behind), then about ten, and 1 to 2 after five idle minutes.
+- Open with `{ background: true }` in a program that runs all day, or it keeps the session awake. But never trade or bet
+  that way: at rest the market maker's offers and Tapline's squares are gone, and only a call without it brings them back.
+- With nobody there, prices come once a second, also for a contract's timers. Check a price's `at` before you use it.
 - A commit may be skipped once there's a newer one. Send whole state, not differences.
 - An action runs once or not at all, and never before its record's commit. It's dropped if Stellar can't run it, your
   contract refuses it, or a later one ran first. Don't keep the only copy of a fact in one.

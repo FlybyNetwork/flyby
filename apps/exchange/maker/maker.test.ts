@@ -3,6 +3,7 @@ import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import type { Flyby } from "@flyby/sdk";
+import type { MakerOptions } from "./maker.ts";
 import { LOT } from "../src/market.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
 
@@ -21,11 +22,15 @@ let full = false;
 let looked = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
 
+/** Bids of others. An offer at their price or below takes them whole. */
+let theirs: { price: bigint; lots: bigint }[] = [];
+
 /** The book: new offers replace the old ones, whose tokens come back. */
 function replace(orders: Omit<Order, "id">[]) {
   puts++;
   for (const [token, amount] of open.map(locks)) balances[token]! += amount;
   if (orders.length) oldest = Math.max(oldest, Date.now() - pricedAt());
+  theirs = theirs.filter((bid) => !orders.some((o) => !o.buy && o.price <= bid.price));
   open = full ? [] : orders.map((o, id) => ({ ...o, id }));
   for (const [token, amount] of open.map(locks)) balances[token]! -= amount;
   return orders.map((o) => ({ open: full ? 0n : o.lots, traded: 0n }));
@@ -79,6 +84,7 @@ mock.module("../src/exchange.ts", {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
         config: { view: async () => ({ value: book }) },
+        depth: { view: async () => ({ value: { bids: [...side(true), ...theirs], asks: side(false) } }) },
         orders: {
           view: async () => {
             looked();
@@ -112,10 +118,10 @@ const flyby = {
 
 const book = { base: sdk.engineAddress(XLM), quote: sdk.engineAddress(DOLLAR), lot: BigInt(LOT), least: 100n };
 
-async function start(t: TestContext, more: object = {}, app?: string) {
+async function start(t: TestContext, more: object = {}, app?: string, isAlone?: MakerOptions["isAlone"]) {
   const said: string[] = [];
   const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
-    file: "", app, settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
+    file: "", app, settings: DEFAULTS, stock: STOCK, isAlone, report: (e) => said.push((e as { kind: string }).kind),
   });
   t.after(maker.stop);
   return { said, stop: maker.stop };
@@ -274,4 +280,106 @@ test("it does not quote on a book in other lots", async (t) => {
   book.lot *= 2n;
   t.after(() => (book.lot /= 2n));
   await assert.rejects(start(t, {}, XLM), /in other lots/);
+});
+
+test("with nobody there it takes its offers away, and has them back within a second of the first who comes", async (t) => {
+  afresh();
+  let rests = false;
+  const { said } = await start(t, {}, undefined, () => rests);
+  await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
+  rests = true;
+  await until("sleep", () => !open.length && said.at(-1) === "asleep");
+  const before = puts;
+  await sleep(1000);
+  assert.equal(puts, before, "it sends nothing while it sleeps");
+  rests = false;
+  const from = Date.now();
+  await until("offers again", () => open.length > 0);
+  assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
+test("it fetches the tokens it has run low on while nobody is there, so that the first who comes finds offers", async (t) => {
+  afresh();
+  balances[XLM] = 1000n * UNIT;
+  let rests = true;
+  const deposit = async (_from: unknown, _token: unknown, _to: unknown, amount: bigint) => ((balances[XLM]! += amount), "hash");
+  const { said } = await start(t, { deposit }, undefined, () => rests);
+  await until("sleep", () => said.at(-1) === "asleep");
+  assert(said.includes("stocked"), `${said}`);
+  assert.equal(open.length, 0);
+  rests = false;
+  const from = Date.now();
+  await until("offers", () => open.length > 0);
+  assert(Date.now() - from < 1000, `${Date.now() - from} ms`);
+});
+
+for (const [losses, lots] of [["one loss over the limit", 800_000n], ["two that are over it together", 200_000n]] as const)
+  test(`days that begin while nobody is there are told apart after a restart too: ${losses}`, async (t) => {
+    afresh();
+    const today = saved as { day?: { date: string } };
+    let rests = false;
+    const first = await start(t, {}, undefined, () => rests);
+    await until("offers", () => open.length > 0);
+    trade(true, 1n, lots);
+    rests = true;
+    await until("rest", () => ["asleep", "stopped for today"].includes(first.said.at(-1)!) && !open.length);
+    height++;
+    await sleep(600);
+    today.day!.date = "2026-01-01";
+    await until("the new day", () => today.day!.date !== "2026-01-01");
+    await first.stop();
+    rests = false;
+    const { said } = await start(t, {}, undefined, () => rests);
+    await until("offers after the restart", () => open.length > 0);
+    trade(true, 1n, 200_000n);
+    await sleep(1000);
+    assert(!said.includes("stopped for today"), `${said}`);
+  });
+
+test("a loss is not held against a later day because it was restarted while nobody was there", async (t) => {
+  afresh();
+  const today = saved as { day?: { date: string; block?: string } };
+  const { stop } = await start(t);
+  await until("offers", () => open.length > 0);
+  // Two losses of 3% each, days apart, with the limit at 5%.
+  trade(true, 1n, 200_000n);
+  await sleep(600);
+  await stop();
+  height++;
+  let rests = true;
+  const { said } = await start(t, {}, undefined, () => rests);
+  await until("sleep", () => said.at(-1) === "asleep");
+  await sleep(600);
+  today.day!.date = "2026-01-01";
+  await until("the new day", () => today.day!.date !== "2026-01-01");
+  rests = false;
+  await until("offers again", () => open.length > 0);
+  trade(true, 1n, 200_000n);
+  await sleep(1000);
+  assert(!said.includes("stopped for today"), `${said}`);
+});
+
+test("an order left in the book does not keep it up, and still fills once its price comes, never at an old one", async (t) => {
+  afresh();
+  t.after(() => ([theirs, priced, pricedAt] = [[], 40_000_000n, () => Date.now()]));
+  let rests = false;
+  const { said } = await start(t, {}, undefined, () => rests);
+  await until("offers", () => open.length === 16 && said.at(-1) === "quoting");
+  const cheapest = side(false).map((o) => o.price).reduce((a, b) => (a < b ? a : b));
+  theirs = [{ price: (cheapest * 993n) / 1000n, lots: 5n }];
+  rests = true;
+  await until("sleep", () => !open.length && said.at(-1) === "asleep");
+  const before = puts;
+  await sleep(1500);
+  assert.deepEqual([puts, said.at(-1), theirs.length], [before, "asleep", 1]);
+  // The price is there now, in no jump, but it is from too long ago.
+  const at = Date.now() - 6000;
+  [priced, pricedAt] = [39_400_000n, () => at];
+  await until("no price", () => said.at(-1) === "no fresh price");
+  await sleep(1000);
+  assert.deepEqual([puts, theirs.length], [before, 1]);
+  [pricedAt, oldest] = [() => Date.now() - 1000, 0];
+  await until("the order filled", () => !theirs.length);
+  assert(oldest >= 1000 && oldest < 5000, `at a price ${oldest} ms old`);
+  await until("sleep again", () => !open.length && said.at(-1) === "asleep");
 });

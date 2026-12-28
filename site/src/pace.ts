@@ -7,6 +7,8 @@ export interface Reading {
 
 /** Heights are looked at this far back. */
 const WINDOW_MS = 2500;
+/** A session at rest may take 1.5 seconds to the next block, so none in less than this says nothing. */
+const NONE_MS = 2000;
 /** Across a longer gap the page was hidden, and the pace may have been another. Slow answers come within this. */
 const GAP_MS = 7000;
 
@@ -23,5 +25,5 @@ export function heard(readings: Reading[], now: Reading) {
 export function perSecond(readings: Reading[]) {
   const [first, last] = [readings[0]!, readings.at(-1)!];
   const span = last.at - first.at;
-  return span > 400 ? ((last.block - first.block) * 1000) / span : undefined;
+  return span > (last.block > first.block ? 400 : NONE_MS) ? ((last.block - first.block) * 1000) / span : undefined;
 }

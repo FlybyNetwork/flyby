@@ -10,6 +10,12 @@ back when it's released.
 - We run a public session at <https://flyby.network>. You can [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
+## Check it yourself
+
+With Node 22.18 or newer, `npm install`, then `npm run example -- https://session.flyby.network`. It lends a counter to our public
+session, adds to it 120 times, takes it back, moves test XLM in and out, and links each transaction on Stellar. On 28 December 2026
+that took 22 seconds to install and 65 to run. [What it printed](evidence/example.txt).
+
 ## Run it
 
 You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`.
@@ -74,6 +80,30 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
 |  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same player cashes it out, 15 seconds later |
+
+### When the operator cheats or disappears
+
+On 28 December 2026 we killed an operator of our own for good, then used its keys to cheat. This was on
+[a new hub](https://testnet.steexp.com/contract/CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP) of the same code. You can
+[run it yourself](evidence/#the-way-out).
+
+| Transaction | What it shows |
+|---|---|
+| [9ba9ccf3…](https://testnet.steexp.com/tx/9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d) | A counter is lent to the session |
+| [e7da08a1…](https://testnet.steexp.com/tx/e7da08a19da46a871b918eb2158c2db021bb304de2633d2fe4b0708e3320c052) | The operator commits 5. The session goes on to 8, and the operator is killed |
+| [1f700de4…](https://testnet.steexp.com/tx/1f700de40885cf6c4ab45409033582ce2295d48f0b2c08a2b0df2409ea10a4d0) | The owner asks for the counter |
+| [8a1a9751…](https://testnet.steexp.com/tx/8a1a9751dfd3c37581cafa00edaeafcd1e5c0f58852fee935c7cc0bf1a0a131f) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
+| [908c4b44…](https://testnet.steexp.com/tx/908c4b444e4d58d2a4c6e6dae83bddd01132ba030102ddd2fc76fa29e4e9042e) | Refused: a commit with a forged signature |
+| [85e15444…](https://testnet.steexp.com/tx/85e15444d29fef62cd867cf9f0993470e9d5406a8c1c4b0cdf3ac574c15f68d1) | Refused: the operator's own commit, sent a second time |
+| [aa8502d7…](https://testnet.steexp.com/tx/aa8502d7d199fe5ddca370191cc3576fdfe5a3855fce8bd2375c982e8578e32b) | Refused: a commit for a record lent to another operator |
+| [26f123f5…](https://testnet.steexp.com/tx/26f123f5f9a797f6debb2a88090edc7bb3ec6c3e1c5ca79745661711c87febf6) | Refused: a late commit, after the owner took the counter back |
+| [1ee8e4b3…](https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef) | Refused: a cash-out, sent a second time |
+| [9a8ba65c…](https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a) | Refused: a cash-out of more than was deposited with the operator |
+| [e1e42a42…](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326) | Refused: the owner's own 30 XLM, without the operator's signature |
+
+- **Deposits have no way out without the operator.** Those 30 XLM are still in the hub.
+- The hub can't tell a wrong state from a right one if the operator signed it. Nor does it know who owns what on the session,
+  so an operator could pay everyone's deposits to one player.
 
 ### Speed
 
@@ -152,7 +182,8 @@ These are the main limits. The [security page](https://flyby.network/security/) 
   [the limits](https://flyby.network/docs/reference/limits/), new actions, timers and random requests are dropped.
 - [An action](https://flyby.network/docs/commits/) runs once or not at all. One that fails is dropped and undoes nothing.
 - Anyone can use an operator, and it pays their Stellar fees, up to 1 XLM a transaction.
-- History is never trimmed: some 2 GB a day idle, 4 GB an hour in use, more with many calls. At full speed,
+- History is never trimmed: some 2 GB a day idle (1 on our patched engine), 4 GB an hour in use, more with
+  many calls. At full speed,
   [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
 - Tapline and Exchange are for test money. Tapline's single bets stay on the session, and only totals reach Stellar. Its odds

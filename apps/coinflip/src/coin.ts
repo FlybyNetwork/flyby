@@ -240,9 +240,11 @@ export function startCoin(canvas: HTMLCanvasElement) {
     lay(heads: boolean) {
       look = "";
       const to = heads ? 0 : Math.PI;
-      if (tossed === undefined && Math.cos(angle) * Math.cos(to) < 0) {
+      /** Where it lies, or will once it has turned. */
+      const lies = turning?.to ?? angle;
+      if (tossed === undefined && Math.cos(lies) * Math.cos(to) < 0) {
         if (isStill.matches) angle = to;
-        else [turning, hitAt] = [{ from: angle, to: angle + Math.PI, at: now() }, -Infinity];
+        else [turning, hitAt] = [{ from: angle, to: lies + Math.PI, at: now() }, -Infinity];
       }
       go();
     },

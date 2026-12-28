@@ -5,7 +5,7 @@
 <p class="lede">These seven endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there, which keeps blocks coming for five more seconds.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
+<p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there, which keeps blocks coming for five more seconds. A program that has something open for someone, such as a bet, can ask for <code>/status?open</code>. The session then slows down when nobody is there, but does not rest.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
   "operator": 1,
@@ -26,6 +26,7 @@
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as Stellar holds less than the session owes.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
+<li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
 <li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
@@ -63,7 +64,7 @@
 data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
 <li><code>: ready 4190</code> means every event after block 4190 will reach you. Now read the state, as of that block or later.</li>
 <li>A <code>data</code> line can hold events of several blocks. Topics and data are hexadecimal.</li>
-<li><code>: at 4192</code> says where the session is, about twice a second. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
+<li><code>: at 4192</code> says where the session is, about twice a second, or once a second at rest. Events of earlier blocks may still follow. After 8 seconds of silence, connect again.</li>
 <li>If you fall more than a megabyte behind, you're cut off. Nothing is sent again, so read the state when you reconnect.</li>
 </ul>
 </section>
@@ -92,7 +93,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li><code>stellar</code>, optional, is created and funded if it's new.</li>
 <li><code>tokens</code>, optional, asks for 1 to 20 instead of 20. A call needs more than 5 at hand and uses hardly any.</li>
 <li><code>xlm</code>, optional, asks for 1 to 1,000 test XLM on the session at once. An address may have 10,000 at once, and as much again over each hour. What did not come isn't counted.</li>
-<li>The answer's <code>xlm</code> says whether the XLM came. If it's <code>false</code>, the rest still came, and you can deposit XLM from Stellar. After a 502 it may have come, so look at the balance.</li>
+<li>The answer's <code>xlm</code> says whether the XLM came. If it's <code>false</code>, the rest still came, and you can deposit XLM from Stellar. After a 502 it may have come, so look at the balance. After a 424 nothing came.</li>
 <li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, so 100 new players an hour can share an address.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…", "xlm": 100 }'</code></pre><pre data-name="Answer"><code>{ "xlm": true }</code></pre>
@@ -111,7 +112,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="background">
 <h2>Background programs</h2>
-<p>If your program runs all day, add <code>background</code> to the query of <code>/rpc</code> or <code>/events</code>, so the session can rest when nobody else is there.</p>
+<p>If your program runs all day, add <code>background</code> to the query of <code>/rpc</code> or <code>/events</code>, so the session can rest when nobody else is there. Never send a trade or a bet that way: a resting session has no offers from the market maker and no squares in Tapline, and such a call doesn't wake it.</p>
 </section>
 <section id="errors-and-limits">
 <h2>Errors and limits</h2>

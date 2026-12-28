@@ -21,7 +21,8 @@
         "operationId": "getStatus",
         "summary": "What the session is",
         "parameters": [
-          { "name": "shown", "in": "query", "allowEmptyValue": true, "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds", "schema": { "type": "string" } }
+          { "name": "shown", "in": "query", "allowEmptyValue": true, "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds", "schema": { "type": "string" } },
+          { "name": "open", "in": "query", "allowEmptyValue": true, "description": "Something of yours is at stake, such as an open bet, so the session does not slow to a price a second for five more seconds", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": {
@@ -183,7 +184,7 @@
       "get": {
         "operationId": "followEvents",
         "summary": "New events of 1 to 8 contracts",
-        "description": "A server-sent stream. `: ready 4190` means that every event after block 4190 will reach you, and `: at 4192`, about twice a second, that the session goes on and is at that block, while events of blocks before it may still come. Each data line is a JSON list of Event. A crash can still undo the newest block: before you act outside the session on an event, wait until the session is two blocks further.",
+        "description": "A server-sent stream. `: ready 4190` means that every event after block 4190 will reach you, and `: at 4192`, about twice a second and once a second at rest, that the session goes on and is at that block, while events of blocks before it may still come. Each data line is a JSON list of Event. A crash can still undo the newest block: before you act outside the session on an event, wait until the session is two blocks further.",
         "parameters": [
           {
             "name": "contract",
@@ -404,6 +405,16 @@
           },
           "413": {
             "description": "The body is over 1,000,000 bytes",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "424": {
+            "description": "The session took no call from the faucet, so nothing was given. Ask again",
             "content": {
               "text/plain": {
                 "schema": {
@@ -774,6 +785,10 @@
           "onDemand": {
             "type": "boolean",
             "description": "It makes a block as soon as there is a call, and steady ones only while someone is there"
+          },
+          "resting": {
+            "type": "boolean",
+            "description": "True while nobody is there. If blocks come on demand, it then posts prices once a second, unless something is open or a payout waits. Otherwise left out"
           },
           "closing": {
             "type": "boolean",

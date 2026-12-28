@@ -201,6 +201,10 @@ test("a coin in the air at one that was replaced is kept until it lands there, a
   log.push({ kind: "land", event });
   assert.equal((await me.older())?.landed?.heads, true);
   assert.deepEqual([asked, localStorage.getItem(place), await me.older()], [[23, 23], null, undefined]);
+  // They asked for their stake back without hearing that somebody had come.
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN), left: true }));
+  assert.equal((await me.older())?.landed?.heads, true);
+  asked.length = 0;
   // One whose end is not found holds nothing up for long.
   localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
   log.length = 0;
