@@ -16,11 +16,11 @@ export const dollarsOf = (amount: number) => count(amount / Number(TOKEN), 2);
 export const priceOf = (price: number) => (price / LOT).toFixed(5);
 
 /** A number as somebody types it, in units of its last of `digits` decimals. A comma between thousands is left out, and any other
- * one is a decimal comma, which is all that some phones have on their number pad. */
+ * one, also after a zero at the front, is a decimal comma, which is all that some phones have on their number pad. */
 function read(text: string, digits: number): bigint | "nothing" | "no number" | "too fine" {
   const typed = text.replace(/\s/g, "");
   if (!typed) return "nothing";
-  const plain = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(typed) ? typed.replaceAll(",", "") : typed.replace(/^(\d*),(\d*)$/, "$1.$2");
+  const plain = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(typed) ? typed.replaceAll(",", "") : typed.replace(/^(\d*),(\d*)$/, "$1.$2");
   const [, whole, part = ""] = /^(\d*)(?:\.(\d*))?$/.exec(plain) ?? [];
   if (whole === undefined || !(whole + part)) return "no number";
   // Also with zeros at its end, as 1.500 may well be meant as thousands.

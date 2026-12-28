@@ -37,6 +37,8 @@ export class Chart {
   private pointer?: { x: number; y: number };
   private at?: number;
   private told?: Candle;
+  /** A key was pressed since the last one was read out. A new price is no reason to say it again. */
+  private isAsked = false;
 
   /** `read` hears which candle is looked at. */
   constructor(canvas: HTMLCanvasElement, read: (candle?: Candle, isByKeys?: boolean) => void) {
@@ -62,6 +64,7 @@ export class Chart {
       e.preventDefault();
       this.pointer = undefined;
       this.at = Math.max(0, (this.at ?? -1) + by);
+      this.isAsked = true;
       this.pane.wake();
     });
   }
@@ -172,7 +175,8 @@ export class Chart {
         pane.tag(label(high - ((over - HEAD) / (bottom - HEAD)) * (high - low)), right + 2, over, colours["edge-line"], colours.ink);
       }
     }
-    if (nearest !== this.told || nearest === last || !nearest) this.read(nearest ?? last, nearest !== this.told && this.at !== undefined);
+    if (nearest !== this.told || nearest === last || !nearest || this.isAsked) this.read(nearest ?? last, this.isAsked && this.at !== undefined);
+    this.isAsked = false;
     this.told = nearest;
   }
 }
