@@ -18,9 +18,12 @@ export type Kind = {
  * Struct: Look
  */
 export interface Look {
+    /**
+     * Empty for an asset the guard does not know.
+     */
     answers: Array<Answer>;
     /**
-     * None when too few are counted.
+     * None when `median` gives an error.
      */
     median: bigint | null;
 }
@@ -40,6 +43,12 @@ export declare const Error: {
     2: {
         message: string;
     };
+    /**
+     * The guard has BTC and XLM.
+     */
+    3: {
+        message: string;
+    };
 };
 /**
  * What became of a source's price.
@@ -49,10 +58,17 @@ export type State = {
     values: void;
 } | 
 /**
- * It did not answer, or not with a price above zero that is from now or before.
+ * It did not answer, or has no price above zero.
  */
 {
     tag: "Missing";
+    values: void;
+} | 
+/**
+ * Its price is from the future, so its clock is wrong.
+ */
+{
+    tag: "Ahead";
     values: void;
 } | 
 /**

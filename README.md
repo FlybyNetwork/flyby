@@ -213,7 +213,7 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 
 ## Repository
 
-- `stellar/`: the hub, the SDK, the counter, the price guard (the median of our oracle and three others) and an example that asks it. Start with `stellar/hub/src/lib.rs`.
+- `stellar/`: the hub, the SDK, the counter, the price guard (which checks our oracle against three others) and an example that asks it. Start with `stellar/hub/src/lib.rs`.
 - `engine/`: the session's side, with tokens, timers and random values.
 - `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.

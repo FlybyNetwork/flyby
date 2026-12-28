@@ -1,5 +1,5 @@
 /**
-* The first two are the guard's.
+* The first three are the guard's.
 */
 export declare const Error: {
     /**
@@ -15,9 +15,15 @@ export declare const Error: {
         message: string;
     };
     /**
-     * The amount times the price does not fit.
+     * The guard does not have the asset.
      */
     3: {
+        message: string;
+    };
+    /**
+     * The amount times the price does not fit.
+     */
+    4: {
         message: string;
     };
 };

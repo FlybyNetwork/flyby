@@ -31,10 +31,10 @@
 
       <section id="guard">
         <h2>Price guard</h2>
-        <p>Our operator could post a wrong price. The guard is a contract on Stellar that asks other oracles too. It leaves out any that is stale or over 2% off, and gives the median if at least three are left.</p>
+        <p>Our operator could post a wrong price. The guard is a contract on Stellar that asks Reflector, RedStone and Chainlink too, and gives the median of those three. If one of them has no fresh price, ours takes its place. At least three of the four have to be within 2% of it, or there's no price.</p>
         <p class="after" id="guard-note">Asking the guard</p>
         <div class="wide" id="guard-table" hidden>
-          <table class="few"><thead><tr><th>Oracle</th><th>Price</th><th>From</th><th>In the median</th></tr></thead><tbody></tbody><tfoot><tr><th>Median</th><td></td><td></td><td></td></tr></tfoot></table>
+          <table class="few"><thead><tr><th>Oracle</th><th>Price</th><th>From</th><th>State</th></tr></thead><tbody></tbody><tfoot><tr><th>Price</th><td></td><td></td><td></td></tr></tfoot></table>
         </div>
         <p id="used" hidden>A small contract asks it what 1,000 XLM are worth. <a>Its transaction</a></p>
         <p class="onward"><a href="/docs/prices/#guard">Use it in your contract</a></p>

@@ -18,6 +18,7 @@ impl Told {
         match price {
             -1 => Err(Error::TooFew),
             -2 => Err(Error::Apart),
+            -3 => Err(Error::Unknown),
             _ => Ok(price),
         }
     }
@@ -79,6 +80,8 @@ fn says_why_the_guard_has_no_price() {
     assert_eq!(w.worth(1), Err(Error::TooFew));
     w.guard.tell(&-2, &14);
     assert_eq!(w.worth(1), Err(Error::Apart));
+    w.guard.tell(&-3, &14);
+    assert_eq!(w.worth(1), Err(Error::Unknown));
 }
 
 #[test]

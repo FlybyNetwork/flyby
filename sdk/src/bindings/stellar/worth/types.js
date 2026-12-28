@@ -1,5 +1,5 @@
 /**
-* The first two are the guard's.
+* The first three are the guard's.
 */
 export const Error = {
     /**
@@ -11,7 +11,11 @@ export const Error = {
      */
     2: { message: "Apart" },
     /**
+     * The guard does not have the asset.
+     */
+    3: { message: "Unknown" },
+    /**
      * The amount times the price does not fit.
      */
-    3: { message: "TooLarge" }
+    4: { message: "TooLarge" }
 };
