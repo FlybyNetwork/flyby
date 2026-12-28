@@ -43,7 +43,7 @@ async function newer(): Promise<Buffer<ArrayBuffer>> {
   appendFileSync(join(next, "sdk/src/index.ts"), "export const NEWER = 1;\n");
   for (const crate of ["engine/sdk", "stellar/sdk"]) appendFileSync(join(next, crate, "src/lib.rs"), "\n/// New.\npub const NEWER: u32 = 1;\n");
   git(next, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "newer");
-  git(next, "push", "-q");
+  git(next, "push", "-q", "origin", "HEAD:refs/heads/next");
   return (await import(join(next, "sdk/pack.ts"))).pack(git(next, "rev-parse", "HEAD"));
 }
 try {
