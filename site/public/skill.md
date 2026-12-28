@@ -14,6 +14,10 @@ makes a block about every 10 ms while people use it. The record changes there, i
 at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a
 `delegation` is the number of one lock.
 
+A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026, with
+our patches. Session contracts use Thruput's Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of
+relying on memory.
+
 ## Start
 
 Needs Node 22.18 or newer, and Rust with `rustup`. From the root of the Flyby repository:

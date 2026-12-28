@@ -14,6 +14,22 @@ it back when it's released.
   [run your own](https://flyby.network/docs/operator/) without asking us.
 - For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
 
+## Project Thruput
+
+A session runs the engine of [Project Thruput](https://www.thruput.network/). The Stellar Development Foundation, the nonprofit that supports Stellar,
+[introduced it](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026, during
+[Meridian](https://lumenloop.com/news/stellar-meridian-2026-recap-utility-institutionalisation), Stellar's yearly conference. Transactions in one block can run side by
+side, even when they change the same data, and have no fee. It's meant for far more computing than a blockchain can do today, and the
+foundation asks developers to "show us what you'd build if compute stopped being a limit".
+
+Flyby is our answer. Thruput has only a development network so far, and how it will relate to Stellar's network
+[isn't decided](https://www.thruput.network/docs/architecture/). With Flyby, contracts on Stellar's testnet can use its engine today.
+
+- **Thruput's:** the engine that runs the calls and makes the blocks, the Rust SDK for session contracts, and the command-line tool.
+- **Ours:** [the hub](stellar/hub/src/lib.rs) on Stellar and [the port](engine/port/src/lib.rs) on the session, [the gateway](gateway) between them, the
+  SDKs for [Stellar contracts](stellar/sdk), [session contracts](engine/sdk) and [pages](sdk), [the council](gateway/src/member.ts), and [28 patches](fast-engine) to
+  the engine. With one player, a change was confirmed in about 12 ms with the patches and 20 ms without ([measured](evidence/engines.txt)).
+
 ## How to run
 
 In a clone of this repository:
@@ -237,7 +253,7 @@ The timings with our engine are from before its patch 21 in `fast-engine/hogd`. 
 
 - **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
-- **The session** runs Thruput's open-source engine on one node. The hub, the port, the gateway and the SDKs are Flyby's own.
+- **The session** runs [Thruput's engine](#project-thruput) on one node.
 - **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the record's operator,
   in order, once each.
 - **The port** is the hub's other half, on the session. Your contract there gets records and commits them through it.
