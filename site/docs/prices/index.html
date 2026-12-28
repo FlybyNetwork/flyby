@@ -102,11 +102,11 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
 </ul>
 <h3 id="your-own">Run your own oracle</h3>
 <ol>
-<li>Change the rules in <code>apps/oracle/contract/src/lib.rs</code>. <code>MOVE</code> is 1,000, so a price is written when it has moved by a thousandth. <code>EVERY_S</code> is the most seconds between two writes. Keep it under 60, as the oracle promises a price for each minute.</li>
+<li>Change the rules in <code>apps/oracle/contract/src/lib.rs</code>. <code>MOVE</code> is 1,000, so a price is written when it has moved by a thousandth. After <code>EVERY_S</code> seconds it's written without a move. Keep that under 58: the contract looks every two seconds, and the oracle promises a price for each minute.</li>
 <li>With <code>npm start</code> running, build it and put it up in a second terminal:</li>
 </ol>
 <pre data-name="In the repository"><code>npm run contracts -- oracle
 npm run dev -w apps/oracle -- --gateway http://127.0.0.1:8787</code></pre>
-<p>It prints the oracle's address on Stellar. Run both again after a change, and the address stays. If you change how many numbers the record has for an asset, you need a new oracle.</p>
+<p>It prints the oracle's address on Stellar. Run both again after a change, and the address stays. Your local prices page shows this oracle until <code>npm start</code> puts its own back, within 20 minutes. If you change how many numbers the record has for an asset, you need a new oracle.</p>
 </section>
 </article>

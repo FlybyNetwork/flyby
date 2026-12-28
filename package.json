@@ -13,7 +13,7 @@
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",
     "check:templates": "node templates.check.ts",
-    "test": "node --test --experimental-test-module-mocks \"apps/*.test.ts\" \"live/*.test.ts\" && npm test --workspaces --if-present"
+    "test": "node --test --experimental-test-module-mocks \"apps/*.test.ts\" \"live/*.test.ts\"; first=$?; npm test --workspaces --if-present && exit $first"
   },
   "overrides": { "axios": "1.23.0" },
   "devDependencies": {

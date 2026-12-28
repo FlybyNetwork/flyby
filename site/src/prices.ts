@@ -5,13 +5,13 @@ import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
-import { GATEWAY, isTestnet } from "./pulse.ts";
+import { ANSWER_MS, GATEWAY, isTestnet } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
 /** The least the picture is high, as a part of the price, so that a still market looks still. */
 const LEAST = 0.0004;
-/** The page asks for the past in so many parts, one a second, as visitors behind one address share a limit. */
+/** The page asks for the past in so many parts, one a second, as visitors behind one address share a limit. The SDK asks again for what is refused. */
 const PARTS = 3;
 /** Reads of Stellar that fail in a row before the page says so: one may get lost. */
 const FAILS = 3;
@@ -25,6 +25,10 @@ const dollars = (price: number, like = price) => {
   const digits = like < 10 ? 5 : 2;
   return `$${price.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 };
+
+/** Fails when it takes as long as a server that is down. */
+const soon = <T>(answer: Promise<T>) =>
+  Promise.race([answer, new Promise<never>((_, fail) => setTimeout(fail, ANSWER_MS, new Error("No answer")))]);
 
 const flyby = await (async () => {
   for (;;) {
@@ -44,6 +48,7 @@ async function findOracle() {
   if (oracle) return oracle;
   const { home, worth } = (await (await fetch("/oracle.json")).json()) as { home: string; worth?: string };
   oracle = new Oracle({ contractId: home, ...readOptions(network) });
+  $<HTMLAnchorElement>("commits").href = `/explorer/?contract=${home}`;
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
     const explorer = "https://testnet.steexp.com";
@@ -92,11 +97,15 @@ function show(feed: (typeof feeds)[number]) {
         const now = performance.now() - ago;
         filled = true;
         const part = SPAN_MS / PARTS;
-        for (let i = 0; i < PARTS && open; i++) {
+        for (let i = 0; i < PARTS; i++) {
           if (i) await new Promise((done) => setTimeout(done, 1000));
+          if (!open) return;
           const kept = await lately(flyby.client, address, at - i * part, part / 1000).catch(() => undefined);
-          // What is older would leave a gap.
-          if (!kept) break;
+          // What is older would leave a gap. The next connection asks again.
+          if (!kept) {
+            filled = false;
+            break;
+          }
           const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
           run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
         }
@@ -117,15 +126,16 @@ function show(feed: (typeof feeds)[number]) {
       if (!document.hidden) {
         let failed = "The oracle's address didn't load. Trying again";
         try {
-          const contract = quote === "USD" ? await findOracle() : undefined;
+          const contract = quote === "USD" ? await soon(findOracle()) : undefined;
           failed = "Stellar isn't answering";
-          const last = (await contract?.last_save({ asset: { tag: "Other", values: [base] } }))?.result;
+          const last = contract && (await soon(contract.last_save({ asset: { tag: "Other", values: [base] } }))).result;
           if (!open) return;
           fails = 0;
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
-            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8));
-            $("slow-range").textContent = `Between ${low} and ${high} in the ${last.second - last.since + 1n} seconds before`;
+            const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8, posted!.price));
+            const span = Number(last.second - last.since) + 1;
+            $("slow-range").textContent = `Between ${low} and ${high} in the ${span === 1 ? "second" : `${span} seconds`} before`;
             const before = stair.at(-1);
             // The first step was there before this page: it starts when its price was new.
             const ago = before ? 0 : Math.min(SPAN_MS, Math.max(0, Date.now() - posted.seconds * 1000));
@@ -193,7 +203,8 @@ const buttons = feeds.map((feed) => {
   button.textContent = feed.name;
   button.onclick = (e) => {
     // Only a visitor's own click, so that the page's plain address stays plain.
-    if (e.isTrusted) history.replaceState(null, "", `#${feed.name}`);
+    if (e.isTrusted) history.replaceState(null, "", `?feed=${feed.name}${location.hash}`);
+    $("absent").hidden = true;
     stop();
     for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
     $("run").removeAttribute("d");
@@ -203,6 +214,7 @@ const buttons = feeds.map((feed) => {
   return button;
 });
 $("feeds").append(...buttons);
-const linked = () => buttons[feeds.findIndex((feed) => feed.name === location.hash.slice(1))];
-(linked() ?? buttons[0])?.click();
-addEventListener("hashchange", () => linked()?.click());
+const linked = new URLSearchParams(location.search).get("feed");
+const found = feeds.findIndex((feed) => feed.name === linked);
+buttons[Math.max(0, found)]?.click();
+$("absent").hidden = linked === null || found >= 0;
