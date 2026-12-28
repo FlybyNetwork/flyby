@@ -71,8 +71,9 @@ jobs:
           mkdir ~/ours && curl -sfL "$URL" -o ~/ours.tgz && echo "$SHA256  $HOME/ours.tgz" | sha256sum -c && tar -xzf ~/ours.tgz -C ~/ours
           FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/council.test.ts test/engines.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts
         working-directory: gateway
-      # All of it at once, the way the README says.
+      # All of it at once, the way the README says. An app or an oracle that cannot start is left out, and the rest goes on.
       - run: |
           npm start -- --network local > start.log 2>&1 &
-          timeout 900 sh -c 'until grep -q "Ctrl-C stops" start.log; do kill -0 '$!' || exit 1; sleep 2; done' || { tail -50 start.log; exit 1; }
+          timeout 900 sh -c 'until grep -q "Ctrl-C stops" start.log && grep -q "^Oracle: .* on the session" start.log; do kill -0 '$!' && ! grep -qi "left out" start.log || exit 1; sleep 2; done' || { tail -50 start.log; exit 1; }
+          if grep -i "left out" start.log; then exit 1; fi
           npm run example

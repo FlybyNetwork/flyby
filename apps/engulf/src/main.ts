@@ -45,6 +45,7 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
+  keeps: "Your XLM is kept by this browser. Cash out before you clear its data.",
   stays: () => {
     const all = balance + owed + BigInt(game.worthOf(seat()));
     return all ? `${xlm(all)} XLM` : undefined;

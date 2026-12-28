@@ -63,6 +63,7 @@
         <h2>Your money</h2>
         <div>
           <ul>
+            <li>The test dollars you start with were deposited in <a href="#live">Flyby's hub on Stellar</a> before the session gave them out.</li>
             <li>Your balance and your taps are on the session. Only your cash-out is a transaction on Stellar, paid by Flyby's hub, which holds as many test dollars as the session owes.</li>
             <li>A cash-out goes to the account you logged in with. The page sees to that, not the contract: whoever has your session key can send your balance anywhere.</li>
             <li>The key to your money is in this browser. If you clear its data before you cash out, the money is lost.</li>
@@ -80,6 +81,7 @@
             <li>the market says it holds more test dollars than there are in Flyby's hub on Stellar, for all sessions together</li>
             <li>a total is lower than before</li>
           </ul>
+          <p>After a refusal, our own program opens no new squares on that board until Stellar accepts some totals, and the board says so. Bets already made play on and are paid, and cash-outs go on. That pause is up to us and not to the contract: anyone can call <code>open</code>. If Stellar only stays silent, play goes on.</p>
           <p>For what the market holds and owes, you only have the session's word. The dollars in the hub are on Stellar, where anyone can check them.</p>
           <div class="table" id="totals">
             <table>
@@ -121,7 +123,7 @@
             <li><strong>What it shows:</strong> the prices that decided your bet weren't changed after they went to Stellar, and what they make of your square.</li>
             <li><strong>What it doesn't:</strong> that the operator read the exchange right in the first place, or posted every price.</li>
             <li>The session keeps prices for a week, but only while it runs. A new session starts without them, and with a new market. Stellar's public servers keep the way to the transaction for about a week too.</li>
-            <li>Some bets can't be checked. After a break in the reports, only the last two minutes get a hash. If Stellar's contract refuses the totals, their hash is missing too. The same goes for a report that the session drops after three failed tries. Then new totals go out only once another bet has ended. That contract accepts such gaps, so you only find out here.</li>
+            <li>Some bets can't be checked. After a break in the reports, only the last two minutes get a hash. If Stellar's contract refuses the totals, their hash is missing too. Our own program then sends new ones by itself, after an hour at most. A hash is also missing if the session drops a report after three failed tries. Then new totals go out only once another bet has ended. That contract accepts such gaps, so you only find out here.</li>
           </ul>
         </div>
       </section>

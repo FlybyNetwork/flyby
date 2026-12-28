@@ -92,6 +92,16 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   const [base, quote] = found.map((t) => engineAddress(t!.engine)) as [typeof me, typeof me];
   const feed = engineAddress(feedAt.engine);
 
+  // One it never approved was a wrong address, unless it made that book itself.
+  if (joined && saved.app && joined !== saved.app && (saved.approved || saved.home)) throw new Error(`${file} belongs to another book, ${saved.app}`);
+  // Before it's written down, or a wrong address would keep the right one out.
+  if (joined) {
+    // In other lots its prices and amounts would all be wrong, and so would its count of a loss.
+    const { value: book } = await config.view({ client, address: engineAddress(joined), args: undefined });
+    const ours = toBase58(book.base) === toBase58(base) && toBase58(book.quote) === toBase58(quote);
+    if (!ours || book.lot !== BigInt(LOT) || book.least !== BigInt(LEAST)) throw new Error("That book trades another pair, or in other lots");
+    if (saved.app) saved.app = joined;
+  }
   if (!joined) sameCode(saved, [readFileSync(CODE), readFileSync(WASM)], report);
   if (!saved.app) {
     await flyby.faucet(me, owner.publicKey());
@@ -112,14 +122,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     store();
   }
-  if (joined && joined !== saved.app) throw new Error(`${file} belongs to another book, ${saved.app}`);
   const app = engineAddress(saved.app);
-  if (joined) {
-    // In other lots its prices and amounts would all be wrong, and so would its count of a loss.
-    const { value: book } = await config.view({ client, address: app, args: undefined });
-    const ours = toBase58(book.base) === toBase58(base) && toBase58(book.quote) === toBase58(quote);
-    if (!ours || book.lot !== BigInt(LOT) || book.least !== BigInt(LEAST)) throw new Error("That book trades another pair, or in other lots");
-  }
   if (saved.approved !== saved.app) {
     for (const token of [base, quote]) await flyby.approve(wallet, token, app, ENOUGH);
     await lasting(flyby);

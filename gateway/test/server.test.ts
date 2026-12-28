@@ -740,31 +740,55 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
 });
 
 test("a stream tells twice a second that the session goes on, and no more once it makes no blocks", async (t) => {
-  let [height, stands] = [5n, false];
+  let [height, stands, hangs, refusals] = [5n, false, false, 3];
+  const made = new Map<bigint, number>();
+  const makes = () => void made.set(++height, performance.now());
   const client = {
     getChainTip: async () => ({ blockHeight: height }),
     getEvents: async () => {
       await sleep(2);
-      return { latestIndexedBlockHeight: stands ? height : ++height, events: [], nextCursor: null };
+      if (refusals-- > 0) throw new Error("It has only just begun");
+      if (hangs) {
+        hangs = false;
+        makes();
+        await sleep(2500);
+        throw new Error("It hung, and made blocks meanwhile");
+      }
+      if (!stands) makes();
+      return { latestIndexedBlockHeight: height, events: [], nextCursor: null };
     },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  const failed: string[] = [];
+  // The real engine would set the pace as soon as these made-up blocks are past its own.
+  const engine = createServer((_, response) => void response.end(JSON.stringify({ error: { code: -32601, message: "Method not found" } }))).listen(9761);
+  t.after(() => engine.close());
+  t.after(await startServer({ ...options, port: 9635, node: "http://127.0.0.1:9761", client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => failed.push((e as Error).message) }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const opened = performance.now();
   const near = await fetch(`http://127.0.0.1:9635/events?contract=${toBase58(randomBytes(32) as Uint8Array as ContractAddress)}`, { signal: stop.signal });
   let text = "";
   void near.body!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({ write: (part) => void (text += part) })).catch(() => {});
-  const beats = () => text.match(/^: at \d+$/gm)?.length ?? 0;
+  const beats = () => text.match(/^: at \d+ -?\d+$/gm)?.length ?? 0;
   // Counted in rounds, as a busy machine slows these down too.
   for (let round = 0; beats() < 5; round++) {
     assert(round < 70, `too seldom: ${text}`);
     await sleep(50);
   }
   assert.match(text, /^: ready \d+\n\n/);
+  assert.doesNotMatch(text, /Infinity|NaN/, "nothing was read yet, so nobody knew how old the block was");
   const most = Math.floor((performance.now() - opened) / 500) + 1;
   assert(beats() <= most, `more than ${most}: ${text}`);
+  hangs = true;
+  for (const [count, end] = [beats(), performance.now() + 10_000]; beats() < count + 3; await sleep(50)) assert(performance.now() < end, text);
+  for (const [beat, block, after] of text.matchAll(/^: at (\d+) (-?\d+)$/gm)) {
+    const next = made.get(BigInt(block!) + 1n);
+    if (next === undefined) continue;
+    assert(opened + Number(after) <= next, `${beat}: by then there was a newer one`);
+    assert(opened + Number(after) > next - 1000, `${beat}: that long ago is no help`);
+  }
+  assert.deepEqual(failed, [...Array(3).fill("It has only just begun"), "It hung, and made blocks meanwhile"]);
   stands = true;
   // One may still come for the blocks before.
   const stood = performance.now();

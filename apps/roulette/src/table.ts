@@ -12,6 +12,8 @@ const KEPT = 20;
 /** A test dollar, in its smallest unit, and the smallest bet. */
 export const DOLLAR = 10_000_000n;
 export const LEAST = DOLLAR / 10n;
+/** Less than this would read as nothing. */
+export const CENT = DOLLAR / 100n;
 /** The most that a player can have on a spot in one round. */
 export const most = (spot: number) => (spot <= 36 ? 50n : 100n) * DOLLAR;
 /** What a chip can be, in dollars. */
@@ -60,6 +62,15 @@ export interface Bets {
 export interface Laid extends Bets {
   /** How many have a bet there without being a computer, if anyone but this player has. */
   people?: number;
+  /** How many of the computers have a bet there. */
+  bots?: number;
+}
+/** Who has a bet on the table, in a few words. Players are people once it `isKnown` which of them are computers. */
+export function atTable({ people, bots, mine }: Pick<Laid, "people" | "bots" | "mine">, isKnown: boolean) {
+  if (people) return `${people} ${isKnown ? (people === 1 ? "person" : "people") : people === 1 ? "player" : "players"} at the table`;
+  if (!bots) return "";
+  const them = `${bots} ${bots === 1 ? "bot" : "bots"}`;
+  return total(mine) ? `You and ${them}` : `${them} at the table`;
 }
 /** The bets that the table has said it took. The others lie there from the tap on, and may still come back. */
 export const taken = (mine: readonly bigint[], asked: readonly bigint[]) => mine.map((bet, spot) => bet - asked[spot]!);
@@ -84,11 +95,15 @@ export function roundAt(now: number) {
 /** When a round's bets close. */
 export const closes = (round: number) => round * ROUND_MS + BETS_MS;
 
-/** The table as Stellar keeps it: the last round with a ball, and the latest numbers, newest first. */
+/** The table as Stellar keeps it: the last round with a ball, the latest numbers, newest first, and the hash of that round. */
 export function readTable(state: Uint8Array) {
-  if (state.length < 48 + KEPT) return { round: -1, numbers: [] };
+  if (state.length < 48 + KEPT) return { round: -1, numbers: [], digest: new Uint8Array() };
   const view = new DataView(state.buffer, state.byteOffset, state.byteLength);
-  return { round: Number(view.getBigUint64(8)), numbers: [...state.subarray(48, 48 + KEPT)].filter((number) => number !== NONE) };
+  return {
+    round: Number(view.getBigUint64(8)),
+    numbers: [...state.subarray(48, 48 + KEPT)].filter((number) => number !== NONE),
+    digest: state.slice(48 + KEPT, 48 + KEPT + 32),
+  };
 }
 
 /** Rounded down: nobody is shown more than they have. */
