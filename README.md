@@ -102,7 +102,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
   0.0011 to 0.0025 for a release. Commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.
 - **Who pays them:** whoever locks pays for the lock, and the operator pays for commits and releases. On our public session that's us.
 - **A server of your own**, if you don't want to use ours. Ours has 8 cores. A session keeps about 2 GB a day when idle
-  ([measured](evidence/at-rest.txt)), and 4 GB an hour in use.
+  ([measured](evidence/at-rest.txt)), and far more in use.
 - **Trust.** Your users [trust whoever runs the session](#trust), and money there has no way out without them. So it isn't for real money.
 
 ## What's real, what's a stand-in
@@ -287,7 +287,7 @@ The main limits are here, and more are on the [security page](https://flyby.netw
   [the limits](https://flyby.network/docs/reference/limits/), new actions, timers and random requests are dropped.
 - [An action](https://flyby.network/docs/commits/) runs once or not at all. One that fails is dropped and undoes nothing.
 - Anyone can use an operator, and it pays their Stellar fees, up to 1 XLM a transaction.
-- History is never trimmed: about 2 GB a day idle ([measured](evidence/at-rest.txt)), 4 GB an hour in use, more with
+- History is never trimmed: about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use, and more again with
   many calls. At full speed, [start a new session](https://flyby.network/docs/operator/) every two days. With disk or memory nearly full, a session takes
   only cash-outs and the ways out its operator lists.
 - Tapline and Exchange are for test money. Single bets and offers stay on the session. Totals reach Stellar,
