@@ -5,6 +5,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
+| On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A session in use makes a block about every 10 ms | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |

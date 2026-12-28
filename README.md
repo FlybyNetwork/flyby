@@ -30,8 +30,8 @@ With only Docker, use `docker compose up` instead.
 **Environment variables.** None needed. There's no key to get either: test accounts are made as it starts, and testnet's faucet pays
 for them. Two are optional: `FLYBY_ENGINE` names [an engine you built](#our-engine), and `ENGINE_MEMORY=8G` gives it more memory than 2 GB.
 
-**Time.** The first start takes a few minutes longer, to install the engine. On an Apple M1 Max it took under 5 minutes from a new clone to open
-pages (27 December, two apps fewer than now).
+**Time.** On a clean Linux PC it took 3 minutes and 38 seconds from a fresh clone until every page was up ([each step](evidence/first-start.txt)).
+86 seconds of that went into the engine, which is built once.
 
 | Where | What appears |
 |---|---|
@@ -84,6 +84,8 @@ To build contracts you also need:
   ```sh
   curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
   ```
+
+  It says that the folder isn't in your `PATH`. You can ignore that, as the build adds it.
 
   Building it with `cargo install stellar-cli --locked --root .tools` takes about ten minutes, and on Linux needs
   `sudo apt install pkg-config libdbus-1-dev libudev-dev` first.
