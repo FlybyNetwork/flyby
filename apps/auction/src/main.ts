@@ -395,10 +395,10 @@ const here = async (money: Promise<void>) => {
 
 const FORM = ["amount", "what", "price", "time"];
 /** Offers what was typed for a lot that takes it no more to the next one, if it is an amount. */
-function miss(amount: bigint | undefined, title: string, why = `Bidding on ${title} closed before your bid was in.`) {
+function miss(amount: bigint | undefined, title: string, hasRoom = true) {
   missed = amount;
   again().catch(console.warn);
-  return why;
+  return hasRoom ? `Bidding on ${title} closed before your bid was in.` : `${title} has as many bids as it can take.`;
 }
 /** What was typed as a bid on a lot, if it can be one. */
 function bidOn({ top }: Pick<Lot, "top">) {
@@ -426,7 +426,7 @@ function isRight(id: string) {
     return false;
   }
 }
-const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(offered(), lot()!.title.toString()));
+const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(offered(), lot()!.title.toString(), phase() !== "bidding" || !isFull(seen)));
 signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
   ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off, isRight);
 /** Whoever is signed in finds the money there before the first bid. */
@@ -514,7 +514,7 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   } catch (e) {
     // By the session's clock, which can be a little ahead of this one.
     if (/WrongTime|NotHere/.test((e as Error).message)) return miss(amount, title.toString());
-    if (/Full/.test((e as Error).message)) return miss(amount, title.toString(), `${title} has as many bids as it can take.`);
+    if (/Full/.test((e as Error).message)) return miss(amount, title.toString(), false);
     throw e;
   }
   missed = undefined;
