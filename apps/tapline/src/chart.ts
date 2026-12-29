@@ -128,6 +128,9 @@ export function follow(view: View, price: number, height: number, passed: number
   }
 }
 
+/** No line is drawn over more milliseconds than this without a price. At rest they are a second apart. */
+const HOLE = 3000;
+
 /** Milliseconds in which the tip of the line goes most of the way over a tick of the price. */
 const EASE = 250;
 
@@ -163,12 +166,14 @@ function mix(from: string, to: string, part: number) {
 interface Cell {
   column: number;
   row: number;
+  /** 0 for one that is not on sale beside those that are: it shows a dash. */
   pays: number;
   label: string;
   /** How much of it shows, from 0 to 1. */
   shown: number;
 }
 
+const NONE = "–";
 /** What a longer break shows: every square, all alike and without its odds. */
 const EMPTY: Board = { column: 0, row: 0, pays: Array<number>(ROWS * COLUMNS).fill(800) };
 
@@ -346,6 +351,11 @@ export class Chart {
     return column < firstOnSale(this.now, this.lead) ? 0 : payAt(this.board, column, row);
   }
 
+  /** The price at the tip of the line as it was drawn last. */
+  get shown() {
+    return this.tip;
+  }
+
   /** The lowest price of a row, in dollars. */
   label(row: number) {
     return this.rowFormat.format(row * this.step);
@@ -397,7 +407,7 @@ export class Chart {
     // After a pause there is nothing to smooth.
     this.tip = passed > 250 ? last.price : eased(this.tip, last.price, this.step, passed);
     follow(this.view, this.tip, this.rows * this.step, passed / 1000);
-    const { label, tagged } = this.priced(last.price);
+    const { label, tagged } = this.priced(this.tip);
     const { width, height, small, squares } = this.size;
     const { width: columnWidth, height: rowHeight } = squares;
     const first = this.boxAt(0, height);
@@ -429,12 +439,14 @@ export class Chart {
     trail.addColorStop(0.7, colours.ink);
     pen.strokeStyle = trail;
     pen.beginPath();
+    let before = prices[0]!.at;
     for (const { at, price } of prices) {
       // The newest come from the tip to where they were.
       const part = within((now - at) / (2 * EASE));
-      pen.lineTo(when(at), this.y(this.tip + (price - this.tip) * part));
+      pen[at - before > HOLE ? "moveTo" : "lineTo"](when(at), this.y(this.tip + (price - this.tip) * part));
+      before = at;
     }
-    pen.lineTo(tip.x, tip.y);
+    if (now - before <= HOLE) pen.lineTo(tip.x, tip.y);
     pen.stroke();
     pen.fillStyle = colours.ink;
     pen.beginPath();
@@ -595,11 +607,11 @@ export class Chart {
     for (let c = opens; c <= end.column; c++) {
       for (let r = first.row; r <= end.row; r++) {
         const pays = shut ? payAt(shut, c - next + shut.column, r - bottom + shut.row) : payAt(board, c, r);
-        if (!pays) continue;
+        if (!pays && !sold) continue;
         const key = `${c}/${r}`;
         let cell = this.cells.get(key);
-        if (!cell) this.cells.set(key, (cell = { column: c, row: r, pays: 0, label: "", shown: 0 }));
-        if (cell.pays !== pays) Object.assign(cell, { pays, label: (pays / 100).toFixed(2) });
+        if (!cell) this.cells.set(key, (cell = { column: c, row: r, pays: 0, label: NONE, shown: 0 }));
+        if (cell.pays !== pays) Object.assign(cell, { pays, label: pays ? (pays / 100).toFixed(2) : NONE });
         cell.shown = Math.min(1, cell.shown + 2 * step);
       }
     }
@@ -625,9 +637,9 @@ export class Chart {
       const x = this.x(cell.column * COLUMN * 1000);
       const y = this.y((cell.row + 1) * this.step);
       if (y > this.size.height || y + rowHeight < 0) continue;
-      const heat = Math.round(within(1.15 * Math.sqrt(100 / cell.pays) - 0.2) * (1 - 0.7 * this.grey) * SHADES);
+      const heat = Math.round((cell.pays && within(1.15 * Math.sqrt(100 / cell.pays) - 0.2)) * (1 - 0.7 * this.grey) * SHADES);
       seen.push([cell, x, y, heat]);
-      pen.globalAlpha = cell.shown;
+      pen.globalAlpha = cell.shown * (cell.pays ? 1 : 0.6);
       pen.fillStyle = this.shades[picked && isOver(cell.column, cell.row) ? SHADES : heat]!;
       pen.beginPath();
       pen.roundRect(x + 1, y + 1, columnWidth - 2, rowHeight - 2, 3);
@@ -644,10 +656,11 @@ export class Chart {
     for (const sign of [false, true]) {
       if (sign) pen.fillStyle = colours.faint;
       for (const [cell, x, y, heat] of seen) {
-        const from = x + (columnWidth - (cell.label.length + 1) * figure) / 2;
+        if (sign && !cell.pays) continue;
+        const from = x + (columnWidth - (cell.label.length + (cell.pays ? 1 : 0)) * figure) / 2;
         const middle = y + rowHeight / 2;
         // Rather gone than cut off at the edge.
-        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sold === EMPTY ? 0 : 1) * (sign ? 0.8 : 1);
+        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sold === EMPTY ? 0 : 1) * (sign ? 0.8 : cell.pays ? 1 : 0.5);
         if (alpha <= 0) continue;
         pen.globalAlpha = alpha;
         if (!sign) pen.fillStyle = picked && isOver(cell.column, cell.row) ? colours.ink : this.inks[heat]!;

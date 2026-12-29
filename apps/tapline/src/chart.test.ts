@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { type Board, Chart, eased, firstOnSale, follow, ROWS, squaresOn } from "./chart.ts";
 import { COLUMN, COLUMNS, leastOf, PAIRS } from "./market.ts";
 import { countdown } from "./panel.ts";
@@ -62,13 +62,54 @@ test("a square counts down to its start and then to its end", () => {
   assert.deepEqual([92_100, 99_999, 100_000, 104_100, 106_000].map((now) => countdown(20, now)), ["in 8 s", "in 1 s", "5 s left", "1 s left", "0 s left"]);
 });
 
-test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {
+/** As much of a browser as the chart needs. */
+function browser(t: TestContext) {
   const were = Object.fromEntries(["getComputedStyle", "ResizeObserver", "matchMedia", "document", "devicePixelRatio"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   t.after(() => { for (const [name, was] of Object.entries(were)) was ? Object.defineProperty(globalThis, name, was) : Reflect.deleteProperty(globalThis, name); });
   for (const [name, value] of Object.entries({
     getComputedStyle: () => ({ getPropertyValue: () => "#101010" }), ResizeObserver: class { observe() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { fonts: { load: async () => {} } }, devicePixelRatio: 1,
   })) Object.defineProperty(globalThis, name, { value, configurable: true });
+}
+
+test("a square that is not on sale beside others that are shows a dash, the price goes with the line, and the line has a gap where nobody knows it", (t) => {
+  browser(t);
+  const words: string[] = [];
+  const calls: string[] = [];
+  const pen: object = new Proxy({}, {
+    get: (_, name) => (name === "measureText" ? () => ({ width: 8 }) : name === "fillText" ? (text: string) => words.push(text) : () => (calls.push(String(name)), { addColorStop() {} })),
+    set: () => true,
+  });
+  const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => pen, addEventListener() {} };
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIRS.btc, () => {});
+  const column = 340_000_002, now = (column * COLUMN - 3) * 1000;
+  const shows = (pays: number[], price = 60_005) => {
+    words.length = 0;
+    // The second time all has faded in.
+    for (let i = 0; i < 2; i++) {
+      Object.assign(chart, { drawn: performance.now() - 200 });
+      chart.draw({ now, prices: [{ at: now, price }], board: { column, row: 5992, pays }, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    }
+    return words;
+  };
+  const none = Array<number>(COLUMNS * ROWS).fill(0);
+  assert(!shows(none).includes("–"), "nothing is said of squares before the first board");
+  assert.equal(chart.shown, 60_005);
+  const one = none.with(8, 200);
+  assert(shows(one).includes("2.00") && words.includes("–") && !words.includes("0.00"));
+  shows(one, 60_006);
+  assert(chart.shown > 60_005 && chart.shown < 60_006, "on its way");
+  const moves = (ago: number[]) => {
+    calls.length = 0;
+    chart.draw({ now, prices: ago.map((s) => ({ at: now - 1000 * s, price: 60_006 })), board: undefined, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    return calls.filter((name) => name === "moveTo").length;
+  };
+  const whole = moves([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+  assert.equal(moves([9, 8, 7, 2, 1, 0]), whole + 1, "no line over a time without prices");
+});
+
+test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {
+  browser(t);
   const hears: Record<string, (e: object) => void> = {};
   const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => ({}), addEventListener: (name: string, hear: (e: object) => void) => (hears[name] = hear) };
   const taps: number[][] = [];

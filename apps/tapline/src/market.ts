@@ -25,7 +25,7 @@ export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
   btc: { feed: "BTC/USD", name: "Bitcoin", row: 10n * 100_000_000n, more: 0n, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 5000n, more: 200n, digits: 5, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 5000n, more: 200n, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
@@ -80,6 +80,18 @@ export function outcome(range: (from: number, seconds: number) => Range, column:
 export function remember(prices: { at: number; price: number }[], at: number, price: number) {
   prices.push({ at, price });
   while (prices[0]!.at < at - 30_000) prices.shift();
+}
+
+/** A line through what the contract kept of some seconds, oldest first and in its units: each one's lowest and highest price,
+ * the one nearer to the line so far first, as nobody knows which came first. */
+export function lineOf(bars: { second: number; low: number; high: number }[]) {
+  const line: { at: number; price: number }[] = [];
+  for (const { second, low, high } of bars) {
+    const last = line.at(-1)?.price ?? low / 1e8;
+    const ends = [low / 1e8, high / 1e8].sort((a, b) => Math.abs(a - last) - Math.abs(b - last));
+    line.push({ at: second * 1000 + 250, price: ends[0]! }, { at: second * 1000 + 750, price: ends[1]! });
+  }
+  return line;
 }
 
 export function columnAt(ms: number) {

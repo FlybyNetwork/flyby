@@ -6,7 +6,6 @@ import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
-import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
@@ -15,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, leastOf, lineOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -129,6 +128,8 @@ requestAnimationFrame(function frame() {
   const mine = isIn() ? bets : trial.bets;
   chart.sign = isIn() ? "$" : "";
   chart.draw({ now, prices, board, marks: mine.mine.values(), marked: (c, r) => mine.has(c, r), others: bets.others.values(), lead: closing(), stake: isIn() ? stake : COSTS, hint: !$("start").hidden, back: secondsLeft($("closed").textContent) });
+  // With the line, so that it goes over every price on the way.
+  if (prices.length && chart.shown) showPrice(chart.shown);
   requestAnimationFrame(frame);
 });
 const panel = startPanel(
@@ -622,8 +623,10 @@ async function open() {
   };
   /** The line from before this page listened. */
   const before = async (at: number) => {
-    const kept = await lately(client, feed, at, PAST).catch(() => []);
-    prices.unshift(...kept.filter((p) => p.at < (prices[0]?.at ?? 0)));
+    const now = Math.floor(at / 1000);
+    // One that cannot be read leaves a gap in the line, and not all of it out.
+    const kept = await Promise.all(Array.from({ length: PAST }, (_, i) => barsOf([now - PAST + i]).catch(() => [])));
+    prices.unshift(...lineOf(kept.flat()).filter((p) => p.at < (prices[0]?.at ?? 0)));
   };
   let heard = performance.now();
   flyby.follow({
@@ -670,8 +673,6 @@ async function open() {
         mine = true;
       }
       if (mine) void showBalance();
-      const last = prices.at(-1);
-      if (last) showPrice(last.price);
     },
   });
 

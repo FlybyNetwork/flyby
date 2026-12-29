@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, DOLLAR, exactly, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
+import { askedIn, DOLLAR, exactly, inUnits, LEAD, leastOf, lineOf, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -55,4 +55,10 @@ test("a result's link says which market and square it was", () => {
   for (const cut of ["?column=5", "?column=5&row="]) assert.equal(askedIn(cut), undefined, `${cut} is not row 0`);
   assert.equal(askedIn("?column=5&row=0")!.row, 0);
   assert.equal(askedIn("?column=5&row=1")!.market, "", "so it is no market's of today");
+});
+
+test("the line from before a visit goes through each second's lowest and highest price, by the shorter way", () => {
+  const bars = [{ second: 7, low: 1e8, high: 3e8 }, { second: 8, low: 1e8, high: 2e8 }, { second: 11, low: 5e8, high: 5e8 }];
+  assert.deepEqual(lineOf(bars), [[7250, 1], [7750, 3], [8250, 2], [8750, 1], [11_250, 5], [11_750, 5]].map(([at, price]) => ({ at, price })));
+  assert.deepEqual(lineOf([]), []);
 });
