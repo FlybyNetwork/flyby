@@ -134,7 +134,7 @@ test("a wallet is asked for nothing to be paid XLM, and its account is made if i
   assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
 });
 
-test("an account that asks for a memo by now is paid nothing, and without an answer to that it is paid all the same", async () => {
+test("an account that asks for a memo by now is paid nothing, and without an answer to that it gets only its own money from the session", async () => {
   const seen = stellar({ trusts: true, hasMemo: true });
   const { getLedgerEntries } = rpc.Server.prototype;
   const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
@@ -143,7 +143,8 @@ test("an account that asks for a memo by now is paid nothing, and without an ans
     if (key.type === "data") throw new Error("Request failed with status code 503");
     return getLedgerEntries.call(this, key);
   });
-  await payable(net, who, token, () => {});
+  await assert.rejects(payable(net, who, token, () => {}), /503/);
+  await payable(net, who, token, () => {}, true);
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });
 
@@ -160,9 +161,9 @@ test("an account is made only if Stellar says that it isn't there, and without a
   const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
   for (const status of [503, 429]) {
     mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error(`Request failed with status code ${status}`); });
-    await payable(net, who, Asset.native().contractId(net.passphrase), () => {});
+    await payable(net, who, Asset.native().contractId(net.passphrase), () => {}, true);
     // Dollars need a trustline, and nobody knows whether it is there.
-    await assert.rejects(payable(net, who, token, () => {}), /status code/);
+    await assert.rejects(payable(net, who, token, () => {}, true), /status code/);
   }
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });

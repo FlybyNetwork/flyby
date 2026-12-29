@@ -1001,4 +1001,10 @@ test("what fails offline before anything is signed says that nothing was sent", 
   stellar.ready = async () => { throw new TypeError("fetch failed"); };
   await presses(page);
   assert.deepEqual([page.went, page.status()], [[], "You're offline, so nothing was sent. Connect and try again."]);
+  // A deposit was signed by then.
+  t.mock.method(Purse.prototype, "bring", async () => { throw new Error("Stellar cannot say whether the transaction ab landed"); });
+  await press("← Add to this app");
+  page.type("money-amount", "20");
+  await go(page);
+  assert.equal(page.status(), "You're offline. It may still have gone through, so connect and look before you try again.");
 });

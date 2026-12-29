@@ -254,9 +254,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     try {
       ended((await work()) ?? "");
     } catch (e) {
-      // Both ways alike: of what may have left the purse says so itself, and keeps it. So nothing that is unknown here was sent.
+      // Of what may have left the purse says so itself. Only of a deposit Stellar may not know it, which `whyNot` has words for.
       if (e instanceof Elsewhere) passing = whyNot(e);
-      ended(whyNot(unsent(e), {}, "That didn't go through, and nothing was sent. Try again."));
+      ended(whyNot(way === "Withdraw" ? unsent(e) : e, {}, "That didn't go through, and nothing was sent. Try again."));
     } finally {
       isBusy = false;
       catchUp();
@@ -282,7 +282,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   async function withdraw({ coin, amount: sum, to }: Confirmed) {
     const isOwn = to === me.account;
     if (isOwn) {
-      await payable(network, await signIn.need(), coin.stellar, tell);
+      await payable(network, await signIn.need(), coin.stellar, tell, true);
       // Without an answer it goes on: what Stellar can't pay now waits.
       const room = isXlm(network, coin.stellar) || !to.startsWith("G") ? undefined : await roomFor(network, to, coin.stellar).catch((e) => void console.warn("Stellar does not say how much the account can take:", e));
       if (room !== undefined && room < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(room, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);

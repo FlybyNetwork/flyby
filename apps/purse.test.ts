@@ -13,6 +13,7 @@ import { address, type Exits, exiting, localStorage, session, signer, Store } fr
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
 import { Told } from "./money.ts";
+import { ENOUGH } from "./storage.ts";
 import type { SignedIn } from "./signin.ts";
 import { WalletError } from "./wallet.ts";
 
@@ -269,6 +270,35 @@ test("the faucet is asked only by one who can't pay for the call, and stops nobo
   };
   await purse.withdraw(xlm!, friend, TOKEN);
   assert.deepEqual([exits.length, asks.mock.callCount(), tries, purse.outs.filter(({ to }) => to === friend).length], [4, 2, 2, 1]);
+});
+
+test("one that had to be signed again is over only once each of its calls is", async () => {
+  const { open, world, exits, balances, calls } = playing(), purse = open(), [xlm] = purse.coins, { send } = calls;
+  let tries = 0;
+  calls.send = async (it) => {
+    if (tries++) {
+      // Its answer is lost, and it runs only after a while.
+      Object.assign(world, { late: 200n, indexes: 20n, fails: new NoAnswer("no answer") });
+      return send(it);
+    }
+    // Another tab takes ten just before.
+    balances[Object.keys(balances)[0]!]! -= 10n * TOKEN;
+    world.refused.add(it.hash!);
+    throw Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+  };
+  const out = await purse.withdraw(xlm!, me, 100n * TOKEN);
+  assert.deepEqual([out.calls.length, out.isBack, out.total, exits.map(({ amount }) => amount)], [2, undefined, String(90n * TOKEN), [90n * TOKEN]]);
+});
+
+test("a call that may still run is not signed again, also if the session says that it had no tokens", async () => {
+  const { open, flyby, exits, calls } = playing(), purse = open(), [xlm] = purse.coins, { send } = calls;
+  mock.method(flyby, "faucet", async () => {});
+  calls.send = async (it) => {
+    await send(it);
+    throw new sdk.NoTokens("no tokens");
+  };
+  const out = await purse.withdraw(xlm!, friend, FIFTY);
+  assert.deepEqual([out.calls.length, exits.length], [1, 1]);
 });
 
 test("a call that lands at the very end of its time is found, and the next press sends nothing", async () => {
@@ -927,12 +957,24 @@ test("never more comes than the account can send, and of XLM it keeps what it ne
   const steps = { asks: () => assert.fail("asked") };
   assert.deepEqual(await purse.there(dollar!), { all: 990n * TOKEN, free: 990n * TOKEN });
   assert.deepEqual(await purse.there(xlm!), { all: 990n * TOKEN, free: 9_875_000_000n });
-  await assert.rejects(purse.bring(who, xlm!, 988n * TOKEN, steps, fill), /less than that to send, so nothing was sent/);
+  await assert.rejects(purse.bring(who, xlm!, 9_875_000_001n, steps, fill), /less than that to send, so nothing was sent/);
+  assert.equal(await purse.bring(who, xlm!, 9_875_000_000n, {}, fill), 9_875_000_000n);
+  seen.sent.length = 0;
   stellar.there = TOKEN;
   assert.equal((await purse.there(xlm!)).free, 0n);
   stellar.isDown = true;
   await assert.rejects(purse.bring(who, dollar!, TOKEN, steps, fill), /Stellar didn't answer, so nothing was sent/);
   assert.deepEqual([seen.sent, seen.fees], [[], []]);
+});
+
+test("whoever brings money has what pays for calls before they approve it, and gets none if they have enough", async () => {
+  for (const [has, says] of [[0n, ["faucet", "asks"]], [ENOUGH, ["asks"]]] as const) {
+    const it = playing(), purse = it.open(), [, dollar] = purse.coins, { fill } = bringing(it), told: string[] = [];
+    mock.method(it.flyby, "faucet", async () => void told.push("faucet"));
+    Object.assign(it.flyby.client, { getBalance: async () => ({ rawBalance: has }) });
+    await purse.bring(who, dollar!, TOKEN, { asks: () => told.push("asks") }, fill);
+    assert.deepEqual(told, says);
+  }
 });
 
 test("a deposit whose answer was lost is finished by itself, never made twice, and a new one waits for it", async () => {
@@ -969,7 +1011,7 @@ test("a deposit whose record is gone once it was sent is never called unsent, an
   assert.deepEqual([said, seen.sent.length, purse.coming(dollar!)], [["$50.00 from Stellar is here."], 1, 0n]);
 });
 
-test("one that Stellar can't say anything of any more is told of and forgotten", async () => {
+test("one that Stellar can't say anything of any more is told of and forgotten", async (t) => {
   const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
   await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
@@ -983,6 +1025,10 @@ test("one that Stellar can't say anything of any more is told of and forgotten",
     assert.match(said.join(), says);
     assert.equal(purse.coming(dollar!), 0n);
   }
+  // Offline too it isn't called unsent.
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => Reflect.deleteProperty(navigator, "onLine"));
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), /cannot say whether/);
 });
 
 test("a deposit that was approved and can't be sent any more asks nobody anew", async () => {

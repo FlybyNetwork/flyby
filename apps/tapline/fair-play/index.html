@@ -53,8 +53,8 @@
             <li>It runs the session. There are no fraud proofs, so it could record a wrong result. While the session runs, you can <a href="#check">see for yourself</a> if it did, but not undo it. Stellar keeps a hash of the prices, not your bet.</li>
             <li>It posts the price. It could post a wrong one, a late one or none, and one missing second can cost you a touch.</li>
             <li>It sets the odds. <a href="/odds/#tested">In our tests</a> the pool kept about 4 of every 100 staked on Bitcoin and 13 on XLM. But tapping only the two squares beside XLM's price just before sales end gave back about 99 of 100, and a program that had learnt from months of prices gained 4.7 per 100 on the seventh of Bitcoin's squares that it picked.</li>
-            <li>It orders the calls. It could hold back a tap, a settlement or a cash-out.</li>
-            <li>It signs every cash-out. It could refuse, or pay out wrongly what it holds on Stellar, but nothing beyond that.</li>
+            <li>It orders the calls. It could hold back a tap, a settlement or a withdrawal.</li>
+            <li>It signs every withdrawal. It could refuse, or pay out wrongly what it holds on Stellar, but nothing beyond that.</li>
           </ul>
         </div>
       </section>
@@ -64,10 +64,10 @@
         <div>
           <ul>
             <li>The test dollars you start with were deposited in <a href="#live">Flyby's hub on Stellar</a> before the session gave them out.</li>
-            <li>Your balance and your taps are on the session. Only your cash-out is a transaction on Stellar, paid by Flyby's hub, which holds as many test dollars as the session owes.</li>
-            <li>A cash-out goes to the account you logged in with, or to another address that you confirmed. The page sees to that, not the contract: whoever has your session key can send your balance anywhere.</li>
+            <li>Your balance and your taps are on the session. Only your withdrawal is a transaction on Stellar, paid by Flyby's hub, which holds as many test dollars as the session owes.</li>
+            <li>A withdrawal goes to the account you logged in with, or to another address that you confirmed. The page sees to that, not the contract: whoever has your session key can send your balance anywhere.</li>
             <li>The key to your money is in this browser. If you clear its data before you withdraw it, the money is lost.</li>
-            <li>What you've cashed out is in your own account, opened by your passkey or wallet. Under “Your money” you can add it again.</li>
+            <li>What you've withdrawn is in your own account, opened by your passkey or wallet. Under “Your money” you can add it again.</li>
           </ul>
         </div>
       </section>
@@ -81,7 +81,7 @@
             <li>the market says it holds more test dollars than there are in Flyby's hub on Stellar, for all sessions together</li>
             <li>a total is lower than before</li>
           </ul>
-          <p>After a refusal, our own program opens no new squares on that board until Stellar accepts some totals, and the board says so. Bets already made play on and are paid, and cash-outs go on. That pause is up to us and not to the contract: anyone can call <code>open</code>. If Stellar only stays silent, play goes on.</p>
+          <p>After a refusal, our own program opens no new squares on that board until Stellar accepts some totals, and the board says so. Bets already made play on and are paid, and withdrawals go on. That pause is up to us and not to the contract: anyone can call <code>open</code>. If Stellar only stays silent, play goes on.</p>
           <p>For what the market holds and owes, you only have the session's word. The dollars in the hub are on Stellar, where anyone can check them. Test dollars that somebody sends straight to the market count as held, though they aren't in the pool and can't be taken out.</p>
           <div class="table" id="totals">
             <table>
@@ -174,7 +174,7 @@
         <h2>If the session stops</h2>
         <div>
           <ul>
-            <li><strong>It comes back.</strong> Cash-outs are neither lost nor repeated. A crash can undo the last moment of play; a tap in it never happened, and its stake is yours. Touched squares are paid. If a column has fewer than three seconds with a price, its other stakes come back.</li>
+            <li><strong>It comes back.</strong> Withdrawals are neither lost nor repeated. A crash can undo the last moment of play; a tap in it never happened, and its stake is yours. Touched squares are paid. If a column has fewer than three seconds with a price, its other stakes come back.</li>
             <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one is gone, so withdraw it when you're done.</li>
             <li><strong>It never comes back.</strong> Your balance is stuck: tokens need the operator's signature to leave. That's one reason Tapline is for test money only.</li>
             <li><strong>Only our own program stops.</strong> Anyone can call <code>settle</code> on the contract, but this site has no button for it. After a week the feed forgets the prices, and a tap nobody settled gets its stake back, even if it won.</li>
@@ -197,7 +197,7 @@
               <tr><th>Blocks right now</th><td id="s-speed">Measuring</td></tr>
             </tbody>
           </table>
-          <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to cash out without the operator.</p>
+          <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to withdraw without the operator.</p>
           <p><a class="button big" href="/odds/">See the odds</a></p>
         </div>
       </section>

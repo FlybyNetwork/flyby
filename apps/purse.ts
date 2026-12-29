@@ -69,8 +69,8 @@ export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_M
 /** All that the call's player ever sent where it sent something, as its receipt says. */
 const totalOf = (receipt: Parameters<typeof ExitEvent.singleFromReceipt>[0], { engine }: Coin) => String(ExitEvent.singleFromReceipt(receipt, { address: engine }).fields.total);
 
-/** Said of a withdrawal or a deposit that may have left without an answer, which has its end told later. Whatever else the purse throws
- * surely moved nothing. */
+/** Said of a withdrawal or a deposit that may have left without an answer, which has its end told later. Whatever else `withdraw`
+ * throws surely moved nothing. `bring` also throws, as it is, what Stellar can't say any more whether it landed. */
 export class NoWord extends Told {}
 /** Said while another tab is at it, and only until there is news. */
 export class Elsewhere extends Told {}
