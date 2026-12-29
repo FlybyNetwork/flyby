@@ -22,7 +22,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
 import { checkForCouncil, neededBy, neededIn } from "./node.ts";
-import { calm, EACH_SECOND_MS, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
+import { calm, type CalmSource, EACH_SECOND_MS, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
@@ -301,7 +301,7 @@ await lookForJoining();
 const lookingForJoining = setInterval(lookForJoining, 10_000);
 parts.push(() => clearInterval(lookingForJoining));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
-const posted = new Map<string, PriceSource>();
+const posted = new Map<string, CalmSource>();
 const post = (name: string, from: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   const source = calm(unless(() => off.includes(name), from));

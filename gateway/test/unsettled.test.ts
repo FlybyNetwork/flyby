@@ -1,0 +1,99 @@
+// While the exchanges are apart, Tapline's board pays less: from a price's source over the feed to the odds, on a real engine.
+// Needs a local Stellar network; see NETWORKS.local in the SDK. It takes two minutes, one of which the odds wait for prices.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
+import { Ed25519Signer } from "@thruputchain/client";
+import { deploy, fund, gas, NETWORKS, openWallet, run, TOKEN } from "@flyby/sdk";
+import { FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { ROWS } from "../../apps/tapline/src/chart.ts";
+import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { Tapline } from "../../apps/tapline/src/tapline.ts";
+import { engineCode } from "../src/artifacts.ts";
+import { calm, PRICE as UNIT, postPrices } from "../src/prices.ts";
+import { startSession } from "../src/session.ts";
+import { whole } from "../src/whole.ts";
+import { shows, steady } from "./shows.ts";
+
+const POOL = 100n * DOLLAR;
+const PRICE = 60_000n * 100_000_000n;
+/** Longer than the price stays unsettled after the exchanges agree again. */
+const CALMED = 6000;
+
+test("while the exchanges are apart a board pays less, and as before once they agree again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  t.after(async () => {
+    await session.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { wallet } = session, client = steady(session.client);
+  const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
+  const feed = session.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine;
+  const { row } = PAIRS.btc;
+  let isStill = false, isUnsettled = false;
+  // Its time stands for a while, as that of the oldest offer it needs does: the mark has to get in by itself then.
+  const latest = () => ({ price: Number(PRICE + (!isStill && Date.now() % 1400 < 700 ? row : 0n)) / UNIT, at: Date.now() - (Date.now() % 300), isUnsettled });
+  t.after(postPrices(wallet, feed, calm({ latest, stop() {} }), { blockMs: () => 100 }, (e) => console.warn("a price", e)));
+  const warm = Date.now() + 65_000;
+
+  const owner = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  const me = owner.account.address;
+  const held = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value;
+  await fund(wallet, me, 200n * TOKEN);
+  while ((await held()) < 2n * POOL) await session.giveDollars(me).catch(() => sleep(200));
+  const { initialize, fund: fill, open, board } = Tapline.v0_1;
+  // Alike but for what they take off while the exchanges are apart.
+  const [less, same] = (await Promise.all([10n, 0n].map(async (apart) => {
+    const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 50n * DOLLAR }));
+    await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: POOL }));
+    await run(owner, fill.invocation(app, gas(), { amount: POOL }), fill);
+    return app;
+  }))) as [typeof me, typeof me];
+  await sleep(Math.max(0, warm - Date.now()));
+  isStill = true;
+  await sleep(1000);
+
+  const columns = Array.from({ length: COLUMNS }, (_, i) => BigInt(columnAt(Date.now()) + 1 + i));
+  await Promise.all([less, same].flatMap((app) => columns.map((column) => run(owner, open.invocation(app, gas(), { column }), open).catch(() => {}))));
+  const read = async (app: typeof me) => (await whole(() => board.view({ client, address: app, args: { column: columns[0]!, columns: BigInt(COLUMNS), middle: PRICE, rows: BigInt(ROWS) } }))).value;
+  /** What both pay for each box that both sell, at the same moment. */
+  const both = async () => {
+    for (const end = Date.now() + 5000; ; ) {
+      const before = await read(less), other = await read(same);
+      if (isDeepStrictEqual(before, await read(less)))
+        return before.flatMap(({ height, row, pays }, i) => {
+          const that = other[i]!;
+          return height > 0n && height === that.height && row === that.row ? pays.map((pays, j) => [Number(pays), Number(that.pays[j])] as const).filter(([a, b]) => a > 0 && b > 0) : [];
+        });
+      assert.ok(Date.now() < end, "the odds never stood still");
+    }
+  };
+  const isMarked = async () => (await whole(() => FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: BigInt(Date.now() - 200) * 1_000_000n } }))).value?.apart;
+  const alike = async (when: string) => {
+    const boxes = await both();
+    assert.ok(boxes.length >= 5, `only ${boxes.length} boxes are on sale ${when}`);
+    assert.deepEqual(boxes.filter(([a, b]) => a !== b), [], when);
+  };
+
+  await shows(isMarked, false, "the exchanges agree");
+  await alike("before");
+  isUnsettled = true;
+  await shows(isMarked, true, "they are apart, though the price is the same");
+  const boxes = await both();
+  assert.ok(boxes.length >= 5, `only ${boxes.length} boxes are on sale`);
+  assert.deepEqual(boxes.filter(([a, b]) => Math.abs(a - 0.9 * b) > 1), [], "a tenth less");
+  isUnsettled = false;
+  await sleep(1000);
+  assert.equal(await isMarked(), true, "for some seconds more");
+  await shows(isMarked, false, "they agree again", CALMED);
+  await alike("after");
+});

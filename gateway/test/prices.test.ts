@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
-import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { startAlarm } from "../src/alarm.ts";
 import { calm, EACH_SECOND_MS, postPrices, stoppedIn, together, unless } from "../src/prices.ts";
 import { bothClocks } from "./clocks.ts";
@@ -185,7 +185,7 @@ test("at rest each second has a price, soon after it began, and all feeds share 
   const calls: [second: number, ms: number][] = [];
   const pace = { blockMs: () => 1000, resting: () => true };
   const sent: Uint8Array[] = [];
-  const join = async ({ calldata }: { calldata: Uint8Array }) => (calls.push([Math.floor(Date.now() / 1000), Date.now() % 1000]), void sent.push(calldata));
+  const join = async ({ invocation: { calldata } }: { invocation: { calldata: Uint8Array } }) => (calls.push([Math.floor(Date.now() / 1000), Date.now() % 1000]), void sent.push(calldata));
   const wallet = { execute: () => assert.fail("not one by one"), join };
   const source = { latest: () => ({ price: 100, at: Date.now() }), stop: () => {} };
   const stops = [100, EACH_SECOND_MS].map((repeat) => postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError, repeat));
@@ -210,7 +210,7 @@ test("whoever wakes the session has the price of now posted at once, though it d
   const joined: number[] = [];
   const alone: number[] = [];
   let woken: Uint8Array | undefined;
-  const join = async ({ calldata }: { calldata: Uint8Array }) => ((woken = calldata), void joined.push(Date.now()));
+  const join = async ({ invocation: { calldata } }: { invocation: { calldata: Uint8Array } }) => ((woken = calldata), void joined.push(Date.now()));
   const wallet = { execute: async () => alone.push(Date.now()), join };
   const source = { latest: () => ({ price: 100, at: Date.now() }), stop: () => {} };
   const stop = postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError);
@@ -227,6 +227,27 @@ test("whoever wakes the session has the price of now posted at once, though it d
   assert.ok(alone.length >= 1);
 });
 
+const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+test("a price says that it is unsettled, and a change of that alone is posted at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
+  const feed = new Uint8Array(32) as ContractAddress;
+  const sent: [number, string][] = [];
+  const entrypointOf = (method: typeof FlybyFeed.v0_1.push | typeof FlybyMoments.v0_1.pushApart) =>
+    toHex(method.invocation(feed, gas(), { price: 0n, seen: 0n, until: 0n }).entrypoint);
+  const names = { [entrypointOf(FlybyFeed.v0_1.push)]: "settled", [entrypointOf(FlybyMoments.v0_1.pushApart)]: "apart" };
+  const wallet = { execute: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => void sent.push([Date.now() - 1_000_000, names[toHex(invocation.entrypoint)]!]) } as unknown as Wallet;
+  let isUnsettled: boolean | undefined;
+  t.after(postPrices(wallet, feed, { latest: () => ({ price: 1, at: 1_000_000, isUnsettled }), stop: () => {} }, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS));
+  for (let i = 0; i < 12; i++) t.mock.timers.tick(10);
+  isUnsettled = true;
+  for (let i = 0; i < 12; i++) t.mock.timers.tick(10);
+  isUnsettled = false;
+  t.mock.timers.tick(10);
+  assert.deepEqual(sent, [[0, "settled"], [130, "apart"], [250, "settled"]]);
+});
+
 test("prices asked for together are one call, and one that is refused does not cost the others theirs", async () => {
   let refuses = false;
   const batches: number[] = [];
@@ -235,15 +256,15 @@ test("prices asked for together are one call, and one that is refused does not c
     executeCallsAndWait: async ({ calls }: { calls: unknown[] }) => (batches.push(calls.length), refuses ? Promise.reject(new Error("no")) : {}),
     execute: async ({ invocation }: { invocation: unknown }) => singles.push(invocation),
   };
-  const join = together(wallet as never);
-  await Promise.all([join("a" as never), join("b" as never)]);
+  const join = together(wallet as never), push = (invocation: string) => ({ invocation }) as never;
+  await Promise.all([join(push("a")), join(push("b"))]);
   assert.deepEqual([batches, singles], [[2], []]);
   refuses = true;
-  await Promise.all([join("a" as never), join("b" as never)]);
+  await Promise.all([join(push("a")), join(push("b"))]);
   assert.deepEqual([batches, singles], [[2, 2], ["a", "b"]]);
   // Alone it is no error either: a newer one is in, or the watch over the contract tells.
-  await join("c" as never);
+  await join(push("c"));
   assert.equal(singles.at(-1), "c");
   wallet.execute = async () => Promise.reject(new Error("the engine is away"));
-  await assert.rejects(join("d" as never), /away/);
+  await assert.rejects(join(push("d")), /away/);
 });
