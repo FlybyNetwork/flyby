@@ -168,15 +168,8 @@ impl World {
 
     fn tick(&self) -> TransactResult {
         self.run("operator", || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID)
+            FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), TIMER)
         })
-    }
-
-    fn has_timer(&self) -> bool {
-        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), ID);
-        self.run("operator", task)
-            .assert_return_as::<Option<Task>>()
-            .is_some()
     }
 
     fn budget(&self) -> Budget {
@@ -366,7 +359,7 @@ fn its_time_starts_with_the_first_money_and_only_with_that() {
     w.fund(100).assert_success();
     w.at(4 + MINUTE);
     assert_eq!(w.budget().ends, ends);
-    assert!(!w.tick().is_success());
+    assert_eq!(home(&w.tick()), 0);
     w.at(ENDS + 1);
     ended(&w.tick(), 1000, 100);
 }
@@ -375,10 +368,10 @@ fn its_time_starts_with_the_first_money_and_only_with_that() {
 fn one_that_gets_no_money_ends_all_the_same() {
     let w = World::new();
     w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
-    w.at(WAIT_MS + 10);
-    let end = w.run("operator", || {
-        FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID + 1)
-    });
+    w.at(ENDS + 1);
+    ended(&w.tick(), 0, 1000);
+    w.at(WAIT_MS + 1001);
+    let end = w.tick();
     end.assert_success();
     ended(&end, 0, 0);
 }
@@ -529,7 +522,6 @@ fn nothing_is_spent_after_its_time() {
     w.at(ENDS + 1);
     fails(w.run("shop", close), BudgetError::NotHere);
     fails(w.fund(1), BudgetError::NotHere);
-    assert!(!w.has_timer());
 }
 
 #[test]
@@ -544,8 +536,6 @@ fn an_owner_can_end_it_early() {
     ended(&end, 10, 990);
     w.at(4);
     fails(w.pay(1), BudgetError::NotHere);
-    // Its timer would have kept a place until the end.
-    assert!(!w.has_timer());
     assert_eq!(w.balance("budgets"), 0);
 }
 
@@ -591,4 +581,76 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.run("agent", forged), BudgetError::NotAllowed);
     // One without any time still ends.
     w.receive(next, HOME, 1, 0).assert_success();
+}
+
+/// Those that went home in this call.
+fn home(result: &TransactResult) -> usize {
+    result.assert_success();
+    result.filter_events::<CommitEvent>(&who("port")).len()
+}
+
+#[test]
+fn any_number_of_them_take_one_timer_and_nobody_waits_long_for_theirs() {
+    let w = World::new();
+    let task = |tag| {
+        let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), tag);
+        w.run("operator", task)
+            .assert_return_as::<Option<Task>>()
+            .is_some()
+    };
+    // They never get any money, and all came before the one that does.
+    let last = ID + 2 * EACH_TICK as u64 + 1;
+    for next in ID + 1..=last {
+        w.at(next);
+        w.receive(next, HOME, PER_MINUTE, 1000).assert_success();
+        assert!(!task(next));
+    }
+    assert!(task(TIMER));
+    w.at(WAIT_MS - 500);
+    w.run("owner", move || budgets().fund(last, 1))
+        .assert_success();
+    assert_eq!(home(&w.tick()), 1);
+    // The first look of the first one comes to nothing, as that is over. Then it's their turn, a share in each call.
+    let ended = [1001, 2001, 3001, 4001].map(|ms| {
+        w.at(WAIT_MS + ms);
+        home(&w.tick())
+    });
+    assert_eq!(ended, [EACH_TICK - 1, EACH_TICK, 2, 0]);
+}
+
+#[test]
+fn a_timer_that_was_dropped_starts_again_with_the_next_one_and_ends_what_was_missed() {
+    let w = World::new();
+    w.at(ENDS + 9000);
+    w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
+    // Only late so far.
+    w.at(ENDS + 9001);
+    let due = || {
+        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), TIMER);
+        let task = w.run("operator", task).assert_return_as::<Option<Task>>();
+        *task.unwrap().due / 1_000_000 - w.start
+    };
+    assert!(due() > ENDS + 9001);
+    let was = due();
+    w.receive(ID + 2, HOME, PER_MINUTE, ENDS).assert_success();
+    w.at(was + 10_001);
+    assert_eq!(due(), was);
+    w.receive(ID + 3, HOME, PER_MINUTE, ENDS).assert_success();
+    w.at(was + 10_002);
+    assert_eq!(due(), was + 11_001);
+    w.at(was + 11_001);
+    assert_eq!(home(&w.tick()), 1);
+}
+
+#[test]
+fn after_a_day_without_calls_the_timer_catches_up() {
+    let w = World::new();
+    w.at(86_400_000);
+    let ended: usize = (0..90)
+        .map(|i| {
+            w.at(86_400_000 + i * 1000);
+            home(&w.tick())
+        })
+        .sum();
+    assert_eq!(ended, 1);
 }

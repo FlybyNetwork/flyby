@@ -165,16 +165,13 @@ impl World {
     }
 
     fn tick(&self) -> TransactResult {
-        self.run("operator", || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID)
-        })
+        self.tick_of(TIMER)
     }
 
-    fn has_timer(&self) -> bool {
-        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("streams"), ID);
-        self.run("operator", task)
-            .assert_return_as::<Option<Task>>()
-            .is_some()
+    fn tick_of(&self, tag: u64) -> TransactResult {
+        self.run("operator", move || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("streams"), tag)
+        })
     }
 
     fn stream(&self) -> Stream {
@@ -238,24 +235,23 @@ fn what_was_earned_counts_for_who_earned_it_every_minute() {
     })
     .assert_success();
     assert_eq!(w.kept(), [0, 90 * RATE]);
-    let tick = || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID + 1);
     let mut before = 0;
-    for step in 1..=3 {
-        w.at(step * 50_002 + 1);
-        let ticked = w.run("operator", tick);
-        ticked.assert_success();
+    for ms in [61_500, 122_500] {
+        w.at(ms);
+        w.tick_of(COUNTER).assert_success();
         let [earned, left] = w.kept();
-        if step == 3 {
-            // It ends then, and has paid both.
-            assert_eq!(paid(&ticked).len(), 1);
-            assert_eq!((earned, left), (0, 0));
-        } else {
-            assert_eq!(earned, (step as i128 * 50_002 * RATE / 1000).min(90 * RATE));
-            assert!(earned > before);
-            assert_eq!(earned + left, 90 * RATE);
-        }
+        assert_eq!(earned, ((ms as i128 - 1) * RATE / 1000).min(90 * RATE));
+        assert!(earned > before);
+        assert_eq!(earned + left, 90 * RATE);
         before = earned;
     }
+    // It ends then, and has paid all.
+    w.at(151_000);
+    assert_eq!(paid(&w.tick()).len(), 1);
+    assert_eq!(w.kept(), [0, 0]);
+    w.at(200_000);
+    w.tick_of(COUNTER).assert_success();
+    assert_eq!(w.kept(), [0, 0]);
 }
 
 #[test]
@@ -282,7 +278,6 @@ fn nobody_earns_more_than_is_there() {
 fn a_payer_can_end_it_early_and_owes_what_was_earned() {
     let w = World::new();
     w.at(3000);
-    assert!(w.has_timer());
     let release = || FlybyAppClient::new(&who("streams")).flyby_release(ID);
     fails(w.run("payer", release), StreamError::NotAllowed);
     let end = w.run("operator", release);
@@ -291,8 +286,6 @@ fn a_payer_can_end_it_early_and_owes_what_was_earned() {
     w.at(3001);
     fails(w.collect(), StreamError::NotHere);
     fails(w.fund(1), StreamError::NotHere);
-    // Its timer would have kept a place until the end.
-    assert!(!w.has_timer());
     assert_eq!(w.held(), 0);
 }
 
@@ -471,7 +464,8 @@ fn in_any_order_of_calls_the_pay_is_the_time_that_ran_at_the_rate() {
             let call = match what {
                 0 => {
                     // Often less than the time needs, so that it runs dry.
-                    let amount = 1 + rate * roll(20) as i128;
+                    let least = if c.ends.is_none() { LEAST } else { 1 };
+                    let amount = least + rate * roll(20) as i128;
                     c.funded += amount;
                     c.ends.get_or_insert(to + ENDS);
                     w.run("payer", move || streams().fund(NEXT, amount))
@@ -554,7 +548,7 @@ fn pausing_often_does_not_eat_a_low_rate() {
             .assert_success();
     };
     w.at(1);
-    w.run("payer", || streams().fund(ID + 1, 1000))
+    w.run("payer", || streams().fund(ID + 1, LEAST))
         .assert_success();
     // It runs for 5 ms in every 10, which is half a second in all.
     for i in 1..=100 {
@@ -569,7 +563,7 @@ fn pausing_often_does_not_eat_a_low_rate() {
         .assert_return_as::<Option<Stream>>()
         .unwrap();
     assert!((48..=49).contains(&stream.owed), "owed {}", stream.owed);
-    assert_eq!(stream.owed + stream.left, 1000);
+    assert_eq!(stream.owed + stream.left, LEAST);
 }
 
 #[test]
@@ -590,7 +584,7 @@ fn calls_in_every_block_do_not_eat_a_low_rate() {
     w.receive(ID + 1, HOME, 99, ENDS).assert_success();
     let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
     w.at(1);
-    add(1000).assert_success();
+    add(LEAST).assert_success();
     for i in 1..=100 {
         w.at(1 + i * 10);
         add(1).assert_success();
@@ -601,7 +595,7 @@ fn calls_in_every_block_do_not_eat_a_low_rate() {
         .assert_return_as::<Option<Stream>>()
         .unwrap();
     assert!((98..=99).contains(&stream.owed), "owed {}", stream.owed);
-    assert_eq!(stream.owed + stream.left, 1100);
+    assert_eq!(stream.owed + stream.left, LEAST + 100);
 }
 
 #[test]
@@ -653,14 +647,10 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     // More money brings no more time, and what cannot be earned in it goes back.
     w.at(20_000);
     add(RATE).assert_success();
-    let tick = || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID + 1);
     w.at(54_999);
-    assert!(!w.run("operator", tick).is_success());
+    assert_eq!(home(&w.tick()), 0);
     w.at(55_001);
-    assert_eq!(
-        paid(&w.run("operator", tick)),
-        [(TO, 40 * RATE), (PAYER, RATE)]
-    );
+    assert_eq!(paid(&w.tick()), [(TO, 40 * RATE), (PAYER, RATE)]);
 }
 
 #[test]
@@ -680,6 +670,8 @@ fn only_the_one_who_opened_it_starts_its_time() {
     let add = |name, amount| w.run(name, move || streams().fund(next, amount));
     fails(add("anyone", 1), StreamError::NotAllowed);
     w.at(20_000);
+    // Less wouldn't be worth the timer's calls.
+    fails(add("payer", LEAST - 1), StreamError::BadAmount);
     add("payer", 40 * RATE).assert_success();
     // More brings no more time.
     w.at(21_000);
@@ -718,25 +710,24 @@ fn nobody_else_holds_up_a_pause_or_its_end() {
 fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
     let w = World::new();
     let next = ID + 1;
-    let tick = move || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), next);
     // It came half a second before.
     w.receive(next, HOME, RATE, 1000).assert_success();
     w.at(WAIT_MS - 1000);
     let add = move || streams().fund(next, RATE);
     w.run("payer", add).assert_success();
     w.at(WAIT_MS + 1);
-    assert_eq!(paid(&w.run("operator", tick)), [(TO, RATE)]);
+    assert_eq!(paid(&w.tick()), [(TO, FUNDS), (TO, RATE)]);
 
     let next = ID + 2;
-    let tick = move || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), next);
     let longest = 3 * 86_400_000 - WAIT_MS;
     let longer = w.receive(next, HOME, RATE, longest + 1000);
     fails(longer, StreamError::BadTerms);
+    w.at(WAIT_MS + 2);
     w.receive(next, HOME, RATE, longest).assert_success();
-    w.at(2 * WAIT_MS + 2);
+    w.at(2 * WAIT_MS + 1001);
     let add = move || streams().fund(next, RATE);
     fails(w.run("payer", add), StreamError::TooLate);
-    assert_eq!(paid(&w.run("operator", tick)), []);
+    assert_eq!(home(&w.tick()), 1);
 }
 
 #[test]
@@ -751,7 +742,6 @@ fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
     assert_eq!(paid(&end), [(TO, FUNDS)]);
     went_home(&end, FUNDS);
     w.at(ENDS + 1);
-    assert!(!w.has_timer());
     fails(w.run("anyone", close), StreamError::NotHere);
 }
 
@@ -814,4 +804,94 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.run("anyone", forged), StreamError::NotAllowed);
     // One without any time still ends.
     w.receive(next, HOME, 1, 0).assert_success();
+}
+
+/// Those that went home in this call.
+fn home(result: &TransactResult) -> usize {
+    result.assert_success();
+    result.filter_events::<CommitEvent>(&who("port")).len()
+}
+
+#[test]
+fn any_number_of_them_take_one_timer_and_nobody_waits_long_for_theirs() {
+    let w = World::new();
+    let task = |tag| {
+        let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("streams"), tag);
+        w.run("operator", task)
+            .assert_return_as::<Option<Task>>()
+            .is_some()
+    };
+    // They never get any money, and all came before the one that does.
+    let last = ID + 2 * EACH_TICK as u64 + 1;
+    for next in ID + 1..=last {
+        w.at(next);
+        w.receive(next, HOME, RATE, 1000).assert_success();
+        assert!(!task(next));
+    }
+    assert!(task(TIMER));
+    w.at(WAIT_MS - 500);
+    w.run("payer", move || streams().fund(last, LEAST))
+        .assert_success();
+    assert_eq!(home(&w.tick()), 1);
+    // The first look of the first one comes to nothing, as that is over. Then it's their turn, a share in each call.
+    let ended = [1001, 2001, 3001, 4001].map(|ms| {
+        w.at(WAIT_MS + ms);
+        home(&w.tick())
+    });
+    assert_eq!(ended, [EACH_TICK - 1, EACH_TICK, 2, 0]);
+}
+
+#[test]
+fn a_timer_that_was_dropped_starts_again_with_the_next_one_and_ends_what_was_missed() {
+    let w = World::new();
+    w.at(ENDS + 9000);
+    w.receive(ID + 1, HOME, RATE, ENDS).assert_success();
+    // Only late so far.
+    w.at(ENDS + 9001);
+    let due = || {
+        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("streams"), TIMER);
+        let task = w.run("operator", task).assert_return_as::<Option<Task>>();
+        *task.unwrap().due / 1_000_000 - w.start
+    };
+    assert!(due() > ENDS + 9001);
+    let was = due();
+    w.receive(ID + 2, HOME, RATE, ENDS).assert_success();
+    w.at(was + 10_001);
+    assert_eq!(due(), was);
+    w.receive(ID + 3, HOME, RATE, ENDS).assert_success();
+    w.at(was + 10_002);
+    assert_eq!(due(), was + 11_001);
+    w.at(was + 11_001);
+    assert_eq!(home(&w.tick()), 1);
+}
+
+#[test]
+fn after_a_day_without_calls_the_timer_catches_up() {
+    let w = World::new();
+    w.at(86_400_000);
+    let ended: usize = (0..90)
+        .map(|i| {
+            w.at(86_400_000 + i * 1000);
+            home(&w.tick())
+        })
+        .sum();
+    assert_eq!(ended, 1);
+}
+
+#[test]
+fn a_payer_who_calls_in_every_block_holds_up_nobody_elses_end() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, RATE, 2 * ENDS).assert_success();
+    w.at(1);
+    let fund = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
+    fund(FUNDS).assert_success();
+    w.at(ENDS + 1000);
+    // In the same block, and before the timers.
+    fund(1).assert_success();
+    assert_eq!(home(&w.tick()), 1);
+    let count = w.tick_of(COUNTER);
+    assert!(!count.is_success());
+    // It has its turn in the next one.
+    w.at(ENDS + 1001);
+    assert_eq!(home(&w.tick_of(COUNTER)), 0);
 }
