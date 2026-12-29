@@ -141,7 +141,7 @@ function own(out: string) {
     check: "flyby link && tsc",
     postinstall: "flyby link",
   };
-  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);
+  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides: { axios: overrides.axios }, devDependencies }, null, 2)}\n`);
 }
 
 function template(from: string) {
