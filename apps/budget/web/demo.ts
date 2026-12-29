@@ -11,7 +11,7 @@ import { friendbot, openFlyby, openRpc, TOKEN, uploadCode } from "@flyby/sdk";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { exact, PRICE } from "../src/shop.ts";
 import { Buyer, inFolder } from "./buyer.ts";
-import { close, open } from "./budgets.ts";
+import { close, keepReady, look, open } from "./budgets.ts";
 import { livePrice } from "./price.ts";
 import { inFolder as salesIn, Till } from "./till.ts";
 
@@ -26,7 +26,7 @@ const flyby = await openFlyby(session, { background: true }).catch(() => {
   process.exit(1);
 });
 const net = flyby.status.network;
-const look = (what: string, id: string) => (net.passphrase.startsWith("Test") ? `https://stellar.expert/explorer/testnet/${what}/${id}` : id);
+const seen = (what: string, id: string) => (net.passphrase.startsWith("Test") ? `https://stellar.expert/explorer/testnet/${what}/${id}` : id);
 const token = Asset.native().contractId(net.passphrase);
 const [owner, sender, till, program] = Array.from({ length: 4 }, () => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
 const folder = mkdtempSync(join(tmpdir(), "budget-web-"));
@@ -43,15 +43,17 @@ await Promise.all([owner, sender, till].map((key) => friendbot(net, key.publicKe
 say("An owner and a shop have new accounts on Stellar with test XLM");
 await uploadCode(net, owner, readFileSync(new URL("../../../contracts/stellar/flyby_allowance.wasm", import.meta.url)));
 const budget = await open(net, owner.publicKey(), owner, 0, { agent: program.publicKey(), token, to: [till.publicKey()], perMinute: LIMIT, time: TIME_S, total: TOTAL });
-say(`The owner signed a budget: ${exact(TOTAL)} XLM, at most ${exact(LIMIT)} at once, for ${TIME_S / 60} minutes, only to ${till.publicKey()}\n         ${look("contract", budget)}`);
+say(`The owner signed a budget: ${exact(TOTAL)} XLM, at most ${exact(LIMIT)} at once, for ${TIME_S / 60} minutes, only to ${till.publicKey()}\n         ${seen("contract", budget)}`);
+
+await keepReady(net, owner, budget, await look(net, budget));
 
 const buyer = new Buyer(net, budget, program, inFolder(join(folder, "program")));
 const refused = (work: Promise<unknown>) => work.then(() => { throw new Error("It should have been refused"); }, (e: Error) => e.message);
 const paid: string[] = [];
 const buy = async () => {
-  const { answer, transaction } = await buyer.buy(url, PRICE);
+  const { answer, transaction } = await buyer.buy(url, PRICE, () => {});
   paid.push(transaction!);
-  return `${answer}\n         ${look("tx", transaction!)}`;
+  return `${answer}\n         ${seen("tx", transaction!)}`;
 };
 const { status, headers } = await fetch(url);
 say(`GET ${url} answers ${status} with ${[...headers.keys()].filter((name) => name.startsWith("payment")).join(", ").toUpperCase()}`);
@@ -72,9 +74,9 @@ if (!one || !other) throw new Error("One of the two should have been refused");
 say(`Paid ${exact(PRICE)} XLM for ${one.value}`);
 say(`The other: ${other.reason.message}`);
 answer = shop(till.publicKey(), 2n * PRICE);
-say(`A shop that raised its price: ${await refused(buyer.buy(url, PRICE))}`);
+say(`A shop that raised its price: ${await refused(buyer.buy(url, PRICE, () => {}))}`);
 answer = shop(owner.publicKey());
-say(`A shop at another address: ${await refused(buyer.buy(url, PRICE))}`);
+say(`A shop at another address: ${await refused(buyer.buy(url, PRICE, () => {}))}`);
 
 const { spent } = await buyer.look();
 if (new Set(paid).size !== 3 || spent !== 3n * PRICE) throw new Error(`${paid.length} answers, and the budget says ${exact(spent)} XLM was spent`);

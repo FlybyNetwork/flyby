@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { lateBy, openRpc, sendSurely, type StellarNetwork } from "@flyby/sdk";
 import { Address, type Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { save } from "../../saved.ts";
-import { fateOf } from "./fate.ts";
+import { stellarSays } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, type Transfer, unpack, VERSION } from "./x402.ts";
 
 /** So long a buyer's signature may last. */
@@ -16,7 +16,8 @@ const [MOST_FEE, PLACE_FEE] = [50_000, 1000];
 const AHEAD = 2;
 /** An answer that was paid for is kept so long for whoever lost it. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-const TIDY_MS = 60 * 60_000;
+/** So many old ones go with each sale: more than come, and never enough to keep a buyer waiting. */
+const TIDY = 20;
 /** Payments that one account may have in hand. It sends one in each ledger, and a signature has to last until its turn. */
 const IN_HAND = 6;
 
@@ -42,12 +43,13 @@ interface Sale {
   /** The shop's transaction, while it isn't known to have landed. */
   sent?: string;
   isPaid?: boolean;
-  /** The number of the shop's transaction. None if the payment landed in another one. */
+  /** The number of the shop's transaction, or of the one that the payment landed in. None if only the payer's budget knows. */
   transaction?: string;
 }
 
 export interface Kept {
-  all(): Sale[];
+  /** One after the other, as there can be more than fit into memory. */
+  all(): Iterable<Sale>;
   get(key: string): Sale | undefined;
   set(sale: Sale): void;
   drop(sale: Sale): void;
@@ -59,7 +61,12 @@ export function inFolder(folder: string): Kept {
   const fileOf = (key: string) => join(folder, `${key}.json`);
   const read = (file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Sale) : undefined);
   return {
-    all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).flatMap((name) => read(join(folder, name)) ?? []),
+    all: function* () {
+      for (const name of readdirSync(folder)) {
+        const sale = name.endsWith(".json") && read(join(folder, name));
+        if (sale) yield sale;
+      }
+    },
     get: (key) => read(fileOf(key)),
     set: (sale) => save(fileOf(sale.key), sale),
     drop: ({ key }) => rmSync(fileOf(key), { force: true }),
@@ -102,7 +109,8 @@ export class Till {
   #ids = new Map<string, string>();
   /** The payments that are being answered now. */
   #busy = new Map<string, { sale: Sale; work: Promise<Sale> }>();
-  #tidied = -Infinity;
+  /** When it took on each that it may still have, the oldest first. */
+  #since = new Map<string, number>();
 
   /** `keys` send the payments, one in each ledger each, and `to` gets them, which has to be another account. */
   constructor(net: StellarNetwork, { keys, to, asset, goods, kept }: { keys: Keypair[]; to: string; asset: string; goods: Goods[]; kept: Kept }, server = openRpc(net)) {
@@ -116,9 +124,15 @@ export class Till {
     this.#asset = asset;
     this.#goods = new Map(goods.map((one) => [pathOf(one.url), one]));
     this.#kept = kept;
-    this.#tidy();
+    const [since, sent]: [[string, number][], Sale[]] = [[], []];
+    for (const sale of kept.all()) {
+      since.push([sale.key, sale.at]);
+      if (sale.id !== undefined) this.#ids.set(sale.id, sale.key);
+      if (sale.sent) sent.push(sale);
+    }
+    this.#since = new Map(since.sort(([, one], [, other]) => one - other));
     // What was sent before it stopped, whether its buyer comes back or not.
-    for (const sale of kept.all()) if (sale.sent) this.#take(sale).catch((e) => console.warn("Could not finish a sale yet:", e));
+    for (const sale of sent) this.#take(sale).catch((e) => console.warn("Could not finish a sale yet:", e));
   }
 
   listener(): RequestListener {
@@ -189,11 +203,7 @@ export class Till {
     const { id: key } = transfer;
 
     // A payment that it took on before is good for its answer whatever is sold now, and at what price.
-    const known = this.#busy.get(key)?.sale ?? this.#kept.get(key);
-    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
-    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
-      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
-    }
+    const known = this.#taken(this.#busy.get(key)?.sale ?? this.#kept.get(key), id);
     if (known) return known.isPaid ? known : this.#take(known);
     if (id !== undefined && (this.#ids.get(id) ?? key) !== key) {
       throw new Refused("payment_identifier_conflict", "That identifier belongs to another payment", { status: 409 });
@@ -203,6 +213,15 @@ export class Till {
     return this.#take({ key, ...(id === undefined ? {} : { id }), payment: payment.payload.transaction, payer: transfer.from, at: Date.now() }, goods);
   }
 
+  /** A payment that was taken on before, if it's the same buyer who asks. Throws if not. */
+  #taken(known: Sale | undefined, id?: string) {
+    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
+    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
+      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
+    }
+    return known;
+  }
+
   /** Has a payment land once, however many ask for it. */
   #take(sale: Sale, goods?: Goods): Promise<Sale> {
     const busy = this.#busy.get(sale.key);
@@ -210,6 +229,7 @@ export class Till {
     const sender = this.#free(sale);
     sender.inHand++;
     if (sale.id !== undefined) this.#ids.set(sale.id, sale.key);
+    if (!this.#since.has(sale.key)) this.#since.set(sale.key, sale.at);
     const work = this.#settle(sale, sender, goods).finally(() => {
       sender.inHand--;
       this.#busy.delete(sale.key);
@@ -268,42 +288,59 @@ export class Till {
       sale.transaction = await landing;
     } catch (e) {
       if (!sale.transaction) {
-        // It was never sent from here, so if it's paid, that was for something else.
-        this.#forget(sale);
+        // It was never sent from here. If it's paid, that was for something else, or another process with this folder has it.
+        this.#unlearn(sale);
+        const theirs = this.#taken(this.#kept.get(sale.key), sale.id);
+        if (theirs?.isPaid) return theirs;
+        if (theirs) throw new Refused("settlement_pending", "Another process of this shop has the payment. Send the same one again", { status: 503 });
         throw e;
       }
-      const fate = await fateOf(this.#net, this.#server, transfer).catch(() => "unknown" as const);
-      if (fate === "over") this.#forget(sale);
-      if (fate === "unknown" || (fate === "waits" && sale.sent)) {
+      const { fate, transaction } = await stellarSays(this.#net, this.#server, transfer).catch((e) => {
+        console.warn("Could not see what became of a payment:", e);
+        return { fate: undefined, transaction: undefined };
+      });
+      if (fate === "over" || fate === "unknown") this.#forget(sale);
+      if (!fate || (fate === "waits" && sale.sent)) {
         throw new Refused("settlement_pending", "Stellar doesn't say yet whether the payment landed. Send the same one again", { status: 503, transaction: sale.transaction });
       }
+      if (fate === "unknown") throw new Refused("settle_exact_stellar_transaction_failed", "That payment is so old that Stellar's server can't say whether it landed");
       if (fate !== "paid") {
         // The answer stays while somebody else may still send the payment.
         if (fate === "waits") this.#kept.set(sale);
         throw e instanceof Refused ? e : new Refused("settle_exact_stellar_transaction_failed", `The payment didn't land: ${(e as Error).message}`);
       }
-      // In whose transaction isn't known.
-      delete sale.transaction;
+      sale.transaction = transaction;
     }
     delete sale.sent;
-    sale.isPaid = true;
+    // Its week begins now, however long it took to settle.
+    Object.assign(sale, { isPaid: true, at: Date.now() });
+    this.#since.delete(sale.key);
+    this.#since.set(sale.key, sale.at);
     this.#kept.set(sale);
     this.#tidy();
     return sale;
   }
 
+  #unlearn({ key, id }: Sale) {
+    if (id !== undefined && this.#ids.get(id) === key) this.#ids.delete(id);
+    this.#since.delete(key);
+  }
+
   #forget(sale: Sale) {
-    if (sale.id !== undefined && this.#ids.get(sale.id) === sale.key) this.#ids.delete(sale.id);
+    this.#unlearn(sale);
     this.#kept.drop(sale);
   }
 
-  /** Drops the answers that are old, and learns whose the identifiers of the others are. */
+  /** Drops the oldest answers, if they are old enough. */
   #tidy() {
-    if (Date.now() - this.#tidied < TIDY_MS) return;
-    this.#tidied = Date.now();
-    for (const sale of this.#kept.all()) {
-      if (Date.now() - sale.at > KEEP_MS && !sale.sent) this.#forget(sale);
-      else if (sale.id !== undefined) this.#ids.set(sale.id, sale.key);
+    let left = TIDY;
+    for (const [key, at] of this.#since) {
+      if (!left-- || Date.now() - at <= KEEP_MS) return;
+      const sale = this.#kept.get(key);
+      this.#since.delete(key);
+      // One that isn't settled is looked at again a week later.
+      if (sale?.sent) this.#since.set(key, Date.now());
+      else if (sale) this.#forget(sale);
     }
   }
 

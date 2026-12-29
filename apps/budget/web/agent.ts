@@ -11,7 +11,7 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { exact, typed } from "../../money.ts";
 import { load } from "../../saved.ts";
 import { Buyer, inFolder } from "./buyer.ts";
-import { served, work } from "./mind.ts";
+import { type Purchase, served, work } from "./mind.ts";
 
 const { values, positionals: [budget, ...shops] } = parseArgs({
   allowPositionals: true, options: { model: { type: "string" }, at: { type: "string" }, task: { type: "string" }, most: { type: "string", default: "0.01" } },
@@ -23,14 +23,15 @@ if (!budget || !StrKey.isValidContract(budget) || !shops.length || !shops.every(
 }
 const data = join(import.meta.dirname, "../data/web-program");
 const key = Keypair.fromSecret(load(join(data, "key.json"), () => ({ secret: Keypair.random().secret() })).secret);
-const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "payments", budget)));
+const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "payments")));
+const bought = inFolder<Purchase>(join(data, "bought"));
 /** A model and a shop may say anything, also what a terminal would obey. */
 const say = (text: string) => console.log(text.replace(/[^\P{C}\n]/gu, "?"));
 say(`The task: ${task}\nThe model: ${model}`);
 try {
-  say(`\n${await work(task, served(at, model, process.env.MODEL_KEY), buyer, { shops, most: typed(values.most) }, say)}\n`);
+  await work(task, served(at, model, process.env.MODEL_KEY), buyer, { shops, most: typed(values.most) }, bought, say);
 } catch (e) {
-  say((e as Error).message);
+  say(`${(e as Error).message}\nWhat it bought is kept. Start the same task again, and it goes on with that.`);
   process.exitCode = 1;
 }
 const { total, spent } = await buyer.look();

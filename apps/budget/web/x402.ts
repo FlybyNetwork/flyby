@@ -107,10 +107,25 @@ export function readTransfer(text: unknown, { passphrase }: Pick<StellarNetwork,
   }
   return {
     asset: Address.fromScAddress(contractAddress).toString(), from, to, amount,
-    id: Buffer.from(hash(buildAuthorizationEntryPreimage(entry, signed.signatureExpirationLedger, passphrase).toXdr())).toString("hex"),
+    id: idOf(entry, signed.signatureExpirationLedger, passphrase),
     nonce: BigInt(signed.nonce), until: signed.signatureExpirationLedger, isSigned: signed.signature.type !== "scvVoid",
     sources: [tx.source, ...(call.source ? [call.source] : [])], call,
   };
+}
+
+/** What a signature is of. */
+const idOf = (entry: xdr.SorobanAuthorizationEntry, until: number, passphrase: string) =>
+  Buffer.from(hash(buildAuthorizationEntryPreimage(entry, until, passphrase).toXdr())).toString("hex");
+
+/** Who signed what in a transaction, however the signature is wrapped. None for its sender, who signs the whole of it. */
+export function signedOf(entry: xdr.SorobanAuthorizationEntry, passphrase: string) {
+  const { credentials, rootInvocation } = entry;
+  const isWrapped = credentials.type === "sorobanCredentialsAddressWithDelegates";
+  const signed = isWrapped ? credentials.addressWithDelegates.addressCredentials : credentialsOf(credentials);
+  if (!signed) return;
+  // The payer signs the same with others beside it as without.
+  const plain = isWrapped ? new xdr.SorobanAuthorizationEntry({ rootInvocation, credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(signed) }) : entry;
+  return { address: Address.fromScAddress(signed.address).toString(), id: idOf(plain, signed.signatureExpirationLedger, passphrase) };
 }
 
 /** Undefined for those that the scheme doesn't take. */

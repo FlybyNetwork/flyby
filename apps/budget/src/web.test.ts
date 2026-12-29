@@ -14,10 +14,34 @@ let there: Record<string, object> = {};
 let sent: unknown[] = [];
 let fails: Error | undefined;
 let has = 100n * TOKEN;
+/** What Stellar doesn't answer about now: a budget, or which there are. */
+let silent = new Set<string>();
+let kept: string[] = [];
+/** What the next question for budgets waits for before its answer, as it stood then, comes. */
+let held: Promise<void> | undefined;
+/** How many have their money kept at hand at this moment, and the most there were. */
+let [keeping, mostKeeping] = [0, 0];
 mock.module("../../trust.ts", { namedExports: { payable: async () => {}, heldThere: async () => has } });
+mock.module("../../passkey.ts", { namedExports: { ...(await import("../../passkey.ts")), fundedPayer: async (_: object, place?: string) => place ?? "the owner's payer" } });
 mock.module("../web/budgets.ts", { namedExports: {
-  budgetsOf: async (_: object, by: string) => ({ all: by === owner ? Object.keys(there) : [], next: Object.keys(there).length }),
-  look: async (_: object, at: string) => there[at],
+  MOST_SHOPS: 20,
+  keepReady: async (_: object, payer: string, at: string) => {
+    mostKeeping = Math.max(mostKeeping, ++keeping);
+    await null;
+    keeping--;
+    kept.push(`${payer} ${at}`);
+  },
+  budgetsOf: async (_: object, by: string) => {
+    if (silent.has("all")) throw new Error("Too many requests");
+    const answer = { all: by === owner ? Object.keys(there) : [], next: Object.keys(there).length }, late = held;
+    held = undefined;
+    await late;
+    return answer;
+  },
+  look: async (_: object, at: string) => {
+    if (silent.has(at)) throw new Error("Too many requests");
+    return there[at];
+  },
   open: async (_: object, by: string, signer: unknown, n: number, terms: Terms) => {
     sent.push(["open", by, signer, n, terms]);
     if (fails) throw fails;
@@ -43,12 +67,15 @@ const part = (value = ""): Part => {
   });
   return it;
 };
-Object.assign(globalThis, { document: anything({ activeElement: null, createElement: () => part() }), sessionStorage: new Store() });
+Object.assign(globalThis, { document: anything({ hidden: false, activeElement: null, createElement: () => part() }), sessionStorage: new Store() });
 const { startWeb, termsOf, timeLeft } = await import("./web.ts");
 
 /** The part of the page, for somebody who is signed in or signs in when they are asked. */
 async function page({ isIn = true, how = "wallet", slow = 0, fields = good } = {}) {
-  [sent, fails] = [[], undefined];
+  [sent, fails, silent, kept] = [[], undefined, new Set(), []];
+  mock.method(console, "warn", () => {});
+  let look = () => {};
+  mock.method(globalThis, "setInterval", (work: () => void) => { look = work; });
   const parts: Record<string, Part> = { notice: part(), list: part(), open: part(), ...Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, part(value)])) };
   let late = 0;
   mock.method(performance, "now", () => late);
@@ -62,7 +89,7 @@ async function page({ isIn = true, how = "wallet", slow = 0, fields = good } = {
   const buttonOf = (row: Part) => row.children.find(({ type }) => type === "button")!;
   return {
     rows, says: () => parts.notice!.textContent, open: () => parts.open!.onclick!(), end: (i: number) => buttonOf(rows()[i]!).onclick!(),
-    faster: () => { slow = 0; }, changed: async () => { change(); await settle(); }, text: (i: number) => rows()[i]!.children.map(({ textContent }) => textContent),
+    faster: () => { slow = 0; }, changed: async () => { change(); await settle(); }, later: async () => { look(); await settle(); await settle(); }, text: (i: number) => rows()[i]!.children.map(({ textContent }) => textContent),
   };
 }
 
@@ -115,6 +142,87 @@ test("a budget whose answer was lost is on the page, and the next one has anothe
   assert.deepEqual(sent.map((one) => (one as unknown[])[3]), [0, 1]);
 });
 
+test("a first budget whose opening had no answer shows by itself once it lands", async () => {
+  there = {};
+  const web = await page({ slow: 1 });
+  fails = new Error("No answer");
+  await web.open();
+  await web.later();
+  assert.equal(web.rows().length, 0);
+  there.C0 = standing(5n * TOKEN);
+  await web.later();
+  assert.equal(web.rows().length, 1);
+});
+
+test("an older look that ends after a newer one changes nothing", async () => {
+  there = {};
+  const web = await page();
+  let answer = () => {};
+  held = new Promise((done) => { answer = done; });
+  await web.changed();
+  await web.open();
+  assert.equal(web.rows().length, 1);
+  answer();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(web.rows().length, 1);
+  await web.open();
+  assert.deepEqual(sent.map((one) => (one as unknown[])[3]), [0, 1]);
+});
+
+test("one budget that Stellar doesn't answer about hides none of the others, and the page asks again by itself", async () => {
+  there = { C0: standing(3n * TOKEN), C1: standing(TOKEN) };
+  const web = await page();
+  silent.add("C0");
+  await web.changed();
+  // What was known of it stays.
+  assert.deepEqual([0, 1].map((i) => web.text(i)[1]!.slice(0, 10)), ["3 XLM left", "1 XLM left"]);
+  there.C2 = standing(2n * TOKEN);
+  silent.add("C2");
+  await web.later();
+  assert.match(web.text(2).join(), /doesn't say yet what's in it/);
+  silent.clear();
+  there.C0 = standing(2n * TOKEN);
+  await web.later();
+  assert.deepEqual([0, 1, 2].map((i) => web.text(i)[1]!.slice(0, 10)), ["2 XLM left", "1 XLM left", "2 XLM left"]);
+  // A button stays the same one while nothing changes.
+  const before = web.rows()[0];
+  await web.later();
+  assert.equal(web.rows()[0], before);
+});
+
+test("when Stellar doesn't say which budgets there are, the page says so and opens none", async () => {
+  there = { C0: standing(TOKEN) };
+  const web = await page({ isIn: false });
+  silent.add("all");
+  await web.open();
+  assert.match(web.rows()[0]!.textContent, /can't see on Stellar right now/);
+  assert.match(web.says(), /none was opened/);
+  assert.deepEqual(sent, []);
+  silent.clear();
+  await web.later();
+  assert.equal(web.rows().length, 1);
+  await web.open();
+  assert.deepEqual(sent.map((one) => (one as unknown[])[3]), [1]);
+});
+
+test("a budget that ended is reported as ended, also if Stellar then doesn't say how they stand", async () => {
+  there = { C0: standing(3n * TOKEN) };
+  const web = await page();
+  const ending = web.end(0);
+  silent.add("C0");
+  await ending;
+  assert.match(web.says(), /3 XLM is back/);
+});
+
+test("the money of each open budget is kept at hand for shops, once", async () => {
+  there = { C0: standing(TOKEN), C1: standing(0n), C2: standing(TOKEN, 1n), C3: standing(TOKEN) };
+  const web = await page();
+  await web.later();
+  await web.later();
+  // Not by the account that sends what the owner does, whose turn it would take, and one after the other.
+  assert.deepEqual([kept, mostKeeping], [["budget-keeper C0", "budget-keeper C3"], 1]);
+});
+
 test("nothing is opened with more than they have", async () => {
   [there, has] = [{}, TOKEN];
   const web = await page();
@@ -126,6 +234,9 @@ test("nothing is opened with more than they have", async () => {
 
 test("the fields are read as they're meant", () => {
   assert.deepEqual(termsOf({ ...good, to: ` ${shop},\n${owner} `, limit: "9" }, "token"), { agent, token: "token", to: [shop, owner], total: 5n * TOKEN, perMinute: 5n * TOKEN, time: 604_800 });
+  const shops = Array.from({ length: 21 }, () => Keypair.random().publicKey());
+  assert.throws(() => termsOf({ ...good, to: shops.join(" ") }, "token"), (e: Error) => e instanceof Told && /20 shops at most, and these are 21/.test(e.message));
+  assert.equal(termsOf({ ...good, to: shops.slice(1).join(" ") }, "token").to.length, 20);
   for (const bad of [{ agent: "" }, { agent: shop.slice(1) }, { to: "" }, { to: `${shop} x` }, { to: agent }, { amount: "0" }, { amount: "x" }, { limit: "-1" }]) {
     assert.throws(() => termsOf({ ...good, ...bad }, "token"), Told, JSON.stringify(bad));
   }

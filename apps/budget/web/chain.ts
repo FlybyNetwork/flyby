@@ -5,12 +5,16 @@ import {
   Account, Address, buildAuthorizationEntryPreimage, FeeBumpTransaction, hash, Keypair, nativeToScVal, type Operation, type rpc, scValToNative, SorobanDataBuilder, StrKey,
   type Transaction, TransactionBuilder, xdr,
 } from "@stellar/stellar-sdk";
+import { CODE } from "./budgets.ts";
 import { readTransfer } from "./x402.ts";
 
 export const NET = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "" };
 export const contractAt = (byte: number) => StrKey.encodeContract(new Uint8Array(32).fill(byte));
 export const TOKEN_AT = contractAt(9);
 const LEDGER_MS = 5000;
+const DAY_LEDGERS = 17_280;
+/** What a day of keeping an entry costs, as measured on testnet. */
+const DAY_FEE = 5700;
 
 interface Limits {
   agent: Keypair;
@@ -32,14 +36,26 @@ export class Chain {
   /** A server forgets transactions after so many ledgers, and Stellar a payment's number once its last ledger is over. */
   remembers = 120_960;
   #numbers = new Map<string, bigint>();
-  /** What a transfer costs to send. */
+  /** What a transfer costs to send, if the payer's balance needs no renewal. */
   fee = 30_000;
+  /** Contracts of others that say they paid whatever they are asked about, and payers that refuse in the next ledger what they agree to now. */
+  liars = new Set<string>();
+  refusers = new Set<string>();
+  /** The last ledger that keeps a contract's balance. The token renews it for 30 days once a day of those is over. */
+  #lives = new Map<string, number>();
 
   get ledger() {
     return Math.floor(this.ms / LEDGER_MS) - 359_000_000;
   }
 
-  open(at: string, limits: Limits) {
+  #feeOf(from: string) {
+    const left = (this.#lives.get(from) ?? Infinity) - this.ledger;
+    return this.fee + (left < 29 * DAY_LEDGERS ? Math.ceil(((30 * DAY_LEDGERS - left) * DAY_FEE) / DAY_LEDGERS) : 0);
+  }
+
+  /** `days` is how long Stellar keeps its balance: longer than any test takes, unless one is about that. */
+  open(at: string, limits: Limits, days = 90) {
+    this.#lives.set(at, this.ledger + days * DAY_LEDGERS);
     this.budgets.set(at, { ...limits, spent: 0n });
   }
 
@@ -76,23 +92,28 @@ export class Chain {
       if (ledger > this.ledger) continue;
       this.#sent.delete(hash);
       const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
-      const { from, to, amount, nonce, until, id } = transferOf(inner);
       if (BigInt(inner.sequence) !== this.numberOf(inner.source) + 1n) continue;
       this.#numbers.set(inner.source, BigInt(inner.sequence));
-      const isOk = !this.#refusal(inner, ledger);
+      const [first] = inner.operations;
+      if (first!.type === "extendFootprintTtl") {
+        const [key] = (inner.toEnvelope() as any).v1.tx.ext.sorobanData.resources.footprint.readOnly;
+        const [, of] = scValToNative(key.contractData.key) as [string, string];
+        this.#lives.set(of, Math.max(this.#lives.get(of)!, ledger + first.extendTo));
+        this.landed.push({ hash, envelope: tx.toXdr(), ledger, from: inner.source, to: of, amount: 0n, isOk: true });
+        continue;
+      }
+      const { from, to, amount, nonce, id } = transferOf(inner);
+      const isOk = !this.#refusal(inner, ledger) && !this.refusers.has(from);
       if (isOk) {
         this.#used.set(`${from}.${nonce}`, ledger);
-        this.lasts.set(`${from}.${nonce}`, until);
         this.#paid.set(id, ledger);
         const budget = this.budgets.get(from);
         if (budget) budget.spent += amount;
+        if (this.#feeOf(from) > this.fee) this.#lives.set(from, ledger + 30 * DAY_LEDGERS);
       }
       this.landed.push({ hash, envelope: tx.toXdr(), ledger, from, to, amount, isOk });
     }
   }
-
-  /** The last ledger that keeps a payment's number. */
-  lasts = new Map<string, number>();
 
   send(tx: Transaction | FeeBumpTransaction) {
     const hash = Buffer.from(tx.hash()).toString("hex");
@@ -117,14 +138,16 @@ export class Chain {
         const base = { _parsed: true, id: "1", latestLedger: now(), events: [] as unknown[] };
         const { functionName, contractAddress, args } = (func as any).invokeContract as xdr.InvokeContractArgs;
         const ready = { ...base, minResourceFee: String(this.fee), transactionData: new SorobanDataBuilder() };
+        const at = Address.fromScAddress(contractAddress).toString();
         if (functionName.toString() === "allowance") {
-          const at = Address.fromScAddress(contractAddress).toString();
           const { agent, to, atOnce, total, spent } = this.budgets.get(at)!;
           const { spec } = new Budget({ contractId: at, rpcUrl: NET.rpcUrl, networkPassphrase: NET.passphrase, allowHttp: true });
           const value = { owner: contractAt(1), agent: Buffer.from(agent.rawPublicKey()), token: TOKEN_AT, to, per_minute: atOnce, total, spent, ends: 0n, full_at: 0n };
           return { ...ready, result: { auth: [], retval: spec.nativeToScVal(value, xdr.ScSpecTypeDef.scSpecTypeUdt(new xdr.ScSpecTypeUdt({ name: "Allowance" }))) } };
         }
         if (functionName.toString() === "paid") {
+          if (this.liars.has(at)) return { ...ready, result: { auth: [], retval: xdr.ScVal.scvU32(1) } };
+          if (!this.budgets.has(at)) return { ...base, error: "HostError: Error(WasmVm, MissingValue)" };
           const ledger = this.#paid.get(Buffer.from(scValToNative(args[0]!) as Uint8Array).toString("hex"));
           return { ...ready, result: { auth: [], retval: ledger && ledger <= now() ? xdr.ScVal.scvU32(ledger) : xdr.ScVal.scvVoid() } };
         }
@@ -132,7 +155,7 @@ export class Chain {
         if (error) return { ...base, ...refusal(error, transferOf(tx).from) };
         const { from, to, amount, asset } = transferOf(tx);
         const event = { type: { name: "contract" }, contractId: (Address.fromString(asset).toScAddress() as any).contractId, body: { v0: transferEvent(from, to, amount) } };
-        return { ...ready, events: [{ event }], result: { auth: [], retval: xdr.ScVal.scvVoid() } };
+        return { ...ready, minResourceFee: String(this.#feeOf(from)), events: [{ event }], result: { auth: [], retval: xdr.ScVal.scvVoid() } };
       },
       sendTransaction: async (tx: Transaction) => ({ status: "PENDING", hash: this.send(tx) }),
       getTransaction: async (hash: string) => {
@@ -141,11 +164,28 @@ export class Chain {
         if (!found) return { ...base, status: "NOT_FOUND" };
         return { ...base, status: found.isOk ? "SUCCESS" : "FAILED", envelopeXdr: xdr.TransactionEnvelope.fromXdr(found.envelope, "base64") };
       },
+      getHealth: async () => ({ status: "healthy", latestLedger: now(), oldestLedger: now() - this.remembers + 1, ledgerRetentionWindow: this.remembers }),
+      getEvents: async ({ startLedger, cursor, filters: [{ contractIds, topics: [wanted] }], limit }: any) => {
+        const latestLedger = now(), [from, skip] = cursor ? cursor.split("-").map(Number) : [startLedger, 0];
+        if (from <= latestLedger - this.remembers || (from > latestLedger && !cursor)) throw new Error("startLedger must be within the ledger range");
+        const found = seen().filter(({ ledger, isOk, amount }) => isOk && amount && ledger >= from).map(({ hash, envelope, ...one }) => {
+          const { topics, data } = transferEvent(one.from, one.to, one.amount);
+          return { txHash: hash, ledger: one.ledger, value: data, topics: topics.map((topic) => topic.toXdr("base64")) };
+        });
+        const all = found.filter(({ topics }) => contractIds.includes(TOKEN_AT) && wanted.every((topic: string, i: number) => topic === "*" || topic === topics[i]));
+        // Where it goes on: from a ledger, and how many of what was found there since were given before.
+        const events = all.slice(skip, skip + limit);
+        return { latestLedger, events, cursor: events.length < limit ? `${latestLedger + 1}-0` : `${from}-${skip + limit}` };
+      },
+      prepareTransaction: async (tx: Transaction) => tx,
       getLedgerEntries: async (key: xdr.LedgerKey) => {
-        const { contract, key: { nonceKey } } = (key as any).contractData;
-        const [name, latestLedger] = [`${Address.fromScAddress(contract).toString()}.${nonceKey.nonce}`, now()];
-        const ledger = this.#used.get(name);
-        return { latestLedger, entries: ledger !== undefined && ledger <= latestLedger && latestLedger <= (this.lasts.get(name) ?? Infinity) ? [{}] : [] };
+        const { contract, key: name } = (key as any).contractData, latestLedger = now(), at = Address.fromScAddress(contract).toString();
+        if (name.type === "scvLedgerKeyContractInstance") {
+          const code = this.budgets.has(at) ? Buffer.from(CODE, "hex") : this.liars.has(at) ? Buffer.alloc(32, 7) : undefined;
+          return { latestLedger, entries: code ? [{ key, val: { contractData: { val: xdr.ScVal.scvContractInstance(new xdr.ScContractInstance({ executable: xdr.ContractExecutable.contractExecutableWasm(new xdr.Hash(code)), storage: null })) } } }] : [] };
+        }
+        const live = this.#lives.get((scValToNative(name) as [string, string])[1]);
+        return { latestLedger, entries: live === undefined ? [] : [{ key, liveUntilLedgerSeq: live }] };
       },
     } as unknown as rpc.Server;
   }

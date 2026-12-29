@@ -1,13 +1,17 @@
-import { clientOptions, type ContractSigner, openRpc, readOptions, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, lateBy, openRpc, readOptions, sendSurely, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
-import { Address, Contract, type contract, hash, type Keypair, nativeToScVal, type Operation, type rpc, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Address, Contract, type contract, hash, type Keypair, nativeToScVal, Operation, type rpc, SorobanDataBuilder, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { sendAs } from "../../agree.ts";
 import { heldThere } from "../../trust.ts";
 
 /** What contracts/stellar/flyby_allowance.wasm is called on Stellar. */
 export const CODE = "12d0260293b73b861bc2550480ff051e1ad13bcaa3c6f12dcf2a40f474d12127";
+const DAY_LEDGERS = 17_280;
 /** So many of an owner's budgets are asked for at once. */
 const PAGE = 50;
+
+/** The most shops that one budget can pay, as the contract says. */
+export const MOST_SHOPS = 20;
 
 export type Signer = Keypair | StellarSigner | ContractSigner;
 
@@ -72,10 +76,38 @@ export async function open(net: StellarNetwork, owner: string, from: Signer, n: 
   return at;
 }
 
+/** Has Stellar keep a budget's money at hand until its time is up, which `payer` pays for. The token renews it for 30 days at each
+ * payment once a day of those is over, and who sends the payment pays for that: after a few quiet days it would be more than shops
+ * take on. Nobody has to agree to this, so any account can do it at any time. */
+export async function keepReady(net: StellarNetwork, payer: Keypair, at: string, { token, ends }: { token: string; ends: bigint }, server = openRpc(net)) {
+  const key = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
+    contract: Address.fromString(token).toScAddress(), key: nativeToScVal(["Balance", at], { type: ["symbol", "address"] }), durability: xdr.ContractDataDurability.persistent,
+  }));
+  const { entries: [entry], latestLedger } = await server.getLedgerEntries(key);
+  const { closeTime } = await server.getLatestLedger();
+  const seconds = Number(ends) - Number(closeTime);
+  if (!entry) return;
+  // A ledger takes about five seconds, and counts as four to be sure.
+  const least = Math.ceil(seconds / 4) + 29 * DAY_LEDGERS;
+  if (entry.liveUntilLedgerSeq! - latestLedger >= least) return;
+  let kept: string | undefined;
+  await sendSurely(net, async () => {
+    const tx = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: "100000", networkPassphrase: net.passphrase })
+      .addOperation(Operation.extendFootprintTtl({ extendTo: least + DAY_LEDGERS }))
+      .setSorobanData(new SorobanDataBuilder().setReadOnly([key]).build())
+      .setTimeout(60 + (await lateBy(server)))
+      .build();
+    const ready = await server.prepareTransaction(tx);
+    ready.sign(payer);
+    return ready;
+  }, { get: () => kept, set: (tx) => void (kept = tx) }, server);
+}
+
 /** Ends a budget and has what is left sent to its owner. Until its time is up only the owner can, and after that anyone. */
 export async function close(net: StellarNetwork, from: Signer, at: string) {
   const tx = await new Account({ ...clientOptions(net, "payer" in from ? from.payer : from), contractId: at }).close();
-  return sendAs(tx, from);
+  // Once its time is up nobody has to agree, and a passkey can't sign for nothing.
+  return sendAs(tx, "payer" in from && !tx.needsNonInvokerSigningBy().includes(from.address) ? from.payer : from);
 }
 
 /** Throws if signing would allow more than this budget and its money. What there is to allow comes from Stellar's server. */

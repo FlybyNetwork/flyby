@@ -5,7 +5,7 @@ import { BID, openRpc, readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
 import { Address, authorizeInvocation, type Keypair, nativeToScVal, Operation, rpc, scValToNative, Account as Source, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { save } from "../../saved.ts";
-import { fateOf } from "./fate.ts";
+import { budgetSays } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, unpack, VERSION } from "./x402.ts";
 
 /** A signature lasts no longer than this, whatever the shop allows. */
@@ -35,26 +35,40 @@ export interface Signed {
   url: string;
   payment: Payment;
   at: number;
+  /** Once it's here, in base64, until whoever bought it has it. */
+  answer?: string;
+  transaction?: string;
 }
 
-export interface Kept {
-  all(): Signed[];
-  add(signed: Signed): void;
-  drop(signed: Signed): void;
+export interface Kept<T = Signed> {
+  all(): T[];
+  /** Again takes the place of the one before. */
+  add(one: T): void;
+  drop(one: T): void;
 }
 
 /** Keeps them in a folder, a file for each. */
-export function inFolder(folder: string): Kept {
+export function inFolder<T extends { id: string } = Signed>(folder: string): Kept<T> {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const fileOf = (id: string) => join(folder, `${id}.json`);
   return {
-    all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(folder, name), "utf8"))),
-    add: (signed) => save(fileOf(signed.id), signed),
+    all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).flatMap((name) => {
+      try {
+        return JSON.parse(readFileSync(join(folder, name), "utf8")) as T;
+      } catch (e) {
+        // Another program with this folder has just dropped it.
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw e;
+      }
+    }),
+    add: (one) => save(fileOf(one.id), one),
     drop: ({ id }) => rmSync(fileOf(id), { force: true }),
   };
 }
 
 export interface Bought {
+  /** The same each time that the same answer is given. */
+  id: string;
   answer: Buffer;
   /** The payment on Stellar, as the shop names it. None if it asked for nothing. */
   transaction?: string;
@@ -82,7 +96,8 @@ export class Buyer {
   /** Those that this program is asking for now. */
   #busy = new Set<string>();
 
-  /** `budget` is the address of its contract, and `key` the program's. */
+  /** `budget` is the address of its contract, and `key` the program's. `kept` is one for all budgets of the program: an answer that is
+   * still owed comes first, whichever of them paid. */
   constructor(net: StellarNetwork, budget: string, key: Keypair, kept: Kept, server = openRpc(net)) {
     this.#net = net;
     this.#server = server;
@@ -96,15 +111,27 @@ export class Buyer {
     return (await new Account({ ...readOptions(this.#net), server: this.#server, contractId: this.#budget }).allowance()).result;
   }
 
+  /** What an address sells, as its shop says: the prices that the budget can pay, in its token's smallest part, and why it can't pay the
+   * others. Nothing is signed. */
+  async offers(url: string) {
+    const { status, headers } = await ask(url);
+    if (status !== 402) return { about: "", prices: [], others: [] };
+    const { resource, accepts } = unpack(headers.get("payment-required")!) as Asked;
+    const budget = await this.look();
+    const all = accepts.map((offer) => ({ price: String(offer?.amount), why: this.#whyNot(offer, budget) }));
+    return { about: plain(resource?.description ?? ""), prices: all.flatMap(({ price, why }) => (why ? [] : [BigInt(price)])), others: all.flatMap(({ why }) => why ?? []) };
+  }
+
   /** Gets what is at `url`, and pays `most` for it at the most. What was paid there before without an answer comes first, instead of
-   * a new payment. Throws `NotPaid` or `Owed` without an answer. */
-  async buy(url: string, most: bigint): Promise<Bought> {
+   * a new payment. An answer is kept until `take` is done with it, so a program that stops before has it the next time. Throws `NotPaid` or
+   * `Owed` without an answer. */
+  async buy(url: string, most: bigint, take: (bought: Bought) => void | Promise<void>): Promise<Bought> {
     const tried = new Set<string>();
     let owed: unknown;
     // Read again each time: another purchase may have got its answer meanwhile.
     for (let signed; (signed = this.#kept.all().find(({ url: at, id }) => at === url && !tried.has(id) && !this.#busy.has(id))); tried.add(signed.id)) {
       try {
-        return await this.#finish(signed, most);
+        return await this.#finish(signed, most, take);
       } catch (e) {
         if (!(e instanceof NotPaid)) owed ??= e;
       }
@@ -115,7 +142,9 @@ export class Buyer {
     });
     if (first.status !== 402) {
       if (!first.isOk) throw new NotPaid(`Nothing was paid. ${plain(url)} answers ${first.status}`);
-      return { answer: first.body, amount: 0n };
+      const free = { id: randomUUID(), answer: first.body, amount: 0n };
+      await take(free);
+      return free;
     }
     const signed = await this.#sign(url, first.headers.get("payment-required"), most).catch((e) => {
       throw e instanceof NotPaid ? e : new NotPaid(`Nothing was paid: ${because(e)}`, { cause: e });
@@ -123,7 +152,7 @@ export class Buyer {
     this.#busy.add(signed.id);
     // Before it's sent: what isn't kept could be paid twice.
     this.#kept.add(signed);
-    return this.#finish(signed, most);
+    return this.#finish(signed, most, take);
   }
 
   /** Signs for what the shop asks, if the budget would pay it. Nothing is sent. */
@@ -174,24 +203,27 @@ export class Buyer {
 
   #choose(offers: Offer[], { token, to }: { token: string; to: string[] }, most: bigint) {
     const no = (why: string) => new NotPaid(`Nothing was paid: ${why}`);
-    const network = networkOf(this.#net);
-    const known = offers.filter((offer) => offer?.scheme === SCHEME && offer.network === network && offer.extra?.areFeesSponsored === true);
-    if (!known.length) throw no(`the shop takes no payment by x402's "${SCHEME}" on ${network}`);
-    const inToken = known.filter(({ asset }) => asset === token);
-    if (!inToken.length) throw no(`the shop wants another token, ${plain(known[0]!.asset)}`);
-    const ours = inToken.find(({ payTo }) => to.includes(payTo));
-    if (!ours) throw no(`the shop wants it paid to ${plain(inToken[0]!.payTo)}, which the budget's owner didn't name`);
-    const { amount, maxTimeoutSeconds } = ours;
-    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) {
-      throw no("the shop's price can't be read");
-    }
-    if (BigInt(amount) > most) throw no(`the shop asks for ${amount}, and you pay ${most} at the most`);
+    const ours = offers.find((offer) => !this.#whyNot(offer, { token, to }));
+    if (!ours) throw no(offers.map((offer) => this.#whyNot(offer, { token, to })).join("; ") || "the shop takes no payment");
+    if (BigInt(ours.amount) > most) throw no(`the shop asks for ${ours.amount}, and you pay ${most} at the most`);
     return ours;
+  }
+
+  /** Why the budget can't pay an offer, whatever it costs. */
+  #whyNot(offer: Offer | undefined, { token, to }: { token: string; to: string[] }) {
+    const network = networkOf(this.#net);
+    if (offer?.scheme !== SCHEME || offer.network !== network || offer.extra?.areFeesSponsored !== true) {
+      return `the shop takes no payment by x402's "${SCHEME}" on ${network} with its own fee, but by "${plain(offer?.scheme)}" on ${plain(offer?.network)}`;
+    }
+    if (offer.asset !== token) return `the shop wants another token, ${plain(offer.asset)}`;
+    if (!to.includes(offer.payTo)) return `the shop wants it paid to ${plain(offer.payTo)}, which the budget's owner didn't name`;
+    const { amount, maxTimeoutSeconds } = offer;
+    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) return "the shop's price can't be read";
   }
 
   /** Sends one payment until its answer is here. Stellar takes it once, however often it's sent, and it's given up only when the
    * budget says that it wasn't paid and can't be any more. */
-  async #finish(signed: Signed, most: bigint): Promise<Bought> {
+  async #finish(signed: Signed, most: bigint, take: (bought: Bought) => void | Promise<void>): Promise<Bought> {
     this.#busy.add(signed.id);
     try {
       const { accepted, payload } = signed.payment;
@@ -199,9 +231,16 @@ export class Buyer {
       const start = Date.now();
       let paidAt: number | undefined;
       let why = "it doesn't answer";
+      const give = async ({ answer, transaction }: Signed) => {
+        const bought = { id: signed.id, answer: Buffer.from(answer!, "base64"), amount, ...(transaction ? { transaction } : {}) };
+        await take(bought);
+        this.#kept.drop(signed);
+        return bought;
+      };
+      if (signed.answer !== undefined) return await give(signed);
       for (let wait = 1000; ; wait = Math.min(wait * 2, 5000)) {
         // Before the shop is asked, so that its last answer is from after the payment.
-        const fate = await fateOf(this.#net, this.#server, transfer).catch(() => "unknown" as const);
+        const fate = await budgetSays(this.#net, this.#server, transfer).catch(() => undefined);
         if (fate === "over") {
           this.#kept.drop(signed);
           throw new NotPaid(`Nothing was paid. The shop says: ${why}`);
@@ -209,37 +248,35 @@ export class Buyer {
         if (amount > most && fate !== "paid") {
           throw new Owed(`A payment of ${amount} that was signed there before can still be made, and you pay ${most} at the most. Ask again in a few minutes`);
         }
-        try {
-          const { status, isOk, headers, body } = await ask(signed.url, signed.payment);
-          const settled = read(headers.get("payment-response"));
-          if (isOk) {
-            this.#kept.drop(signed);
-            return { answer: body, amount, ...(settled?.success && settled.transaction ? { transaction: plain(settled.transaction) } : {}) };
+        const said = await ask(signed.url, signed.payment).catch((e) => void (why = because(e)));
+        if (said) {
+          const settled = read(said.headers.get("payment-response"));
+          if (said.isOk) {
+            const transaction = settled?.success && settled.transaction ? { transaction: plain(settled.transaction) } : {};
+            const answered = { ...signed, answer: said.body.toString("base64"), ...transaction };
+            // Before anything else can fail: a shop may give it only once.
+            this.#kept.add(answered);
+            return await give(answered);
           }
-          why = plain(settled?.errorMessage ?? settled?.errorReason ?? `it answers ${status}`);
-        } catch (e) {
-          why = because(e);
+          why = plain(settled?.errorMessage ?? settled?.errorReason ?? `it answers ${said.status}`);
         }
         if (fate === "paid" && Date.now() - (paidAt ??= Date.now()) > PAID_MS) {
           if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Paid ${amount}, but there's no answer from the shop: ${why}. Ask again later: it isn't paid twice`);
           this.#kept.drop(signed);
           throw new Owed(`Paid ${amount} a week ago, and the shop never gave an answer: ${why}. It isn't asked for any more`);
         }
-        if (Date.now() - start > PATIENCE_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+        if (Date.now() - start > PATIENCE_MS) {
+          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+          // As after a reset of testnet, which takes the budget with it.
+          this.#kept.drop(signed);
+          throw new Owed(`Stellar has not said for a week whether ${amount} was paid, and the shop never gave an answer: ${why}. It isn't asked for any more`);
+        }
         await sleep(wait);
       }
     } finally {
       this.#busy.delete(signed.id);
     }
   }
-}
-
-/** What an address sells and for how much, as its shop says. Nothing is signed. */
-export async function offersOf(url: string) {
-  const { status, headers } = await ask(url);
-  if (status !== 402) return { status, about: "", offers: [] };
-  const { resource, accepts } = unpack(headers.get("payment-required")!) as Asked;
-  return { status, about: plain(resource?.description ?? ""), offers: accepts.map(({ amount, asset }) => ({ amount: plain(amount), asset: plain(asset) })) };
 }
 
 /** The number of the error that a contract refused with. Stellar's own message only says that the payment wasn't authorised. */

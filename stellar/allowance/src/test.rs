@@ -400,3 +400,29 @@ fn needs_someone_to_pay() {
     let world = world();
     world.open_as(vec![&world.chain], 100, 600, 1000);
 }
+
+fn shops(world: &World, count: u32) -> Vec<Address> {
+    Vec::from_iter(
+        &world.chain,
+        (0..count).map(|_| Address::generate(&world.chain)),
+    )
+}
+
+#[test]
+fn pays_twenty_shops_at_most_and_each_of_them() {
+    let world = world();
+    let to = shops(&world, MOST_PAYEES);
+    let account = world.open_as(to.clone(), 100, 600, 1000);
+    for shop in [to.first_unchecked(), to.last_unchecked()] {
+        let transfer = world.transfer(&account, &shop, 10);
+        assert_eq!(world.ask(&account, vec![&world.chain, transfer]), Ok(()));
+    }
+    assert_eq!(MOST_PAYEES, 20);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4)")]
+fn does_not_pay_twenty_one_shops() {
+    let world = world();
+    world.open_as(shops(&world, MOST_PAYEES + 1), 100, 600, 1000);
+}
