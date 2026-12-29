@@ -115,6 +115,15 @@ export interface Client {
         engine_app: Uint8Array;
         data: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    /**
+     * Pays a Stellar address all that the hub counts for it with a closed operator, like
+     * earned pay that was not collected. It can go nowhere else, so anyone may send it.
+     */
+    leave_to(args: {
+        operator: number;
+        token: string | Address;
+        to: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     operator(args: {
         operator: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Operator, Error>>>;
@@ -215,6 +224,7 @@ export declare class Client extends ContractClient {
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        leave_to: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
         standing: (json: string) => AssembledTransaction<Standing>;
@@ -242,6 +252,7 @@ export declare class Client extends ContractClient {
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        leave_to: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
         standing: (json: string) => AssembledTransaction<Standing>;

@@ -1400,6 +1400,50 @@ fn a_new_player_leaves_without_the_operator_ever_counting_them() {
 }
 
 #[test]
+fn pay_that_a_stellar_address_earned_goes_to_it_and_nowhere_else() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let (payer, worker) = (w.player(0), Address::generate(&w.env));
+    w.put(op, 0, 100);
+    let mut m = w.results(op, 1, &[(0, -30), (1, 0)]);
+    let mut tokens = m.tokens.get(0).unwrap();
+    let player = stand_in(&w.env, &worker);
+    assert_ne!(player, payer);
+    tokens.players.set(1, PlayerResult { player, result: 30 });
+    m.tokens.set(0, tokens);
+    let signed = w.sign(&[0], m.clone().to_xdr(&w.env));
+    assert_eq!(w.post_with(&m, &signed), Ok(()));
+    let leave_to = |to: &Address| w.hub.try_leave_to(&op, &w.token, to);
+    assert_eq!(leave_to(&worker), Err(Ok(Error::NotClosed)));
+    w.close(op);
+    let nothing = Err(Ok(Error::NothingDue));
+    assert_eq!(leave_to(&w.alice), nothing);
+    assert_eq!(leave_to(&worker), Ok(Ok(30)));
+    assert_eq!(leave_to(&worker), nothing);
+    assert_eq!((w.balance(&worker), w.balance(&w.hub.address)), (30, 70));
+}
+
+#[test]
+fn a_session_names_a_stellar_address_the_same_way() {
+    // The same two as in the test of `StellarAddress::stand_in`: all bytes of both are 7.
+    let env = Env::default();
+    for (address, name) in [
+        (
+            "GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI",
+            "fc927bb4a3e5419fc49658671bc16aef7b3f777a081882cc88bf3e90fd253f8f",
+        ),
+        (
+            "CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR",
+            "959ff8749a37737d967b850744346a5cedef2528e57ce91b1d50d5af7267fedf",
+        ),
+    ] {
+        let made = stand_in(&env, &Address::from_str(&env, address)).to_array();
+        let made: std::string::String = made.iter().map(|b| std::format!("{b:02x}")).collect();
+        assert_eq!(made, name);
+    }
+}
+
+#[test]
 fn only_the_players_key_says_where_their_money_goes() {
     let w = world();
     let (op, other) = (w.operator(1, 1), w.operator(1, 1));

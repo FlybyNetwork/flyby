@@ -976,9 +976,6 @@ impl FlybyHub {
         to: Address,
         signature: BytesN<64>,
     ) -> Result<i128, Error> {
-        if !Self::standing(env.clone(), operator).closed {
-            return Err(Error::NotClosed);
-        }
         let player = session_address(&env, &key);
         let message = Leave {
             domain: Symbol::new(&env, "flyby_leave_v1"),
@@ -991,21 +988,42 @@ impl FlybyHub {
         };
         env.crypto()
             .ed25519_verify(&key, &message.to_xdr(&env), &signature);
-        let amount = Self::account(env.clone(), operator, token.clone(), player.clone()).due();
-        if amount <= 0 {
-            return Err(Error::NothingDue);
-        }
-        pay(&env, operator, &token, &player, &to, amount)?;
-        PlayerLeft {
-            operator,
-            token,
-            player,
-            to,
-            amount,
-        }
-        .publish(&env);
-        Ok(amount)
+        pay_all(&env, operator, token, player, to)
     }
+
+    /// Pays a Stellar address all that the hub counts for it with a closed operator, like
+    /// earned pay that was not collected. It can go nowhere else, so anyone may send it.
+    pub fn leave_to(env: Env, operator: u32, token: Address, to: Address) -> Result<i128, Error> {
+        let player = stand_in(&env, &to);
+        pay_all(&env, operator, token, player, to)
+    }
+}
+
+/// Pays a player of a closed operator all that is due to them.
+fn pay_all(
+    env: &Env,
+    operator: u32,
+    token: Address,
+    player: BytesN<32>,
+    to: Address,
+) -> Result<i128, Error> {
+    if !FlybyHub::standing(env.clone(), operator).closed {
+        return Err(Error::NotClosed);
+    }
+    let amount = FlybyHub::account(env.clone(), operator, token.clone(), player.clone()).due();
+    if amount <= 0 {
+        return Err(Error::NothingDue);
+    }
+    pay(env, operator, &token, &player, &to, amount)?;
+    PlayerLeft {
+        operator,
+        token,
+        player,
+        to,
+        amount,
+    }
+    .publish(env);
+    Ok(amount)
 }
 
 /// Every token that leaves the hub leaves here.
@@ -1053,6 +1071,14 @@ fn session_address(env: &Env, key: &BytesN<32>) -> BytesN<32> {
     account.extend_from_array(&hash);
     account.push_back(0);
     env.crypto().sha256(&account).to_bytes()
+}
+
+/// Whom a session's contracts name for a Stellar address, as `StellarAddress::stand_in` has
+/// it there. No key opens it.
+fn stand_in(env: &Env, address: &Address) -> BytesN<32> {
+    let mut named = Bytes::from_slice(env, b"flyby_stellar_v1");
+    named.append(&address.clone().to_xdr(env));
+    env.crypto().sha256(&named).to_bytes()
 }
 
 fn load_operator(env: &Env, id: u32) -> Result<Operator, Error> {
