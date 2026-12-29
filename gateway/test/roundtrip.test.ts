@@ -46,7 +46,7 @@ import { localStorage } from "../../apps/pretend.ts";
 import { Purse } from "../../apps/purse.ts";
 import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { sendersOf, startSession, XLM_LOW } from "../src/session.ts";
+import { channelsOf, startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
@@ -74,7 +74,7 @@ const watch = createServer(async (request, response) => {
   for await (const chunk of request) chunks.push(chunk);
   if (request.method === "GET") {
     const account = new URL(request.url!, net.friendbot).searchParams.get("addr")!;
-    if (isAlone && sendersOf(keysIn(dir).owner).some((key) => key.publicKey() === account)) return void response.writeHead(400).end();
+    if (isAlone && channelsOf(keysIn(dir).owner).some((key) => key.publicKey() === account)) return void response.writeHead(400).end();
     const { status } = await fetch(`${net.friendbot}?addr=${account}`);
     return void response.writeHead(status).end();
   }
@@ -524,6 +524,8 @@ test("a restart loses nothing and repeats nothing", async () => {
   const from = (what: string) => new Set(sent.filter((tx) => tx.what === what).map((tx) => tx.source));
   const alone = Keypair.fromRawEd25519Seed(Buffer.from(owner, "hex")).publicKey();
   assert.deepEqual([from("commit"), from("deposit")], [new Set([alone]), new Set([alone])]);
+  const copy = `${dir}-alone`;
+  execFileSync("cp", ["-Rp", dir, copy]);
   sent.length = 0;
   isAlone = false;
   session = await open();
@@ -532,10 +534,19 @@ test("a restart loses nothing and repeats nothing", async () => {
   await tap(delegation, 1);
   await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
   await until("the next commit", async () => (await onStellar()) === 11n);
-  const senders = sendersOf(owner).map((key) => key.publicKey());
-  assert(from("commit").size && [...from("commit")].every((source) => senders.includes(source)));
+  const channels = channelsOf(owner).map((key) => key.publicKey());
+  assert(from("commit").size && [...from("commit")].every((source) => channels.includes(source)));
   const stuck = events.slice(seen).filter((e) => e.kind === "stuck");
   assert.deepEqual(stuck, []);
+  await session.stop();
+  try {
+    // It knows nothing of the accounts that have sent commits since.
+    await assert.rejects(open(copy), /for cash-outs or commits/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+  session = await open();
+  wallet = openWallet(session.client, player);
 });
 
 test("timers run and dice are rolled, also across a restart", async () => {

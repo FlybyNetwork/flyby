@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
 import { Payments } from "../src/payments.ts";
@@ -17,11 +18,11 @@ function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   t.after(() => rmSync(dir, { recursive: true }));
   /** What landed, by hash, and since when Stellar remembers. */
-  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0 }];
+  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0 }];
   const server = {
     getTransaction: async (hash: string) => {
       stellar.asked++;
-      return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, oldestLedgerCloseTime: stellar.since };
+      return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, ledger: 77, oldestLedgerCloseTime: stellar.since, latestLedgerCloseTime: stellar.now };
     },
   } as unknown as rpc.Server;
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
@@ -77,6 +78,67 @@ test("an account that sends commits tells of another copy too, also after a star
   land(tx("G3", 6));
   open([["G1", 10n]]);
   assert.throws(() => open([["G1", 10n], ["G3", 7n]]), /go on with that copy/);
+});
+
+test("a copy from before an account sent its first commit is old", async (t) => {
+  const { open, file } = world(t);
+  // A new account's number says when it was made, in the upper half, and how much it sent, in the lower.
+  const made = 9n << 32n;
+  // Set up with keys that another session had, so that all have sent something.
+  save(file, { G1: 10n });
+  open([["G1", 10n], ["G2", 5n], ["G3", made + 7n]]);
+  assert.throws(() => open([["G1", 10n], ["G2", 5n], ["G3", made + 7n], ["G4", made + 1n]]), /go on with that copy/);
+  // Anybody can make an account by sending something to it.
+  open([["G1", 10n], ["G2", 5n], ["G3", made + 7n], ["G4", made]]);
+});
+
+test("an account can come later, but not one that something else has used", async (t) => {
+  const { tx, open } = world(t);
+  const numbers = open([["G1", 10n], ["G2", 5n]]);
+  numbers.add("G3", 9n << 32n);
+  await numbers.sending(tx("G3", Number((9n << 32n) + 1n)));
+  // Asked again, by a server that is behind.
+  numbers.add("G3", 9n << 32n);
+  await numbers.sending(tx("G3", Number((9n << 32n) + 1n), "again"));
+  assert.throws(() => numbers.add("G4", (9n << 32n) + 1n), /go on with that copy/);
+  assert.throws(() => numbers.add("G3", (9n << 32n) + 2n), /go on with that copy/);
+});
+
+test("a start waits until what was sent before it has landed, or can no longer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { tx, land, open, stellar } = world(t);
+  const numbers = open([["G1", 10n], ["G2", 5n], ["G3", 5n]]);
+  const { signal } = new AbortController();
+  assert.equal(await numbers.settled(["G1", "G2"], signal), 0);
+  await numbers.sending(tx("G1", 11));
+  await numbers.sending(tx("G3", 6));
+  const again = open([["G1", 10n], ["G2", 5n], ["G3", 5n]]);
+  let ledger: number | undefined;
+  const pass = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    await sleep(1100);
+  };
+  const wait = (accounts: string[]) => {
+    ledger = undefined;
+    void again.settled(accounts, signal).then((l) => (ledger = l));
+  };
+  wait(["G1", "G2"]);
+  await pass(5000);
+  assert.equal(ledger, undefined);
+  land(tx("G1", 11));
+  await pass(1000);
+  assert.equal(ledger, 77);
+
+  // The other never lands. Stellar says when it is too late for that.
+  wait(["G1", "G2", "G3"]);
+  await pass(5000);
+  assert.equal(ledger, undefined);
+  stellar.now = 1_000_000 / 1000 + 61;
+  await pass(1000);
+  assert.equal(ledger, 77);
+  wait(["G3"]);
+  await pass(1000);
+  assert.equal(ledger, 0);
 });
 
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {

@@ -49,10 +49,11 @@ export interface Status {
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, and `tooLittle` would open one with less than 1 XLM. */
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; held?: boolean };
-  /** The link to Stellar: for how many seconds commits wait without any landing, how many records
+  /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that
+   * waits `longest` for one of its own, how many records
    * Stellar refuses, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
    * session's hub is gone. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; refused: number; heard: number; reset?: boolean };
+  link?: { waiting: number; seconds: number; longest?: number; refused: number; heard: number; reset?: boolean };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

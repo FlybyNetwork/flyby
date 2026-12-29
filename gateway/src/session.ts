@@ -8,7 +8,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
+import { type BridgeEvent, MOST_OUT, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -37,7 +37,7 @@ import { engineCode, sessionCode } from "./artifacts.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
-import { Numbers } from "./numbers.ts";
+import { Numbers, numbersOf } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
@@ -78,8 +78,6 @@ const ANSWER_MS = 10_000;
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
 const STORAGE = 1_000_000n * TOKEN;
-/** Accounts that send commits, one each a ledger. */
-const SENDERS = 8;
 
 /** In the order `status.feeds` lists them, which apps may rely on. */
 export const FEEDS: readonly string[] = ["BTC/USD", "XLM/USD"];
@@ -201,18 +199,10 @@ export async function startSession(options: SessionOptions) {
     }
     const usedBy = async (key: Keypair) => BigInt((await stellar.getAccount(key.publicKey())).sequenceNumber());
     const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => [key.publicKey(), await usedBy(key)] as const)), options.onError);
-    // Without some of them the others send the commits, and without any the owner's does, as before there were any.
-    const senders = (await Promise.all(keys.senders.map(async (key) => {
-      try {
-        const number = await usedBy(key).catch(() => friendbot(net, key.publicKey()).then(() => usedBy(key)));
-        return [{ key, number }];
-      } catch (e) {
-        options.onError(new Error(`An account that sends commits could not be made, so fewer go at once: ${e instanceof Error ? e.message : e}`));
-        return [];
-      }
-    }))).flat();
-    for (const { key, number } of senders) used.push([key.publicKey(), number]);
-    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
+    // They tell of another copy too, so what Stellar has of them must be known.
+    const made = await patiently(channelNumbers, options.onError);
+    const numbers = Numbers.open(numbersFile, new Map([...used, ...made]), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -307,7 +297,22 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys, senders: senders.map((s) => s.key) });
+    const channels: Keypair[] = [];
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys, channels });
+    /** Without some of them the others send the commits, and without any the owner's account does. */
+    const openChannels = async (known: Map<string, bigint>) => {
+      await Promise.all(keys.channels.filter((key) => !channels.includes(key)).map(async (key) => {
+        const account = key.publicKey();
+        try {
+          if (!known.has(account)) await friendbot(net, account);
+          numbers.add(account, known.get(account) ?? await usedBy(key));
+          channels.push(key);
+        } catch (e) {
+          options.onError(new Error(`An account that sends commits could not be made, so fewer go at once until it is tried again: ${e instanceof Error ? e.message : e}`));
+        }
+      }));
+    };
+    await openChannels(made);
     /** Stellar takes one transaction of an account at a time. What meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
@@ -315,7 +320,14 @@ export async function startSession(options: SessionOptions) {
       isFull: options.isFull,
       payments,
       stellar,
-      calls: senders.length ? calls : { ...calls, commit: (bundle, signal, since) => turns.run("", () => calls.commit(bundle, signal, since), signal) },
+      settled: (signal) => numbers.settled([keys.owner.publicKey(), ...made.keys()], signal),
+      calls: {
+        ...calls,
+        commit: (bundle, signal, since) => {
+          const go = () => calls.commit(bundle, signal, since);
+          return channels.length ? go() : turns.run("", go, signal);
+        },
+      },
       client,
       wallet,
       port,
@@ -328,10 +340,11 @@ export async function startSession(options: SessionOptions) {
       report: options.report,
     });
     const ours = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
-    const accounts = used.map(([account]) => account);
     const fill = () => {
+      const accounts = [keys.owner, keys.payer, ...channels].map((key) => key.publicKey());
       void topUp(client, wallet, ours).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
+      if (channels.length < keys.channels.length) void channelNumbers().then(openChannels).catch(options.onError);
       void payRent(net, keys.payer, saved.hub, (tx) => numbers.sending(tx)).catch(options.onError);
     };
     fill();
@@ -676,8 +689,8 @@ export function checkRecords(dir: string, accounts: string[]) {
 }
 
 /** They send the commits, which the owner signs too. Made from its key, so that a session from before has them as well. */
-export const sendersOf = (owner: string) =>
-  Array.from({ length: SENDERS }, (_, i) => Keypair.fromRawEd25519Seed(createHmac("sha256", Buffer.from(owner, "hex")).update(`flyby_sender/${i}`).digest()));
+export const channelsOf = (owner: string) =>
+  Array.from({ length: MOST_OUT }, (_, i) => Keypair.fromRawEd25519Seed(createHmac("sha256", Buffer.from(owner, "hex")).update(`flyby_channel/${i}`).digest()));
 
 function loadKeys(dir: string) {
   const file = join(dir, "keys.json");
@@ -695,7 +708,7 @@ function loadKeys(dir: string) {
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),
-    senders: sendersOf(seeds.owner),
+    channels: channelsOf(seeds.owner),
     engine: Ed25519Signer.fromSeed(Buffer.from(seeds.engine, "hex")),
   };
 }

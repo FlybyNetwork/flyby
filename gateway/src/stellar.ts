@@ -18,7 +18,6 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { askCouncil, type Claim, type Council } from "./council.ts";
-import { Turns } from "./turns.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -68,7 +67,10 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
 }
 
 /** Stellar looked at the transaction and will not take it as it is. */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** What it cost all the same, in stroops, as one that fails on Stellar is paid for too. */
+  fee = 0n;
+}
 
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
@@ -86,7 +88,7 @@ const PASSING = new Set([
   "txTooEarly",
   "txTooLate",
 ]);
-const VALID_SECONDS = 60;
+export const VALID_SECONDS = 60;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
 /** More than any network takes. An RPC server answers half a megabyte in base64 with
@@ -146,7 +148,9 @@ export async function land(
     if (isIn || isUnsure) {
       const found = await server.getTransaction(hash).catch(() => undefined);
       if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
-      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Refused(`Transaction ${hash} failed`);
+      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw Object.assign(new Refused(`Transaction ${hash} failed`), { fee: BigInt(found.resultXdr.feeCharged) });
+      }
       if (found && found.latestLedgerCloseTime > last) break;
       if (isIn) continue;
     }
@@ -211,9 +215,9 @@ export interface HubCalls {
   hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
   operator: number;
   /** How many commits can be on their way at once. */
-  atOnce: number;
+  atOnce(): number;
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. A server of Stellar's that has not
-   * come to ledger `since`, that of the app's last commit, is not believed. */
+   * come to ledger `since` is not believed. */
   commit(bundle: Bundle, signal?: AbortSignal, since?: number): Promise<{ hash: string; ledger: number }>;
   cashOut(out: CashOut, signal?: AbortSignal): Promise<string>;
 }
@@ -225,8 +229,9 @@ export function hubCalls(o: {
   owner: Keypair;
   payer: Keypair;
   signer: Keypair;
-  /** Accounts that send the commits, as Stellar takes one transaction of each a ledger. Without them the owner's does. */
-  senders?: Keypair[];
+  /** Accounts that send the commits, as Stellar takes one transaction of each a ledger. Without any the owner's does, and more can
+   * be put here at any time. */
+  channels?: Keypair[];
   council?: Council;
   /** Told of each transaction before it is sent. */
   sending?: (tx: Transaction) => Promise<void>;
@@ -239,8 +244,8 @@ export function hubCalls(o: {
       functionName: method,
       args: hub.spec.funcArgsToScVals(method, args),
     });
-  const send = (sender: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal, since?: number) => {
-    const isForOwner = asOwner && sender !== o.owner;
+  const send = (from: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal, since?: number) => {
+    const isForOwner = asOwner && from !== o.owner;
     // A bundle runs code of apps we do not know. Signing for the hub call alone, with
     // nothing below it, means none of them can spend or act in the owner's name.
     const entry = new xdr.SorobanAuthorizationEntry({
@@ -255,30 +260,32 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, isForOwner ? [sender, o.owner] : [sender], operation, signal, MAX_FEE, o.sending, undefined, since);
+    return submit(o.stellar, networkPassphrase, isForOwner ? [from, o.owner] : [from], operation, signal, MAX_FEE, o.sending, undefined, since);
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
-  const free = o.senders?.length ? [...o.senders] : [o.owner];
-  const atOnce = free.length;
-  const turns = new Turns(atOnce, atOnce);
+  const channels = () => (o.channels?.length ? o.channels : [o.owner]);
+  /** The last to be used is at the end, as a server can be behind on its number. */
+  const used: Keypair[] = [];
+  const busy = new Set<Keypair>();
   return {
     hub,
     operator,
-    atOnce,
+    atOnce: () => channels().length,
     commit: async (bundle, signal, since) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
-      return turns.run("", async () => {
-        const sender = free.shift()!;
-        try {
-          const { txHash, ledger } = await send(sender, call("commit", { operator, ...bundle, signatures }), true, signal, since);
-          return { hash: txHash, ledger };
-        } finally {
-          free.push(sender);
-        }
-      }, signal);
+      const from = channels().filter((key) => !busy.has(key)).sort((a, b) => used.indexOf(a) - used.indexOf(b))[0];
+      if (!from) throw new Error("Every account that sends commits is at work");
+      busy.add(from);
+      try {
+        const { txHash, ledger } = await send(from, call("commit", { operator, ...bundle, signatures }), true, signal, since);
+        return { hash: txHash, ledger };
+      } finally {
+        busy.delete(from);
+        used.splice(0, used.length, ...used.filter((key) => key !== from), from);
+      }
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);

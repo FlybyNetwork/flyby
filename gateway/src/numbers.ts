@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { rpc, type Transaction } from "@stellar/stellar-sdk";
+import { Keypair, rpc, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import { VALID_SECONDS } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
 /** The folder may be all that knows who the deposits belong to, so neither tells anyone to give it up. */
@@ -24,6 +25,17 @@ interface Owner {
   takeOver?: bigint;
 }
 
+/** The number of the last transaction Stellar has from each of these accounts, without those it does not have. No answer is an error. */
+export async function numbersOf(server: Pick<rpc.Server, "getLedgerEntries">, accounts: string[]): Promise<Map<string, bigint>> {
+  const keys = accounts.map((account) => xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(account).xdrAccountId() })));
+  const { entries } = await server.getLedgerEntries(...keys);
+  return new Map(entries.flatMap(({ val }) =>
+    val.type === "account" ? [[StrKey.encodeEd25519PublicKey(val.account.accountId.ed25519.value), BigInt(val.account.seqNum)] as const] : []));
+}
+
+/** Whether an account's number says that it has sent something. The upper half is the ledger that it was made in. */
+const hasSent = (number: bigint) => (number & 0xffff_ffffn) > 0n;
+
 /** The number of the last transaction each of our accounts on Stellar may have sent, on disk
  * before it is sent. If Stellar knows a later one, this folder is an old copy: its engine
  * still holds tokens that were paid out since, and would pay them again. */
@@ -44,6 +56,9 @@ export class Numbers {
    * one sends only cash-outs and the hub's rent, for which nobody else needs its key, so another copy may have paid. */
   static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
     const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
+    // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
+    const isSetUp = Object.keys(saved).length > 1;
+    if (isSetUp && [...accounts].some(([account, used]) => !(account in saved) && hasSent(used))) throw new Error(PAID);
     const last: Record<string, Last> = {};
     // Also those that are not in use this time.
     for (const [account, old] of Object.entries({ ...Object.fromEntries(accounts), ...saved })) {
@@ -56,6 +71,33 @@ export class Numbers {
     if (ahead[0]) throw new Error(USED(ahead[0][1]));
     save(file, last);
     return new Numbers(file, last, server, owner);
+  }
+
+  /** One more account, with the last number that Stellar has seen from it. */
+  add(account: string, used: bigint) {
+    const last = this.#last[account];
+    if (last ? used > last.number : hasSent(used)) throw new Error(PAID);
+    if (last) return;
+    const next = { number: used, hashes: [], at: 0 };
+    save(this.#file, { ...this.#last, [account]: next });
+    this.#last[account] = next;
+  }
+
+  /** Waits until what was sent last from each of these has landed or no longer can, and returns the ledger of the last that did. Sent
+   * again before that from another account, both would cost a fee. */
+  async settled(accounts: string[], signal: AbortSignal) {
+    const settle = async ({ hashes, at }: Last) => {
+      const over = at + VALID_SECONDS * 1000;
+      // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
+      for (; !signal.aborted && Date.now() < over + 30_000; await sleep(500, undefined, { signal }).catch(() => {})) {
+        const found = await Promise.all(hashes.map((hash) => this.#server.getTransaction(hash).catch(() => undefined)));
+        for (const one of found) if (one && one.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return one.ledger;
+        if (found.every((one) => one && one.latestLedgerCloseTime * 1000 > over)) break;
+      }
+      return 0;
+    };
+    const sent = accounts.flatMap((account) => this.#last[account] ?? []);
+    return Math.max(0, ...(await Promise.all(sent.map(settle))));
   }
 
   async sending(tx: Transaction) {

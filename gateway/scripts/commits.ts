@@ -12,12 +12,12 @@ import { Payments } from "../src/payments.ts";
 import { deployHub } from "../src/session.ts";
 import { hubCalls, uploadCode } from "../src/stellar.ts";
 
-const [senders, count, seconds] = [process.argv[2] ?? 8, process.argv[3] ?? 16, process.argv[4] ?? 60].map(Number) as [number, number, number];
+const [accounts, count, seconds] = [process.argv[2] ?? 8, process.argv[3] ?? 16, process.argv[4] ?? 60].map(Number) as [number, number, number];
 const net = NETWORKS[process.argv[5] === "testnet" ? "testnet" : "local"];
 const stellar = openRpc(net);
 
 const [owner, payer, signer, deployer] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
-const channels = Array.from({ length: senders }, () => Keypair.random());
+const channels = Array.from({ length: accounts }, () => Keypair.random());
 for (const key of [owner, payer, deployer, ...channels]) await friendbot(net, key.publicKey());
 
 const hub = openHub(net, await deployHub(net, owner), owner);
@@ -37,7 +37,7 @@ for (let i = 0; i < count; i++) {
 // The bridge need not hear how the records came.
 const ledger = (await stellar.getLatestLedger()).sequence + 1;
 while ((await stellar.getLatestLedger()).sequence <= ledger) await sleep(500);
-console.log(`${new Date().toISOString()}, ${process.argv[5] ?? "local"}: ${senders ? `${senders} accounts send` : "the owner's account sends"} the commits of ${count} apps, each with a new state every 250 ms, for ${seconds} s`);
+console.log(`${new Date().toISOString()}, ${process.argv[5] ?? "local"}: ${accounts ? `${accounts} accounts send` : "the owner's account sends"} the commits of ${count} apps, each with a new state every 250 ms, for ${seconds} s`);
 
 // The pretend events are already what this would make of real ones.
 flyby_engine.v0_1.CommitEvent.decode = (e) => e as any;
@@ -64,7 +64,7 @@ const troubles = new Map<string, number>();
 const payments = new Payments(":memory:");
 const bridge = startBridge({
   stellar,
-  calls: hubCalls({ stellar, hub, operator, owner, payer, signer, senders: channels }),
+  calls: hubCalls({ stellar, hub, operator, owner, payer, signer, channels }),
   client: engine as unknown as Client,
   wallet: {} as Wallet,
   port: new Uint8Array(32) as ContractAddress,

@@ -172,6 +172,7 @@ going(() => {
   return failed > noTrustline + tooLittle ? "Stellar refuses cash-outs, and not for a missing trustline or account" : undefined;
 }, "Stellar refuses no more cash-outs but for a missing trustline or account");
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
+going(() => (session.link().longest >= SLOW ? "An app has waited five minutes for its commits to land on Stellar" : undefined), "No app waits five minutes for its commits any more");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {

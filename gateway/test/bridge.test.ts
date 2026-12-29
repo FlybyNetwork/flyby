@@ -59,6 +59,8 @@ class PretendHub {
   silent = false;
   /** How long a call takes. */
   delay = 1;
+  /** What was sent before the start. */
+  settled = async () => 0;
 
   give(app: string, delegation: bigint) {
     this.records.set(`${app}/${delegation}`, { delegation, commits: 0n });
@@ -66,7 +68,7 @@ class PretendHub {
 
   calls: HubCalls = {
     operator: 1,
-    atOnce: 1,
+    atOnce: () => 1,
     hub: {
       record: async ({ app, key }: any) => {
         const found = this.records.get(`${app}/${key[0]}`);
@@ -285,6 +287,7 @@ function open(
     clock,
     held,
     isFull,
+    settled: () => hub.settled(),
     stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
     client: engine,
     calls: hub.calls,
@@ -436,7 +439,7 @@ test("a refused payment waits, is not forgotten, and stops no other", async () =
 
 for (const atOnce of [1, 4]) test(`lost replies and restarts repeat nothing and lose nothing, with ${atOnce} at once`, async () => {
   const hub = new PretendHub();
-  hub.calls.atOnce = atOnce;
+  hub.calls.atOnce = () => atOnce;
   const bundles: Queued[] = [];
   const wanted: string[] = [];
   for (const app of ["a", "b", "c"]) {
@@ -488,7 +491,7 @@ function watch(hub: PretendHub) {
 test("as many apps commit at once as there are accounts, and each one after the other", async () => {
   const hub = new PretendHub();
   hub.delay = 50;
-  hub.calls.atOnce = 3;
+  hub.calls.atOnce = () => 3;
   const seen = watch(hub);
   const apps = ["a", "b", "c", "d", "e"];
   const engine = new PretendEngine();
@@ -508,7 +511,7 @@ test("as many apps commit at once as there are accounts, and each one after the 
 test("two apps whose actions call one contract take turns, and others go beside them", async () => {
   const hub = new PretendHub();
   hub.delay = 50;
-  hub.calls.atOnce = 3;
+  hub.calls.atOnce = () => 3;
   const seen = watch(hub);
   const bundles = ["a", "b", "c"].map((app) => {
     hub.give(app, 1n);
@@ -521,6 +524,185 @@ test("two apps whose actions call one contract take turns, and others go beside 
   await b.stop();
   assert.equal(Math.max(...seen.map((s) => s.length)), 2);
   for (const s of seen) assert(s.filter((b) => b.app !== "c").length <= 1);
+});
+
+/** `count` bundles of an app, each with an action on every one of these contracts. */
+const acts = (hub: PretendHub, app: string, contracts: string[], count: number) => {
+  hub.give(app, 1n);
+  return Array.from({ length: count }, (_, n): Queued => ({
+    ...bundle(app, 1n, BigInt(n + 1)),
+    actions: contracts.map((contract) => ({ delegation: 1n, number: ++turn, contract, data: Buffer.from(`${app}${n}`) })),
+  }));
+};
+
+for (const [what, leaves, others] of [["two contracts", false, 0], ["a contract that a busy one with releases calls too", true, 0], ["the same beside two more", true, 2]] as const) {
+  test(`an app that acts on ${what} gets its turn beside apps that never stop`, async () => {
+    const hub = new PretendHub();
+    hub.calls.atOnce = () => 8;
+    const order: string[] = [];
+    const { commit } = hub.calls;
+    hub.calls.commit = async (b, ...rest) => {
+      order.push(b.app);
+      await clock.sleep(b.app === "y" && !leaves ? 130 : 100);
+      return commit(b, ...rest);
+    };
+    const busy = [...acts(hub, "x", ["one"], leaves ? 250 : 900), ...acts(hub, "y", ["two"], 900), ...Array.from({ length: others }, (_, i) => acts(hub, `z${i}`, [`z${i}`], 900)).flat()];
+    // Another record of it goes home each time.
+    if (leaves) for (const [i, b] of busy.slice(0, 250).entries()) {
+      const delegation = BigInt(i + 2);
+      hub.give("x", delegation);
+      b.commits.push({ ...b.commits[0]!, key: Buffer.from([i + 2]), delegation, number: 1n, release: true });
+    }
+    const b = open(hub, { bundles: [...busy, ...acts(hub, "v", leaves ? ["one"] : ["one", "two"], 200)] });
+    await until("its third turn", () => order.filter((app) => app === "v").length === 3);
+    await b.stop();
+    const first = order.indexOf("v");
+    assert(first <= 2 * (2 + others), `it was number ${first}`);
+    assert(order.lastIndexOf("v") <= 3 * (4 + 2 * others), `its third turn was number ${order.lastIndexOf("v")}`);
+  });
+}
+
+test("an action that comes in while its app is looked at does not go beside another on its contract", async () => {
+  const hub = new PretendHub();
+  hub.delay = 300;
+  hub.calls.atOnce = () => 2;
+  const seen = watch(hub);
+  for (const one of [app, "other"]) hub.give(one, 1n);
+  const engine = new PretendEngine();
+  const { record } = hub.calls.hub;
+  let isFirst = true;
+  hub.calls.hub.record = (async (of: { app: string }) => {
+    if (of.app === app && isFirst) {
+      isFirst = false;
+      engine.commit([1n], 2n, ["mine"]);
+      await clock.sleep(250);
+    }
+    return record(of as never);
+  }) as never;
+  const other = bundle("other", 1n, 1n, "theirs");
+  other.actions[0]!.contract = app;
+  const b = open(hub, { bundles: [bundle(app, 1n, 1n), other] }, engine);
+  await until("both", () => hub.ran.length === 2);
+  await b.stop();
+  assert(seen.some((s) => s.length === 2));
+  for (const s of seen) assert(s.filter((b) => b.actions.length).length <= 1);
+});
+
+test("a release does not go beside an action on its app, whose code it runs", async () => {
+  const hub = new PretendHub();
+  hub.delay = 50;
+  hub.calls.atOnce = () => 2;
+  const seen = watch(hub);
+  const [action] = acts(hub, "a", ["b"], 1);
+  hub.give("b", 1n);
+  const release = bundle("b", 1n, 1n);
+  release.commits[0]!.release = true;
+  const b = open(hub, { bundles: [action!, release] });
+  await until("both", () => hub.ran.length === 1 && !hub.records.has("b/1"));
+  await b.stop();
+  assert.deepEqual(seen.map((s) => s.length), [1, 1]);
+});
+
+/** Whatever is on its way lands together every five seconds. `fails` says which of it fails there and costs a fee, by the apps it is with. */
+function inLedgers(hub: PretendHub, fails: (b: Bundle, apps: string[]) => boolean) {
+  const { commit } = hub.calls;
+  const ledgers = new Map<number, string[]>();
+  const failed: number[] = [];
+  hub.calls.commit = async (b, ...rest) => {
+    const ledger = Math.floor(clock.now() / 5000) + 1;
+    const apps = ledgers.get(ledger) ?? [];
+    ledgers.set(ledger, apps);
+    apps.push(b.app);
+    await clock.sleep(ledger * 5000 - clock.now());
+    if (fails(b, apps)) {
+      failed.push(apps.length);
+      throw Object.assign(new Refused("Transaction failed"), { fee: 100n });
+    }
+    return commit(b, ...rest);
+  };
+  return { ledgers, failed };
+}
+
+test("actions that write to one contract through others are all done, though Stellar fails those beside the first", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 4;
+  const { ledgers, failed } = inLedgers(hub, (b, apps) => b.actions.length > 0 && apps.some((other) => other < b.app));
+  const bundles = [...acts(hub, "a", ["a"], 1000), ...["b", "c", "d"].flatMap((app) => acts(hub, app, [app], 3))];
+  const b = open(hub, { bundles });
+  await until("all of them", () => hub.ran.length === 1009, 600);
+  await b.stop();
+  assert.equal(Math.max(...[...ledgers.values()].map((apps) => apps.length)), 4);
+  assert(failed.length > 0 && failed.every((apps) => apps > 1));
+  assert.deepEqual(b.events.filter((e) => e.kind === "stuck"), []);
+});
+
+test("an action is given up only after it failed with nothing beside it, and the others go on", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 4;
+  const { failed } = inLedgers(hub, (b) => b.app === "bad" && b.actions.length > 0);
+  const b = open(hub, { bundles: [...acts(hub, "a", ["a"], 1000), ...acts(hub, "bad", ["bad"], 1)] });
+  await until("the end of it", () => b.events.some((e) => e.kind === "stuck"), 600);
+  const before = hub.ran.length;
+  await until("more of the other", () => hub.ran.length > before, 100);
+  await b.stop();
+  assert.deepEqual(b.events.flatMap((e) => (e.kind === "stuck" ? e.what.replace(/\d+/, "N") : [])), ["action N of bad"]);
+  assert(failed.slice(-2).every((apps) => apps === 1), `it was one of ${failed}`);
+  assert.equal(hub.records.get("bad/1")!.commits, 1n);
+});
+
+test("whoever acts on a contract waits for a server that has the last action on it", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 2;
+  const asked = new Map<string, number>();
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b, signal, since = 0) => (asked.set(b.app, since), commit(b, signal, since));
+  hub.ledger = 40;
+  const b = open(hub, { bundles: [...acts(hub, "a", ["shared"], 1), ...acts(hub, "b", ["shared"], 1), ...acts(hub, "c", ["own"], 1)] });
+  await until("all of them", () => hub.ran.length === 3);
+  await b.stop();
+  assert(asked.get("b")! > 40, `b asked for ${asked.get("b")}`);
+  assert.deepEqual([asked.get("a"), asked.get("c")], [0, 0]);
+});
+
+test("nothing is sent before what was on its way at the last stop has landed, nor on a state from before it", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.ledger = 30;
+  let landed = (_ledger: number) => {};
+  hub.settled = () => new Promise((done) => (landed = done));
+  const since: number[] = [];
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b, signal, from = 0) => (since.push(from), commit(b, signal, from));
+  const engine = new PretendEngine();
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "once"), bundle("a", 1n, 2n, "then")] }, engine);
+  await clock.sleep(5000);
+  assert.deepEqual(since, []);
+  // It lands now, and a server that has not seen that is not believed.
+  hub.records.get("a/1")!.commits = 1n;
+  hub.last.set("a", turn - 1n);
+  landed(35);
+  await until("a server that is behind", () => b.events.some((e) => e.kind === "retrying" && /is behind/.test(e.why)));
+  assert.deepEqual(since, []);
+  hub.ledger = 35;
+  await until("the rest", () => hub.ran.length === 1);
+  await b.stop();
+  assert.deepEqual([hub.ran, since], [["then"], [35]]);
+});
+
+test("the link's health tells how long one app has waited while others land", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 8;
+  hub.delay = 100;
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b, ...rest) => {
+    if (b.app === "b") throw new Error("lost on the way");
+    return commit(b, ...rest);
+  };
+  const b = open(hub, { bundles: [...acts(hub, "a", ["a"], 1000), ...acts(hub, "b", ["b"], 1)] });
+  await clock.sleep(1500);
+  const { seconds, longest } = b.health();
+  await b.stop();
+  assert.deepEqual([seconds, longest], [0, 2]);
 });
 
 test("a lost reply repeats no action while other records are held", async () => {
@@ -641,22 +823,19 @@ test("an app that commits faster than Stellar takes it stays bounded and current
   }
 });
 
-test("a record on its way home does not wait for hundreds of other apps", async () => {
+test("a record on its way home waits for no more than one turn of each other app, however busy they are", async () => {
   const hub = new PretendHub();
+  hub.calls.atOnce = () => 8;
   const order: string[] = [];
   hub.refuses = (b) => (order.push(b.app), false);
-  const bundles: Queued[] = [];
-  for (let i = 0; i < 300; i++) {
-    hub.give(`app${i}`, 1n);
-    bundles.push(bundle(`app${i}`, 1n, 1n));
-  }
+  const bundles = Array.from({ length: 300 }, (_, i) => acts(hub, `app${i}`, [`app${i}`], 60)).flat();
   hub.give("home", 1n);
   const last = bundle("home", 1n, 1n);
   last.commits[0]!.release = true;
   const b = open(hub, { bundles: [...bundles, last] });
-  await until("all", () => order.length === 301, 30);
+  await until("the release", () => order.includes("home"), 30);
   await b.stop();
-  assert(order.indexOf("home") < 3, `it was number ${order.indexOf("home")}`);
+  assert(order.indexOf("home") <= 300, `it was number ${order.indexOf("home")}`);
 });
 
 test("strangers whose records are stuck do not cost an app its actions", async () => {

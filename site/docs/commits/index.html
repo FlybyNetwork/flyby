@@ -35,7 +35,8 @@ pub trait Action {
 <h2>Limits</h2>
 <ul>
 <li>A newer commit can replace one that's waiting, so commit numbers can have gaps. They never repeat.</li>
-<li>An operator sends up to eight transactions of commits a ledger, each for another app. With more busy apps than that, they take turns. So do apps whose actions call the same contract.</li>
+<li>An operator sends up to eight transactions of commits a ledger, each for another app. With more busy apps than that, they take turns: the one that has waited longest goes next. So do apps whose actions call the same contract.</li>
+<li>An action that Stellar refuses again and again is given up, so that the ones after it can go. Before that it's tried with no other commit of the operator on its way, so other apps can't be why.</li>
 <li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. Reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a> counts too, and so does <code>market()</code> of our Exchange, so send a price in the data instead.</li>
 <li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for. Don't let its data alone decide over money your app didn't lock.</li>
 </ul>
