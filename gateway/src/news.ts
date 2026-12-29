@@ -7,6 +7,7 @@ import { within } from "./within.ts";
 interface Next {
   blockHeight: string;
   transactions: string[];
+  /** One for each of them, or null where they are too much for one answer. */
   receipts: unknown[];
 }
 
@@ -46,7 +47,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
       receipts.delete(hash);
     }
     for (const [i, hash] of transactions.entries()) {
-      receipts.set(hash, { value: ran[i], until: now + KEEP_MS });
+      if (ran[i]) receipts.set(hash, { value: ran[i], until: now + KEEP_MS });
       for (const tell of wanted.get(hash) ?? []) tell(ran[i]);
     }
     const isNew = BigInt(blockHeight) !== height;
@@ -71,6 +72,8 @@ export function startNews(node: string, onError: (error: unknown) => void) {
         on = false;
         after = undefined;
         if (stop.signal.aborted) return;
+        // From here on they ask by themselves.
+        wake();
         onError(e);
         await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
       }
