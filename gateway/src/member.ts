@@ -43,6 +43,9 @@ const WITNESS_LOOK_MS = 1000;
 const WITNESS_REST_MS = 10_000;
 /** Stellar's servers forget events after about a week, and refuse a place in them from before. */
 const KEEP_UP_MS = 60_000;
+/** The same after it failed, and how long something holds a member up before it says so: an ordinary deposit takes some seconds. */
+const AGAIN_MS = 10_000;
+const HELD_MS = 20_000;
 /** How often it looks for feeds that were added to the session. */
 const FEEDS_MS = 600_000;
 /** How long an answer of the hub's is waited for before the events are read again. */
@@ -96,6 +99,8 @@ interface Session {
   feeds?: string[];
   /** The session's newest block when it told of those. */
   listedAt?: number;
+  /** The build that each of them had when it was checked. A folder from before that was kept has none. */
+  passed?: Record<string, string>;
   /** The operator's own key, the first the hub knows. */
   signer?: string;
   /** The hashes of our own contracts then: ours may be built anew, and the session's stay as they are. */
@@ -161,7 +166,7 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
 }
 
 /** An operator can run one chain after another, each with a port of its own. */
-const nameOf = ({ hub, operator, port }: Session) => `operator ${operator} of hub ${hub} with port ${port}`;
+const nameOf = ({ hub, operator, port }: Pick<Session, "hub" | "operator" | "port">) => `operator ${operator} of hub ${hub} with port ${port}`;
 
 /** The member's key and all that it signed. One is no good without the other: a key that forgot could sign a second
  * history, in which what was paid out already is paid again. */
@@ -257,7 +262,7 @@ export async function startMember(options: MemberOptions) {
   /** The session's clock is ahead of ours. */
   let early: string | undefined;
   let signed: CouncilReport["signed"];
-  let refused: CouncilReport["refused"];
+  let { refused } = seen;
 
   const server = createServer(async (request, response) => {
     const answer = (code: number, value: object) =>
@@ -292,7 +297,7 @@ export async function startMember(options: MemberOptions) {
 
   const report = (): CouncilReport => ({
     ...options.who,
-    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? following?.stellar.waits)?.slice(0, 1000),
+    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? following?.stellar.holds)?.slice(0, 1000),
     // After a new start the engine may run again what is known already.
     block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, refused,
@@ -313,6 +318,11 @@ export async function startMember(options: MemberOptions) {
   /** Keeps what goes against our own engine, with the operator's signature under it: nobody else has a proof of it. */
   const refuse = (header: string, body: string, why: string) => {
     refused = { why: why.slice(0, 1000), time: Date.now() };
+    try {
+      seen.refused = refused;
+    } catch {
+      // Told all the same, on a full disk too.
+    }
     const hash = hashOf(body);
     if (refusals.has(hash) || refusals.size >= MOST_REFUSALS) return;
     try {
@@ -424,12 +434,16 @@ export async function startMember(options: MemberOptions) {
       save(sessionFile, session);
     }
     const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
+    // Which of its feeds an older folder checked is known, but not their builds, and the oldest checked none.
+    const isOlder = !!session.code && !session.passed && !seen.spoiled && !options.isWitness;
+    if (isOlder && (!session.code!.flyby_feed || seen.height >= (session.listedAt ?? 0))) session.feeds?.forEach((feed) => unjudged.add(feed));
     if (!session.code) {
       // Another hub could pay out whatever its maker likes, with our signature or without.
       if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
-        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`, "code");
+        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub. A member joins only with the version of Flyby that its session was opened with, which the operator can name: in front of sh for live/member.sh as VERSION=…, or by git checkout in a clone`, "code");
       }
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
+      session.passed = {};
       save(sessionFile, session);
     }
     // Now, as the engine can take hours to start. It ends by itself, or by being stopped.
@@ -448,7 +462,16 @@ export async function startMember(options: MemberOptions) {
     let height = Math.min(tip, seen.height);
     let past = seen.past(height);
     // A feed can be from a newer version than the rest, as an operator can add one after an update.
-    const ours = (name: OurName) => [session.code![name], ...(name === "flyby_feed" ? [hash(name)] : [])];
+    const passed: Record<string, string> = { ...session.passed };
+    const isOurs = (address: string, name: OurName, found: string) => {
+      if (name !== "flyby_feed") return found === session.code![name];
+      if (![session.code![name], hash(name), passed[address]].includes(found)) {
+        if (!unjudged.has(address)) return false;
+        options.report({ kind: "feed", why: `The prices at ${address} have a build that this version doesn't know. An older version left them as they are, and so does this one` });
+      }
+      passed[address] = found;
+      return true;
+    };
     let unchecked: (readonly [ContractAddress, OurName])[] = [
       [port, "flyby_port"],
       ...tokens.map((t) => [t.engine, "flyby_token"] as const),
@@ -471,7 +494,13 @@ export async function startMember(options: MemberOptions) {
     const believe = async (events: EngineEvent[], upTo: number) => {
       unchecked.push(...added.splice(0).map(feedAt));
       const isEarly = upTo < (session.listedAt ?? Infinity);
-      if (unchecked.length && (events.length || !isEarly)) unchecked = await checkCode(client, unchecked, ours, isEarly);
+      if (unchecked.length && (events.length || !isEarly)) {
+        unchecked = await checkCode(client, unchecked, isOurs, isEarly);
+        if (Object.keys(passed).length > Object.keys(session.passed ?? {}).length) {
+          save(sessionFile, { ...session, passed });
+          session.passed = { ...passed };
+        }
+      }
       await checkArrivals(events, tokens, async (arrival, block) => {
         const found = await stellar.find(arrival, signal);
         // Members let a late clock pass, as an honest one can be late too. A witness goes by the blocks' times.
@@ -565,16 +594,21 @@ export async function startMember(options: MemberOptions) {
 
   /** Feeds that an operator adds while the session runs, for `follow` to check. */
   const added: string[] = [];
+  /** Those that nobody can say more of than that an older version of this member left them as they are. */
+  const unjudged = new Set<string>();
   async function lookForFeeds() {
-    for (const session = await firstLook(); ; await sleep(FEEDS_MS, undefined, { signal })) {
-      const { feeds = [], block } = await patiently(readStatus);
+    for (const session = await firstLook(); ; await sleep(FEEDS_MS, undefined, { signal })) await patiently(async () => {
+      const { feeds = [], block, ...its } = await readStatus();
+      if (nameOf(its) !== nameOf(session)) throw new Error(`${options.session} is another session now, ${nameOf(its)}, and this member watches ${nameOf(session)}. Name the right address with --session`);
       const known = session.feeds ?? [];
       const more = feeds.map(({ engine }) => engine).filter((engine) => !known.includes(engine));
-      if (!more.length) continue;
+      if (!more.length && (known.length || session.passed)) return;
+      const next = { feeds: [...known, ...more], listedAt: block, ...(!more.length && { passed: {} }) };
+      save(sessionFile, { ...session, ...next });
+      if (!session.code?.flyby_feed && !session.passed) more.forEach((feed) => unjudged.add(feed));
+      Object.assign(session, next);
       added.push(...more);
-      Object.assign(session, { feeds: [...known, ...more], listedAt: block });
-      save(sessionFile, session);
-    }
+    });
   }
 
   async function firstLook(): Promise<Session> {
@@ -740,13 +774,13 @@ function feedAt(feed: string): readonly [ContractAddress, OurName] {
 }
 
 /** Another contract in their place could let out whatever it wants. Gives back the feeds that are not there yet, as an operator can add some later. */
-async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], ours: (name: OurName) => string[], isEarly: boolean) {
+async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], isOurs: (address: string, name: OurName, found: string) => boolean, isEarly: boolean) {
   const later: typeof contracts = [];
   for (const contract of contracts) {
     const [address, name] = contract;
     const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
     if (!found && isEarly && name === "flyby_feed") later.push(contract);
-    else if (!found || !ours(name).includes(text(found))) throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
+    else if (!found || !isOurs(toBase58(address), name, text(found))) throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
   }
   return later;
 }
@@ -871,6 +905,9 @@ export class Arrivals {
   waits?: string;
   /** Stellar has forgotten the last one we looked for, so the hub is asked at once for the next. */
   #isLate = false;
+  /** Since when it looks for that one, and since when its Stellar server fails. */
+  #since = 0;
+  #failing?: { since: number; why: string };
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000) {
     this.#seen = seen;
@@ -884,6 +921,7 @@ export class Arrivals {
   /** Waits for it as long as it takes: our server may be behind the operator's. */
   async find(arrival: bigint, signal: AbortSignal): Promise<Arrived> {
     let isOver = false;
+    this.#since = Date.now();
     return this.#find(arrival, signal, () => isOver).finally(() => (isOver = true));
   }
 
@@ -964,17 +1002,30 @@ export class Arrivals {
     }
   }
 
+  /** Why it can sign nothing new, unless that began only just now. */
+  get holds() {
+    const isLong = (since: number) => Date.now() - since > HELD_MS;
+    if (this.waits && isLong(this.#since)) return this.waits;
+    return this.#failing && isLong(this.#failing.since) ? `Its Stellar server doesn't answer: ${this.#failing.why}` : undefined;
+  }
+
   /** Reads on while nothing comes in too, so that our place never gets too old. */
   async keepUp(signal: AbortSignal) {
     while (!signal.aborted) {
       while (await this.#read().catch(() => false)) signal.throwIfAborted();
-      await sleep(KEEP_UP_MS, undefined, { signal });
+      await sleep(this.#failing ? AGAIN_MS : KEEP_UP_MS, undefined, { signal });
     }
   }
 
   /** Whether there was more to read. */
   #read() {
-    return (this.#reading ??= this.#page().finally(() => {
+    return (this.#reading ??= this.#page().then((hasMore) => {
+      this.#failing = undefined;
+      return hasMore;
+    }, (e) => {
+      this.#failing = { since: this.#failing?.since ?? Date.now(), why: e instanceof Error ? e.message : String(e?.message ?? e) };
+      throw e;
+    }).finally(() => {
       this.#reading = undefined;
     }));
   }
@@ -1092,6 +1143,15 @@ export class Seen {
 
   set signer(key: string) {
     this.#write("signer", key);
+  }
+
+  /** What it refused last, which the session's page shows for a day, also after a new start. */
+  get refused(): CouncilReport["refused"] {
+    return JSON.parse(this.#note("refused") ?? "null") ?? undefined;
+  }
+
+  set refused(value: NonNullable<CouncilReport["refused"]>) {
+    this.#write("refused", JSON.stringify(value));
   }
 
   /** A digest of everything up to a block that our engine has already run. */

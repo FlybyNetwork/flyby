@@ -16,6 +16,7 @@ export interface CouncilReport {
   operator?: number;
   /** It signs while it's `watching`. A `stuck` one missed something and signs only what came before, and a `stopped` one saw something wrong. */
   state: "waiting" | "watching" | "stuck" | "stopped";
+  /** What keeps it from signing anything new. */
   why?: string;
   /** The last block that its own engine ran and that came out the same. */
   block: number;
@@ -44,7 +45,7 @@ export function isCouncilReport(value: any): value is CouncilReport {
     && (value.refused === undefined || (Number.isSafeInteger(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
 }
 /** Whether a member can sign what the session has just made. `block` is the session's newest. */
-export const isAtWork = ({ state, signs, block: its }: CouncilReport, block: number) => state === "watching" && signs && its > block - 1000;
+export const isAtWork = ({ state, why, signs, block: its }: CouncilReport, block: number) => state === "watching" && !why && signs && its > block - 1000;
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {

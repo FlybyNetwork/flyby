@@ -217,7 +217,7 @@ for (const { key } of signers?.members ?? []) {
   going(() => {
     const now = line.report(key);
     if (now && isAtWork(now, newest)) heard = performance.now();
-    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} is ${now ? "too far behind to sign" : "away"}, for five minutes now` : undefined;
+    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} ${now ? now.why ? `signs nothing new (${now.why})` : "is too far behind to sign" : "is away"}, for five minutes now` : undefined;
   }, `Council member ${key.slice(0, 6)}… is at work again`);
   // By itself, as it would go unseen of one that was away before.
   going(() => {

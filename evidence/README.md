@@ -195,8 +195,8 @@ from the session's folder to cheat with them, and needs about 7 GB of memory.
   members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
   begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs,
   and [has to be](https://flyby.network/docs/council/#disk).
-- **Another run.** `node evidence/council.ts` alone makes a block every 100 ms with Thruput's release. An answer took 0.5 s there (the file's end). The run in the file is
-  `node evidence/council.ts 9881 10` with our engine, and the file says how to keep the engines from waiting.
+- **Another run.** `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts` makes a block every 100 ms, with
+  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 - **The changed block.** Member 4 stops signing and says why. Started again, it checks every block from the first.

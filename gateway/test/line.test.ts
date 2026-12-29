@@ -61,6 +61,19 @@ const on = (line: Line, ...members: { key: string }[]) => until("the members", (
 const ask = (line: Line, threshold: number, ...members: { key: string }[]) =>
   askCouncil({ threshold, members: members.map(({ key }) => ({ key })) }, operator, claim, message, undefined, line);
 
+test("a member whose address is dead is asked on its line, which is what counts it as at work", async (t) => {
+  const at = await gateway(t, []);
+  const one = member(t, at.url);
+  at.keys = [one.key];
+  await on(at.line, one);
+  const council = { threshold: 2, members: [{ key: one.key, url: "http://127.0.0.1:9/" }] };
+  assert.deepEqual((await askCouncil(council, operator, claim, message, undefined, at.line)).map((s) => s.signer), [1]);
+  assert.equal(await reachedBy(council, at.line), 7);
+  await one.stop();
+  await until("it to be away", () => !at.line.isOn(one.key), 15_000);
+  await assert.rejects(askCouncil(council, operator, claim, message, undefined, at.line), /Only 1 of 2 signatures; http:\/\/127\.0\.0\.1:9\/: /);
+});
+
 test("members without an address are asked on the line they opened, one off, one refusing and one slow", async (t) => {
   const at = await gateway(t, []);
   const [one, two] = [member(t, at.url), member(t, at.url)];

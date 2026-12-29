@@ -241,6 +241,38 @@ test("a new member of a session with thousands of old deposits gets through all 
   assert(asked < 600, `it asked ${asked} times`);
 });
 
+test("a member whose Stellar server fails, or doesn't show what a block takes in, says so before long and not at once", { timeout: 20_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-silent-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let isDown = true;
+  const answer = <T>(value: T) => async () => {
+    if (isDown) throw new Error("Request failed with status code 503");
+    return value;
+  };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] }, newest: answer({ result: { number: 0n, ledger: 0 } }) };
+  const stellar = { getHealth: answer({ oldestLedger: 9 }), getEvents: answer({ events: [], cursor: "5" }) };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
+  let later = 0;
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + later);
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const until = async (is: () => boolean) => { while (!is()) await sleep(10); };
+  const reading = arrivals.keepUp(stop.signal).catch(() => {});
+  await sleep(100);
+  assert.equal(arrivals.holds, undefined);
+  later += 25_000;
+  assert.match(arrivals.holds!, /^Its Stellar server doesn't answer: .*503/);
+  isDown = false;
+  const finding = arrivals.find(3n, stop.signal).catch(() => {});
+  await until(() => !arrivals.holds);
+  assert(arrivals.waits);
+  later += 25_000;
+  assert.match(arrivals.holds!, /takes in arrival 3/);
+  stop.abort();
+  await Promise.all([reading, finding]);
+});
+
 test("a member says so when Stellar's server doesn't read what is in its archive", { timeout: 60_000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pass = setInterval(() => t.mock.timers.tick(1000), 1);
@@ -315,6 +347,19 @@ test("what is signed is for the operator that is watched, whatever else a claim 
   assert.notDeepEqual(cashOutMessage(hub, 2, out), cashOutMessage(hub, 1, out));
   assert.deepEqual(cashOutMessage(hub, 2, { ...out, ...more }), cashOutMessage(hub, 2, out));
   assert.deepEqual(bundleMessage(hub, 2, { ...bundle, ...more }), bundleMessage(hub, 2, bundle));
+});
+
+test("what a member refused last is known after a new start too", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const open = () => new Seen(join(root, "seen.db"));
+  const first = open();
+  assert.equal(first.refused, undefined);
+  first.refused = { why: "Our engine says something else", time: 7 };
+  first.close();
+  const again = open();
+  assert.deepEqual(again.refused, { why: "Our engine says something else", time: 7 });
+  again.close();
 });
 
 test("a block that was seen cannot come back as another one", (t) => {

@@ -319,7 +319,9 @@ test("what a player won from another is on the hub, with the council's signature
   const books = openBooks("http://127.0.0.1:9664", join(root, "books.db"), session.tokens);
   t.after(books.stop);
   const won = (result: bigint) => [{ token: xlm().stellar, player: toBase58(winner.account.address), result }];
-  const now = (await session.client.getChainTip()).blockHeight - 1n;
+  // The transfer can be in the newest block, and that one doesn't count yet.
+  const { blockHeight: now } = await session.client.getChainTip();
+  await until("the block after it", async () => (await session.client.getChainTip()).blockHeight > now);
   const settled = async (at: bigint, result: bigint) => {
     for (;;) {
       const found = await books.check(at, won(result));
@@ -484,22 +486,42 @@ test("a member stops when the random contract is not ours", async () => {
   }
 });
 
-test("a new member takes a feed that was added while the session ran, and no other contract in its place", async () => {
+test("a member takes the builds of a feed that it knew, and no other contract or session in its place", async () => {
   tamper = (blocks) => blocks;
   const feed = await deploy(session.wallet, engineCode("flyby_feed"), 10n * TOKEN);
-  // The second time it begins with the feed that it knows, and hears of another one.
-  for (const [engines, isOurs] of [[[feed], true], [[feed, game], false]] as const) {
-    altered = { feeds: engines.map((engine) => ({ name: "ETH/USD", engine: toBase58(engine) })) };
-    const member = await watch("late", 9668, { session: `${shown}altered/` });
+  const listed = (...engines: typeof feed[]) => ({ feeds: engines.map((engine) => ({ name: "ETH/USD", engine: toBase58(engine) })) });
+  /** A version with another build of the feed than the session's. */
+  const other = (name: string) => (asked: string) => engineCode(asked === "flyby_feed" ? name : asked);
+  const file = join(root, "late", "session.json");
+  const kept = () => JSON.parse(readFileSync(file, "utf8"));
+  const run = async (status: object, code: MemberOptions["code"], done = (block: number): unknown => kept().feeds?.length && block > kept().listedAt + 5) => {
+    altered = status;
+    const member = await watch("late", 9668, { session: `${shown}altered/`, code });
     try {
-      // Checked by the block that the session was at when it told of the feed.
-      await until("the feed's block", () => member.state === "stopped" || (isOurs && member.report().block > (member.session?.listedAt ?? Infinity) + 5));
-      if (isOurs) assert.equal(member.state, "watching", member.why);
-      else assert.match(member.why!, /is not our flyby_feed/);
+      await until("the feed's block", () => member.state === "stopped" || (member.state === "watching" && done(member.report().block)));
+      return member.why ?? member.state;
     } finally {
       await member.stop();
     }
-  }
+  };
+  assert.equal(await run({ feeds: [] }, other("flyby_token"), (block) => block > 5), "watching");
+  // Found also if the first answer has no list.
+  let asked = 0;
+  assert.equal(await run({ get feeds() { return asked++ ? listed(feed).feeds : null; } }, engineCode), "watching");
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  // Started once with the address of another session.
+  const isTold = () => log.some((e: any) => e.name === "late" && /another session/.test(e.why ?? ""));
+  assert.equal(await run({ operator: 77, ...listed(feed, game) }, engineCode, () => isTold() || kept().feeds.length > 1), "watching");
+  assert.deepEqual(kept().feeds, [toBase58(feed)]);
+  // Folders from before the builds were kept, and from before feeds were checked.
+  const { passed, ...older } = kept();
+  assert(passed[toBase58(feed)]);
+  writeFileSync(file, JSON.stringify(older));
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  const { feeds, listedAt, code: { flyby_feed, ...code }, ...oldest } = older;
+  writeFileSync(file, JSON.stringify({ ...oldest, code }));
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
   altered = {};
 });
 

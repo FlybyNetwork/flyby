@@ -135,7 +135,11 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
     const isSame = open.proposal.signers.join() === signers.join() && open.proposal.threshold === wanted;
     const from = String(last?.number ?? 0n) === open.proposal.number ? last!.from ?? undefined : undefined;
     const isOver = from ? (await openRpc(net).getLatestLedger()).sequence >= from + OPEN : BigInt(open.proposal.number) <= (last?.number ?? 0n);
-    if (isSame && !isOver) return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
+    if (isSame && !isOver) {
+      // Where a member is asked is between it and the gateway, so nobody has to sign again.
+      save(join(dir, FILE), { ...open, council: { threshold: wanted, members } });
+      return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
+    }
     if (from && !isOver && !instead) throw new Error("The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over");
   }
   if (signers.join() === present.signers.join() && wanted === present.threshold) throw new Error("The council is like that already. To change only where a member is asked, stop the gateway and change its url in session.json");
@@ -249,7 +253,7 @@ export async function finish(dir: string, net: StellarNetwork, anyway = false) {
         // The gateway wrote that down as it stopped.
         const silent = Math.round((written - at) / 1000);
         if (!anyway && !(report && silent < 60 && isAtWork({ ...report, signs: true }, Number(session.progress.block)))) {
-          throw new Error(`${key} is not ready: it was ${report ? `${report.state} at block ${report.block} of ${session.progress.block}, last heard ${silent} seconds before the gateway stopped` : "never heard here"}. Start the gateway again and wait, or add --anyway`);
+          throw new Error(`${key} is not ready: it was ${report ? `${report.state} at block ${report.block} of ${session.progress.block}${report.why ? ` (${report.why})` : ""}, last heard ${silent} seconds before the gateway stopped` : "never heard here"}. Start the gateway again and wait, or add --anyway`);
         }
       }
       (await (await (await asStranger(net, proposal.hub)).accept_signers({ operator, signatures: inOrder(approvals, signers, "accept") })).signAndSend()).result.unwrap();

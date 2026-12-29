@@ -30,9 +30,10 @@
       <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
       <li>A session can also start with your member on its council. Then nobody has to add it later. Send its key before the session starts, and start it that day. <code>--key</code> in place of <code>--by "Your name"</code> makes the script print the key and start nothing. Without the script, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
       <li>One member watches one session. Our session in the US has no council.</li>
+      <li>The commands take the newest version of Flyby. A session that was opened with other contracts needs the version from then for your first start, or the member says "is not our flyby_hub" and signs nothing. Its operator can tell you which. Put it before <code>sh</code> as <code>VERSION=…</code>, in the Docker command after <code>flyby.git#</code>, or check it out in a clone. Later you can update to the newest.</li>
     </ul>
     <p>Without Docker, on Linux, in a clone of the repository with Node 22.18 or newer: first get <a href="/docs/operator/#our-engine">our engine</a>, up to <code>tar</code>. A member of a session on testnet doesn't start with another. Then:</p>
-    <pre data-name="In the repository"><code>npm ci && FLYBY_ENGINE=$PWD/.engine ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
+    <pre data-name="In the repository"><code>npm ci &amp;&amp; FLYBY_ENGINE=$PWD/.engine ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
     <p>On most disks that's too slow for a busy session. <a href="#disk">What makes it faster</a></p>
   </section>
   <section id="who">
@@ -85,7 +86,7 @@
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
       <li>Someone new can join at any time, as the hub keeps what came in. They run every block first, which takes longer the older the session is. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, the <a href="/status/#councils">status page</a> has to show it as <code>Caught up</code>.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
-      <li>Give the gateway an <code>https</code> address. A member can have one too, with <code>--host</code> and <code>--port</code>, and the operator then names that instead of its key. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
+      <li>Give the gateway an <code>https</code> address. A member can have one too, with <code>--host</code> and <code>--port</code>, and the operator then names that instead of its key. The gateway asks there only while the member doesn't call it. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
       <li>The operator can <a href="/docs/operator/#new-keys">replace keys</a>, if as many sign as for a payment. With up to three members that's all of them, so a member's lost key can't be replaced. Sign that only for an operator you've talked to: whoever stole its key can ask too.</li>
       <li>Read the keys and the threshold on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
@@ -126,10 +127,9 @@
     </table>
     <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
       <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
-      twelve minutes, with new keys and a block every 100 ms:</p>
-    <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
-    <p>It uses Thruput's release, and a member's answer took about half a second there. The run in the table made a block every 10 ms:
-      <code>node evidence/council.ts 9881 10</code>, with <a href="/docs/operator/#our-engine">our patched engine</a>.
+      twelve minutes, with new keys and a block every 100 ms, get <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer, and then:</p>
+    <pre data-name="In the repository, on Linux"><code>npm ci &amp;&amp; FLYBY_ENGINE=$PWD/.engine node evidence/council.ts</code></pre>
+    <p>The run in the table made a block every 10 ms, with <code>evidence/council.ts 9881 10</code>.
       The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>, and answered in 12 ms at the median and 880 at most.
       None of the engines waited for the disk, not even the session's own. When they did, the members ran 21 a second on that PC, and the session slowed down for them.</p>
     <h3 id="disk">Which part may skip the disk</h3>

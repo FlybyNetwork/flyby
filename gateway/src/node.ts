@@ -16,7 +16,7 @@ const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : joi
 /** How our own build names itself. It makes blocks on demand. */
 const OURS = /\bflyby\.(\d+)/;
 /** From this build on, calls that race in one block come out the same on every engine. */
-const REPEATS = 2;
+export const REPEATS = 2;
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";

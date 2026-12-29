@@ -48,15 +48,15 @@
     <h2>The engine</h2>
     <p>The engine is <a href="https://github.com/thruputchain">Thruput</a>, the work of its developers. A session is one node of it: <code>thruput node</code>, which its own help calls "a local development node". <code>npm start</code> installs Thruput's release, and everything works on that.</p>
     <p>The public session runs it with our patches, for Linux on x86-64. They're for how a session uses it: a block <a href="/docs/concepts/#pace">about every 10&nbsp;ms</a>, many small calls, one machine. Each patch in <code>engine-patches</code> says at its top what it does, and what it means for a power cut where that matters. Nobody outside our team has reviewed them. Two leave less margin than Thruput's release: with over 40,000 calls waiting at once, and when the engine's database fails to write a block. No test in the repository covers either case.</p>
-    <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1">The build with our patches</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
-    <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
-echo "d8cab0b97e33dab606e63a7a8b0e4c090c3f6cd1d3e378711903f3702874b39e  flyby-engine-linux-x86-64.tgz" | sha256sum -c
+    <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.3">The build with our patches</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
+    <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.3/flyby-engine-linux-x86-64.tgz
+echo "8384e0c671a1f04a547f85fc942993bf84653159b4adf81e697817c9a8956c8a  flyby-engine-linux-x86-64.tgz" | sha256sum -c
 mkdir .engine &amp;&amp; tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine</code></pre>
     <p>To build the same files yourself:</p>
     <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches</code></pre>
-    <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> has our measurements with both builds.</p>
-    <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. Our two public servers run the files of this download: on 28 December 2026 the hashes of their running programs were the same. From outside you can't prove which build or code they run.</p>
+    <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 two builds of an earlier version, <code>flyby.1</code>, gave the same three files, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> has our measurements with Thruput's release and with our build.</p>
+    <p>With our patches a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. On 28 December 2026 our two public servers ran these files of <code>flyby.1</code>, by the hashes of their running programs. From outside you can't prove which build or code they run.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>

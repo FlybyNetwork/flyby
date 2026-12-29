@@ -13,7 +13,7 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, checkForCouncil, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { checkEngine, checkForCouncil, holdFolder, keepIndex, lastRecord, REPEATS, startNode } from "../src/node.ts";
 import { THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
@@ -273,6 +273,15 @@ test("a first start that was cut short is made again, but never one that a sessi
   rmSync(join(dir, "session.json"));
   node = await start();
   assert(existsSync(last));
+});
+
+test("the engine that a member's image and the operator page name is one that a council takes", () => {
+  const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+  const [image, page] = [read("live/member.Dockerfile"), read("site/docs/operator/index.html")];
+  const [, build] = /releases\/download\/engine-flyby\.(\d+)\//.exec(image)!;
+  assert(Number(build) >= REPEATS, `the image has flyby.${build}, and a council needs flyby.${REPEATS}`);
+  assert.deepEqual([...new Set(page.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
+  assert(page.includes(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1]!), "the page has another hash");
 });
 
 test("an engine that hangs is over too, and another version is not started", async (t) => {

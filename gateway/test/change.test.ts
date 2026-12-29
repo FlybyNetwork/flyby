@@ -140,11 +140,14 @@ test("a member joins a running session and another leaves, and payments go on", 
   await assert.rejects(finish(dir, net), /Another gateway is using/);
   line.keep();
   await assert.rejects(propose(dir, net, { add: [`${keys[0]}@https://moved.example`], drop: [] }), /like that already.*change its url in session\.json/);
-  const { line: asked, more, accept } = await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] });
+  const { line: asked, more, accept } = await propose(dir, net, { add: [`${keys[2]}@https://typo.example`, ...keys.slice(3)], drop: [keys[1]!] });
   assert.equal(more, 2);
   assert.deepEqual(accept, [keys[0], keys[2], keys[3], keys[4]].toSorted((a, b) => accept.indexOf(a!) - accept.indexOf(b!)));
-  // Asked again it gives the same line, so nobody has to sign twice.
+  // Asked again it gives the same line, so nobody has to sign twice, and takes another address of a member.
+  const asksAt = () => JSON.parse(readFileSync(join(dir, "change.json"), "utf8")).council.members.map(({ url }: { url?: string }) => url);
+  assert.deepEqual(asksAt(), [undefined, "https://typo.example/", undefined, undefined]);
   assert.equal((await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] })).line, asked);
+  assert.deepEqual(asksAt(), Array(4).fill(undefined));
   joining = await joiningIn(dir, keys.slice(0, 2));
   assert.deepEqual(new Set(joining), new Set(keys.slice(2)));
   const print = mock.method(console, "log", () => {});

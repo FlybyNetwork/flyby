@@ -11,7 +11,7 @@ import { toText } from "./text.ts";
 export interface Council {
   /** How many must sign on Stellar, the operator included. */
   threshold: number;
-  /** In the order the hub knows them, from signer 1 on. One without a `url` calls the gateway and is asked on that line. */
+  /** In the order the hub knows them, from signer 1 on. Each is asked on the line that it keeps open, and at its `url` only while it has none. */
   members: { url?: string; key: string }[];
 }
 
@@ -78,7 +78,7 @@ export async function askCouncil(
       try {
         const header = askedBy(operator, body, key);
         if (!url && !line) throw new Error("has no address");
-        const answer = url
+        const answer = url && !line?.isOn(key)
           ? await said(await fetch(new URL("sign", url), { method: "POST", headers: { [ASKED_BY]: header }, body, signal: until }))
           : await line!.ask(key, header, body, until);
         const { signature, error } = answer as { signature?: unknown; error?: unknown };
@@ -109,7 +109,7 @@ export async function askCouncil(
 export async function reachedBy({ threshold, members }: Council, line?: Line) {
   const heights = await Promise.all(members.map(async ({ url, key }) => {
     try {
-      const { state, block } = (url ? await said(await fetch(url, { signal: AbortSignal.timeout(2000) })) : line?.report(key)) as { state: string; block: number };
+      const { state, block } = (line?.report(key) ?? (url && await said(await fetch(url, { signal: AbortSignal.timeout(2000) })))) as { state: string; block: number };
       return state === "watching" && Number.isSafeInteger(block) ? block : undefined;
     } catch {
       return undefined;

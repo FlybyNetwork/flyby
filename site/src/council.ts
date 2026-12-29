@@ -114,9 +114,9 @@ export function seatText({ key, on, ago: heard, report }: Seat, block: number, n
     : report.why ? `Waits ${at}: ${report.why}`
     : behind >= 1000 ? `Catching up, ${at}, ${behind.toLocaleString("en")} behind`
     : !report.signs ? `Caught up, ${at}`
-    : `On, ${at}${hasRefused}`;
+    : `On, ${at}`;
   const signed = report.signed ? `${report.signed.what === "results" ? "Results" : `A ${report.signed.what}`}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
-  return [name, whose, report.where ?? "", state, signed];
+  return [name, whose, report.where ?? "", state + hasRefused, signed];
 }
 
 /** Which of an operator's signers signed a transaction to the hub, 0 being the operator. `envelope` is its XDR in base64. */

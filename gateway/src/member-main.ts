@@ -4,7 +4,8 @@
 // To have its key before the session starts: npm run member -- --dir data/member --key
 // To sign for a change of the council that the operator sent you: npm run member -- --dir data/member --approve <line> [--yes]
 
-import { mkdirSync, statfsSync } from "node:fs";
+import { existsSync, mkdirSync, statfsSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
@@ -24,7 +25,7 @@ const { values } = parseArgs({
     network: { type: "string", default: "local" },
     /** A Stellar server of its own choice, or it would see what the operator sees. */
     rpc: { type: "string" },
-    dir: { type: "string", default: "data/member" },
+    dir: { type: "string" },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8790" },
     name: { type: "string" },
@@ -38,13 +39,17 @@ const { values } = parseArgs({
     key: { type: "boolean", default: false },
   },
 });
+const hasKey = (dir: string) => existsSync(join(dir, "key.json"));
+const [usual, before] = ["data/member", join(import.meta.dirname, "../data/member")];
+const dir = values.dir ?? (!hasKey(usual) && hasKey(before) ? before : usual);
+if (dir === before) console.error(`This member's folder is ${before}, from an older version`);
 if (values.key) {
-  console.log(keyIn(values.dir));
+  console.log(keyIn(dir));
   process.exit();
 }
 if (values.approve) {
   const { approve } = await import("./change.ts");
-  process.exit(await approve(values.dir, values.approve, values.yes, values.rpc));
+  process.exit(await approve(dir, values.approve, values.yes, values.rpc));
 }
 const { network, session, rpc, name, by, where, ours } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
@@ -61,13 +66,13 @@ try {
 }
 /** On a full disk its engine would stop in the middle of a block. Under 2 GB a session beside it takes only cash-outs, which members still have to sign. */
 const isFull = (need: number) => {
-  const free = freeOf(statfsSync(values.dir)) / 1e9;
+  const free = freeOf(statfsSync(dir)) / 1e9;
   if (free < need) report({ kind: "full", free: free.toFixed(1), need: ROOM_GB } as { kind: string });
   return free < need;
 };
 const [ROOM_GB, LEAST_GB] = [1.5, 1];
 const EVERY_MS = 60_000;
-mkdirSync(values.dir, { recursive: true, mode: 0o700 });
+mkdirSync(dir, { recursive: true, mode: 0o700 });
 const stopped = (why: unknown) => {
   report({ kind: "error", why: String(why) } as { kind: string });
   process.exit(1);
@@ -77,7 +82,7 @@ const open = async () => {
   while (isFull(ROOM_GB)) await sleep(EVERY_MS);
   return startMember({
     session: session.replace(/\/*$/, "/"),
-    dir: values.dir,
+    dir,
     host: values.host,
     port: Number(values.port),
     stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
@@ -90,15 +95,16 @@ const open = async () => {
 let member = await open();
 report({ kind: "ready", url: member.url, key: member.key, signs: member.report().signs } as { kind: string });
 const HOUR_MS = 3_600_000;
+/** Its stop, until it runs again. */
+let closing: Promise<void> | undefined;
 const checkFolder = () => {
-  const why = endsEarly(statfsSync(values.dir).type, member.report().block, true);
+  if (closing) return;
+  const why = endsEarly(statfsSync(dir).type, member.report().block, true);
   if (why) report({ kind: "ext4", why } as { kind: string });
 };
 checkFolder();
 const checking = setInterval(checkFolder, 6 * HOUR_MS);
 let was = member.report().block;
-/** Its stop, until it runs again. */
-let closing: Promise<void> | undefined;
 const progress = setInterval(async () => {
   if (closing) return;
   if (isFull(LEAST_GB)) {

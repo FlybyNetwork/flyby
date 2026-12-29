@@ -66,6 +66,11 @@ test("a row says whose a member is and what it does", () => {
   assert.equal(row({ block: 10, signs: false })[3], "Catching up, at block 10, 5,000 behind");
   assert.equal(row({ signs: false })[3], "Caught up, at block 5,000");
   assert.equal(row({ refused: { why: "Our engine says something else of commit 1 of 4", time: now - 60_000 } })[3], "On, at block 5,000. Its engine got something else than it was asked to sign, 60 seconds ago: Our engine says something else of commit 1 of 4");
+  // Whatever became of it since.
+  const refused = { why: "Our engine says something else of commit 1 of 4", time: now - 60_000 };
+  for (const [more, on] of [[{ block: 10 }, true], [{ why: "The next block takes in arrival 3" }, true], [{ state: "waiting" }, true], [{ state: "stopped", why: "Block 7 differs" }, true], [{}, false]] as const) {
+    assert.match(row({ ...more, refused }, on)[3], /asked to sign, 60 seconds ago: Our engine says something else/);
+  }
   assert.match(row({ time: now - 2_400_000 })[3], /^Can't tell: it last spoke at 2027-01-15 07:20 UTC by its own clock, at block 5,000$/);
   assert.match(row({ state: "stopped", why: "Block 7 comes out differently" })[3], /^Refuses to sign: Block 7/);
   assert.match(row({ why: "The session's clock is 40 seconds ahead of this member's. One of the two is wrong" })[3], /^Waits at block 5,000: The session's clock/);
@@ -76,7 +81,7 @@ test("only a member that can sign now counts as at work", () => {
   const does = (more: Partial<CouncilReport>, on = true) => works(seatOf(told(keys[0]!, more, on), place), 5010, now);
   assert(does({}));
   // What it said long ago, shown again as new, is not enough.
-  const cases: Partial<CouncilReport>[] = [{ block: 4010 }, { signs: false }, { state: "stuck" }, { time: now - 301_000 }, { time: now + 301_000 }];
+  const cases: Partial<CouncilReport>[] = [{ block: 4010 }, { signs: false }, { state: "stuck" }, { why: "Its Stellar server doesn't answer" }, { time: now - 301_000 }, { time: now + 301_000 }];
   for (const more of cases) assert(!does(more), JSON.stringify(more));
   assert(!does({}, false));
 });
