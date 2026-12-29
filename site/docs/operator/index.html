@@ -79,6 +79,15 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
   </section>
+  <section id="accounts">
+    <h2>Your own accounts</h2>
+    <p>The <a href="/explorer/#callers">explorer</a> shows your programs and bots apart from everybody else. It goes by the accounts that your session lists in <a href="/docs/reference/http/#status"><code>/status?accounts</code></a>.</p>
+    <ul>
+      <li>Programs that call from the gateway's own machine are on the list by themselves, unless they send an <code>Origin</code> as a web page does.</li>
+      <li>The bots of our apps are too, if the apps run beside the gateway.</li>
+      <li>Add all others in files that end in <code>.json</code>, in the folder <code>accounts</code> in the session's folder: <code>{"ours": ["&lt;account&gt;"], "bots": ["&lt;account&gt;"]}</code>. That includes the account of a page that you try yourself. The gateway reads them every ten seconds.</li>
+    </ul>
+  </section>
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
@@ -146,6 +155,7 @@ process.exit();</code></pre>
       <li id="missing-files">It doesn't start either if <code>numbers.json</code> or <code>payments-….db</code> is missing from the folder, as cash-outs could then be forgotten or paid twice. Nor without <code>journal.db</code>, which has every call's signature: nobody could check the blocks so far, and a council member that is behind could never sign again. Bring back the whole folder as it was when the session last stopped. If only <code>journal.db</code> is gone for good, make an empty one, and all but that goes on: <code>sqlite3 journal.db "CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID"</code></li>
       <li>Don't go back to a copy of a council member's folder. What a member signed isn't on Stellar, so nobody can tell whether the copy is the newest, and an older one could sign twice for the same number. <code>backup</code> refuses it. A member that lost its folder starts with an empty one, and you <a href="#new-keys">put its new key in place of the old</a>. Its <code>key.json</code> alone is no backup, as it signs nothing without <code>seen.db</code>.</li>
       <li>The apps that <code>npm start</code> runs keep their own keys in <code>apps/…/data</code>. Copy those too. With <code>live/compose.yaml</code> they and the session's folder are Docker volumes on that one machine, and nothing copies them for you.</li>
+      <li>Tapline notes what its house took in and paid out in <code>apps/tapline/data/income-….json</code>, one file for each session. After a new session begins, the file of the old one stays there, and nothing reads it.</li>
       <li>To move a session, stop it, move the folder and start it there. One that <code>npm start</code> runs has more than one folder: move <code>gateway/data</code>, <code>site/data</code> and every <code>apps/*/data</code> together. Without an app's folder it gets a new contract, and no page finds what users have in the old one.</li>
       <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
       <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>

@@ -3,10 +3,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, friendbot, NoAnswer, NotTaken, type StellarNetwork, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { allowance, HERE, isKnown, KNOWN, logged, OWN, PLACES, rangeOf, shelf, tally } from "./allowance.ts";
+import type { Callers } from "./callers.ts";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
@@ -172,6 +173,7 @@ export interface ServerOptions {
   /** What may still be called then. */
   waysOut: () => WaysOut;
   names: Names;
+  callers: Callers;
   /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
    * `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
@@ -185,6 +187,11 @@ export interface ServerOptions {
   here?: number;
   onError: (error: unknown) => void;
 }
+
+/** What the faucet says to a new player while Stellar's own has nothing for them. That one is asked first, so nothing was given. */
+const NO_ACCOUNT = "Stellar's Friendbot gave no account";
+export const newAccount = (stellar: StellarNetwork, address: string) =>
+  friendbot(stellar, address).catch((e) => { throw new NothingGiven(NO_ACCOUNT, { cause: e }); });
 
 class Refusal extends Error {
   code: number;
@@ -249,7 +256,8 @@ export async function startServer(options: ServerOptions) {
   };
 
   const closing = new AbortController();
-  const news = startNews(options.node, options.onError);
+  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes));
+  options.callers.tells = news.isOn;
   const beat = byBlock(options.status.blockMs, POLL_MS);
   /** Ends the rest between two reads, for whoever comes meanwhile. */
   let look = () => {};
@@ -274,7 +282,7 @@ export async function startServer(options: ServerOptions) {
   }
 
   /** Calls sent lately, by hash, oldest first. */
-  const sent = new Map<string, { params?: unknown; until: number; next: number }>();
+  const sent = new Map<string, { params?: unknown; own: boolean; until: number; next: number }>();
   /** The calls whose logs are counted for whoever sent them. */
   const haveCounted = new Set<string>();
 
@@ -436,11 +444,11 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(url.searchParams.has("accounts") && { accounts: options.callers.accounts() }), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
-        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"));
+        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"), isProgram(who, request));
         if (typeof answer === "string") calls(who, answer.length / ANSWERED_A_CALL, true);
         return json(who, response, answer);
       }
@@ -487,7 +495,7 @@ export async function startServer(options: ServerOptions) {
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         const unsent = (e: unknown) => {
           options.onError(e);
-          return new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+          return new Refusal(424, e instanceof NothingGiven && e.message === NO_ACCOUNT ? `${NO_ACCOUNT}, so the session gave nothing. Ask again` : xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
         };
         const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
@@ -522,6 +530,8 @@ export async function startServer(options: ServerOptions) {
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
       }
+      case "GET /calls":
+        return json(who, response, options.callers.told());
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
         if (accounts.length > MAX_NAMES) throw new Refusal(400, `Ask for ${MAX_NAMES} names at most`);
@@ -569,7 +579,7 @@ export async function startServer(options: ServerOptions) {
     throw new Refusal(400, "Expected one JSON object");
   }
 
-  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean) {
+  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean, own: boolean) {
     if (typeof method !== "string" || !ALLOWED.has(method)) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
@@ -635,7 +645,7 @@ export async function startServer(options: ServerOptions) {
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
         limit = signal;
-        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0), () => calls(who, RETRY * many, true));
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0), () => calls(who, RETRY * many, true), own);
         if (computes) calls(who, [...text.matchAll(/"gasUsed":"(\d+)"/g)].reduce((sum, [, gas]) => sum + Number(gas), 0) / GAS_A_CALL, true);
         if (method === "sendTransaction" && !isKnown(who)) isRunning = counts(JSON.parse(text).result?.transactionHash);
         return settles ? await withReceipt(who, id, text, signal) : text;
@@ -691,22 +701,23 @@ export async function startServer(options: ServerOptions) {
     settle(logs);
   }
 
-  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false, retried = () => {}) {
+  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false, retried = () => {}, own = false) {
     const began = performance.now();
-    const ask = async (method: string, params: unknown) => {
+    const ask = async (method: string, params: unknown, by = own) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard);
+      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard, by);
       if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
     for (let tries = 1; ; tries++) {
       const text = await ask(method, params);
-      if (method === "sendTransaction") keep(text, params);
+      if (method === "sendTransaction") keep(text, params, own);
       if (method === "getTransactionStatus" && CLASHED.test(text)) {
         const call = sent.get((params as { transactionHash?: string } | undefined)?.transactionHash ?? "");
         if (call?.params && performance.now() >= call.next && performance.now() < call.until) {
           call.next = performance.now() + RESEND_MS * (0.5 + Math.random());
-          await ask("sendTransaction", call.params);
+          // Still its sender's, whoever asks what became of it.
+          await ask("sendTransaction", call.params, call.own);
         }
       }
       const waited = performance.now() - began;
@@ -745,7 +756,7 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  function keep(answer: string, params: unknown) {
+  function keep(answer: string, params: unknown, own: boolean) {
     const now = performance.now();
     for (const [hash, { until }] of sent) {
       if (until > now) break;
@@ -754,7 +765,7 @@ export async function startServer(options: ServerOptions) {
     const hash = JSON.parse(answer).result?.transactionHash;
     if (!hash) return;
     sent.delete(hash);
-    sent.set(hash, { ...(JSON.stringify(params).length <= KEEP_BYTES && { params }), until: now + KEEP_MS, next: now + RESEND_MS });
+    sent.set(hash, { ...(JSON.stringify(params).length <= KEEP_BYTES && { params }), own, until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {
@@ -875,6 +886,9 @@ export const GIFT = 20;
 const COUNTED = 6;
 /** Whether it may be one of the operator's own programs: with no proxy, all on this computer may. */
 const isOurs = (who: string) => isKnown(who) || who === HERE;
+
+/** Whether one of the operator's own programs calls. With no proxy a page on this machine does too, but a browser says where its page is from. */
+const isProgram = (who: string, request: IncomingMessage) => isKnown(who) || (who === HERE && !request.headers.origin);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.

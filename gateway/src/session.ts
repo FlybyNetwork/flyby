@@ -175,7 +175,7 @@ export async function startSession(options: SessionOptions) {
     if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
     stellar = openRpc(net);
     await checkClock(stellar, options.onError);
-    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
+    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519), networkHash: toBase58(randomBytes(32)) });
   } catch (e) {
     letGo();
     throw e;
@@ -474,6 +474,7 @@ export async function startSession(options: SessionOptions) {
       hub,
       operator: saved.operator,
       account: toBase58(keys.engine.publicKey.ed25519),
+      networkHash: toBase58(client.network.networkHash),
       council: saved.council,
       port,
       feeds,

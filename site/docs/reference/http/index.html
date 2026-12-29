@@ -1,14 +1,15 @@
 <title>Gateway over HTTP</title>
-<meta name="description" content="The seven endpoints of a Flyby gateway, with the engine methods it lets through." />
+<meta name="description" content="The eight endpoints of a Flyby gateway, with the engine methods it lets through." />
 <article>
 <h1>Gateway over HTTP</h1>
-<p class="lede">These seven endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
+<p class="lede">These eight endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>Describes the session, without waking it. Two additions do more:</p>
+<p>Describes the session, without waking it. Three additions do more:</p>
 <ul>
 <li><code>/status?shown</code> keeps blocks coming for five more seconds. Use it if your page shows the block height and someone is there.</li>
 <li><code>/status?open</code> lets the session slow down, but not rest. Use it in a program that has something open for someone, such as a bet.</li>
+<li><code>/status?accounts</code> adds <code>accounts</code>: the session accounts of the operator's own programs and tests in <code>ours</code>, and of its bots in <code>bots</code>. <a href="/docs/operator/#accounts">Where the list comes from</a>.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
@@ -49,7 +50,7 @@
 <tr><td><code>getBlockByHeight</code></td><td>One block</td><td><code>blockHeight</code></td></tr>
 <tr><td><code>getChainConfig</code></td><td>Gas, size limits and other rules</td><td>Nothing</td></tr>
 <tr><td><code>getServerLimits</code></td><td>What one request may ask for</td><td>Nothing</td></tr>
-<tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for. It is <a href="/security/#one-key">the same on all our sessions</a></td><td>Nothing</td></tr>
+<tr><td><code>getNetworkInfo</code></td><td>What a transaction is signed for. <a href="/security/#one-key">Each session has its own</a>, unless it started before 29 December 2026</td><td>Nothing</td></tr>
 <tr><td><code>getVersionInfo</code></td><td>The engine's wire format and methods</td><td>Nothing</td></tr>
 <tr><td><code>sendTransaction</code></td><td>Takes a signed call, gives its hash. Refused with <code>-32602</code> if the account's Ed25519 key didn't sign it, or if the session takes only cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Waits up to 500 ms for news, so ask again at once</td><td><code>transactionHash</code></td></tr>
@@ -96,6 +97,21 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li>Make the block with <code>dev_produceBlock</code> at the same <code>time</code>, and compare <code>txsHash</code> and <code>eventsHash</code>.</li>
 </ol>
 <p>A <a href="/docs/council/">council member</a> does this for every block, and anyone can run one.</p>
+</section>
+<section id="calls">
+<h2><code>GET /calls</code></h2>
+<p>Who called the session in the last hour, or since the gateway started: the operator's own programs in <code>ours</code>, its bots in <code>bots</code>, and every account that isn't on <a href="/docs/operator/#accounts">the operator's list</a> in <code>others</code>.</p>
+<p>Each has how many <code>calls</code> were sent, from how many <code>accounts</code>, and the <code>newest</code> 25. <code>contracts</code> is empty if a call only deploys one. A call counts once it's in a block, also if the contract refused it there. Only an engine with <a href="/docs/operator/#our-engine">our patches</a> tells the gateway of that. With Thruput's release a call counts when it's sent.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/calls</code></pre><pre data-name="Answer, shortened"><code>{
+  "since": 1798412700000,
+  "at": 1798416000000,
+  "ours": { "calls": 4120, "accounts": 9, "newest": […] },
+  "bots": { "calls": 880, "accounts": 14, "newest": […] },
+  "others": {
+    "calls": 37,
+    "accounts": 2,
+    "newest": [{ "account": "8uwD…uCmG", "at": 1798415998120, "tx": "ExfS…HdaP", "contracts": ["3nbG…QAYb"] }, …]
+  }
+}</code></pre>
 </section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>

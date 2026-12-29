@@ -119,9 +119,15 @@ button#pause { position: absolute; right: var(--edge); bottom: 4rem; min-height:
 #way:empty { display: none; }
 .count b { font-size: 1.7rem; font-weight: 500; line-height: 1.35; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-content: start; }
-#controls > :is(h2, #aboard, p) { flex-basis: 100%; }
+#controls > :is(h2, #practice, #aboard, p) { flex-basis: 100%; }
 #controls h2 { font-size: 1.1rem; line-height: 1.45; letter-spacing: -0.01em; margin-bottom: 0.4rem; max-width: 30rem; }
 #aboard { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* It is disabled meanwhile, and the practice button takes its place. */
+#controls:has(#practice:not([hidden])) #go { display: none; }
+/* As high with its button as without, so that nothing below it moves under a finger. It stays once that is pressed: what comes then is lower. */
+#controls > #arrival:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; height: 3rem; line-height: 1.35; }
+#use { flex: none; }
+#practice p { margin-bottom: 0.8rem; font-size: 0.92rem; color: var(--soft); }
 #add { min-width: 7rem; }
 #controls > p { font-size: 0.92rem; color: var(--ink); }
 #controls > p:has(#notice:empty) { display: none; }
@@ -350,9 +356,10 @@ main.explorer > section:not(.opening) { margin-top: clamp(2.6rem, 4vw, 3.6rem); 
 #address::placeholder { color: var(--soft); }
 #found:not(:empty) { margin-top: 1.4rem; }
 #found h3 { overflow-wrap: anywhere; margin-bottom: 0.4rem; }
-#kinds { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1.2rem; }
-#kinds button { min-height: 2.3rem; padding: 0 0.8rem; font-size: 0.88rem; color: var(--soft); border-color: var(--line); }
-#kinds [aria-pressed="true"] { background: var(--raised); border-color: var(--soft); color: var(--ink); }
+#groups { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 1.2rem 0 0; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1.2rem; }
+.choices button { min-height: 2.3rem; padding: 0 0.8rem; font-size: 0.88rem; color: var(--soft); border-color: var(--line); }
+.choices [aria-pressed="true"] { background: var(--raised); border-color: var(--soft); color: var(--ink); }
 #more { margin-bottom: 1.2rem; }
 .kept { columns: 2 22rem; padding: 0; list-style: none; margin-top: 1.2rem; }
 .kept li { padding: 0.4rem 0; }
@@ -478,6 +485,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   #surface { margin-inline: 0.6rem; }
   .art { height: 7rem; }
   #surface { grid-template-columns: minmax(0, 1fr); }
+  #groups { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
   #surface > div { padding: 1.2rem 1rem; }
   #surface > div + div { border-left: 0; border-top: 1px solid var(--line); }
   #go, #own { flex: 1 1 100%; }

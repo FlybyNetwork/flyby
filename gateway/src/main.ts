@@ -6,10 +6,11 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
+import { fund, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
+import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { changes, startAlarm } from "./alarm.ts";
@@ -20,7 +21,7 @@ import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
-import { GIFT, startServer } from "./server.ts";
+import { GIFT, newAccount, startServer } from "./server.ts";
 import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
@@ -311,6 +312,15 @@ const checkNames = async () => {
 await checkNames().catch(onError);
 const checkingNames = setInterval(() => void checkNames().catch(onError), 10_000);
 parts.push(() => clearInterval(checkingNames));
+const callers = new Callers();
+session.journal.heard = (call, own) => callers.heard(call, own);
+/** Written while the session runs, as apps are set up. One that cannot be read leaves the last list as it was. */
+const checkCallers = async () => {
+  callers.list(await listedIn(join(dir, "accounts")));
+};
+await checkCallers().catch(onError);
+const checkingCallers = setInterval(() => void checkCallers().catch(onError), 10_000);
+parts.push(() => clearInterval(checkingCallers));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -325,6 +335,7 @@ const stopServer = await startServer({
   isLow: () => !!short.low,
   isFull: () => short.full,
   names,
+  callers,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), { ...listed, [toBase58(session.random)]: [toBase58(FlybyRandom.v0_1.open.entrypoint)] }),
   onError,
   status: {
@@ -333,6 +344,7 @@ const stopServer = await startServer({
     network: NETWORKS[network],
     engine: THRUPUT,
     account: session.account,
+    networkHash: session.networkHash,
     council: session.council,
     port: toBase58(session.port),
     feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
@@ -347,10 +359,9 @@ const stopServer = await startServer({
   xlmLeft: session.xlmLeft,
   faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
-    const nothing = (cause: unknown) => new NothingGiven("The faucet gave nothing", { cause });
-    if (account) await friendbot(stellar, account).catch((e) => { throw nothing(e); });
+    if (account) await newAccount(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
-    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN).catch((e) => { throw e instanceof NotTaken ? nothing(e) : e; });
+    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN).catch((e) => { throw e instanceof NotTaken ? new NothingGiven("The faucet gave nothing", { cause: e }) : e; });
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
     const [, gave] = await Promise.all([
       session.giveDollars(engine).catch(onError),

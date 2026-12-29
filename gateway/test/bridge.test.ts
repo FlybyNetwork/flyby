@@ -1616,7 +1616,7 @@ test("a reason that no longer holds is forgotten", () => {
 test("refusals kept from before the account's side was told from the hub's count as the account's until the next try", () => {
   const file = owing(["old", "older"].map((to) => cashOut(to, 5n)));
   const db = new DatabaseSync(file);
-  db.exec("UPDATE payment SET refusals = 3, tries = 3, why = CASE recipient WHEN 'old' THEN 10 ELSE 11 END; PRAGMA application_id = 0; PRAGMA user_version = 10");
+  db.exec("UPDATE payment SET refusals = 3, tries = 3, why = CASE recipient WHEN 'old' THEN 10 ELSE 11 END; PRAGMA application_id = 0");
   db.close();
   let payments = new Payments(file);
   assert.equal(payments.health().fullOrFrozen, 2);
@@ -1625,9 +1625,6 @@ test("refusals kept from before the account's side was told from the hub's count
   payments = new Payments(file);
   assert.equal(payments.health().fullOrFrozen, 1, "one from now on is not taken for an old one");
   payments.close();
-  const after = new DatabaseSync(file);
-  assert.equal(after.prepare("PRAGMA user_version").get()!.user_version, 10, "that number is another version's");
-  after.close();
 });
 
 test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
@@ -1715,6 +1712,61 @@ test("those who waited while Stellar could not be reached stay first, and are sa
   assert.deepEqual(paid, ["first", "second", "late"]);
 });
 
+test("a payments file of every older kind is read, and yesterday's payout goes before today's", () => {
+  const [HOUR, now] = [3_600_000, Date.now()];
+  const base = "token TEXT NOT NULL, player BLOB NOT NULL, recipient TEXT NOT NULL, total TEXT NOT NULL, amount TEXT NOT NULL, size REAL NOT NULL, due INTEGER NOT NULL, refusals INTEGER NOT NULL";
+  const since = ", tries INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0";
+  const why = `${since}, why INTEGER NOT NULL DEFAULT 0`;
+  const lanes = `${why}, asked TEXT NOT NULL DEFAULT '', next INTEGER NOT NULL DEFAULT 0, payer BLOB NOT NULL DEFAULT x'', lane INTEGER NOT NULL DEFAULT 0, shown REAL NOT NULL DEFAULT 0`;
+  for (const [columns, mark] of [["", 0], [since, 0], [why, 0], [why, 1], [lanes, 0], [lanes, 1]] as const) for (const most of [undefined, 1]) {
+    const [hasSince, hasWhy, hasLanes] = [columns !== "", columns === why || columns === lanes, columns === lanes];
+    const file = join(mkdtempSync(join(tmpdir(), "payments-")), "payments.db");
+    const old = new DatabaseSync(file);
+    // The other version's number is how many payouts a day it allowed.
+    old.exec(`CREATE TABLE payment (${base}${columns}, PRIMARY KEY (token, player, recipient)); PRAGMA application_id = ${mark}; PRAGMA user_version = ${hasLanes ? most ?? 0 : 0}`);
+    const put = (to: string, total: bigint, at: number, more: Record<string, number> = {}) => {
+      const { token, player, amount } = cashOut(to, total);
+      const row = {
+        token, player, recipient: to, total: `${total}`, amount: `${amount}`, size: Number(amount), due: hasSince ? 0 : at, refusals: 0,
+        ...(hasSince && { tries: more.refusals ?? 0, since: at }), ...(hasLanes && { asked: `${total}`, payer: player }), ...more,
+      };
+      old.prepare(`INSERT INTO payment (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
+    };
+    put("today", 7n, now - HOUR);
+    put("yesterday", 5n, now - 24 * HOUR);
+    put("full", 3n, now - 30 * HOUR, { refusals: 3, ...(hasWhy && { why: 10 }) });
+    // Those whose holder has had its share of a day: the turn of one has come, and the other's comes tomorrow.
+    if (hasLanes) for (const [to, due] of [["turn", now - HOUR], ["later", now + 12 * HOUR]] as const) put(to, 2n, now - 20 * HOUR, { refusals: 1, why: -1, due });
+    old.close();
+
+    let payments = new Payments(file, most);
+    const kind = `${columns}, ${mark}, ${most}`;
+    const { waiting, seconds, failed, fullOrFrozen } = payments.health();
+    assert.deepEqual([waiting, failed, fullOrFrozen], [2, 1, hasWhy && !mark ? 1 : undefined], kind);
+    assert(seconds >= 86_400 && seconds < 86_500, `${seconds} s, ${kind}`);
+    const take = () => {
+      const out = payments.next(false);
+      return out && ([out.to, out.total, out.amount] as const);
+    };
+    assert.deepEqual(take(), ["yesterday", 5n, 5n], kind);
+    payments.paid(cashOut("yesterday", 5n));
+    assert.deepEqual(take(), ["today", 7n, 7n], kind);
+    payments.paid(cashOut("today", 7n));
+    if (hasLanes) {
+      assert.deepEqual(take(), ["turn", 2n, 2n], kind);
+      // It couldn't be sent, so it waits a moment as any other does.
+      payments.failed(cashOut("turn", 2n), false);
+    }
+    assert.deepEqual(take(), ["full", 3n, 3n], kind);
+    payments.failed(cashOut("full", 3n), true, 10);
+    assert.equal(take(), undefined, kind);
+    payments.close();
+    payments = new Payments(file, most);
+    assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [0, 1, undefined], kind);
+    payments.close();
+  }
+});
+
 test("cash-outs kept by an older version are paid", () => {
   const file = owing([]);
   const old = new DatabaseSync(file);
@@ -1742,7 +1794,7 @@ test("cash-outs that Stellar refused before the reason was kept stay as they are
   const owed = payments.unpaid();
   payments.close();
   const db = new DatabaseSync(file);
-  db.exec("ALTER TABLE payment DROP COLUMN why");
+  db.exec("DROP INDEX spaced_by_due; ALTER TABLE payment DROP COLUMN why");
   const rows = () => db.prepare("SELECT token, recipient, total, amount, refusals, tries, since FROM payment ORDER BY recipient").all();
   const before = rows();
   payments = new Payments(file);

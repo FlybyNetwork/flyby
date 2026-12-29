@@ -4,6 +4,7 @@ import {
   createPubkeyAccount,
   createThruputClient,
   createWalletClient,
+  defineCluster,
   type Ed25519Signer,
   gasAmount,
   HttpTransport,
@@ -11,7 +12,6 @@ import {
   type Invocation,
   classifyReadError,
   isThruputError,
-  localnet,
   prepareContractDeployment,
   toBase58,
   type RpcFailureCause,
@@ -67,7 +67,11 @@ const OPENING = ["getVersionInfo", "getNetworkInfo", "getServerLimits"];
  * one trip there and back instead of seven, which is most of the wait for someone far away. */
 class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
-  #network?: unknown;
+  #network?: { answer: unknown; at: number };
+  /** When an account was last seen without tokens, as every account is in a session that has just come. */
+  #empty = -Infinity;
+  /** What calls are signed for: the hash of the session that was there first. */
+  #own?: string;
   readonly #opening = new Map<string, Promise<unknown>>();
 
   /** Asks for all of `OPENING` at once, each for whoever wants it first. */
@@ -99,6 +103,11 @@ class Transport extends HttpTransport {
     }
   }
 
+  async #isReplaced() {
+    const now = await this.#ask<{ networkHash?: string }>("getNetworkInfo", {}).catch(() => undefined);
+    return !!now && !!this.#own && now.networkHash !== this.#own;
+  }
+
   override async request<T = unknown>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
     const opening = this.#opening.get(method);
     if (opening) {
@@ -111,12 +120,25 @@ class Transport extends HttpTransport {
       this.#receipts.delete(hash);
       return receipt as T;
     }
-    // The client library asks this for each receipt, and a session's answer never changes. All our sessions give the same one, so it
-    // keeps no call off another session: only its last block does, or that its contract or the account's tokens aren't there.
-    // Once a session can have a network of its own, a new one at the same address must be asked anew.
-    if (method === "getNetworkInfo" && this.#network) return this.#network as T;
-    const answer = await this.#ask<T>(method, params, options);
-    if (method === "getNetworkInfo") this.#network = answer;
+    // The client library asks this for each receipt, and a session's answer never changes. Another session at the same address has another.
+    if (method === "getNetworkInfo" && this.#network) return this.#network.answer as T;
+    const asked = performance.now();
+    const answer = await this.#ask<T>(method, params, options).catch(async (e) => {
+      // Without a refusal the session before may have run it.
+      throw method === "sendTransaction" && isThruputError(e, "rpcError") && isRefused(e.context.data) && (await this.#isReplaced()) ? new NotTaken(REPLACED, { cause: e }) : e;
+    });
+    if (method === "getNetworkInfo") {
+      const { networkHash } = answer as { networkHash?: string };
+      this.#own ??= networkHash;
+      // Another session may be here for a short time only.
+      this.#network = networkHash === this.#own && asked > this.#empty ? { answer, at: performance.now() } : undefined;
+    }
+    if (method === "getBalance" && !BigInt((answer as { rawBalance?: string }).rawBalance ?? 1)) {
+      this.#empty = performance.now();
+      this.#network = undefined;
+    }
+    // A call that takes long may wait for a session that is gone, so the next look asks who is there.
+    if (method === "getTransactionReceipt" && !answer && this.#network && performance.now() > this.#network.at + UNKNOWN_MS) this.#network = undefined;
     if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
     const { receipt, ...sent } = answer as { transactionHash: string; receipt: unknown };
     this.#receipts.set(sent.transactionHash, receipt);
@@ -127,7 +149,7 @@ class Transport extends HttpTransport {
 }
 
 export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
-  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options).open() });
+  return createThruputClient({ cluster: defineCluster({ name: "flyby", rpcUrl, capabilities: ["airdrop"] }), transport: new Transport(rpcUrl, options).open() });
 }
 
 /** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */
@@ -188,7 +210,10 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     /** The engine knows nothing of an account that never had tokens, and goes on waiting for it. */
     const look = async () => {
       const { rawBalance } = await client.getBalance({ address: account.address });
-      if (!rawBalance) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
+      if (rawBalance) return;
+      // Another session says the same of every account it never saw.
+      const { networkHash } = await client.getNetworkInfo();
+      if (toBase58(networkHash) === toBase58(client.network.networkHash)) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
     };
     const onSigned = async (call: { signedTransaction: Uint8Array; transactionHash: Uint8Array }) => {
       // Before anything here counts it as sent: if this throws, it is not.
@@ -315,8 +340,16 @@ export async function run(
   }
 }
 
+const REPLACED = "Another session runs here now, and it takes no call that was signed for the one before. Open it anew";
+const cameFrom = (e: unknown, is: (e: Error) => boolean): Error | undefined => (e instanceof Error ? (is(e) ? e : cameFrom(e.cause, is)) : undefined);
+
+/** Whether this says of a call that was sent that it was not taken. */
+const isRefused = (data: unknown) => ["transactionRejected", "transactionInvalid", "invalidParams"].includes((data as { kind?: string } | undefined)?.kind ?? "");
+
 /** What the gateway or the engine said if it will not take a call as it is. */
 function notTaken(e: unknown) {
+  const own = cameFrom(e, (e) => e instanceof NotTaken);
+  if (own) return own as NotTaken;
   if (isThruputError(e, "httpResponseError") && e.context.status === TOO_LARGE) return new NotTaken("It is too large for the gateway", { cause: e });
   const no = isThruputError(e, "nativeRpcError") ? e : isThruputError(e) ? e.cause : undefined;
   if (!isThruputError(no, "nativeRpcError")) return;
@@ -325,13 +358,14 @@ function notTaken(e: unknown) {
     const name = data.error && "name" in data.error ? data.error.name : undefined;
     return name === "insufficientNativeTokens" ? new TooFewTokens(TOO_POOR, { cause: e }) : new NotTaken(rpcMessage, { cause: e });
   }
-  return data?.kind === "invalidParams" || data?.kind === "transactionInvalid" ? new NotTaken(rpcMessage, { cause: e }) : undefined;
+  return isRefused(data) ? new NotTaken(rpcMessage, { cause: e }) : undefined;
 }
 
 /** What a failed call throws: a contract's refusal as it is, else whether it may have run. */
 function unheard(e: unknown) {
   if (e instanceof NotTaken || e instanceof NoAnswer || refusal(e)) return e;
-  return notTaken(e) ?? new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
+  const isReplaced = cameFrom(e, (e) => isThruputError(e, "rpcIncompatible") && e.context.kind === "network");
+  return notTaken(e) ?? new NoAnswer(`No answer to the call: ${isReplaced ? REPLACED : messages(e)}`, { cause: e });
 }
 
 /** Whether a request got no answer that says anything: the line, what stands before a gateway, or an engine that is busy. */

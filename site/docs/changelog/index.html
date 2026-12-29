@@ -7,6 +7,9 @@
 <h2>29 December 2026</h2>
 <h3>Affects your code</h3>
 <ul>
+<li>A new session has a <a href="/security/#one-key">network hash of its own</a>, so a call signed for one session no longer runs on another. An older copy of our SDK can't open such a session: get the new one and build your page again. <code>flyby.status.networkHash</code> has the hash, and sessions that already run keep theirs.</li>
+<li>If a new session starts at the same address, calls from a page that's still open fail at once with “Another session runs here now”. Open the session again.</li>
+<li>Update your gateway, the members of its council and your witnesses together before you start a new session. Older ones can't check it, and an older gateway can't go on with it, so there's no way back to one.</li>
 <li>In the <a href="/docs/templates/predict/#start">predict</a> template, a bet has a <code>start</code> of zero until a timer reads the price to beat, 0.2 seconds after the press. <code>BetEvent</code> then comes a second time. A win pays 1.95 times the stake instead of twice, and one player's open bets can be a tenth of what the bank has.</li>
 <li>In the <a href="/docs/templates/predict/">predict</a> template, the contract on Stellar takes a <code>guard</code>, which may be none, and <code>market</code> gives the record itself instead of a result. It's the last record that kept every rule, and it has <code>checked</code>. The session's contract also calls <code>act</code>, so deploy both again.</li>
 <li>In <a data-app="tapline">Tapline</a>'s contracts, the record on Stellar has 152 bytes instead of 136: the lowest and the highest price come after the hash. The contract there also takes the asset and a <code>guard</code>, which may be none. Its <code>Totals</code> have <code>low</code>, <code>high</code> and <code>compared</code>.</li>
@@ -36,6 +39,15 @@
 <li><a href="/docs/council/">Council members</a> and witnesses notice a sealed number that ended without a secret which was on Stellar in time. A witness stops there, and a member signs nothing more of that contract.</li>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
 <li>The <a href="/docs/templates/auction/#limits">auction</a>'s contract on Stellar has <code>rollback</code>: once an operator is closed, a seller gets an unsold lot back.</li>
+</ul>
+<h3>Also changed</h3>
+<ul>
+<li>While a session doesn't answer, the SDK's own loops on a page wait together. One question goes out about every second, or every three seconds while the one before has no answer yet, and the first answer lets all of them go on. Before, <code>flyby.watch</code>, <code>flyby.balance</code>, <code>flyby.arrived</code> and the event stream each went on asking, up to 20 times a second together. What you ask yourself goes out at once, as before. If you have a loop of your own, <a href="/docs/reference/typescript/">wait for <code>flyby.turn()</code></a> before each look.</li>
+<li><code>expect</code> in <a href="/docs/client/#connect"><code>openFlyby</code></a> needs the <code>operator</code> beside the <code>hub</code>, as anyone can be an operator of the same hub. It also takes the <code>network</code> and <code>tokens</code> of <code>flyby.status</code>, and our deploy scripts now write both into the page's file. A session that differs isn't opened.</li>
+<li><code>flyby.deposit</code> looks at the session once more right before it sends. If another session runs there by then, or this one is closing, nothing is sent. A deposit from an earlier visit may be on its way already, so that one is waited for.</li>
+<li><code>flyby.withdraw</code> throws <code>NotTaken</code> if Stellar doesn't say whether the address needs a memo. It asks three times.</li>
+<li><code>flyby.onCrowded</code> also tells if the session has no room for another stream. <code>told</code> then gets <code>"session"</code> as its second argument, and otherwise <code>"network"</code>.</li>
+<li>If Stellar's Friendbot fails, <code>flyby.faucet</code> throws <code>NotTaken</code> and says so. Before, it threw <code>NoAnswer</code>, as if the session hadn't answered. It also throws <code>NotTaken</code>, and no longer a plain error, for “The faucet refused: …”.</li>
 </ul>
 <h3>For operators</h3>
 <ul>
@@ -83,6 +95,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>The <a href="/explorer/#callers">explorer</a> shows who calls the session: the operator's own programs, its bots, and everybody else. It goes by <a href="/docs/operator/#accounts">the operator's list</a>, which <a href="/docs/reference/http/#status"><code>/status?accounts</code></a> gives. <a href="/docs/reference/http/#calls"><code>GET /calls</code></a> is new.</li>
 <li>If an operator goes silent, users can <a href="/security/#money">take out their tokens by themselves</a> about a day after asking. The operator posts on Stellar every five minutes what they won and lost. This needs a new hub and a new session. On an earlier hub everything stays as it was.</li>
 <li>The session's token has <code>hold_for</code> and <code>hold_times</code>, with which your contract <a href="/docs/tokens/#in-your-contract">says whose tokens it holds</a>. Without them, what is in your contract stays in the hub when the operator is gone. With <code>pay_out</code> it pays somebody else on Stellar.</li>
 <li>A user is paid what they won from others once the hub counts it, which takes one more transaction on Stellar.</li>

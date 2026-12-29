@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
+import { FaucetEmpty, NETWORKS, NoAnswer, NoTokens, NotTaken, openFlyby } from "@flyby/sdk";
+import type { ContractAddress } from "@thruputchain/client";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
 
@@ -1157,11 +1158,39 @@ test("before anything is kept the page says so, and the link to what brought a b
   [state, lies, isAway, kept.best] = [was, undefined, false, best];
 });
 
-test("a press that nobody can pay for ends at once, and the ways out work again", async () => {
+/** What the SDK throws when a gateway's faucet answers this, or nothing at all. */
+async function faucetSaid(t: TestContext, status?: number, text?: string) {
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/faucet")) return status ? new Response(text, { status }) : Promise.reject(new TypeError("Failed to fetch"));
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 });
+    const { id, method } = JSON.parse(String(request!.body));
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
+    };
+    return Response.json({ jsonrpc: "2.0", id, result: says[method] });
+  });
+  const flyby = await openFlyby("http://faucet.test", { background: true });
+  return flyby.faucet(new Uint8Array(32) as ContractAddress).then(() => assert.fail("It gave something"), (e: unknown) => e);
+}
+
+test("a press that nobody can pay for ends at once, and the ways out work again", async (t) => {
   const was = state;
   [state, lies, isAway] = [undefined, { ...left, score: 9n, best: 9n, turns: 1n, round: 3n, pot: 6n }, true];
   await load("unpaid");
-  for (const [e, says] of [[new FaucetEmpty(), /faucet is empty/], [new TypeError("Failed to fetch"), /isn't answering/]] as const) {
+  for (const [e, says] of [
+    [await faucetSaid(t, 424, "The session gave nothing. Ask again"), /^The test faucet gave nothing\. Try again in a minute/],
+    [await faucetSaid(t, 424, "Stellar's Friendbot gave no account, so the session gave nothing. Ask again"), /^Stellar's test faucet made you no account/],
+    [await faucetSaid(t, 429, "Too many faucet requests from your network, which has had its share for now. Try again in 5 minutes"), /had its share.*Try again in 5 minutes/],
+    [await faucetSaid(t, 429, "Too many calls"), /^Too many calls come from your network/],
+    [await faucetSaid(t, 507, "This session has nearly run out of room, so until its operator makes room it gives nothing away"), /nearly full/],
+    [await faucetSaid(t, 502, "The session did not answer"), /^The test faucet didn't answer/],
+    [await faucetSaid(t), /^The test faucet didn't answer/],
+    [new FaucetEmpty(), /faucet is empty/],
+    // Of a look at what this player holds.
+    [new TypeError("Failed to fetch"), /session isn't answering/],
+  ] as const) {
     given = Promise.reject(e);
     await press("bank");
     assert.match(text("notice"), says);

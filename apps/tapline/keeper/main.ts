@@ -12,6 +12,8 @@ import { publish } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
+import type { Board } from "../src/income.ts";
+import { fileFor, startIncome } from "./income.ts";
 import { startKeeper } from "./keeper.ts";
 
 const { values } = parseArgs({
@@ -25,7 +27,7 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
 const flyby = await openFlyby(values.gateway, { background: true });
-const { hub, operator } = flyby.status;
+const { hub, operator, network, tokens } = flyby.status;
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (kind: string, name: string) => join(values.dir, `${kind}-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */
@@ -63,13 +65,14 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
+const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
 const rest = watchRest(values.gateway, () => [...keepers, ...ending].some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
   let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
-  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
   keeper = await startKeeper(flyby, {
     file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,
@@ -85,6 +88,7 @@ async function open(name: string, pair: Pair) {
     },
   });
   keepers.push(keeper);
+  markets.push({ name: name as Board, app: keeper.app });
   tell();
 }
 const { btc, ...others } = PAIRS;
@@ -112,9 +116,15 @@ for (const [name, pair] of Object.entries(others)) {
     }
   }
 }
+const income = await startIncome(flyby, {
+  file: fileFor(values.dir, flyby.status.port),
+  markets,
+  pages: [fileURLToPath(page), ...(values.served ? [values.served] : [])],
+  report: log,
+});
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
 
-endAfter(() => [...keepers, ...ending].map((keeper) => keeper.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
+endAfter(() => [income, ...keepers, ...ending].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

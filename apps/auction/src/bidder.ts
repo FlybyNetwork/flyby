@@ -240,6 +240,7 @@ export class Bidder extends Account {
 
   /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
   async tend(auction: bigint) {
+    await this.turn();
     const now = await this.#time();
     this.#since(now);
     const { sale, bid, reader } = await inTime(this.look(auction));

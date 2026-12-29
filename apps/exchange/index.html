@@ -19,7 +19,7 @@
     <link rel="icon" href="data:," />
     <style>html { background: #08090a; }</style>
   </head>
-  <body>
+  <body data-money="practice">
     <header>
       <h1>Exchange</h1>
       <p id="pair">XLM / TESTUSD</p>
@@ -30,6 +30,7 @@
         <div><dt>Low</dt><dd id="low">–</dd></div>
       </dl>
       <div id="purse" hidden>
+        <b class="practice">Practice</b>
         <dl id="have">
           <div><dt>XLM</dt><dd id="xlm">–</dd></div>
           <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
@@ -58,6 +59,10 @@
         <canvas id="depth" tabindex="0" role="application" aria-label="All that is wanted and offered up to each price. Left and right arrow keys say what an order that far would cost."></canvas>
       </section>
       <aside>
+        <section id="practising" class="practice" aria-label="Practice">
+          <p><b>Practice.</b> The prices and offers are the exchange's own. Your money and your orders are only in this page, and nothing is sent.</p>
+          <button id="real" type="button">Trade with test money</button>
+        </section>
         <form id="ticket" aria-label="Trade" novalidate>
           <div id="side" role="radiogroup" aria-label="Buy or sell"></div>
           <div id="kind" role="radiogroup" aria-label="Kind of order"></div>
@@ -95,11 +100,11 @@
           <button id="deposit" type="button"></button>
         </section>
         <section id="open" hidden>
-          <h2>Your open offers</h2>
+          <h2 id="opening">Your open offers</h2>
           <ul id="offers"></ul>
         </section>
         <section id="holds" hidden>
-          <h2>Your money</h2>
+          <h2 id="holding">Your money</h2>
           <p><b id="all"></b> in all</p>
           <button id="ways" type="button">Add or withdraw</button>
         </section>

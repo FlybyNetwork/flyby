@@ -4,7 +4,7 @@ import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { isAnswered } from "./ports.ts";
@@ -26,6 +26,8 @@ export interface NodeOptions {
   /** The public key of the account that starts with everything, in base58. */
   operator: string;
   port: number;
+  /** What a new chain's calls are signed for, in base58, so that none of them runs on another. A chain that a session was opened on keeps its own. */
+  networkHash?: string;
   /** Without it, blocks are made only when asked for. */
   blockMs?: number;
   /** An engine that makes no block for this long hangs, and is ended. */
@@ -63,7 +65,7 @@ export async function startNode(given: NodeOptions) {
   if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
   let why: unknown;
   try {
-    return await launch(options);
+    return await launchOwn(options);
   } catch (e) {
     if (!died(e) || options.signal?.aborted) throw e;
     why = e;
@@ -71,15 +73,15 @@ export async function startNode(given: NodeOptions) {
     // Only while no session was opened on it is there nothing to lose.
     if (/no public bootstrap metadata/.test(String(e))) {
       if (existsSync(join(dir, "session.json"))) throw e;
-      for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
-      return await launch(options);
+      dropChain(dir);
+      return await launchOwn(options);
     }
     // After a whole day it would only read them back once more.
     if (!strayed(e) && !wasLate(e)) {
       // The first start on the events of a block that never was dies without saying why.
       console.warn("The engine stopped while starting, trying once more:", e);
       try {
-        return await launch(options);
+        return await launchOwn(options);
       } catch (again) {
         if (!died(again) || options.signal?.aborted) throw again;
         why = again;
@@ -96,7 +98,7 @@ export async function startNode(given: NodeOptions) {
       rmSync(index, { recursive: true, force: true });
       if (from) await copyIndex(from, index);
       else console.warn("The event index has to be made again, which can take hours:", why);
-      const node = await launch(options);
+      const node = await launchOwn(options);
       for (const old of from ? [aside] : [aside, before]) rmSync(old, { recursive: true, force: true });
       return node;
     } catch (e) {
@@ -113,6 +115,27 @@ export async function startNode(given: NodeOptions) {
 }
 
 const READS_BACK_MS = 86_400_000;
+const dropChain = (dir: string) => {
+  for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
+};
+
+/** The engine makes its folder a moment before it keeps the chain's hash. Cut short between the two, it would give the chain the
+ * hash that all chains share. So as long as no session was opened on it, one with another hash than asked for begins again. */
+async function launchOwn(options: Parameters<typeof launch>[0]) {
+  const { dir, networkHash } = options;
+  const node = await launch(options);
+  if (!networkHash || existsSync(join(dir, "session.json"))) return node;
+  try {
+    if (toBase58((await connect(node.url)).network.networkHash) === networkHash) return node;
+  } catch (e) {
+    await node.stop();
+    throw e;
+  }
+  await node.stop();
+  dropChain(dir);
+  return await launch(options);
+}
+
 const NOT_STARTED = "The Thruput node did not start";
 const LATE = `It did not read its blocks back in ${READS_BACK_MS / 3_600_000} hours`;
 const wasLate = (e: unknown) => String(e).includes(LATE);
@@ -250,7 +273,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ dir, operator, port, networkHash, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -277,6 +300,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
+      ...(networkHash && !existsSync(join(dir, "chain")) ? ["--init-network-hash", networkHash] : []),
       ...(onDemand
         ? ["--block-driver", "instant", "--block-min-gap-ms", String(GAP_MS), "--block-heartbeat-ms", String(HEARTBEAT_MS)]
         : blockMs
