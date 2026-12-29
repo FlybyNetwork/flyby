@@ -1,6 +1,64 @@
 28 December 2026, Apple M1 Max: the squares that are sold now, $0.00005 tall, with sales that end one second ahead.
 
-All ten hours:
+47 hours of the board's own price, 27 December, 00:32 to 28 December, 23:44 UTC. Binance's prices aren't in this record:
+
+$ gunzip -c ../../evidence/xlm-prices-47h.csv.gz | awk -F, '{ t += $1; if ($2 == "") print t ",agreed,open,"; else { p += $2; printf "%d,agreed,%.8f,%.8f\n", t, p / 1e8, p / 1e8 } }' > /tmp/xlm-47h.csv
+$ node backtest/replay.ts /tmp/xlm-47h.csv
+agreed, rows of 0.00005 dollars, 200 thousandths more, 47.2 hours. Squares on sale: 30 on average; none 2% of the time
+all                                  87.0% back ±0.7  (1688996 bets in 2823 minutes)
+pays 1.05 to 1.5                     86.1% back ±0.5  (191897 bets in 2823 minutes)
+pays 1.5 to 3                        83.4% back ±0.5  (507887 bets in 2821 minutes)
+pays 3 to 8                          83.7% back ±1.0  (502449 bets in 2823 minutes)
+pays 8 to 25.01                      94.6% back ±2.1  (486763 bets in 2823 minutes)
+starts in 1 to 5 s                   93.2% back ±1.2  (86817 bets in 2822 minutes)
+starts in 5 to 10 s                  86.6% back ±0.9  (154846 bets in 2823 minutes)
+starts in 10 to 15 s                 86.1% back ±0.8  (192251 bets in 2823 minutes)
+starts in 15 to 25 s                 86.4% back ±0.8  (455757 bets in 2823 minutes)
+starts in 25 to 41 s                 87.0% back ±0.8  (799325 bets in 2823 minutes)
+5 s moves of 0 to 0.2 bp             83.7% back ±7.7  (9760 bets in 89 minutes)
+5 s moves of 0.2 to 0.5 bp           87.5% back ±1.8  (199231 bets in 1004 minutes)
+5 s moves of 0.5 to 1 bp             88.5% back ±1.1  (602447 bets in 2060 minutes)
+5 s moves of 1 to 99 bp              85.9% back ±0.9  (877558 bets in 1845 minutes)
+if such columns were void            87.0% back ±0.7  (1688996 bets in 2823 minutes)
+if prices ended after a second      142.5% back ±0.5  (1688996 bets in 2823 minutes)
+   after two                        147.4% back ±0.5  (1688996 bets in 2823 minutes)
+
+Sales that end 1 s before a column
+everyone                             87.0% back ±0.7  (1688996 bets in 2823 minutes)
+on the nearest                       92.3% back ±1.1  (114304 bets in 2823 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 89413, least 40000; 0 of 135456 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 89413, least 40000; 0 of 135456 taps refused, 0 columns not opened
+
+Sales that end 2 s before a column
+everyone                             86.9% back ±0.7  (1670717 bets in 2823 minutes)
+on the nearest                       90.4% back ±1.0  (124945 bets in 2823 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 89492, least 40000; 0 of 135456 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 89492, least 40000; 0 of 135456 taps refused, 0 columns not opened
+
+Sales that end 3 s before a column
+everyone                             86.8% back ±0.7  (1649672 bets in 2823 minutes)
+on the nearest                       88.8% back ±1.0  (135420 bets in 2823 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 90831, least 40000; 0 of 135456 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 90831, least 40000; 0 of 135456 taps refused, 0 columns not opened
+
+Sales that end 5 s before a column
+everyone                             86.7% back ±0.7  (1602179 bets in 2823 minutes)
+on the nearest                       86.6% back ±0.9  (154846 bets in 2823 minutes)
+   a pool of 40000, 24 taps each half minute: ends with 95800, least 40000; 0 of 135456 taps refused, 0 columns not opened
+   and one more player ahead of it, 2 taps of 5: ends with 95800, least 40000; 0 of 135456 taps refused, 0 columns not opened
+
+Each day by itself:
+
+$ awk -F, '$1 < 1798416000000' /tmp/xlm-47h.csv > /tmp/xlm-27.csv; node backtest/replay.ts /tmp/xlm-27.csv | head -n 2
+agreed, rows of 0.00005 dollars, 200 thousandths more, 23.5 hours. Squares on sale: 27 on average; none 1% of the time
+all                                  86.0% back ±1.0  (755029 bets in 1404 minutes)
+$ awk -F, '$1 >= 1798416000000' /tmp/xlm-47h.csv > /tmp/xlm-28.csv; node backtest/replay.ts /tmp/xlm-28.csv | head -n 2
+agreed, rows of 0.00005 dollars, 200 thousandths more, 23.7 hours. Squares on sale: 33 on average; none 2% of the time
+all                                  87.6% back ±1.0  (932289 bets in 1414 minutes)
+
+28 December 2026: the same squares on the first ten of these hours, recorded apart from them and with Binance's prices.
+
+All ten:
 
 $ gunzip -c ../../evidence/xlm-prices.csv.gz > /tmp/xlm.csv
 $ node backtest/replay.ts /tmp/xlm.csv
