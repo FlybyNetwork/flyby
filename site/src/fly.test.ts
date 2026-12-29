@@ -66,6 +66,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
   const contracts = { hub: "HUB", operator: 1, home: "HOME", app: "APP" };
   let take!: (entries: object[], ledger?: number) => void;
+  let prepares: Promise<void> | undefined;
   class Trip {
     delegation?: bigint;
     owner: Keypair;
@@ -73,7 +74,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     constructor(_: unknown, __: unknown, owner = Keypair.random(), key = new Uint8Array(32)) {
       [this.owner, this.key] = [owner, key];
     }
-    async prepare() {}
+    prepare = async () => prepares;
     async there() { return this.delegation === undefined ? 0n : 5n; }
     // The page's watch, which would never end, asks with a client.
     async here(client?: object) { return client ? new Promise<bigint>(() => {}) : 0n; }
@@ -99,7 +100,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   await sleep(20);
   const at = (id: string) => page.get(id)!;
   const press = async (id: string) => { at(id).onclick(); await sleep(20); };
-  return { at, press, take };
+  return { at, press, take, hold: (until: Promise<void>) => (prepares = until) };
 }
 
 const tx = (letter: string) => letter.repeat(64);
@@ -121,6 +122,21 @@ test("the ledgers that closed meanwhile are counted from the lock to the release
   await page.press("home");
   page.take([event("d", "Released", 99, { delegation: 8n, released: true })]);
   assert.match(page.at("log").textContent, /^Released, in ledger 99\|dd\|Back on Stellar with 5/);
+});
+
+test("a release told only after the next counter was asked for is not in that one's list", async (t) => {
+  const page = await open(t, new Map());
+  page.take([LOCKED]);
+  await page.press("go");
+  await page.press("home");
+  const { promise, resolve } = Promise.withResolvers<void>();
+  page.hold(promise);
+  await page.press("go");
+  page.take([RELEASED]);
+  assert.equal(page.at("log").textContent, "");
+  resolve();
+  await sleep(20);
+  assert.match(page.at("log").textContent, /^Your counter reached Flyby\|[^|]*$/);
 });
 
 test("a counter that came home while the page was closed has no number of ledgers", async (t) => {

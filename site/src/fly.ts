@@ -147,7 +147,7 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 
 function aboard(flying: Trip) {
   hero.away();
-  [lastFlight, lockedIn] = [flying.delegation, undefined];
+  lastFlight = flying.delegation;
   // Stellar's events may have told of it before the call returned.
   recent.forEach(logFlight);
   $("go").hidden = true;
@@ -195,6 +195,8 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
     async () => {
       if (!trip) {
         $("log").replaceChildren();
+        // What Stellar still tells of the last flight is not about this one.
+        [lastFlight, lockedIn] = [undefined, undefined];
         [onStellar, onSessionNow, adds] = [again ? -1n : 0n, 0n, []];
         notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
@@ -207,8 +209,6 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
       notice.say("Locking it on Stellar, so that only Flyby can change it. This takes another 2 to 10 seconds");
-      // What Stellar still tells of the last flight is not about this one.
-      lastFlight = undefined;
       await flyby.hasRoom();
       // From here on it may be locked, whatever the answer is.
       if (!keep(contracts, trip)) {
