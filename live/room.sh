@@ -22,19 +22,22 @@ gb=$(of freeGb) memory=$(of memory)
 [ -n "$gb" ] || { echo "now: $gateway doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
-late() { [ "$(of "$1" | grep . || echo 0)" -ge "$SLOW" ]; }
+number() { of "$1" | grep . || echo 0; }
+late() { [ "$(number "$1")" -ge "$SLOW" ]; }
 stuck=
 [ "$(of cashOuts.held)" != true ] || stuck="$stuck, payouts are held as the hub's books have less than the session owes"
+# Those two are the player's to put right.
+[ "$(number cashOuts.failed)" -le $(($(number cashOuts.noTrustline) + $(number cashOuts.tooLittle))) ] || stuck="$stuck, Stellar refuses payouts, and not for a missing trustline or account"
 late cashOuts.seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link.seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
-late link.longest && stuck="$stuck, an app has waited five minutes for its commits to land on Stellar"
-late link.read && stuck="$stuck, what the session sends to Stellar was not read for five minutes, so nothing goes out"
 late link.heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 late link.results.failing && stuck="$stuck, no results have reached Stellar for five minutes, which closes the operator after a day"
 none=$(of 'noPrice.[0-9]*' | paste -sd, -)
 [ -z "$none" ] || stuck="$stuck, no price for $none in the last minute"
 for page; do
-  at=$({ curl -fsS -m 20 "$page/alive.json" || curl -fsS -m 20 "$page/shop.json"; } 2>/dev/null | flat | sed -n 's/^at=//p')
+  # A page that runs from its sources answers with itself for a file that isn't there.
+  at=
+  for of in alive shop; do [ -n "$at" ] || at=$(curl -fsS -m 20 "$page/$of.json" 2>/dev/null | flat | sed -n 's/^at=\([0-9]*\)$/\1/p'); done
   # It's in milliseconds.
   [ $((now - ${at:-0} / 1000)) -lt "$SLOW" ] || stuck="$stuck, the program of $page hasn't done all its jobs for five minutes"
 done
