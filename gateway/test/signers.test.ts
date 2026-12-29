@@ -24,6 +24,7 @@ import { startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
 import { signersMessage } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
+import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
 const log: any[] = [];
@@ -100,7 +101,7 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   const deposit = { from: user.publicKey(), operator, token: xlm!.stellar, player, amount: 50n * TOKEN };
   (await (await session.hub.deposit(deposit, clientOptions(net, user))).signAndSend()).result.unwrap();
   const balance = { client: session.client, address: xlm!.engine, args: { addr: wallet.account.address } };
-  await until("the credit", async () => (await ERC20.v0_1.getBalanceOf.view(balance)).value === 50n * TOKEN);
+  await until("the credit", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view(balance))).value === 50n * TOKEN);
   const paid = async () => (await session!.hub.paid({ operator, token: xlm!.stellar, player, to: user.publicKey() })).result;
   const exit = (amount: bigint) => run(wallet, FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount }));
 

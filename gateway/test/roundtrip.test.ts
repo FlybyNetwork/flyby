@@ -515,7 +515,7 @@ test("timers run and dice are rolled, also across a restart", async () => {
     return answered.length >= 2 ? { asked, answered } : undefined;
   });
   assert.deepEqual([asked.length, answered.length], [2, 2]);
-  const { value: key } = await FlybyRandom.v0_1.key.view({ client: session.client, address: session.random });
+  const { value: key } = await whole(() => FlybyRandom.v0_1.key.view({ client: session.client, address: session.random }));
   assert(await checkRandom(asked[0]!, answered[0]!, key));
   assert(await checkRandom(asked[1]!, answered[1]!, key));
   assert(!(await checkRandom(asked[0]!, answered[1]!, key)));

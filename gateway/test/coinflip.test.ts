@@ -60,11 +60,11 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
   const at = { client, address: app };
   const [keeper, alice, bob] = [0, 1, 2].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))) as [Wallet, Wallet, Wallet];
-  const seen = async () => (await look.view({ ...at, args: { player: alice.account.address, stakes: [STAKE] } })).value;
+  const seen = async () => (await whole(() => look.view({ ...at, args: { player: alice.account.address, stakes: [STAKE] } }))).value;
   await until("the coin", async () => (await seen()).is_open);
 
-  const held = async (wallet: Wallet) => (await ERC20.v0_1.getBalanceOf.view({ client, address: xlm.engine, args: { addr: wallet.account.address } })).value;
-  const banked = async () => (await bank.view({ ...at, args: undefined })).value;
+  const held = async (wallet: Wallet) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: xlm.engine, args: { addr: wallet.account.address } }))).value;
+  const banked = async () => (await whole(() => bank.view({ ...at, args: undefined }))).value;
   for (const [wallet, amount] of [[keeper, BANK], [alice, PURSE], [bob, PURSE]] as const) {
     await fund(session.wallet, wallet.account.address, 20n * TOKEN);
     assert.equal(await session.giveXlm(wallet.account.address, amount), true);
@@ -128,7 +128,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const [asked, answered] = [await newest(RandomRequestEvent as never) as never, await newest(RandomEvent as never) as never];
   const { seed } = (asked as { fields: { seed: Uint8Array } }).fields, { value } = (answered as { fields: { value: Uint8Array } }).fields;
   assert.deepEqual([hex(seed), isHeads(value)], [hex(seedOf(met.flip)), met.heads]);
-  assert.equal(await checkRandom(asked, answered, (await FlybyRandom.v0_1.key.view({ client, address: session.random })).value), true);
+  assert.equal(await checkRandom(asked, answered, (await whole(() => FlybyRandom.v0_1.key.view({ client, address: session.random }))).value), true);
 
   // What Alice has leaves for an account on Stellar.
   const to = Keypair.random().publicKey();
@@ -139,7 +139,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === amount);
 
   // Play has stopped, so somebody has to ask for the flips since the first minute's count.
-  assert.equal((await count.view({ ...at, args: undefined })).value!.flips, flips);
+  assert.equal((await whole(() => count.view({ ...at, args: undefined }))).value!.flips, flips);
   await until("the count on Stellar", async () => {
     await run(keeper, save.invocation(app, gas()), save);
     await sleep(2000);

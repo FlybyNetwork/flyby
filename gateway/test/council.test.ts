@@ -32,6 +32,7 @@ import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
+import { whole } from "../src/whole.ts";
 
 const net = NETWORKS.local;
 const root = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -161,7 +162,7 @@ test("a record and tokens come home with the council's signatures", async () => 
   const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 50n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
   const balance = async () =>
-    (await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: xlm().engine, args: { addr: wallet.account.address } })).value;
+    (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: xlm().engine, args: { addr: wallet.account.address } }))).value;
   await until("the credit", async () => (await balance()) === 50n * TOKEN);
   await exit(wallet, user, 20n * TOKEN);
   // Nobody has looked yet whether Stellar holds enough for everyone.
@@ -428,7 +429,7 @@ test("a member does not follow a session into the future", async () => {
 test("a deposit the operator makes up is never paid out", async () => {
   const mallory = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
   await fund(session.wallet, mallory.account.address, 10n * TOKEN);
-  const { value: arrival } = await FlybyPort.v0_1.nextArrival.view({ client: session.client, address: session.port });
+  const { value: arrival } = await whole(() => FlybyPort.v0_1.nextArrival.view({ client: session.client, address: session.port }));
   await run(session.wallet, FlybyPort.v0_1.credit.invocation(session.port, gas(), {
     arrival, stellar: toEngine(xlm().stellar), player: mallory.account.address, amount: 5n * TOKEN,
   }));

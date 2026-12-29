@@ -4,9 +4,8 @@ import type { Look } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { read, when } from "./guard.ts";
 
 const START = new Date(2026, 11, 28, 10, 40).getTime();
-let now = START;
-mock.method(Date, "now", () => now);
-beforeEach(() => void (now = START));
+mock.timers.enable({ apis: ["Date"], now: START });
+beforeEach(() => mock.timers.setTime(START));
 
 type State = Look["answers"][number]["state"];
 const counted = { tag: "Counted", values: undefined } as State;
