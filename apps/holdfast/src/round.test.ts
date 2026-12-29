@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -40,7 +44,7 @@ let table: () => { name: string; wins: number }[];
 mock.module(new URL("game.ts", import.meta.url).href, { namedExports: { ...game, best: async () => ({ winners: table() }) } });
 mock.method(game.Shooter.prototype, "step", () => answer());
 mock.method(game.Shooter.prototype, "fire", () => answer());
-const { playRound, summary, winOnStellar } = await import("../host/round.ts");
+const { hold, playRound, summary, winOnStellar } = await import("../host/round.ts");
 
 /** The contract opens a round 8 seconds before it starts, with nobody's kills in it. */
 const open = (number: number, left = 6 * MINUTE + 8000) => {
@@ -134,11 +138,29 @@ test("it says why the bots can't get on, and ends if that lasts", async (t) => {
   assert(stopped);
 });
 
-test("it ends if the session never ends the round", async () => {
-  open(1);
-  const { done } = await begin();
-  arena.round.ends = performance.now() - 2 * MINUTE;
+test("the bots get a minute to end a round, also one that was over long before they came", async (t) => {
+  let ahead = 0;
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + ahead);
+  const tick = () => new Promise((done) => setTimeout(done, 1100));
+  open(4, -20 * MINUTE);
+  const { isOver, done } = await begin();
+  await tick();
+  ahead += 50_000;
+  await tick();
+  assert(!isOver());
+  ahead += 10_000;
   assert.match(String(await done()), /did not end the round/);
+});
+
+test("the bots are held by one run at a time, and by none that was killed", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "held-")), file = join(dir, "match.pid");
+  t.after(() => rmSync(dir, { recursive: true }));
+  assert(hold(file));
+  assert(!hold(file));
+  writeFileSync(file, String(spawnSync(process.execPath, ["-e", ""]).pid));
+  assert(hold(file));
+  assert(!hold(file));
 });
 
 test("the summary counts what became of the calls, and says in words why some were refused", async () => {

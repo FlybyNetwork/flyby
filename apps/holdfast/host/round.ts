@@ -1,5 +1,6 @@
 // Computer players play one whole round, and what the contract said to their calls is counted.
 
+import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, refusal } from "@flyby/sdk";
 import { defaultName } from "../../default-name.ts";
@@ -13,7 +14,7 @@ const WHOLE_MS = 300_000;
 /** It is said that nothing was taken for so long, and later it is the end. A bot that was turned away asks again after a minute. */
 const QUIET_MS = 15_000;
 const SILENT_MS = 75_000;
-/** The bots end a round whose time is up. */
+/** The bots end a round whose time is up, as soon as they are there. */
 const LATE_MS = 60_000;
 
 export interface Tally { taken: number; refused: Map<string, number> }
@@ -55,12 +56,30 @@ export async function winOnStellar(flyby: Flyby, app: string, home: string, name
   }
 }
 
+/** Whether this process is the only one that has the bots, whose id the file keeps. One that was killed has them no more. */
+export function hold(file: string) {
+  try {
+    writeFileSync(file, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  try {
+    process.kill(parseInt(readFileSync(file, "utf8")), 0);
+    return false;
+  } catch {
+    writeFileSync(file, String(process.pid));
+    return true;
+  }
+}
+
 /** Until somebody wins a round that began with them there. `say` is told how it goes. */
 export async function playRound(flyby: Flyby, app: string, keys: string[], say: (line: string) => void) {
   let said = none(),
     /** The round that is on, once the bots are there, and whether it is the one to play. */
     on = 0,
     counts = false,
+    due = 0,
     taken = performance.now(),
     why: string | undefined,
     isTold = false;
@@ -88,7 +107,8 @@ export async function playRound(flyby: Flyby, app: string, keys: string[], say: 
   }
   const ended = Promise.withResolvers<{ winner: string; said: typeof said; scores: Scores }>();
   const begin = () => {
-    const { number, ends } = match.round, left = ends - match.now();
+    const { number, ends } = match.round, now = match.now(), left = ends - now;
+    due = Math.max(ends, now) + LATE_MS;
     [on, said] = [number, none()];
     counts = !match.contested() && left >= WHOLE_MS;
     say(counts ? `They play until one has ${KILLS} kills, for six minutes at most.` : `An earlier round is still open${left > 0 ? `, for ${clock(left)} more at most` : ""}. The one after it counts.`);
@@ -115,7 +135,7 @@ export async function playRound(flyby: Flyby, app: string, keys: string[], say: 
   const watching = setInterval(() => {
     const quiet = performance.now() - taken;
     if (why && quiet > SILENT_MS) ended.reject(new Error(`The match can't go on: ${why}`));
-    else if (match.now() > match.round.ends + LATE_MS) ended.reject(new Error("The session did not end the round when its time was up."));
+    else if (match.now() > due) ended.reject(new Error("The session did not end the round when its time was up."));
     else if (why && quiet > QUIET_MS && !isTold) {
       isTold = true;
       say(`The bots can't get on: ${why}. They try again for a minute.`);
