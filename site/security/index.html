@@ -139,7 +139,7 @@
           <li>The counter, Budget, Stream, the auction, Exchange, Up or down and Tapline don't take such a commit, so what they had before stays.</li>
           <li>Dice, Roulette and Coin flip keep what they had before.</li>
           <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
-          <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
+          <li>The <a href="/docs/templates/auction/">auction</a> gives a lot back only once the operator is closed, and never to a seller who may have been paid for it.</li>
         </ul>
         <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip and Roulette, read as empty. The oracle gives no price. After any other commit they can't read, calls to all of these but the oracle fail.</p>
       </section>

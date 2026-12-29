@@ -4,7 +4,7 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype,
+    contract, contractclient, contracterror, contractimpl, contracttype,
     xdr::{FromXdr, ToXdr},
     Address, Bytes, BytesN, Env, String, Vec,
 };
@@ -35,6 +35,10 @@ pub enum Error {
     BadTop = 6,
     /// The price is more than the seller signed as the most, or nothing at all.
     BadPrice = 7,
+    /// The lot's operator is not closed, so its session may still sell it.
+    StillOpen = 8,
+    /// The hub counts more for the seller than their lots sold for here. This lot's price may be in it.
+    MaybePaid = 9,
 }
 
 #[contracttype]
@@ -62,6 +66,31 @@ enum Key {
     Session,
     Lots,
     Lot(u64),
+    /// What a seller's lots sold for on an operator's session.
+    Sold(u32, Address),
+}
+
+/// The hub's own record of the same name.
+#[contracttype]
+pub struct Standing {
+    pub number: u64,
+    pub close_from: Option<u32>,
+    pub closed: bool,
+}
+
+/// The hub's own record of the same name.
+#[contracttype]
+pub struct Account {
+    pub deposited: i128,
+    pub result: i128,
+    pub paid: i128,
+}
+
+/// What the hub knows of an operator that went silent. Once it is closed, no new result comes.
+#[contractclient(name = "ClosedClient")]
+pub trait Closed {
+    fn standing(env: Env, operator: u32) -> Standing;
+    fn account(env: Env, operator: u32, token: Address, player: BytesN<32>) -> Account;
 }
 
 #[contract]
@@ -133,12 +162,29 @@ impl Auction {
     }
 
     /// Calls the auction off. Nobody buys, and bidders get everything back.
-    ///
-    /// There is no `rollback`: the session may have paid the seller already, who
-    /// could then take the lot back as unsold as well.
     pub fn cancel(env: Env, id: u64) -> Result<u32, Error> {
         Self::lot(env.clone(), id)?.seller.require_auth();
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
+    }
+
+    /// Gives a lot back to its seller once its operator is closed and the hub's wait after `cancel` is over.
+    /// Bidders take their money out at the hub. A seller who may have been paid gets nothing back here.
+    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
+        let lot = Self::lot(env.clone(), id)?;
+        lot.seller.require_auth();
+        let hub = hub(&env);
+        let closed = ClosedClient::new(&env, &hub.address);
+        if !closed.standing(&lot.operator).closed {
+            return Err(Error::StillOpen);
+        }
+        let xlm = env.deployer().with_stellar_asset([0; 4]);
+        let seller = stand_in(&env, &lot.seller);
+        let paid = closed.account(&lot.operator, &xlm.deployed_address(), &seller);
+        if paid.result > sold(&env, &lot) {
+            return Err(Error::MaybePaid);
+        }
+        let state = hub.rollback(&env.current_contract_address(), &key(&env, id));
+        end(&env, id, lot, &state)
     }
 
     /// How many lots there have been. The next one gets this number.
@@ -170,14 +216,35 @@ impl Auction {
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let (id, mut lot) = named(&env, &key)?;
-        lot.over = true;
-        if let Some((price, buyer)) = sale(&env, &lot, &state)? {
-            (lot.price, lot.buyer) = (price, Some(buyer));
-        }
-        env.storage().persistent().set(&Key::Lot(id), &lot);
-        Ok(())
+        let (id, lot) = named(&env, &key)?;
+        end(&env, id, lot, &state)
     }
+}
+
+fn end(env: &Env, id: u64, mut lot: Lot, state: &Bytes) -> Result<(), Error> {
+    lot.over = true;
+    if let Some((price, buyer)) = sale(env, &lot, state)? {
+        // An honest end always lands, however high the prices.
+        let all = sold(env, &lot).saturating_add(price);
+        let key = Key::Sold(lot.operator, lot.seller.clone());
+        env.storage().persistent().set(&key, &all);
+        (lot.price, lot.buyer) = (price, Some(buyer));
+    }
+    env.storage().persistent().set(&Key::Lot(id), &lot);
+    Ok(())
+}
+
+/// What this lot's seller has sold here on that operator's session.
+fn sold(env: &Env, lot: &Lot) -> i128 {
+    let key = Key::Sold(lot.operator, lot.seller.clone());
+    env.storage().persistent().get(&key).unwrap_or(0)
+}
+
+/// Under which name the session pays an address, as the hub has it.
+fn stand_in(env: &Env, address: &Address) -> BytesN<32> {
+    let mut named = Bytes::from_slice(env, b"flyby_stellar_v1");
+    named.append(&address.clone().to_xdr(env));
+    env.crypto().sha256(&named).to_bytes()
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

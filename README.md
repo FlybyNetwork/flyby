@@ -17,9 +17,9 @@ It's an unaudited prototype on testnet, on the engine of [Project Thruput](#proj
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
 - **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
-  every five minutes. The contracts of all our apps but
-  [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. So don't use it for real money.
+  every five minutes. Our apps' contracts can take their
+  records back about an hour after asking, as of the last commit. [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can
+  only once the operator is closed, a day after asking. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
