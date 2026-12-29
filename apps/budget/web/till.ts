@@ -327,8 +327,8 @@ export class Till {
         console.warn("Could not see what became of a payment:", e);
         return { fate: undefined, transaction: undefined, by: undefined };
       });
-      // Or one payment would buy at each shop that is paid at the same account.
-      if (by && !this.#isOurs(by)) {
+      // Or one payment would buy at each shop that is paid at the same account. The shop's keys may be other ones than when it sent it.
+      if (by && !this.#isOurs(by) && transaction !== sale.transaction) {
         this.#forget(sale);
         throw new Refused("invalid_exact_stellar_payload_already_used", "Somebody else sent that payment to Stellar, so it doesn't count here");
       }
