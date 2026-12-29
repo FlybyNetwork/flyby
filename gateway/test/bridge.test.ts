@@ -330,6 +330,7 @@ function open(
       saved.times++;
     },
     report: (e: BridgeEvent) => events.push(e),
+    onClosed: () => events.push({ kind: "note", why: "closed" }),
   } as unknown as BridgeOptions);
   const stop = async () => {
     await bridge.stop();
@@ -1149,6 +1150,24 @@ test("results go to the hub although cash-outs are held", async () => {
   const b = open(hub, {}, undefined, {}, owing([cashOut("a", coins(5))]), () => true, () => false, [], books);
   await until("the results", () => results.said.size === 2);
   assert.equal(hub.paid.size, 0);
+  await b.stop();
+  books.close();
+});
+
+test("once its operator is closed, nothing goes to Stellar any more, as whoever left has the same money here still", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  results.closed = true;
+  const books = won(coins(60));
+  const at = Date.now();
+  const b = open(hub, {}, undefined, {}, owing([]), () => false, () => false, [], books);
+  await until("the closing", () => b.events.some((e) => "why" in e && e.why === "closed"));
+  // What was settled with that money, and what an app sends out of it.
+  b.payments.owe([cashOut("a", coins(5))]);
+  await sleep(500);
+  assert.deepEqual([hub.paid.size, results.posts.length, b.payments.health().waiting], [0, 0, 1]);
+  assert.equal(b.events.filter((e) => "why" in e && e.why === "closed").length, 1);
+  assert(Date.now() - at < 5000);
   await b.stop();
   books.close();
 });

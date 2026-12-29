@@ -149,6 +149,10 @@ const session = await startSession({
     log({ kind: "error", why: `The engine stopped: ${why}` });
     void shutDown(1);
   },
+  onClosed: (why) => {
+    log({ kind: "error", why });
+    void shutDown(1);
+  },
 });
 parts.push(session.stop);
 const { council: signers, client } = session;
@@ -186,8 +190,7 @@ going(() => {
 }, "Stellar refuses no more cash-outs but for a missing trustline or account");
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
 going(() => {
-  const { failing = 0, closed } = session.link().results ?? {};
-  if (closed) return "The operator was closed on the hub, as it posted no results for a day after somebody asked. Players can only leave now";
+  const { failing = 0 } = session.link().results ?? {};
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
 }, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");

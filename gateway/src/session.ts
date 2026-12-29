@@ -55,6 +55,7 @@ import { Turns } from "./turns.ts";
 import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
 
+const CLOSED = "This session's operator was closed on Stellar, as nothing came from it for a day after somebody asked. So the session is over, and players take out what the hub counts for them at https://flyby.network/leave/. Start a new one in another folder. See https://flyby.network/docs/operator/#closed";
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
 /** All the XLM there is. On a test network it is worth nothing, and the faucet brings more of it for as long as people come. */
@@ -121,6 +122,8 @@ export interface SessionOptions {
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
   onExit?: (log: string) => void;
+  /** The operator was closed on the hub, so the session has to stop. */
+  onClosed?: (why: string) => void;
 }
 
 interface Saved {
@@ -222,6 +225,8 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
+    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
+    if (hasResults && (await patiently(() => hub.standing({ operator }), options.onError)).result.closed) throw new Error(CLOSED);
     const missed = wasOff ? await whatCame({
       hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
     }).catch((e) => {
@@ -330,7 +335,6 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
     // Named like `payments`, but it can be made again from the engine.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
     const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys });
@@ -355,6 +359,7 @@ export async function startSession(options: SessionOptions) {
         saver.save(toText(saved));
       },
       report: options.report,
+      onClosed: () => options.onClosed?.(CLOSED),
     });
     const contracts = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
     const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
