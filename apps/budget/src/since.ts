@@ -28,12 +28,12 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
     const start = isFirst ? { order: "descending", anchor: { kind: "atEnd" } } as const : { order: "ascending", anchor: { kind: "atHeight", blockHeight: from! } } as const;
     do {
       const page: Page = await client.getEvents({ filters, limit: PER_PAGE, ...(cursor ? { cursor } : { start }) }).catch((e) => {
-        // It may be the place that is no good any more.
-        if (cursor && e?.context?.kind === "invalidCursor") [cursor, pages, found] = [null, 0, []];
         const oldest = oldestKept(e);
+        // It may be the place that is no good any more.
+        if (cursor && (oldest !== undefined || e?.context?.kind === "invalidCursor")) [cursor, pages, found] = [null, 0, []];
         if (oldest !== undefined && from !== undefined && oldest > from) {
           gone?.(from, oldest);
-          [from, cursor, pages, found] = [oldest, null, 0, []];
+          from = oldest;
         }
         throw e;
       });

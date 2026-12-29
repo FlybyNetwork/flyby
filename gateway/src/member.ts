@@ -30,7 +30,7 @@ import { clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions
 import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
+import { COUNT_LOST, openBooks, type OpenBooks, stateAfter } from "./results.ts";
 import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
@@ -361,6 +361,10 @@ export async function startMember(options: MemberOptions) {
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
     following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
+    // Only the whole session again gives it that count.
+    if (seen.from === 1) await following.books.count(1n).catch((e) => {
+      if (String(e).includes(COUNT_LOST)) throw new Unfit("What players won before is not known here any more. The next start begins with the first block");
+    });
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // A kill can leave blocks that our engine made and nobody compared yet.
@@ -818,12 +822,13 @@ export class Arrivals {
   readonly #restMs: number;
   #reading?: Promise<boolean>;
   /** The hash of the session's state after some blocks, as it was signed on Stellar. */
-  readonly #states = new Map<number, string>();
+  readonly #states: Map<number, string>;
   /** What the blocks take in and we haven't heard from Stellar, as long as that holds them up. */
   waits?: string;
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000) {
     this.#seen = seen;
+    this.#states = new Map(seen.states);
     this.#hub = hub;
     this.#operator = operator;
     this.#stellar = stellar;
@@ -890,6 +895,7 @@ export class Arrivals {
         is ||= ours !== null;
       }
       this.#states.delete(block);
+      this.#seen.states = [...this.#states];
     }
     return is;
   }
@@ -945,6 +951,8 @@ export class Arrivals {
     for (const { name, data } of events) {
       if (name === "ResultsPosted" && data.state) this.#states.set(Number(data.block), hex(data.state as Uint8Array));
     }
+    // First, as they are not read again after the cursor moved.
+    this.#seen.states = [...this.#states];
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;
   }
@@ -1022,6 +1030,15 @@ export class Seen {
 
   set isAlike(is: boolean) {
     this.#write("alike", is ? "yes" : "no");
+  }
+
+  /** Those signed on Stellar that our engine has still to come to, by block. */
+  get states(): [number, string][] {
+    return JSON.parse(this.#note("states") ?? "[]");
+  }
+
+  set states(states: [number, string][]) {
+    this.#write("states", JSON.stringify(states));
   }
 
   begin(block: number, time: number, state: string) {

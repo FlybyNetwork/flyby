@@ -52,6 +52,21 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   assert.deepEqual(world.errors, []);
 });
 
+test("the time before a stop counts, and parts can be longer than a timer", async (t) => {
+  const { world, start } = session(t, { lookMs: 10 });
+  // Parts of 400 ms, and it never runs that long.
+  for (let i = 0; i < 100 && !world.tip; i++) {
+    const newest = start({ hours: HOURS * 20 });
+    await sleep(100);
+    await newest.stop();
+  }
+  assert.equal(world.tip, 10);
+  const newest = start({ hours: 17_520 });
+  await sleep(200);
+  await newest.stop();
+  assert.equal(world.tip, 10);
+});
+
 test("no block goes that the session has still to read, or that a copy of the index needs", async (t) => {
   const { world, start, keepFrom } = session(t);
   Object.assign(world, { unread: 33, copied: undefined });

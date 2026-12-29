@@ -9,13 +9,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { connect, deploy, fund, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
 import { stateAfter } from "../src/results.ts";
 import { takeFirst } from "../src/session.ts";
-import { checkEngine, FIRST_KEY, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
+import { checkEngine, dropOrphan, FIRST_KEY, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -58,6 +58,31 @@ test("two engines of one operator begin with the same state, and the key that ev
   await takeFirst(client, ours);
   assert(await has(first) < TOKEN);
   assert(await has(ours) > mine + theirs - TOKEN);
+
+  // Anyone can send it more, which must not hold up a later start.
+  for (const some of [2n, 5n, 9n, 12n]) {
+    await fund(openWallet(client, key), first, some * TOKEN);
+    await takeFirst(client, ours);
+    assert(await has(first) <= 10n * TOKEN);
+  }
+});
+
+test("a session that let blocks go is not started by an engine that needs them all, and loses no record to repairs", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-gone-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const outbox = join(dir, "chain/events/indexer-outbox");
+  mkdirSync(outbox, { recursive: true });
+  for (let n = 5000; n <= 5005; n++) writeFileSync(join(outbox, `committed-${String(n).padStart(20, "0")}.outbox`), "");
+  dropOrphan(dir);
+  assert.equal(records(dir).count, 5);
+  // It made no other one in its place.
+  dropOrphan(dir);
+  assert.equal(records(dir).count, 5);
+
+  if (checkEngine() >= 2) return t.skip("This engine can start it");
+  writeFileSync(join(dir, "chain/events/keep-from"), "5000");
+  const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
+  await assert.rejects(startNode({ dir, operator, port: 9662 }), /has let old blocks go/);
 });
 
 test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {

@@ -310,9 +310,16 @@ export class Purse {
     const read = async () => {
       // Before the receipts, which are then there for all up to that block.
       const kept = () => client.getEvents({ filters: [{ addresses: [coin.engine] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } });
-      const { latestIndexedBlockHeight: seen } = await kept();
+      let gone: unknown;
+      const seen = await kept().then((page) => page.latestIndexedBlockHeight, (e) => {
+        if (oldestKept(e) === undefined) throw e;
+        gone = e;
+        return 0n;
+      });
       const ends = await Promise.all(out.calls.map(async ({ hash, until }) => {
         const receipt = await client.getTransactionReceipt({ transactionHash: fromBase58(hash, 32) });
+        // A call can run some blocks after the one it was made for, and its receipt be there when that one is gone.
+        if (!receipt && gone) throw gone;
         if (!receipt) return seen > BigInt(until) ? "never ran" : undefined;
         const { execution } = receipt;
         if (execution instanceof UnsupportedRpcValue || execution.result === "other") return undefined;

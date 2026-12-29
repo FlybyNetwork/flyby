@@ -91,6 +91,8 @@ export class OnStellar {
   readonly #early: Landed[] = [];
   /** No block says them, and they can be from before the state that the engine began with. */
   readonly #before: Landed[] = [];
+  /** Those that landed so long after it that nothing explains them. */
+  readonly #slow: Landed[] = [];
   readonly #unlike: Landed[] = [];
   /** How many actions ran in each transaction. The hub leaves out one that had its turn before. */
   readonly #ran = new Map<string, number>();
@@ -139,6 +141,11 @@ export class OnStellar {
     }
   }
 
+  /** Whether a later block can still explain something that landed by then. */
+  isWaiting(time: number) {
+    return this.#open.some(({ at }) => at <= time);
+  }
+
   /** Whether nothing of the operator's was found so far, compared or not. */
   get isEmpty() {
     return !this.#count;
@@ -158,7 +165,7 @@ export class OnStellar {
 
   /** What was compared and isn't settled, whether or not the reading came to an end. */
   get unsettled() {
-    return { open: this.#open.filter((l) => l.isOpen).map((l) => l.hash), early: this.#early.map((l) => l.hash) };
+    return { open: [...this.#slow, ...this.#open.filter((l) => l.isOpen)].map((l) => l.hash), early: this.#early.map((l) => l.hash) };
   }
 
   /** What came of all that landed by `time`. */
@@ -178,7 +185,7 @@ export class OnStellar {
       ...(this.#before.length && { before: by(this.#before).length }),
       last: matched.reduce<Landed | undefined>((a, b) => (a && a.order > b.order ? a : b), undefined)?.hash,
       failed: by(this.#failed).map(({ text }) => text),
-      open: hashes(this.#open),
+      open: hashes([...this.#slow, ...this.#open]),
       early: hashes(this.#early),
     };
   }
@@ -202,8 +209,7 @@ export class OnStellar {
       const wait = (made ?? time) - landed.at;
       if (landed.at <= limit && wait > LATE_MS && !made && !("signed" in claim) && honest(landed, () => seen.mayBeBefore(claim))) {
         // One that landed long after is named, as an honest operator sends what it has at once.
-        landed.isOpen = landed.at > seen.fromTime + LATE_MS;
-        (landed.isOpen ? open : this.#before).push(landed);
+        (landed.at > seen.fromTime + LATE_MS ? this.#slow : this.#before).push(landed);
         continue;
       }
       if (landed.at <= limit && wait > LATE_MS) {
@@ -271,7 +277,9 @@ export class OnStellar {
       if (event?.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
       else if (event?.name === "ResultsPosted") {
         const { block, state } = event.data as { block: bigint; state?: Uint8Array };
-        if (state) claims.set(order, { signed: { block: Number(block), state: Buffer.from(state).toString("hex") } });
+        // Without one there is nothing to compare.
+        if (!state) continue;
+        claims.set(order, { signed: { block: Number(block), state: Buffer.from(state).toString("hex") } });
       } else {
         const isKnown = this.#unsaid.has(hash) || says.some((s) => s.hash === hash);
         if (event?.name === "Committed") says.push({ hash, at, order, what: commitName(event.data as Numbers) });
@@ -508,7 +516,7 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
             done = { ...last, ...found, ...(from && { from }), isUnheard };
             options.onCompared(done);
             // What is open is settled within minutes, or no block comes any more. And what landed after a session's last block is not left out.
-            if (goal && !member.waits && !found.open.length && (isStill || next.time >= goal.time + APART_MS)) return true;
+            if (goal && !member.waits && !landed.isWaiting(limit) && (isStill || next.time >= goal.time + APART_MS)) return true;
             next = undefined;
             rest = isAll ? LEDGER_MS : 1000;
           }

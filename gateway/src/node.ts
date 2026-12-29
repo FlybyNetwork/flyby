@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
+import { KEEP_FROM } from "./newest.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
 
@@ -17,6 +18,7 @@ const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : joi
 /** How our own build names itself. It makes blocks on demand, and the second one also lets old blocks go. */
 const OURS = /\bflyby\.(\d+)/;
 const FORGETS = 2;
+const LET_GO = "This session has let old blocks go, and this engine can't start without them. Name the folder of Flyby's newest build in FLYBY_ENGINE";
 export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 
 /** What contracts store at the moment has to fit in it. */
@@ -64,6 +66,8 @@ export async function startNode(given: NodeOptions) {
   const build = checkEngine();
   const options = { ...given, onDemand: !!build && !!given.blockMs, forgets: build >= FORGETS };
   const { dir } = options;
+  // It would say the same as one with an orphan, whose repair takes the newest record away.
+  if (!options.forgets && existsSync(join(dir, KEEP_FROM))) throw new Error(LET_GO);
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
   // Killed while its copies changed places.
@@ -198,10 +202,13 @@ export function records(dir: string) {
  * leaves events of a block that never was. The next start indexes them, makes another
  * block in their place and stops, and later starts are refused. The engine writes the
  * right record from the state once this one is gone. */
-function dropOrphan(dir: string) {
+export function dropOrphan(dir: string) {
   const outbox = join(dir, OUTBOX);
   const { last } = records(dir);
   if (!last) return;
+  // The last one went, and the engine made none in its place: it wasn't an orphan that it stopped at.
+  const next = `orphan-committed-${String(BigInt(/\d+/.exec(last)![0]) + 1n).padStart(20, "0")}.outbox`;
+  if (existsSync(join(dir, next))) return;
   // The engine writes a record under a second name first, which a kill can leave too.
   for (const file of readdirSync(outbox).filter((f) => f.startsWith(last))) {
     renameSync(join(outbox, file), join(dir, `orphan-${file}`));

@@ -8,14 +8,18 @@ import { load, replaceAside, toText } from "./text.ts";
 
 /** The time to keep blocks for is measured in this many parts. */
 const PARTS = 24;
+/** A part is counted this often, so that a restart loses no more of it. */
+const LOOK_MS = 60_000;
 /** Where the engine reads the first block that it has to keep. */
-const KEEP_FROM = "chain/events/keep-from";
+export const KEEP_FROM = "chain/events/keep-from";
 
 interface Kept {
   /** The first block that the engine is still asked for. */
   oldest: number;
   /** The newest block at the end of each part, oldest first. Time counts only while the session runs, so that nothing goes because it was off. */
   marks: number[];
+  /** The milliseconds of the next part that are over. */
+  ran?: number;
   /** The last block before which all have been kept for long enough. */
   due: number;
 }
@@ -25,6 +29,7 @@ export interface NewestOptions {
   dir: string;
   /** Without it no more blocks go. */
   hours?: number;
+  lookMs?: number;
   tip: () => Promise<number>;
   /** The block from which the session itself reads on after a restart, by what is on the disk. */
   unread: () => number;
@@ -43,7 +48,13 @@ export function startNewest(o: NewestOptions) {
   const stop = new AbortController();
   const { signal } = stop;
 
-  async function step() {
+  const partMs = ((o.hours ?? 0) * 3_600_000) / PARTS;
+  const lookMs = Math.min(partMs, o.lookMs ?? LOOK_MS);
+
+  async function look() {
+    kept.ran = (kept.ran ?? 0) + lookMs;
+    if (kept.ran < partMs) return replaceAside(file, toText(kept));
+    kept.ran = 0;
     kept.marks.push(await o.tip());
     while (kept.marks.length > PARTS) kept.due = Math.max(kept.due, kept.marks.shift()!);
     const oldest = Math.max(kept.oldest, Math.min(kept.due, o.unread(), o.copied() ?? 0));
@@ -57,10 +68,9 @@ export function startNewest(o: NewestOptions) {
     await replaceAside(keepFrom, String(oldest));
   }
 
-  const everyMs = o.hours ? (o.hours * 3_600_000) / PARTS : undefined;
   const running = (async () => {
-    while (everyMs && !signal.aborted) {
-      await sleep(everyMs, undefined, { signal }).then(step).catch((e) => {
+    while (lookMs && !signal.aborted) {
+      await sleep(lookMs, undefined, { signal }).then(look).catch((e) => {
         if (!signal.aborted) o.onError(e);
       });
     }

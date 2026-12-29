@@ -49,6 +49,8 @@ const MOST_PROVING = 4;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
+/** After this many blocks without news, how far was read is saved too. */
+const SAVE_AFTER = 1000n;
 
 /** What the services still owe, so a restart does not have to read all history. */
 export interface Owed {
@@ -465,9 +467,12 @@ export async function startServices(o: ServiceOptions) {
   }
 
   let dirty = false;
+  let saved = block;
   const save = () => {
-    if (!dirty) return;
+    // Blocks without news count too, now and then: none from the saved one on may go.
+    if (!dirty && block - saved < SAVE_AFTER) return;
     dirty = false;
+    saved = block;
     const name = (key: string) => ({ app: appOf(key), tag: key.slice(key.indexOf("/") + 1) });
     o.save({
       block: String(block),
@@ -544,7 +549,11 @@ export async function startServices(o: ServiceOptions) {
       dirty = true;
     }
   }, o.onError, block);
-  const stopTail = tail(o.client, () => allOf([o.tasks, o.random]), o.blockMs, takeAll, o.onError, block);
+  const readTo = (told: bigint) => {
+    if (told > block) block = told;
+    return allOf([o.tasks, o.random]);
+  };
+  const stopTail = tail(o.client, readTo, o.blockMs, takeAll, o.onError, block);
 
   return async () => {
     stopping.abort();

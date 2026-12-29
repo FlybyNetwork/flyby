@@ -157,6 +157,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       const [begun, ended] = [BetEvent.decode(event), SettleEvent.decode(event)];
       return begun ? { block, begun: begun.fields.bet } : ended ? { block, ended: ended.fields.bet } : undefined;
     }, (seen) => seen.at(-1)!.block <= read, Infinity);
+    // The block that it was to go on from had one of them.
+    const oldest = news.at(-1)?.block;
+    if (read >= 0n && oldest !== undefined && oldest > read + 1n) report({ kind: "unseen", from: Number(read + 1n), until: Number(oldest) });
     for (const { block, begun, ended } of news.filter((one) => one.block > read).reverse()) {
       if (begun) open.set(begun.id, { block, next: Number(begun.ends) + OVERDUE_MS });
       if (ended) open.delete(ended.id);

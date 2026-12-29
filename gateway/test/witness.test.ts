@@ -35,7 +35,7 @@ const sent = (commits: Commit[], actions: Action[] = [], operator = 1, to = HUB)
   .addOperation(new Contract(to).call("commit", ...hub.spec.funcArgsToScVals("commit", { operator, app: APP, commits, actions, signatures: [] }))).setTimeout(0).build();
 
 /** What Stellar shows, a page of `size` events at a time, each in a ledger of its own. */
-type Shown = { hash: string; at: number } & ({ tx: Transaction; says?: Pick<Commit, "delegation" | "number"> } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true } | { signs: number; state: string } | { other: string });
+type Shown = { hash: string; at: number } & ({ tx: Transaction; says?: Pick<Commit, "delegation" | "number"> } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true } | { signs: number; state?: string } | { other: string });
 const REGISTERED: Shown = { hash: "registered", at: FROM - 5 * MINUTE, registers: true };
 function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = [REGISTERED] } = {}) {
   const events = [...first, ...later];
@@ -66,7 +66,7 @@ const reader = (stellar: object, isRecent = false) => new OnStellar({
   options: hub.options, spec: hub.spec,
   parseEvent: (_: unknown, e: Shown) => "registers" in e ? { name: "OperatorRegistered", data: {} } : "out" in e
     ? { name: "CashedOut", data: { token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total: e.out, amount: 1n } }
-    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "signs" in e ? { name: "ResultsPosted", data: { number: 1n, block: BigInt(e.signs), state: Buffer.from(e.state, "hex") } }
+    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "signs" in e ? { name: "ResultsPosted", data: { number: 1n, block: BigInt(e.signs), state: e.state && Buffer.from(e.state, "hex") } }
     : "other" in e ? { name: e.other, data: {} }
     : { name: "Committed", data: e.says ?? bundleIn(e.tx).commits[0] },
 } as never, 1, stellar as never, isRecent);
@@ -282,6 +282,8 @@ test("a state that was signed on Stellar has to be the one that the blocks lead 
   const fine = { commits: 0, actions: 0, cashOuts: 0, failed: [], open: [], early: [] };
   assert.deepEqual(await run([await signs(7, 7, "b"), await signs(6)]), { ...fine, last: "a", signed: { block: 6, hash: "a" } });
   await assert.rejects(run([await signs(6, 7)]), differs(/Transaction a took the hash 0+7 of the state after block 6 to Stellar.*Our engine has another one, with the hash 0+6$/));
+  // A council whose members can't compare states signs results without one.
+  assert.deepEqual(await run([{ hash: "b", at, signs: 7 }, await signs(6)]), { ...fine, last: "a", signed: { block: 6, hash: "a" } });
   // The engine has not come to it, or it never will.
   const far = { hash: "a", at, signs: 2000, state: "ab".repeat(32) };
   assert.deepEqual((await run([far], at + MINUTE)).open, ["a"]);
@@ -607,6 +609,15 @@ test("what holds up the next block stays named until that has run", async (t) =>
     assert(text.includes(waits), text);
     time.goesOn();
   }
+});
+
+test("one that landed long after the state it began with is named, and the check ends", async (t) => {
+  const { seen } = engineSaid(t, []);
+  seen.begin(3, FROM - 10 * MINUTE, (await stateOf(3))!);
+  const stellar = shows([{ hash: "slow", at: FROM - MINUTE, out: 7n }]);
+  const { code, text } = await (await run(t, { at: { block: 4500, time: FROM + 7 * MINUTE } }, { seen, upTo: 4000, stellar })).ending;
+  assert.equal(code, ENDS.unchecked);
+  assert.match(text, /Open, as no block explains it so far: slow/);
 });
 
 test("what comes in after a check is through doesn't change its answer", async (t) => {

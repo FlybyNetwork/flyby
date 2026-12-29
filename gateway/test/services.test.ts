@@ -87,6 +87,16 @@ test("a stop while timers are still being read back forgets none of them", async
   assert.deepEqual(timers(), ["1", "2"]);
 });
 
+test("blocks without news count as read too", async (t) => {
+  t.after(() => mock.restoreAll());
+  const engine = { getEvents: async () => ({ events: [], latestIndexedBlockHeight: 5000n, nextCursor: null }) } as unknown as Client;
+  const { saves, starting } = start(t, { block: "0", tasks: [], requests: [] }, [], undefined, undefined, undefined, engine);
+  const stop = await starting;
+  await sleep(1500);
+  assert.deepEqual(saves.map(({ block }) => block), ["5000"]);
+  await stop();
+});
+
 for (const [at, left] of [
   [59n, ["1"]],
   [60n, []],

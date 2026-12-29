@@ -111,6 +111,21 @@ test("if the session no longer knows the place in its history, the look starts o
   assert.deepEqual(await look(), [1]);
 });
 
+test("a first look back starts over if the session let the block go that it had come to", async () => {
+  let isGone = false;
+  const getEvents = async ({ limit, cursor }: { limit: number; cursor?: string }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 2n };
+    if (cursor && isGone) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 2n } } } as never);
+    if (cursor) throw new Error("busy");
+    return { events: [{ event: 1 }], nextCursor: isGone ? null : "page 2", latestIndexedBlockHeight: 2n };
+  };
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, {});
+  await assert.rejects(look(), /busy/);
+  isGone = true;
+  await assert.rejects(look(), (e) => oldestKept(e) === 2n);
+  assert.deepEqual(await look(), [1]);
+});
+
 test("a place in the history that the session let go is named, and the look goes on from the oldest there is", async () => {
   let oldest = 0n;
   const getEvents = async ({ limit, start }: { limit: number; start?: { anchor: { blockHeight?: bigint } } }) => {

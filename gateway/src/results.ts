@@ -3,13 +3,13 @@
 // It is added up from the tokens' events, up to one block for all. The operator and each council member keep their own. Without
 // the file it's counted again from the first block. If the engine let old ones go, that can't be done, so none goes before it is in here.
 
-import { rmSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, Worker, workerData } from "node:worker_threads";
 import { type ContractAddress, fromBase58, toBase58 } from "@thruputchain/client";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type Client, connect, engineAddress } from "@flyby/sdk";
+import { type Client, connect, engineAddress, oldestKept } from "@flyby/sdk";
 import { shares } from "./held.ts";
 import type { Token } from "./sent.ts";
 import { allOf, type EngineEvent, readEvents } from "./tail.ts";
@@ -395,7 +395,9 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   const topic0 = [MintEvent, TransferEvent, ExitEvent, HoldEvent, HoldTimesEvent].map((e) => e.signature);
   const wanted = allOf(tokens.map((t) => t.engine)).map((f) => ({ ...f, topics: { topic0 } }));
   for (const end = Date.now() + ms; books.height < height && Date.now() < end; ) {
-    const read = await readEvents(client, wanted, books.height + 1n);
+    const read = await readEvents(client, wanted, books.height + 1n).catch((e) => {
+      throw oldestKept(e) === undefined ? e : new Error(COUNT_LOST);
+    });
     const upTo = read.upTo < height ? read.upTo : height;
     if (upTo > books.height) books.add(read.events.filter((e) => e.blockHeight <= upTo), upTo);
     else await sleep(5);
@@ -403,6 +405,7 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   return books.height;
 }
 const COUNT_MS = 500;
+export const COUNT_LOST = "The count of what players won lacks blocks that are gone. It is in results-….db: put that file back from the newest backup";
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 
@@ -484,9 +487,13 @@ if (workerData?.books && parentPort) {
   try {
     books = new Books(file, tokens);
   } catch (e) {
-    // Damaged. All that is in it can be counted again.
+    // Damaged. All that is in it can be counted again, unless the session has let blocks go. So the first one is put aside.
     if (![SQLITE_CORRUPT, SQLITE_NOTADB].includes((e as { errcode?: number }).errcode!)) throw e;
-    for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+    const aside = `${file}.damaged`, isFirst = !existsSync(aside);
+    for (const end of ["-wal", "-shm", ""]) {
+      if (isFirst && existsSync(file + end)) renameSync(file + end, aside + end);
+      else rmSync(file + end, { force: true });
+    }
     books = new Books(file, tokens);
   }
   let client: Promise<Client> | undefined;

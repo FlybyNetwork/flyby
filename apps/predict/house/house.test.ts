@@ -223,6 +223,13 @@ test("started again it reads from the oldest bet that was open, and in a new mar
   assert.deepEqual([other.calls, other.pages()], [["settle 1"], 22]);
 });
 
+test("it says so if the session let blocks go that it had not read", async (t) => {
+  clock(t);
+  const { reports, looks } = await house(t, { since: { app: APP, block: "50" } }, { ...full, events: [{ block: 70n, bet: [2n, 0] }, { block: 71n, settled: 2n }] });
+  await looks(3);
+  assert.deepEqual(reports, [{ kind: "unseen", from: 50, until: 70 }]);
+});
+
 test("it misses none if it could not read the events for a while", async (t) => {
   clock(t);
   const world: World = { ...full, events: [{ block: 1n, bet: [1n, 0] }] };

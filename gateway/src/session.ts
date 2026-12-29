@@ -84,8 +84,8 @@ const ANSWER_MS = 10_000;
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
 const STORAGE = 1_000_000n * TOKEN;
-/** Too little to store anything of note, and enough for the transfer that takes the rest. */
-const FIRST_LEFT = TOKEN;
+/** Too little to store anything of note. The engine refuses a transfer from an account with about 5, and anyone can send it some. */
+const FIRST_LEFT = 10n * TOKEN;
 
 /** In the order `status.feeds` lists them, which apps may rely on. */
 export const FEEDS: readonly string[] = ["BTC/USD", "XLM/USD"];
@@ -552,7 +552,7 @@ export async function takeFirst(client: Client, to: ContractAddress) {
   const left = async () => (await client.getBalance({ address: first.account.address })).rawBalance;
   for (let tries = 0; await left() > FIRST_LEFT; tries++) {
     if (tries === 5) throw new Error("The tokens of the engine's first account can't be taken");
-    await fund(first, to, await left() - FIRST_LEFT / 2n);
+    await fund(first, to, await left() - TOKEN / 2n);
   }
 }
 

@@ -93,6 +93,9 @@ test("a state that was signed on Stellar is compared once our engine has come to
   assert.equal(await late.isSigned(4, 8, stateOf), true);
   assert.equal(await late.isSigned(4, 8, other), false);
   assert.equal(await late.isSigned(4, 9, async () => null), false);
+  // One that starts again before its engine is that far still knows them.
+  await heard("again.db");
+  signed.length = 0;
   const again = await heard("again.db");
   await assert.rejects(again.isSigned(7, 9, other), /another state after block 9 than the one that was signed on Stellar/);
 });

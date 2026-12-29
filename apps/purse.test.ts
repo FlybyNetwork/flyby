@@ -399,6 +399,19 @@ test("one that is older than the session keeps is said to be, and never taken fo
   }
 });
 
+test("one that ran is found by its receipt, also when the block it was made in is gone", async () => {
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 5000n } } } as never);
+  const { open, flyby } = playing(), purse = open();
+  const out: Out = { id: "a", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() };
+  keep(purse, out);
+  Object.assign(flyby.client, {
+    getEvents: async () => { throw gone; },
+    getTransactionReceipt: async () => ({ execution: { result: "revert" } }),
+  });
+  await purse["settle"](out, 0);
+  assert.deepEqual([purse.outs[0]!.isGone, purse.outs[0]!.isBack], [undefined, true]);
+});
+
 test("with blocks so slow that no press lives to see the last one, it is settled all the same", async (t) => {
   const { open, world, exits } = playing(), purse = open(), [xlm] = purse.coins;
   const now = Date.now();

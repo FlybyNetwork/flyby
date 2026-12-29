@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { type ClientRequest, createServer, type IncomingMessage, request } from "node:http";
 import { connect as connectSocket } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1958,6 +1958,34 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
+});
+
+test("blocks that are gone and a state that isn't there are said to be, and a state is given whole", async (t) => {
+  const before = { ...options };
+  t.after(() => Object.assign(options, before));
+  const get = (path: string, from: string) => fetch(`${url}${path}`, { headers: { "x-forwarded-for": from } });
+  options.oldest = () => 5;
+  const gone = await get("/blocks?from=4", "9.9.1.1");
+  assert.deepEqual([gone.status, (await gone.text()).includes("Block 4 is older than this session keeps")], [410, true]);
+  assert.equal((await get("/state", "9.9.1.1")).status, 404);
+  const path = join(dir, "0-7.snap");
+  options.state = async () => ({ name: "0-7.snap", path });
+  assert.equal((await get("/state", "9.9.1.1")).status, 500);
+  const content = randomBytes(300_000);
+  writeFileSync(path, content);
+  const given = await get("/state", "9.9.1.1");
+  assert.deepEqual([given.status, given.headers.get("content-disposition")], [200, 'attachment; filename="0-7.snap"']);
+  assert(content.equals(Buffer.from(await given.arrayBuffer())));
+  // One at a time.
+  let go = () => {}, asked = () => {};
+  const isAsked = new Promise<void>((done) => { asked = done; });
+  options.state = () => (asked(), new Promise((done) => { go = () => done(undefined); }));
+  const first = get("/state", "9.9.1.1");
+  await isAsked;
+  assert.equal((await get("/state", "9.9.1.1")).status, 429);
+  go();
+  assert.equal((await first).status, 404);
+  errors.length = 0;
 });
 
 test("the status says that the session rests, without waking it, and hears that something is open", async (t) => {

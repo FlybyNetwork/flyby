@@ -449,11 +449,15 @@ export async function startServer(options: ServerOptions) {
         const state = await options.state();
         if (!state) throw new Refusal(404, "The engine has written down no state yet. Begin with the first block");
         const file = await openFile(state.path);
-        const { size } = await file.stat();
-        calls(who, size / ANSWERED_A_CALL, true);
-        response.writeHead(200, { "content-type": "application/octet-stream", "content-length": size, "content-disposition": `attachment; filename="${state.name}"` });
-        // Its file stays readable while it is open, also once the engine has a newer one.
-        return void await pipeline(file.createReadStream(), response, { signal: AbortSignal.timeout(STATE_MS) }).catch(() => response.destroy());
+        try {
+          const { size } = await file.stat();
+          calls(who, size / ANSWERED_A_CALL, true);
+          response.writeHead(200, { "content-type": "application/octet-stream", "content-length": size, "content-disposition": `attachment; filename="${state.name}"` });
+          // Its file stays readable while it is open, also once the engine has a newer one.
+          return void await pipeline(file.createReadStream(), response, { signal: AbortSignal.timeout(STATE_MS) }).catch(() => response.destroy());
+        } finally {
+          await file.close();
+        }
       }
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
