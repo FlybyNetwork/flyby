@@ -27,7 +27,7 @@ modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenOnce: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
