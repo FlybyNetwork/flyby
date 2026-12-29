@@ -1,6 +1,7 @@
 // The way out of a session whose operator has gone silent. `stellar/hub` has the rules.
 
 import { Address, hash, Keypair, scvSortedMap, xdr } from "@stellar/stellar-sdk";
+import type { ContractAddress } from "@thruputchain/client";
 import { engineAddress } from "./flyby.ts";
 import { playerOf } from "./keys.ts";
 import { checkHub, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
@@ -24,12 +25,18 @@ const addressOf = (key: Keypair) => engineAddress(playerOf(key.rawPublicKey())) 
 
 const dueOf = ({ deposited, result, paid }: { deposited: bigint; result: bigint; paid: bigint }) => deposited + result - paid;
 
+/** Whom a session's contracts name for a Stellar address, as `StellarAddress::stand_in` has it there. */
+export const standIn = (address: string) => hash(Buffer.concat([Buffer.from("flyby_stellar_v1"), new Address(address).toScVal().toXdr()])) as Uint8Array as ContractAddress;
+
 /** What Stellar counts for a player, with the operator or without it: all they put in and won, up to the last results that
- * the operator posted, less what they lost and took out. */
-export async function dueTo({ network, hub, operator, tokens }: Left, seed: Uint8Array): Promise<Due[]> {
-  const player = addressOf(keyOf(seed));
+ * the operator posted, less what they lost and took out. With `to` also what contracts of the session held for that address on Stellar. */
+export async function dueTo({ network, hub, operator, tokens }: Left, { seed, to }: Pick<LeaveOptions, "seed"> & { to?: string }): Promise<Due[]> {
   const on = openHub(network, hub);
-  return Promise.all(tokens.map(async (token) => ({ token, amount: dueOf((await on.account({ operator, token, player })).result) })));
+  const players = [...(seed ? [addressOf(keyOf(seed))] : []), ...(to ? [Buffer.from(standIn(to))] : [])];
+  return Promise.all(tokens.map(async (token) => {
+    const accounts = await Promise.all(players.map((player) => on.account({ operator, token, player })));
+    return { token, amount: accounts.reduce((sum, { result }) => sum + dueOf(result), 0n) };
+  }));
 }
 
 /** What a session key signs so that the hub pays its player out to `to`. */
@@ -91,16 +98,24 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   const key = seed && keyOf(seed);
   for (const token of tokens) {
     for (const own of key ? [true, false] : [false]) {
+      const player = own ? addressOf(key!) : Buffer.from(standIn(to));
+      const account = async () => (await hub.account({ operator, token, player })).result;
+      let before: bigint | undefined;
       try {
+        const now = await account();
+        if (dueOf(now) <= 0n) continue;
+        before = now.paid;
         const tx = own
-          ? await hub.leave({ operator, token, key: key!.rawPublicKey(), to, signature: key!.sign(leaveMessage(session, token, addressOf(key!), to)) })
+          ? await hub.leave({ operator, token, key: key!.rawPublicKey(), to, signature: key!.sign(leaveMessage(session, token, player, to)) })
           : await hub.leave_to({ operator, token, to });
         checkHub(tx);
         paid.push({ token, amount: (await tx.signAndSend()).result.unwrap() });
       } catch (e) {
-        const why = e instanceof Error ? e.message : String(e);
+        // The answer can get lost although the money arrived.
+        const got = before === undefined ? 0n : (await account().catch(() => undefined))?.paid ?? before;
+        if (before !== undefined && got > before) paid.push({ token, amount: got - before });
         // One that cannot be paid must not hold up the others.
-        if (why !== "The hub refused: NothingDue") failed.push({ token, why });
+        else failed.push({ token, why: e instanceof Error ? e.message : String(e) });
       }
     }
   }
