@@ -20,7 +20,7 @@
   </section>
   <section id="start">
     <h2>The start</h2>
-    <p>The <a href="/docs/prices/">price feed</a> is a moment behind the exchange. If a bet started at the price of the press, somebody who watches the exchange would know that this price is old. So the contract takes the bet with a <code>start</code> of zero, and a <a href="/docs/timers/">timer</a> gives it a price 0.2 seconds later (<code>START_MS</code>). Only a price that came after the bet counts.</p>
+    <p>The <a href="/docs/prices/">price feed</a> is a moment behind the exchanges. If a bet started at the price of the press, somebody who watches them would know that this price is old. So the contract takes the bet with a <code>start</code> of zero, and a <a href="/docs/timers/">timer</a> gives it a price 0.2 seconds later (<code>START_MS</code>). Only a price that came after the bet counts.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let quote = self.config.get().feed.client().quote();
 let Some(quote) = quote.filter(|quote| *quote.at / MS &gt; bet.since) else {
     return true;

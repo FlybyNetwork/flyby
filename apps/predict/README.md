@@ -53,8 +53,8 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **Timers can be used up.** The session runs only 1,000 of them for one app. Somebody with 50 accounts and about 1,000 XLM in open bets
   could use them all, and then other bets have no timer. Those never start, so their stake goes back. The page settles its own player's
   bets then, and the bank's program all others about 10 seconds after their end.
-- **Whoever sees the price first** has an edge. The session's price is a fraction of a second behind the exchange it comes from. For
-  somebody who only looks at the board, up or down is even. A program that watches the exchange knows a little of what comes next. That's
+- **Whoever sees the price first** has an edge. The session's price is a fraction of a second behind the exchanges it comes from. For
+  somebody who only looks at the board, up or down is even. A program that watches them knows a little of what comes next. That's
   why the price to beat is read 0.2 seconds after the press. It takes away what the program knows of the feed's delay, but not that a move
   often goes on for a moment. On Binance's prices of 24 to 26 December 2026, with a feed 200 ms behind, it would have been right in 54 to
   62 of 100 bets on moves up to 0.03%, and in up to 76 without the wait ([how we counted](../../evidence/updown-edge.txt)). It gains from
