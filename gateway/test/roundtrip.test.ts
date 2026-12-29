@@ -684,9 +684,13 @@ test("a session that closes takes no deposits, and still pays out", async () => 
     session = await open(join(dir, "next"), { caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", 0n]]) });
     return [session.closing, (await xlmPool()).cap];
   };
+  const reopened = () => events.flatMap((e) => (e.kind === "note" ? [e.why.replace(/.*: /, "")] : []));
+  assert.deepEqual(reopened(), []);
   assert.deepEqual(await again(5n), [false, 5n * TOKEN]);
+  assert.deepEqual(reopened(), ["the hub may now hold 5 XLM and 0 TESTUSD for it"]);
   // Without deposits, but not about to end.
   assert.deepEqual(await again(0n), [false, 0n]);
+  assert.equal(reopened().length, 1);
 });
 
 test("a session doesn't start where its hub isn't there, and says so", async () => {

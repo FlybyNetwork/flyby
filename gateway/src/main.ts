@@ -198,7 +198,7 @@ const where = {
   tokens: session.tokens.map((t) => ({ symbol: t.symbol, stellar: t.stellar, engine: toBase58(t.engine) })),
 };
 let lacking = 0;
-/** What this operator owes is held on Stellar. Less than that is a bug or a theft, so it must not go unseen. */
+/** The hub's books hold what this operator owes. Less than that is a bug or a theft, so it must not go unseen. */
 const count = async () => {
   // Those who wait for a cash-out are owed too, though their tokens are gone from the session. Read on both
   // sides, as one can be asked for or paid in between.

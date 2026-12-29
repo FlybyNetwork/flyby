@@ -87,7 +87,8 @@ export type BridgeEvent =
   | { kind: "committed"; app: string; bundle: Bundle; hash: string }
   | { kind: "paid"; out: CashOut; hash: string }
   | { kind: "stuck"; what: string; why: string }
-  | { kind: "retrying"; what: string; why: string };
+  | { kind: "retrying"; what: string; why: string }
+  | { kind: "note"; why: string };
 
 export interface BridgeOptions {
   /** Whether no cash-out may go out for now. */

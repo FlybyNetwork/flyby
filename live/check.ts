@@ -92,10 +92,12 @@ console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) 
 if (!existsSync(new URL("../node_modules/@flyby/sdk", import.meta.url))) console.log("no", "comparison of the hub's tokens with its books, without the repository's packages");
 else {
   const { holdings } = await import("./holdings.ts");
-  for (const { symbol, books, has } of await holdings((await height()) as never)) {
+  const { tokens, isAll } = await holdings((await height()) as never);
+  for (const { symbol, books, has } of tokens) {
     assert(has >= books, `The hub has ${has} ${symbol}, and its books say ${books}`);
     console.log("ok", symbol, "is in the hub");
   }
+  if (!isAll) console.log("no", "comparison with the whole of the hub's books: it has over 100 operators, and only the first 100 were counted");
 }
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
