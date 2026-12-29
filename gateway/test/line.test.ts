@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -166,6 +166,16 @@ test("nothing that a gateway asks can end a member", async (t) => {
   assert.deepEqual(failed, []);
   assert.equal(one.its.asked, 1);
   await one.stop();
+});
+
+test("a gateway starts though what its members said last is damaged", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-line-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "members.json");
+  for (const text of ["", "{", "null", '{"G":null}', '{"G":{"said":"{}","by":"x","at":1}}']) {
+    writeFileSync(file, text);
+    assert.equal(openLine(file).last("G"), undefined, text);
+  }
 });
 
 test("a council is named by keys or addresses", async () => {

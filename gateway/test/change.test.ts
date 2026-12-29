@@ -20,7 +20,7 @@ import { approve, finish, gather, joiningIn, propose } from "../src/change.ts";
 import { askCouncil, said, refusedLately } from "../src/council.ts";
 import { MOST_BLOCKS } from "../src/journal.ts";
 import { type Call, openLine } from "../src/line.ts";
-import { startMember } from "../src/member.ts";
+import { startMember, unsignedIn } from "../src/member.ts";
 import { asOwner } from "../src/operator.ts";
 import { startSession } from "../src/session.ts";
 import { toText } from "../src/text.ts";
@@ -85,7 +85,7 @@ test("a member joins a running session and another leaves, and payments go on", 
     }
     const answer = url.pathname === "/status"
       ? {
-          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account,
+          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account, networkHash: session.networkHash,
           port: toBase58(session.port), tasks: toBase58(session.tasks), random: toBase58(session.random), keys: toBase58(session.keys),
           tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number((await session.client.getChainTip()).blockHeight), blockMs: 100,
         }
@@ -210,7 +210,8 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert(members.every(({ key }) => !refusedLately(line.last(key))));
   await assert.rejects(askCouncil(session!.council!, signer, theft, Buffer.alloc(1), undefined, line), /Only 1 of 4 signatures/);
   for (const name of ["first", "third", "fourth"]) {
-    assert.deepEqual(readFileSync(join(root, name, "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).body), [toText(theft)]);
+    await until("the refusal", () => unsignedIn(join(root, name)).some(({ why }) => why));
+    assert.deepEqual(unsignedIn(join(root, name)).map(({ body }) => body), [toText(theft)]);
   }
   await until("the session to hear of it", () => members.every(({ key }) => refusedLately(line.last(key))));
   assert(!refusedLately(line.last(members[0]!.key), Date.now() + 301_000));
@@ -274,4 +275,25 @@ test("a member joins a running session and another leaves, and payments go on", 
   await exit(TOKEN);
   await until("the wait", () => log.slice(before).some((e) => /Only 3 of 4 signatures/.test(`${e.why} ${e.e}`)));
   assert.equal(await paid(), 25n * TOKEN);
+
+  // What was announced by mistake is taken back. The members that are off still have their keys.
+  const agree = async (line: string) => {
+    const told = mock.method(console, "log", () => {});
+    mock.method(console, "error", () => {});
+    for (const name of ["first", "third", "fourth", "sixth"]) assert.equal(await approve(join(root, name), line, true), 0);
+    const lines = told.mock.calls.map((call) => String(call.arguments[0]));
+    mock.restoreAll();
+    return lines;
+  };
+  await assert.rejects(propose(dir, net, { add: [], drop: [], instead: true }), /like that already/);
+  await assert.rejects(propose(dir, net, { add: [], drop: [sixth], threshold: NaN }), /from \d to \d have to sign/);
+  const wrong = await propose(dir, net, { add: [], drop: [sixth] });
+  assert((await gather(dir, net, await agree(wrong.line), key)).from);
+  await assert.rejects(propose(dir, net, { add: [], drop: [] }), /With --instead alone .* cancelled/);
+  const cancel = await propose(dir, net, { add: [], drop: [], instead: true });
+  assert.match(cancel.text, /stays as it is/);
+  assert.deepEqual(await gather(dir, net, await agree(cancel.line), key), { from: undefined, latest: 0, more: 0, can: [], accept: [], isCancelled: true });
+  const [now, last] = await Promise.all([session!.hub.operator({ operator }), session!.hub.signer_change({ operator })]);
+  assert.deepEqual(last.result!.signers, now.result.unwrap().signers);
+  await assert.rejects(finish(dir, net), /Another gateway is using/);
 });

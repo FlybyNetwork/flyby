@@ -304,9 +304,19 @@
               "minimum": 0
             },
             "description": "The call of the first block to go on from, which `more` named"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "The session these have to be from, as its hub, operator and port from /status with a dot between them"
           }
         ],
         "responses": {
+          "409": {
+            "description": "Another session than `of` is at this address",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
           "200": {
             "description": "Up to 100 blocks in a row, without the newest one",
             "content": {

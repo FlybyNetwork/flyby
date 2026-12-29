@@ -10,7 +10,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { allowance, HERE, isKnown, KNOWN, logged, OWN, PLACES, rangeOf, shelf, tally } from "./allowance.ts";
 import type { Callers } from "./callers.ts";
-import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
+import { hashOf, MEMBER, sessionId, whatIsAsked } from "./council.ts";
 import type { Call, Line } from "./line.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
@@ -477,6 +477,8 @@ export async function startServer(options: ServerOptions) {
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
+        const of = url.searchParams.get("of");
+        if (of !== null && of !== sessionId(options.status)) throw new Refusal(409, "Another session is at this address");
         const call = Number(url.searchParams.get("call") ?? 0);
         if (!Number.isSafeInteger(call) || call < 0) throw new Refusal(400, "Not a number of a call");
         if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(rangeOf(who)) >= MAX_BLOCK_READS_EACH) {

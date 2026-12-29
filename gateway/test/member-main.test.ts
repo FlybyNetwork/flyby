@@ -12,6 +12,8 @@ import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { Seen } from "../src/member.ts";
+
 const root = join(import.meta.dirname, "../..");
 function folder(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-main-"));
@@ -73,6 +75,40 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   await until("full");
   child.kill("SIGTERM");
   assert.deepEqual(await ended, [0, null]);
+});
+
+const ask = async (script: string, ...args: string[]) => {
+  const { FLYBY_ENGINE: _, ...env } = process.env;
+  const child = spawn(process.execPath, [join(root, "gateway/src", script), ...args], { stdio: ["ignore", "pipe", "pipe"], env });
+  const [[code], out, err] = await Promise.all([once(child, "exit"), ...[child.stdout, child.stderr].map(async (stream) => (await stream.toArray()).join(""))]);
+  return { code, out: out as string, err: err as string };
+};
+
+test("a member shows what it didn't sign, goes back to its session by itself, and takes no password for its Stellar server", { timeout: 60_000 }, async (t) => {
+  const dir = folder(t);
+  const seen = new Seen(join(dir, "seen.db"));
+  seen.keepAsked({ header: "h", body: "b" }, "No such cash-out");
+  seen.close();
+  const { code, out } = await ask("member-main.ts", "--dir", dir, "--refused");
+  assert.equal(code, 0);
+  assert.partialDeepStrictEqual(JSON.parse(out), { why: "No such cash-out", header: "h", body: "b" });
+  const other = folder(t);
+  assert.match((await ask("member-main.ts", "--dir", other)).err, /Name the session to watch over/);
+  const { code: failed, err } = await ask("member-main.ts", "--dir", other, "--session", "http://127.0.0.1:9", "--rpc", "https://me:SECRET@rpc.example");
+  assert.equal(failed, 1);
+  assert.match(err, /takes no name or password/);
+  // Without --session it calls the one in its folder. That folder has no key any more, so it ends there.
+  writeFileSync(join(other, "session.json"), JSON.stringify({ address: "http://127.0.0.1:9/" }));
+  assert.match((await ask("member-main.ts", "--dir", other)).err, /key\.json is missing/);
+});
+
+test("a change that needs our engine is refused before anything goes to Stellar", { timeout: 60_000 }, async (t) => {
+  const dir = folder(t);
+  for (const args of [["propose", "--add", "GA"], ["finish"]]) {
+    const { code, err } = await ask("change-main.ts", ...args, "--dir", dir);
+    assert.equal(code, 1);
+    assert.match(err, /needs Flyby's build of the engine/);
+  }
 });
 
 test("a member goes on in the folder that it had below gateway, and makes no new key beside it", { timeout: 60_000 }, async (t) => {

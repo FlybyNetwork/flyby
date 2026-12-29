@@ -121,6 +121,8 @@ function rowOf({ key, on, ago: heard, report }: Seat, block: number, now: number
   const behind = block - report.block;
   const at = `at block ${report.block.toLocaleString("en")}`;
   const hasRefused = report.refused && now - report.refused.time < 86_400_000 ? `. Its engine got something else than it was asked to sign, ${ago(Math.max(0, Math.round((now - report.refused.time) / 1000)))}: ${report.refused.why}` : "";
+  const requests = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "request" : "requests"}`;
+  const isOpen = (report.open ? `. ${requests(report.open)} open, until its engine has come that far` : "") + (report.left ? `. ${requests(report.left)} it could neither sign nor call wrong, or had no room for` : "");
   const state = report.state === "stopped" ? `Refuses to sign: ${report.why}`
     : report.state === "stuck" ? `Can sign nothing new: ${report.why}`
     : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}${report.why ? `. It last said: ${report.why}` : ""}`
@@ -131,7 +133,8 @@ function rowOf({ key, on, ago: heard, report }: Seat, block: number, now: number
     : !report.signs ? `Caught up, ${at}`
     : `On, ${at}`;
   const signed = report.signed ? `${report.signed.what === "results" ? "Results" : `A ${report.signed.what}`}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
-  return [name, whose, report.where ?? "", state + hasRefused, signed];
+  const isLate = report.from ? `. Signs no results, as it began with block ${report.from.toLocaleString("en")}` : "";
+  return [name, whose, report.where ?? "", state + isLate + hasRefused + isOpen, signed];
 }
 
 /** Which of an operator's signers signed a transaction to the hub, 0 being the operator. `envelope` is its XDR in base64. */

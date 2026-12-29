@@ -140,8 +140,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 ## The code
 
-The core is 4,553 lines in four files: [the hub](stellar/hub/src/lib.rs) (1630), [the port](engine/port/src/lib.rs) (201),
-[the bridge](gateway/src/bridge.ts) (1117) and [a council member](gateway/src/member.ts) (1605).
+The core is 4,794 lines in four files: [the hub](stellar/hub/src/lib.rs) (1630), [the port](engine/port/src/lib.rs) (201),
+[the bridge](gateway/src/bridge.ts) (1117) and [a council member](gateway/src/member.ts) (1846).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something

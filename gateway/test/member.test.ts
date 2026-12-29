@@ -11,11 +11,11 @@ import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { NETWORKS, openHub } from "@flyby/sdk";
+import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, keptState, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, countAlong, keptState, keyIn, Marks, runAgain, Seen, startMember, takeKey, unsignedIn } from "../src/member.ts";
 import { checkEngine, FORGETS } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
@@ -636,9 +636,99 @@ test("nothing that a session says instead of blocks gets past the door", async (
   ]) assert.throws(() => blocksIn(bad), /does not answer with blocks/);
 });
 
+test("what a member didn't sign is kept: the first, the newest, and how many there was no room for", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-asked-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let seen = new Seen(join(root, "seen.db"));
+  const ask = (i: number, why?: string, block?: number) => seen.keepAsked({ header: `signed ${i}`, body: `question ${i}`, block }, why);
+  assert.equal(ask(0), undefined);
+  assert.deepEqual(seen.unsigned, { open: 1, left: undefined });
+  // Asked again it is one, and what was found of it stays known.
+  assert.equal(ask(0, "Our engine made no such cash-out"), undefined);
+  assert.equal(ask(0), "Our engine made no such cash-out");
+  assert.deepEqual(seen.unsigned, { open: undefined, left: undefined });
+  ask(1, undefined, 50);
+  ask(2);
+  assert.deepEqual(seen.open(49, 0), []);
+  assert.deepEqual(seen.open(50, 0).map(({ body }) => body), ["question 1"]);
+  assert.deepEqual(seen.open(0, Date.now() + 1).map(({ body }) => body), ["question 2", "question 1"]);
+  // One that was right is gone. One that can't be told any more says nothing against the operator, and is counted.
+  seen.settled("question 1", true);
+  seen.settled("question 2", false);
+  assert.deepEqual([seen.open(1e9, 1e15), seen.unsigned], [[], { open: undefined, left: 1 }]);
+  assert.equal(ask(2), undefined);
+  for (let i = 3; i < 1010; i++) ask(i, "Wrong");
+  seen.close();
+  seen = new Seen(join(root, "seen.db"));
+  const kept = unsignedIn(root);
+  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1000, "Our engine made no such cash-out", "signed 0", "unknown", "question 1009"]);
+  assert.equal(seen.unsigned.left, 1 + 9);
+  // Large ones have less room.
+  for (let i = 0; i < 70; i++) seen.keepAsked({ header: "x", body: `${i} `.padEnd(1_000_000, "x") }, "Large");
+  const large = unsignedIn(root);
+  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_000);
+  assert.deepEqual([large[0]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "69 "]);
+  seen.close();
+});
+
+test("a member counts what players won along with the blocks, and stays some minutes behind", async () => {
+  const marks = new Marks();
+  assert.equal(marks.before(1e9), 1);
+  for (let block = 1; block <= 10_000; block++) marks.add({ block, time: block * 100 });
+  assert.equal(marks.before(500), 1);
+  const at = marks.before(400_000);
+  assert(at <= 4000 && at > 3890, `${at}`);
+  assert(marks.before(1e9) > 9890);
+
+  // It takes several goes, as each counts for half a second at the most.
+  const stop = new AbortController();
+  const said: (string | undefined)[] = [];
+  let [counted, fails] = [0n, true];
+  const done = countAlong({
+    count: async (height) => {
+      if (fails) return fails = false, Promise.reject(new Error("The engine is busy"));
+      return counted = counted + 3000n < height ? counted + 3000n : height;
+    },
+    upTo: () => 10_000, tell: (text) => said.push(text), signal: stop.signal,
+  });
+  while (counted < 10_000n) await sleep(20);
+  await sleep(50);
+  stop.abort();
+  await assert.rejects(done, /aborted/);
+  assert.match(String(said[1]), /still counts what players won, and has come to block 3,000 of 10,000/);
+  assert.equal(said.at(-1), undefined);
+});
+
 /** A member whose session does not answer. */
 const waits = (dir: string) => startMember({
   session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+});
+
+test("what a member found wrong is said after a new start too, also on a full disk, and without the key of its Stellar server", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-differs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rpcUrl = "https://rpc.example/v1/SECRET";
+  const last = { at: Date.parse("2026-12-29T08:15:00Z"), block: 1234, why: `Block 1200 comes out differently, says ${rpcUrl}`, doubt: "engine" };
+  const start = (isPast: boolean) => {
+    save(join(root, "differs.json"), { first: last, last, isPast });
+    return startMember({ session: "http://127.0.0.1:9/", dir: root, host: "127.0.0.1", port: 0, stellar: { ...NETWORKS.local, rpcUrl }, report: () => {}, onExit: () => {} });
+  };
+  const member = await start(false);
+  const { why, state } = member.report();
+  assert.equal(why, "It found something wrong at 2026-12-29 08:15 UTC: Block 1200 comes out differently, says https://rpc.example. It signs again once it has come past block 1,234");
+  assert(!isAtWork({ ...member.report(), state: "watching", signs: true, hub: "h", operator: 1 }, 1, { hub: "h", operator: 1 }), state);
+  const stopping = member.stop("Its disk is nearly full");
+  assert.match(member.report().why!, /Block 1200 comes out differently.* Its disk is nearly full$/);
+  await stopping;
+  const later = await start(true);
+  assert.deepEqual([later.report().why, later.report().from], [undefined, undefined]);
+  await later.stop();
+  const seen = new Seen(join(root, "seen.db"));
+  seen.begin(900, 1, "00");
+  seen.close();
+  const recent = await start(true);
+  assert.equal(recent.report().from, 900);
+  await recent.stop();
 });
 
 test("without an engine that can begin at a recent state a member says so at once", async (t) => {
