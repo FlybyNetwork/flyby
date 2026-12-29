@@ -335,6 +335,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   await wait(100);
   made.flyby.deposit = async (from, _token, _to, _amount, kept) => {
     kept!.set();
+    kept!.anew!();
     await (from as sdk.StellarSigner).signTransaction("", {});
     throw new Error("nobody is asked again");
   };
