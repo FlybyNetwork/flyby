@@ -653,6 +653,26 @@ test("with a full storage a payment says that this is why, and what to delete an
   assert.equal(await pays(who), 0);
 });
 
+test("who presses while this same tab still makes the account is told so, and not to close another one", async () => {
+  const seen = stellar(), mine = await device(), who = await made(mine);
+  let goesOn = () => {};
+  const sending = new Promise<void>((done) => {
+    mock.method(rpc.Server.prototype, "sendTransaction", async () => {
+      done();
+      await new Promise<void>((go) => { goesOn = go; });
+      [seen.sent, seen.made] = [1, mine.signer];
+      return { status: "PENDING" };
+    });
+  });
+  const first = takesPayment(net, "App", who);
+  await sending;
+  const limit = mock.method(AbortSignal, "timeout", () => AbortSignal.abort(new DOMException("No answer in time", "TimeoutError")));
+  await assert.rejects(takesPayment(net, "App", who), /^Error: Your account on Stellar is still being made ready, so nothing was sent\. Try again in a moment\.$/);
+  limit.mock.restore();
+  goesOn();
+  await first;
+});
+
 test("a tab that sleeps while it makes the account holds up no other for longer than twenty seconds", async () => {
   const seen = stellar(), mine = await device(), who = await made(mine);
   let wake = () => {};

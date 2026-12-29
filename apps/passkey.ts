@@ -281,15 +281,18 @@ async function isMade(net: StellarNetwork, who: Who) {
   return true;
 }
 
+/** The accounts that this tab is getting ready itself. */
+const atWork = new Set<string>();
 /** One tab at a time gets an account ready. A browser may let that one sleep, so the others don't wait for ever. */
 async function alone<T>(address: string, work: () => Promise<T>): Promise<T> {
   let isIn = false;
   return navigator.locks.request(`passkey-${address}`, { signal: AbortSignal.timeout(LONGEST_MS) }, () => {
     isIn = true;
-    return work();
+    atWork.add(address);
+    return work().finally(() => atWork.delete(address));
   }).catch((e) => {
     if (isIn) throw e;
-    throw new Told("Another tab is still getting your account on Stellar ready, so nothing was sent. Close that tab, or try again in a moment.", { cause: e });
+    throw new Told(atWork.has(address) ? "Your account on Stellar is still being made ready, so nothing was sent. Try again in a moment." : "Another tab is still getting your account on Stellar ready, so nothing was sent. Close that tab, or try again in a moment.", { cause: e });
   });
 }
 
