@@ -10,14 +10,16 @@ Object.assign(document, { getElementById: (id: string) => (elements[id] ??= Obje
 let kept: Partial<Kept>;
 let older: unknown;
 let is: Held = "only";
+/** Of a round that the session has let go of, nothing is found. */
+let isGone = false, isDown = false;
 const proofs = await import("./proof.ts");
 mock.module("./proof.ts", { namedExports: { ...proofs, openProofs: () => ({
-  roundAt: async (i: number, latest: { round: number }) => latest.round - i,
-  prove: async (round: number, number: number) => ({ round, number, digest: "ab", value: "", all: "", is, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 }, landed: { after: 3300, block: 3 }, ledger: { after: 3000, sequence: 77 } }),
+  roundAt: async (i: number, latest: { round: number }) => (isGone ? undefined : latest.round - i),
+  prove: async (round: number, number: number) => isDown ? Promise.reject(new Error("offline")) : isGone ? undefined : ({ round, number, digest: "ab", value: "", all: "", is, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 }, landed: { after: 3300, block: 3 }, ledger: { after: 3000, sequence: 77 } }),
 }) } });
 mock.module("./kept.ts", { namedExports: { readKept: async () => kept, readOlder: async () => older } });
 const { startLook } = await import("./look.ts");
-const look = startLook({ status: { network: { passphrase: "Test" } } } as never, { app: "", home: "" }, () => true);
+const look = startLook({ status: { network: { passphrase: "Test" } } } as never, { app: "", home: "CTABLE" }, () => true);
 
 /** What the row about Stellar has in it. */
 const row = () => elements["look-facts"]!.children.find(({ children }) => children[0]!.textContent === "On Stellar")!.children[1]!;
@@ -66,4 +68,23 @@ test("only a round that is proven is shown as right, and only a proof that fails
     const { verdict, limits } = proofs.sayHeld(held, 7);
     assert.deepEqual([elements["look-verdict"]!.className, elements["look-verdict"]!.textContent, elements["look-limits"]!.textContent], [style, verdict, limits]);
   }
+});
+
+test("a round that is older than the session keeps is said to be, with a link to the table's commits on Stellar", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  isGone = true;
+  await look.number(1, LATEST);
+  assert.deepEqual([elements["look-about"]!.textContent, elements["look-verdict"]!.textContent], ["Its round is no longer known", "This round is older than this session keeps, so there's nothing left to check here."]);
+  assert.match(row().textContent, /^The table's commits stay there for good\. See /);
+  assert.equal(row().children[0]!.href, "https://testnet.steexp.com/contract/CTABLE");
+  // The newest one can be that old too, if nobody played since.
+  kept = { ledger: 1, numbers: [17], round: 9, digest: "ab", spins: 1n, staked: 2n, paid: 3n };
+  const compared = async () => {
+    await look.stellar();
+    return elements["look-facts"]!.children.find(({ children }) => children[0]!.textContent === "Round 9")!.children[1]!.textContent;
+  };
+  assert.equal(await compared(), "It is older than this session keeps, so there's nothing left to compare.");
+  [isGone, isDown] = [false, true];
+  assert.equal(await compared(), "The session isn't answering. Open it again in a moment.");
+  isDown = false;
 });
