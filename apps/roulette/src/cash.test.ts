@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { document, Element, turns } from "../../pretend.page.ts";
+import { NoAnswer, NotTaken } from "@flyby/sdk";
 import { Told } from "../../money.ts";
 import "../../pretend.ts";
 import { DOLLAR } from "./table.ts";
@@ -43,7 +44,7 @@ async function open() {
   show(0n);
   /** Another account, or none, is signed in. */
   const swap = (who?: object) => { signIn.who = who; change(); show(0n); };
-  return { $, me, said, reads, deposits, show, answer, swap, press: async (id: string) => ($(id).press(), await turns()) };
+  return { $, me, signIn, said, reads, deposits, show, answer, swap, press: async (id: string) => ($(id).press(), await turns()) };
 }
 
 test("a read that Stellar answers late does not bring back what has come to the table meanwhile", async (t) => {
@@ -125,6 +126,24 @@ test("nobody is asked to approve it once they have closed the panel", async () =
     await turns();
     assert.deepEqual([approved, said.at(-1), $("bring").ariaDisabled], isClosed
       ? [0, "Nothing was sent, as you closed this before it was ready.", "false"] : [1, "$990.00 is back at the table.", "false"]);
+  }
+});
+
+test("a cash-out that failed says whether anything was sent", async () => {
+  const refused = Object.assign(new Error("Transaction failed (abort)"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+  for (const [why, says] of [
+    [new Told("There is nothing left to cash out."), /^There is nothing left to cash out\.$/],
+    [new Told("The session refused the cash-out, so nothing was sent.", { cause: refused }), /^The session refused the cash-out, so nothing was sent\.$/],
+    [refused, /^The cash-out was refused\. Your balance is untouched\.$/],
+    [new NotTaken("full"), /nothing was sent|wasn't sent|didn't take/],
+    [new NoAnswer("lost"), /^No answer to the cash-out\. Your balance will show/],
+  ] as const) {
+    const { me, said, press, signIn } = await open();
+    Object.assign(signIn, { need: async () => signIn.who });
+    Object.assign(me, { funds: async () => ({ held: SUM }), cashOutDollars: async () => { throw why; } });
+    await press("cash");
+    await press("send");
+    assert.match(said.at(-1)!, says, why.message);
   }
 });
 
