@@ -1162,6 +1162,42 @@ fn nothing_that_is_bet_moves_the_number() {
     assert_eq!(landed, [17; 3]);
 }
 
+/// The gateway runs a timer with 25 million gas.
+const MOST_GAS: u64 = 15_000_000;
+
+#[test]
+fn the_timer_of_a_round_with_bets_on_every_spot_leaves_gas_to_spare() {
+    // In time it throws the ball, and too late it gives every bet back.
+    for (ms, is_late) in [(BETS_MS + 1, false), (BETS_MS + LOST_MS, true)] {
+        let t = Table::with_bank(100_000);
+        let round = t.first;
+        for name in ["alice", "bob"] {
+            for spots in [0..10, 10..20, 20..30, 30..40, 40..SPOTS] {
+                let bets: Vec<Bet> = spots.map(|spot| Bet { spot, amount: ONE }).collect();
+                t.run(name, move || game().bet(round, &bets))
+                    .assert_success();
+                t.env.advance_block();
+            }
+        }
+        t.at(ms);
+        let ran = t.run("operator", move || {
+            let before = gas_remaining();
+            FlybyTasksClient::new(&who("tasks")).run(&who("roulette"), round);
+            before - gas_remaining()
+        });
+        let gas = ran.assert_return_as::<u64>();
+        println!("{gas} gas");
+        assert!(gas < MOST_GAS, "{gas}");
+        t.env.advance_block();
+        let ball = t.run("operator", move || game().ball(round));
+        let stage = ball.assert_return_as::<Option<Ball>>().unwrap().stage;
+        assert_eq!(
+            stage as u8,
+            if is_late { Stage::Void } else { Stage::Rolling } as u8
+        );
+    }
+}
+
 /// `BUILT=1 cargo test -p roulette -- --ignored --nocapture` prints them.
 #[test]
 #[ignore = "a measurement"]

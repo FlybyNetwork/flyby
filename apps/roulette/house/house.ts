@@ -56,8 +56,8 @@ interface Saved {
   next?: number;
   /** And what players left on those before this one is cleared, except on the next two. */
   clear?: number;
-  /** Rounds from before a long stop: the first of them, and the one after the last. */
-  old?: [from: number, to: number];
+  /** Rounds from before each long stop: the first of them, and the one after the last. */
+  old?: [from: number, to: number][];
   /** Rounds that couldn't be cleared yet. */
   aside?: number[];
   /** What may still have to be collected, also at a table that this one replaced. */
@@ -182,32 +182,26 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function tidy() {
     const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
     const from = saved.clear ?? recent;
-    if (from < recent) saved.old = [saved.old?.[0] ?? from, recent];
+    const before = JSON.stringify([saved.clear, saved.old, saved.aside]);
+    const old = (saved.old ??= []), aside = () => saved.aside ?? [];
+    if (from < recent) old.push([from, recent]);
     saved.clear = Math.max(from, recent);
-    const aside = new Set(saved.aside);
-    const before = JSON.stringify([from, saved.old, saved.aside]);
-    async function attempt(round: number) {
+    /** Others write the file at any time, so what it is past and what it sets aside change together. */
+    async function attempt(round: number, past = () => {}) {
       const done = await isOver(app, round).then((over) => over && clearUp(round).then(() => true)).catch((e) => failed(`clear ${round}`, e));
-      if (done) {
-        aside.delete(round);
-        tried.delete(round);
-      } else {
-        aside.add(round);
-        tried.set(round, Date.now());
-      }
+      past();
+      // At the end, for those behind it to have their turn first.
+      saved.aside = [...aside().filter((other) => other !== round), ...(done ? [] : [round])];
+      if (done) tried.delete(round);
+      else tried.set(round, Date.now());
     }
-    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) {
-      await attempt(saved.clear);
-      saved.clear++;
-    }
-    const due = [...aside].filter((round) => Date.now() - (tried.get(round) ?? 0) >= AGAIN_MS);
+    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt(saved.clear, () => saved.clear!++);
+    const due = aside().filter((round) => Date.now() - (tried.get(round) ?? 0) >= AGAIN_MS);
     for (const round of due.slice(0, A_TURN)) if (!stopped) await attempt(round);
-    for (let i = 0; i < A_TURN && saved.old && aside.size < MOST_ASIDE && !stopped; i++) {
-      const [round, to] = saved.old;
-      await attempt(round);
-      saved.old = round + 1 < to ? [round + 1, to] : undefined;
+    for (let i = 0; i < A_TURN && old[0] && aside().length < MOST_ASIDE && !stopped; i++) {
+      const range = old[0];
+      await attempt(range[0], () => ++range[0] < range[1] || old.shift());
     }
-    saved.aside = [...aside];
     if (JSON.stringify([saved.clear, saved.old, saved.aside]) !== before) store();
   }
 

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
 import type { rpc } from "@stellar/stellar-sdk";
-import { type Client, engineAddress, gas, ledgerAfter, type randomProver, refusal, run, type SignedLedger, type Wallet } from "@flyby/sdk";
+import { blocksIn, type Client, engineAddress, gas, ledgerAfter, type randomProver, refusal, run, type SignedLedger, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
@@ -146,8 +146,8 @@ interface Seal {
   missing: { place: bigint; hash: Uint8Array }[];
   /** An event said that all its secrets are in. */
   isFull?: boolean;
-  /** The last look found it without an answer and without a request that waits for one. */
-  isLeft?: boolean;
+  /** Without an answer or a request that waits for one, it is kept to this block: until then a call that was sent for it can land. */
+  until?: bigint;
   /** Its number is on the way to its app, and how often that was lost. */
   handing?: boolean;
   losses: number;
@@ -218,7 +218,9 @@ class Waiting {
       const yields = from && ((comes && from === other.app) || places > mine + 1);
       if (!yields) return this.#dropped(key, crowded, to);
       const newest = [...this.#apps.get(from)!].at(-1)!;
-      const isOut = newest.from.get(newest.key)!.sending;
+      const job = newest.from.get(newest.key)!;
+      // Nobody heard what came of a call that failed without a refusal, so it may still land.
+      const isOut = job.sending || job.failures > job.refusals;
       this.delete(newest.from, newest.key);
       this.#dropped(newest.key, crowded, newest.from, isOut);
     }
@@ -438,6 +440,8 @@ export async function startServices(o: ServiceOptions) {
     }
   }
 
+  /** `run` gives a call 300 blocks to land. */
+  const CALL_BLOCKS = blocksIn(300n, o.blockMs);
   /** By app, so that one with many holds up only itself. */
   const seals = new Map<string, Map<bigint, Seal>>();
   let sealed = 0;
@@ -506,17 +510,18 @@ export async function startServices(o: ServiceOptions) {
     for (const some of groups(all.filter(({ at }) => at === undefined), READ_AT_ONCE)) {
       await Promise.all(some.map(async (seal) => {
         const { app, tag } = seal;
-        const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
+        const { value, stateBlockHeight: height } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
         const missing = value?.hashes.flatMap((hash, i) => (value.secrets[i] ? [] : [{ hash, place: BigInt(i) }])) ?? [];
         // Its app asked again meanwhile, and this was about the one before.
         if (!isKept(seal)) return;
-        // Pushed out by others, and the call that was out for it is over. Or it was just answered, which the next look sees.
-        const isLeft = !value?.answer && !requests.has(keyOf(app, tag));
-        if (!value || (isLeft && seal.isLeft)) unseal(app, tag);
+        // Pushed out by others. Or it was just answered, which the next look sees.
+        const isLeft = value && !value.answer && !requests.has(keyOf(app, tag));
+        seal.until = isLeft ? seal.until ?? height + CALL_BLOCKS : undefined;
+        if (!value || (seal.until !== undefined && height > seal.until)) unseal(app, tag);
         else if (!missing.length) hand(seal, by(give, { app, tag, place: 0n, secret: value.secrets[0]! as never }));
         // An answer from before the last secret came in doesn't count.
         else if (value.answer && !seal.isFull) Object.assign(seal, { at: Number(value.answer.at), missing });
-        else Object.assign(seal, { isLeft, due: now + PUT_MS });
+        else seal.due = now + PUT_MS;
       }));
     }
     const open = all.filter(({ at }) => at !== undefined);

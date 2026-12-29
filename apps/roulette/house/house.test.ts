@@ -31,6 +31,9 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
+  // The house's own turns come only when a test says so, or one of them could be under way when the test asks for one.
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const dir = mkdtempSync(join(tmpdir(), "house-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "house.json");
@@ -117,7 +120,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
-    calls, said, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
+    calls, said, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time), tick: () => t.mock.timers.tick(200),
     banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
@@ -187,6 +190,8 @@ test("it leaves a faucet alone that has little for others", async (t) => {
 test("one computer opens a round by itself, again if it came too early, and the bets are kept", async (t) => {
   const it = await house(t, ROUND * ROUND_MS + 7000, {}, { refuse: 1 });
   it.to((ROUND + 1) * ROUND_MS + 100);
+  it.tick();
+  it.tick();
   await new Promise((done) => setTimeout(done, 900));
   assert.deepEqual(it.calls, [`bet ${ROUND + 1} by 2`]);
   assert.deepEqual(it.saved().bets, [{ app: APP, round: ROUND + 1, player: 0 }]);
@@ -268,10 +273,10 @@ test("after a week's stop it first clears the last hour, a few rounds at a time,
   assert.equal(it.calls[0], `spin ${ROUND - 3}`);
   assert.deepEqual([cleared(first), cleared(first + 1)], [1, 1]);
   assert.deepEqual(it.saved().aside, [first]);
-  assert.ok(it.saved().old[0] - first <= 10, "a few at a time");
+  assert.ok(it.saved().old[0][0] - first <= 10, "a few at a time");
   for (let i = 0; i < 50; i++) await it.house.act();
   assert.equal(cleared(ROUND - 20), 1);
-  assert.ok(it.saved().clear > ROUND - 3 && it.saved().old[0] < ROUND - WEEK / 2, "the last hour is done long before the week");
+  assert.ok(it.saved().clear > ROUND - 3 && it.saved().old[0][0] < ROUND - WEEK / 2, "the last hour is done long before the week");
   assert.equal(cleared(first), 1, "it isn't tried at every turn");
   it.to(late + 3 * CLEAR_MS);
   await it.house.act();
@@ -283,16 +288,17 @@ test("after a week's stop it first clears the last hour, a few rounds at a time,
 });
 
 test("it gets to the end of a long stop, also if it is started again or stops once more on the way", async (t) => {
-  const it = await house(t, late, { clear: ROUND - 1000, old: [ROUND - 1200, ROUND - 1150], aside: [ROUND - 1300] }, { balls: { [ROUND - 1300]: LANDED, [ROUND - 1200]: LANDED, [ROUND - 999]: LANDED, [ROUND - 230]: LANDED } });
-  for (const round of [1300, 1200, 999, 230]) it.placed[ROUND - round] = [[20, 17]];
-  for (let i = 0; i < 250 && (i < 2 || it.saved().old); i++) await it.house.act();
+  const it = await house(t, late, { clear: ROUND - 1000, old: [[ROUND - 1200, ROUND - 1150]], aside: [ROUND - 1300] }, { balls: { [ROUND - 1300]: LANDED, [ROUND - 1200]: LANDED, [ROUND - 1100]: LANDED, [ROUND - 999]: LANDED, [ROUND - 230]: LANDED } });
+  // What it had cleared between the two isn't looked at again.
+  for (const round of [1300, 1200, 1100, 999, 230]) it.placed[ROUND - round] = [[20, 17]];
+  for (let i = 0; i < 250 && (i < 2 || it.saved().old.length); i++) await it.house.act();
   assert.deepEqual(it.calls.filter((call) => call.startsWith("clear")), [1300, 1200, 999, 230].map((round) => `clear ${ROUND - round} by 1: 20 on 17`));
-  assert.deepEqual([it.saved().old, it.saved().aside], [undefined, []]);
+  assert.deepEqual([it.saved().old, it.saved().aside], [[], []]);
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
-  const old = [ROUND - 2000, ROUND - 1000], aside = Array.from({ length: 98 }, (_, i) => ROUND - 3000 + i);
-  const it = await house(t, late, { clear: ROUND, old, aside });
+  const old = ROUND - 2000, aside = Array.from({ length: 98 }, (_, i) => ROUND - 3000 + i);
+  const it = await house(t, late, { clear: ROUND, old: [[old, ROUND - 1000]], aside });
   const view = Roulette.v0_1.ball.view;
   let isDown = true;
   t.mock.method(Roulette.v0_1.ball, "view", async (call: Parameters<typeof view>[0]) => {
@@ -300,12 +306,54 @@ test("while nothing can be cleared it goes back only so far, and it makes up for
     return view(call);
   });
   for (let i = 0; i < 2; i++) await it.house.act();
-  assert.deepEqual([it.saved().old[0], it.saved().aside.length], [old[0]! + 2, 100]);
+  assert.deepEqual([it.saved().old[0][0], it.saved().aside.length], [old + 2, 100]);
   isDown = false;
   it.to(late + 2 * AGAIN_MS);
   for (let i = 0; i < 25; i++) await it.house.act();
   assert.deepEqual(it.saved().aside, []);
-  assert.ok(it.saved().old[0] > old[0]! + 50);
+  assert.ok(it.saved().old[0][0] > old + 50);
+});
+
+test("a round that couldn't be cleared is in the file as soon as the house is past it", async (t) => {
+  const open = ROUND + 5, now = open * ROUND_MS + 100, done = ROUND + 1;
+  for (const [first, left] of [[ROUND - 1, { clear: ROUND - 1 }], [ROUND - 600, { clear: done, old: [[ROUND - 600, ROUND - 590]] }]] as const) {
+    let isDown = true;
+    const world = { balls: { [first]: LANDED, [first + 1]: LANDED }, isCleared: () => {
+      if (isDown) throw new Error("no connection");
+      return false;
+    } };
+    const it = await house(t, now, { next: open, ...left }, world);
+    it.placed[first] = [[20, 17]];
+    const view = Roulette.v0_1.ball.view;
+    let killed: object | undefined;
+    t.mock.method(Roulette.v0_1.ball, "view", async (call: Parameters<typeof view>[0]) => {
+      // A computer sits down meanwhile, which writes the file, and then the house is killed.
+      if (Number(call.args.round) === first + 1 && !killed) {
+        await it.house.play(open);
+        killed = it.saved();
+      }
+      return view(call);
+    });
+    await it.house.act();
+    it.house();
+    isDown = false;
+    const next = await house(t, now, killed, world);
+    next.placed[first] = [[20, 17]];
+    await next.house.act();
+    assert.deepEqual(next.calls.filter((call) => call.startsWith("clear")), [`clear ${first} by 1: 20 on 17`]);
+  }
+});
+
+test("rounds that keep failing, each for long, take turns", async (t) => {
+  const aside = Array.from({ length: 12 }, (_, i) => ROUND - 3000 + i);
+  const it = await house(t, late, { clear: ROUND, aside }, { balls: Object.fromEntries(aside.map((round) => [round, LANDED])), isCleared: () => { throw new Error("no such page"); } });
+  for (const round of aside) it.placed[round] = [[20, 17]];
+  for (let i = 1; i <= 3; i++) {
+    await it.house.act();
+    it.to(late + i * AGAIN_MS);
+  }
+  assert.equal(new Set(it.calls.filter((call) => call.startsWith("clear"))).size, 12);
+  assert.deepEqual(it.saved().aside.toSorted((a: number, b: number) => a - b), aside);
 });
 
 test("it reads its bets again when blocks land while it reads them, and says nothing of it", async (t) => {
@@ -361,17 +409,18 @@ test("with nobody there it bets on nothing, but still ends every round, and it i
   let alone = true;
   const left = { bets: [{ app: APP, round: ROUND, player: 0 }] };
   const it = await house(t, late, left, { balls: { [ROUND]: WAITING }, isAlone: () => alone });
-  await until(() => it.calls.includes(`spin ${ROUND}`));
+  const turns = (met: () => boolean) => until(() => (it.tick(), met()));
+  await turns(() => it.calls.includes(`spin ${ROUND}`));
   it.balls[ROUND] = LANDED;
   it.to((ROUND + 1) * ROUND_MS + 5000);
-  await until(() => !it.saved().bets.length);
+  await turns(() => !it.saved().bets.length);
   for (let round = ROUND + 1; round < ROUND + 4; round++) {
     it.to(round * ROUND_MS + 100);
-    await new Promise((done) => setTimeout(done, 300));
+    it.tick();
+    await new Promise((done) => setTimeout(done, 100));
   }
   assert.ok(!it.calls.some((call) => call.startsWith("bet")), it.calls.join());
   alone = false;
-  const from = performance.now();
+  it.tick();
   await until(() => it.calls.includes(`bet ${ROUND + 3} by 2`));
-  assert.ok(performance.now() - from < 1000);
 });
