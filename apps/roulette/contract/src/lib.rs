@@ -189,6 +189,11 @@ fn now_ms() -> u64 {
     *get_block_timepoint() / MS
 }
 
+/// What the bets on a spot of a round are known by to the token. Until the ball lands they count as the stakes they are.
+fn tag(round: u64, spot: u32) -> u64 {
+    round * 64 + spot as u64
+}
+
 /// What a bet pays back in all for each token on it, if it wins.
 pub fn pays(spot: u32) -> i128 {
     match spot {
@@ -427,15 +432,20 @@ impl Roulette {
         };
         let seats = self.seats.at(&round).get();
         let laid = self.laid(round);
+        let token = FlybyTokenClient::new(&self.config.get().token);
         let (mut staked, mut paid) = (0, 0);
         for (spot, pot) in (0..SPOTS).zip(laid.pots.iter().copied()) {
             self.rooms.at_mut(&(round, spot)).delete_exclusive();
             staked += pot;
-            paid += match landed {
-                Some(number) if wins(spot, number) => pot * pays(spot),
+            let times = match landed {
+                Some(number) if wins(spot, number) => pays(spot),
                 Some(_) => 0,
-                None => pot,
+                None => 1,
             };
+            paid += pot * times;
+            if pot > 0 && times != 1 {
+                token.hold_times(tag(round, spot), times as u32);
+            }
         }
         self.balls.at_mut(&round).set_exclusive(&ball);
         self.seats.at_mut(&round).delete_exclusive();
@@ -549,6 +559,7 @@ impl Roulette {
             None => self.open(round),
         }
         let player = get_caller();
+        let token = self.config.get().token;
         let (mut staked, mut more) = (0, 0);
         for Bet { spot, amount } in bets.iter().copied() {
             ensure(spot < SPOTS, RouletteError::NoSuchSpot);
@@ -559,6 +570,7 @@ impl Roulette {
             ensure(amount <= most(spot) - mine.get(), RouletteError::TooMuch);
             more += (mine.get() == 0) as i128;
             mine.increase(amount);
+            FlybyTokenClient::new(&token).hold_for(tag(round, spot), &player, mine.get());
             // Bets in one block all see the same room. The engine checks their sum when the block
             // commits, and drops any that do not fit.
             self.rooms
@@ -580,7 +592,6 @@ impl Roulette {
             self.players.at_mut(&round).increase(1);
         }
         spots.increase(more);
-        let token = self.config.get().token;
         token
             .client()
             .transfer_from(&player, &get_current_address(), staked);
@@ -622,6 +633,7 @@ impl Roulette {
         });
         let token = self.config.get().token;
         token.client().transfer(&player, amount);
+        FlybyTokenClient::new(&token).hold_for(tag(round, spot), &player, left);
     }
 
     /// Throws the ball of a round whose bets are closed, should the timer not have done it.
@@ -650,6 +662,7 @@ impl Roulette {
     pub fn collect(&mut self, round: u64, spots: &Vec<u32>) {
         let ball = self.ball(round).or_throw(RouletteError::NothingToCollect);
         let player = get_caller();
+        let token = self.config.get().token;
         let (mut found, mut due) = (0, 0);
         for spot in spots {
             ensure(*spot < SPOTS, RouletteError::NoSuchSpot);
@@ -661,12 +674,16 @@ impl Roulette {
             }
             found += 1;
             bet.delete_exclusive();
-            due += match ball.stage {
+            let won = match ball.stage {
                 Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
                 Stage::Landed => 0,
                 Stage::Void => amount,
                 _ => throw(RouletteError::NotNow),
             };
+            due += won;
+            if won > 0 {
+                FlybyTokenClient::new(&token).hold_for(tag(round, *spot), &player, 0);
+            }
         }
         ensure(found > 0, RouletteError::NothingToCollect);
         self.leave(round, &player, found);
@@ -674,7 +691,6 @@ impl Roulette {
             self.owed
                 .try_decrease(due)
                 .or_throw(RouletteError::NothingToCollect);
-            let token = self.config.get().token;
             token.client().transfer(&player, due);
         }
     }

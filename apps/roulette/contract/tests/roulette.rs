@@ -6,6 +6,10 @@ use thruput_sdk::crypto::sha256;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const DOLLARS: StellarAddress = StellarAddress::Contract([8; 32]);
 /// A dollar.
@@ -45,6 +49,7 @@ struct Table {
     start: u64,
     first: u64,
     secret: u64,
+    said: Holds,
 }
 
 impl Table {
@@ -81,6 +86,7 @@ impl Table {
             start: 0,
             first: 0,
             secret: 0,
+            said: Holds::default(),
         };
         t.run("operator", || {
             port().initialize(&who("operator"));
@@ -146,7 +152,9 @@ impl Table {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Goes to this long after the first round began.
@@ -261,8 +269,15 @@ impl Table {
         collected
     }
 
+    /// What the table says it has for all players, in the smallest unit.
+    fn kept(&self) -> i128 {
+        let of = |name| self.said.of(who("token"), who("roulette"), who(name));
+        PLAYERS.into_iter().map(of).sum()
+    }
+
     /// Once everybody has collected, the contract holds the bank and nothing else.
     fn assert_settled(&self) {
+        assert_eq!(self.kept(), 0);
         assert_eq!(self.held("roulette"), self.bank());
         assert_eq!(self.owed(), 0);
     }
@@ -660,6 +675,7 @@ fn plays_at_random(seed: u64, bank: i128) {
             let aside = bank - t.bank();
             assert_eq!(t.held("roulette"), t.bank() + aside + staked + left);
             assert_eq!(t.owed(), left);
+            assert_eq!(t.kept(), staked + left);
             let own = PLAYERS.map(|name| t.bets_of(name, round));
             for (spot, pot) in pots.iter().enumerate() {
                 assert_eq!(*pot, own.iter().map(|bets| bets[spot]).sum::<i128>());
@@ -707,6 +723,8 @@ fn plays_at_random(seed: u64, bank: i128) {
                 "round {n}"
             );
         }
+        // What won counts before anybody collects it, and what lost no longer does.
+        assert_eq!(t.kept(), t.owed());
         let last = n == ROUNDS - 1;
         for name in PLAYERS {
             // One of them stays away for some rounds, and all come in the end.
@@ -718,7 +736,7 @@ fn plays_at_random(seed: u64, bank: i128) {
         }
         t.env.advance_block();
         left = t.held("roulette") - t.bank();
-        assert_eq!(t.owed(), left);
+        assert_eq!((t.owed(), t.kept()), (left, left));
         if last {
             t.assert_settled();
         }
