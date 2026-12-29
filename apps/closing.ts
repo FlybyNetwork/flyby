@@ -30,7 +30,7 @@ export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">
   let [state, isCrowded] = ["", false];
   const check = async () => {
     let away = AWAY;
-    const now = await fetch(`${url}/status`)
+    const now = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) })
       .then((r) => {
         if (r.status === 429) away = CROWDED;
         return r.json() as Promise<{ closing?: boolean; full?: boolean }>;

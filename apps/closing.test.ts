@@ -22,6 +22,14 @@ test("a session that turns this network away, or never answers, is told apart fr
   assert.equal(await says(), "Down. Trying again.");
 });
 
+test("a session that takes the question and never answers it is given up on", (t) => {
+  const asked = t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
+  const limit = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  Object.assign(globalThis, { addEventListener() {} });
+  whenClosing({ url: "", onCrowded: () => () => {} });
+  assert.deepEqual([limit.mock.calls[0]?.arguments, (asked.mock.calls[0]!.arguments as unknown as [string, RequestInit])[1].signal], [[10_000], limit.mock.calls[0]?.result]);
+});
+
 test("a session that stops answering is said on top of the page until it is back, and one lost answer is not", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   let bar: { textContent: string } | undefined;
