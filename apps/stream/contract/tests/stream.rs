@@ -52,10 +52,25 @@ impl World {
     /// Stream 2 opened, and at 0 ms the payer put ten seconds' pay in it.
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        ::stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("stream", "streams"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+            ::stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
+        }
         let mut w = World {
             env,
             start: 0,
@@ -995,6 +1010,7 @@ fn many() -> World {
     w
 }
 
+/// `BUILT=1 cargo test -p stream a_full_call -- --nocapture` measures what was built last.
 #[test]
 fn a_full_call_of_a_timer_fits_into_the_gas_that_it_gets() {
     let gas = |tag, before: &[u64], ms| {
