@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Queued } from "../src/stellar.ts";
 import { fromText } from "../src/text.ts";
+import type { Offer } from "../src/bridge.ts";
 import { hasAll, type InFile, Waiting } from "../src/waiting.ts";
 
 function world(t: TestContext) {
@@ -16,22 +17,24 @@ function world(t: TestContext) {
   let file: InFile = {};
   t.after(() => (waiting.close(), rmSync(dir, { recursive: true })));
   /** A save as far as it gets: the rows, then the file, then what is over. */
-  const save = (bundles: Queued[], steps = 3) => {
-    const [text, beside] = waiting.write({ progress: { block: 5n } }, bundles);
-    if (!steps) return;
+  const save = (bundles: Queued[], steps = 3, offers: Offer[] = []) => {
+    const [text, beside] = waiting.write({ progress: { block: 5n } }, { bundles, offers });
+    if (!steps) return text;
     const after = beside();
     if (steps > 1) file = fromText(text).progress;
     if (steps > 2) after();
+    return text;
   };
   /** What a new start finds. */
-  const start = (from = file) => {
+  const start = (from = file) => open(from).bundles;
+  const open = (from = file) => {
     waiting.close();
     waiting = new Waiting(table);
     file = from;
     assert(hasAll(table, file));
     return waiting.read(file);
   };
-  return { dir, table, save, start, file: () => file };
+  return { dir, table, save, start, open, file: () => file };
 }
 const commit = (delegation: bigint, number = 1n): Queued =>
   ({ app: "a", commits: [{ key: Buffer.from([1]), delegation, number, state: Buffer.alloc(8, 7), release: true }], actions: [] });
@@ -84,6 +87,35 @@ test("a folder from an earlier version goes on, also after it had one of these",
   assert.deepEqual(start({ bundles: [b] }), [b]);
   save([b]);
   assert.deepEqual([file().waiting!.length, start()], [1, [b]]);
+});
+
+const offer = (arrival: bigint): Offer => ({ arrival, app: "a", engineApp: Buffer.alloc(32), key: Buffer.from([1]), state: Buffer.alloc(4096, 1), data: Buffer.alloc(0) });
+
+test("records that wait for their apps are named by the file too, and a save costs little with 100,000 of them", (t) => {
+  const { save, open, file, dir } = world(t);
+  const offers = Array.from({ length: 100_000 }, (_, i) => offer(BigInt(i)));
+  save([commit(1n)], 3, offers);
+  const from = performance.now();
+  const text = save([commit(2n)], 3, [...offers.slice(1), offer(100_000n)])!;
+  t.diagnostic(`${Math.round(performance.now() - from)} ms and ${text.length} characters`);
+  assert(text.length < 800_000, `${text.length}`);
+  assert(!hasAll(join(dir, "none.db"), file()));
+  const { bundles, offers: back } = open();
+  assert.deepEqual([bundles, back.length, back[0], back.at(-1)], [[commit(2n)], 100_000, offer(1n), offer(100_000n)]);
+  // As an earlier version wrote them.
+  assert.deepEqual(open({ bundles: [], offers: [offer(7n)] }), { bundles: [], offers: [offer(7n)] });
+});
+
+test("a row's number is never used again, so an older file doesn't name something newer", (t) => {
+  const { save, start, table, file } = world(t);
+  save([commit(1n)]);
+  const old = file();
+  save([]);
+  start();
+  save([commit(2n)]);
+  assert.notDeepEqual(file().waiting, old.waiting);
+  save([commit(3n)]);
+  assert(!hasAll(table, old));
 });
 
 test("copies of the file and the table from two moments are not taken for whole", (t) => {

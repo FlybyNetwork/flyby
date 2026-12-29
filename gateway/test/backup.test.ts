@@ -216,7 +216,7 @@ test("a session goes on from its copy with what waited, and a copy made by hand 
   const waits = [commit(1n), commit(2n)];
   const put = (bundles: typeof waits) => {
     const waiting = new Waiting(table);
-    const [text, beside] = waiting.write(load(session), bundles);
+    const [text, beside] = waiting.write(load(session), { bundles, offers: [] });
     const over = beside();
     writeFileSync(session, text);
     over();
@@ -228,15 +228,15 @@ test("a session goes on from its copy with what waited, and a copy made by hand 
   await restore();
   const saved = load(join(back, "session.json"));
   const there = new Waiting(join(back, "payments-port.db"));
-  assert.deepEqual(there.read(saved.progress), waits);
+  assert.deepEqual(there.read(saved.progress).bundles, waits);
   there.close();
   // By hand, while it ran: the table first, and the file after more came in.
   put([...waits, commit(3n)]);
   for (const end of ["-wal", "-shm"]) rmSync(table + end, { force: true });
   writeFileSync(table, early);
-  assert.throws(() => checkRecords(dir, accountsIn(dir)), /payments-port\.db has of the commits that wait.*doesn't start/);
-  await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /commits that wait/);
-  await assert.rejects(goBack(dir, ledger), /commits that wait/);
+  assert.throws(() => checkRecords(dir, accountsIn(dir)), /payments-port\.db has of what waits for Stellar.*doesn't start/);
+  await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /of what waits for Stellar/);
+  await assert.rejects(goBack(dir, ledger), /of what waits for Stellar/);
 });
 
 test("before an earlier version goes on, all that waits is put into the file it reads", async (t) => {
@@ -245,7 +245,7 @@ test("before an earlier version goes on, all that waits is put into the file it 
   const [table, session] = [join(dir, "payments-port.db"), join(dir, "session.json")];
   const waits = [1n, 2n].map((delegation) => ({ app: "a", commits: [{ key: Buffer.from([1]), delegation, number: 1n, state: Buffer.alloc(8), release: true }], actions: [] }));
   const waiting = new Waiting(table);
-  const [text, beside] = waiting.write(load(session), waits);
+  const [text, beside] = waiting.write(load(session), { bundles: waits, offers: [] });
   beside();
   waiting.close();
   writeFileSync(session, text);
@@ -260,7 +260,7 @@ test("before an earlier version goes on, all that waits is put into the file it 
   // As one text, what waits has this many characters, and an earlier version can hold only so much.
   const size = waits.reduce((sum, one) => sum + toText(one).length + 1, 0);
   const before = readFileSync(session);
-  await assert.rejects(back(dir, size - 1), /2 commits wait for Stellar, which are 1 MB, and it can hold 1 MB\. Nothing was changed and nothing is lost/);
+  await assert.rejects(back(dir, size - 1), /what waits for Stellar and for apps is 1 MB, and it can hold 1 MB\. Nothing was changed and nothing is lost/);
   // An earlier version would go on in an old copy, as it looks at two accounts only.
   const made = 9n << 32n;
   write(join(dir, "numbers-commits.json"), { [known!]: { number: made + 1n, hashes: [], at: 0 } });
@@ -278,7 +278,7 @@ test("before an earlier version goes on, all that waits is put into the file it 
   assert.deepEqual(readFileSync(session), before);
   for (let again = 0; again < 2; again++) {
     assert.equal(await back(dir, size), 2);
-    assert.deepEqual(load(session), { port: "port", progress: { block: 9n, bundles: waits } });
+    assert.deepEqual(load(session), { port: "port", progress: { block: 9n, bundles: waits, offers: [] } });
   }
 });
 

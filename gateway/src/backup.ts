@@ -190,15 +190,15 @@ export async function goBack(dir: string, ledger: Ledger, clock = realClock, mos
     const size = sizeOf(paymentsFile(dir, saved), saved.progress);
     if (size > most) {
       const mb = (characters: number) => Math.ceil(characters / 1e6);
-      throw new Error(`An earlier version can't go on here: ${saved.progress.waiting!.length} commits wait for Stellar, which are ${mb(size)} MB, and it can hold ${mb(most)} MB. Nothing was changed and nothing is lost: the session goes on with this version`);
+      throw new Error(`An earlier version can't go on here: what waits for Stellar and for apps is ${mb(size)} MB, and it can hold ${mb(most)} MB. Nothing was changed and nothing is lost: the session goes on with this version`);
     }
     const { unknown } = await landedIn(dir, ledger, clock);
     if (unknown) throw new Error(`Stellar didn't confirm that ${dir} is the newest folder of its session, and an earlier version wouldn't notice if it isn't: ${unknown}. Nothing was changed`);
     const waiting = new Waiting(paymentsFile(dir, saved));
-    const bundles = waiting.read(saved.progress);
+    const waits = waiting.read(saved.progress);
     waiting.close();
-    save(file, { ...saved, progress: { ...saved.progress, bundles, waiting: undefined } });
-    return bundles.length;
+    save(file, { ...saved, progress: { ...saved.progress, ...waits, waiting: undefined, offered: undefined } });
+    return waits.bundles.length;
   } finally {
     letGo();
   }

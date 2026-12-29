@@ -18,13 +18,14 @@ function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   t.after(() => rmSync(dir, { recursive: true }));
   /** What landed, by hash, and since when Stellar remembers. */
-  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0 }];
+  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0, channels: new Map<string, bigint>() }];
   const server = {
     getTransaction: async (hash: string) => {
       stellar.asked++;
       return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, ledger: 77, oldestLedgerCloseTime: stellar.since, latestLedgerCloseTime: stellar.now };
     },
-  } as unknown as rpc.Server;
+    channels: async () => stellar.channels,
+  } as unknown as Parameters<typeof Numbers.open>[3];
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
   const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
@@ -260,6 +261,28 @@ test("of two copies that send at the same moment, the one that lost sends nothin
   while (stellar.asked < 4) await new Promise((done) => setImmediate(done));
   t.mock.timers.tick(20_000);
   await still;
+});
+
+test("of two copies that send from accounts in turn, only the first one's next commit goes out", async (t) => {
+  const { tx, land, open, dir, stellar } = world(t);
+  const made = 9n << 32n;
+  const used = (): [string, bigint][] => [["G1", 10n], ["G2", 5n], ...stellar.channels];
+  stellar.channels = new Map([["G3", made], ["G4", made]]);
+  const send = async (numbers: Numbers, from: string, name: string) => {
+    const one = tx(from, Number(stellar.channels.get(from)! + 1n), name);
+    await numbers.sending(one);
+    land(one);
+    stellar.channels.set(from, BigInt(one.sequence));
+  };
+  const original = open(used());
+  await send(original, "G3", "first");
+  const copy = join(dir, "copy");
+  mkdirSync(copy);
+  for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(copy, file));
+  const other = open(used(), copy);
+  await send(original, "G4", "second");
+  await assert.rejects(send(other, "G3", "of the copy"), /go on with that copy/);
+  await send(original, "G3", "third");
 });
 
 test("a transaction that Stellar has forgotten holds up nothing", async (t) => {

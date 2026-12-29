@@ -26,6 +26,10 @@ export interface Last {
   at: number;
 }
 type Server = Pick<rpc.Server, "getTransaction">;
+interface Accounts extends Server {
+  /** The numbers that Stellar has now from the accounts that send commits. */
+  channels(): Promise<Map<string, bigint>>;
+}
 
 /** Those that send commits have a file of their own: a version from before them writes the other one anew without them. */
 export const numbersIn = (dir: string) => ({ own: join(dir, "numbers.json"), channels: join(dir, "numbers-commits.json") });
@@ -82,12 +86,12 @@ export class Numbers {
   readonly #last: ReturnType<typeof lastIn>;
   /** What Stellar had from each at the start. */
   readonly #used: ReadonlyMap<string, bigint>;
-  readonly #server: Server;
+  readonly #server: Accounts;
   readonly #owner: Owner;
   /** The accounts whose numbers say that another copy is at work. If `last` is ours after all, only a server was behind. */
   readonly #others = new Map<string, { why: AnotherCopy; last?: Last }>();
 
-  private constructor(dir: string, last: ReturnType<typeof lastIn>, used: ReadonlyMap<string, bigint>, server: Server, owner: Owner) {
+  private constructor(dir: string, last: ReturnType<typeof lastIn>, used: ReadonlyMap<string, bigint>, server: Accounts, owner: Owner) {
     this.#dir = dir;
     this.#last = last;
     this.#used = used;
@@ -97,7 +101,7 @@ export class Numbers {
 
   /** `own` and `channels` have the last number that Stellar has seen from each account that there is. Only the owner's can be taken over:
    * nobody else needs the keys of the others, so another copy may have paid. */
-  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Server, owner: Owner) {
+  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Accounts, owner: Owner) {
     const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
     const isSetUp = Object.keys(saved.own).length > 1;
@@ -174,6 +178,8 @@ export class Numbers {
   }
 
   async sending(tx: Transaction) {
+    // Another copy may have used any of them, and not the one that this goes out from.
+    for (const [account, used] of await this.#server.channels()) this.add(account, used);
     await this.#check(tx.source);
     const which = tx.source in this.#last.channels ? "channels" : "own";
     const number = BigInt(tx.sequence);

@@ -129,7 +129,8 @@ test("commits go out side by side from accounts of their own, and none of them c
   const { hub, operator } = calls;
   const sent: string[] = [];
   const beside = hubCalls({ stellar, hub: hub as ReturnType<typeof openHub>, operator, owner: owner!, payer: payer!, signer: signer!, channels: () => channels, sending: async (tx) => void sent.push(tx.source) });
-  assert.equal(beside.atOnce(), 2);
+  // Until one has landed.
+  assert.equal(beside.atOnce(), 1);
   const state = Buffer.alloc(8);
   await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first: 10, count: 2, state })).signAndSend();
   const app = probe.options.contractId as string;
@@ -145,6 +146,7 @@ test("commits go out side by side from accounts of their own, and none of them c
     beside.commit({ app, commits: [commit(10, delegation, state, false)], actions: thefts }),
     beside.commit({ app, commits: [commit(11, other, state, false)], actions: [] }),
   ]);
+  assert.equal(beside.atOnce(), 2);
   for (const n of [10, 11]) assert.equal((await hub.record({ app, key: key(n) })).result!.commits, 1n);
   // A server that has not come to an app's last commit would refuse the next.
   const { sequence } = await stellar.getLatestLedger();

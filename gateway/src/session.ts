@@ -51,7 +51,7 @@ import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
-import { hasAll, type InFile, Waiting } from "./waiting.ts";
+import { hasAll, type InFile, Waiting, type Waits } from "./waiting.ts";
 import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
 
@@ -135,7 +135,7 @@ export interface Saved {
   random: string;
   keys: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  progress: Omit<Progress, "bundles"> & InFile;
+  progress: Omit<Progress, keyof Waits> & InFile;
   owed: Owed;
   /** Set up, but nobody was let in yet, as the faucet waited for its first stock. */
   isNew?: boolean;
@@ -208,7 +208,7 @@ export async function startSession(options: SessionOptions) {
     const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
     // They tell of another copy too, so what Stellar has of them must be known.
     const made = await patiently(channelNumbers, options.onError);
-    const numbers = Numbers.open(dir, new Map(used), made, stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const numbers = Numbers.open(dir, new Map(used), made, { getTransaction: (hash) => stellar.getTransaction(hash), channels: channelNumbers }, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -225,8 +225,10 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
+    const waiting = new Waiting(paymentsFile(dir, saved));
+    let waits = waiting.read(saved.progress);
     const missed = wasOff ? await whatCame({
-      hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+      hub, operator, client, port: engineAddress(saved.port), progress: { ...saved.progress, ...waits }, patiently: (ask) => patiently(ask, options.onError, lacksCall),
     }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
@@ -304,15 +306,13 @@ export async function startSession(options: SessionOptions) {
     const passes = engineAddress(saved.keys);
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
-    const waiting = new Waiting(paymentsFile(dir, saved));
-    let bundles = waiting.read(saved.progress);
     if (saved.progress.bundles) saved.isOwnersTurn = true;
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
       write: (text) => replaceAside(file, text),
       onError: options.onError,
     });
-    const store = () => saver.save(...waiting.write(saved, bundles));
+    const store = () => saver.save(...waiting.write(saved, waits));
     const prover = keys.draws(port);
     // Before anyone can ask for one: from here on every value is settled.
     await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
@@ -380,9 +380,10 @@ export async function startSession(options: SessionOptions) {
       wallet,
       port,
       tokens,
-      progress: { ...saved.progress, bundles },
-      save: (p: Progress) => {
-        ({ bundles, ...saved.progress } = p);
+      progress: { ...saved.progress, ...waits },
+      save: ({ bundles, offers, ...progress }: Progress) => {
+        waits = { bundles, offers };
+        saved.progress = progress;
         store();
       },
       report: options.report,
@@ -671,7 +672,7 @@ async function setUp(
     random: toBase58(random),
     keys: toBase58(passes),
     tokens,
-    progress: { ledger, block: 0n, offers: [], releases: [], takenBack: [], delegated: 0n },
+    progress: { ledger, block: 0n, releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },
     raised: true,
     isNew: true,
@@ -743,7 +744,7 @@ export function checkRecords(dir: string, accounts: string[]) {
     ...(existsSync(channels) && !kept(channels) ? [`${channels}, which says what this session last committed,`] : []),
     ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
     ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
-    ...(hasAll(paymentsFile(dir, saved), saved.progress) ? [] : [`What ${paymentsFile(dir, saved)} has of the commits that wait for Stellar`]),
+    ...(hasAll(paymentsFile(dir, saved), saved.progress) ? [] : [`What ${paymentsFile(dir, saved)} has of what waits for Stellar and for apps`]),
   ];
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);

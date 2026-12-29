@@ -30,7 +30,10 @@ export interface Bundle {
 
 /** What a commit follows is only known when it is sent. */
 export interface Queued extends Omit<Bundle, "commits" | "actions"> {
-  commits: Omit<Commit, "after">[];
+  commits: (Omit<Commit, "after"> & {
+    /** Of a record that went straight back, as too many of its contract waited. It gets nothing that releases get. */
+    isExtra?: true;
+  })[];
   /** Each with the record it was sent for. */
   actions: (ActionCall & { delegation: bigint })[];
 }
@@ -408,10 +411,12 @@ export function hubCalls(o: {
   /** The last to be used is at the end, as a server can be behind on its number. */
   const used: Keypair[] = [];
   const busy = new Set<Keypair>();
+  /** The first commit since the start goes by itself. Two copies started together then take the same number, and one of them stops. */
+  let hasLanded = false;
   return {
     hub,
     operator,
-    atOnce: () => channels().length,
+    atOnce: () => (hasLanded ? channels().length : 1),
     ...(o.hasResults && { results }),
     commit: async (bundle, signal, since) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
@@ -419,7 +424,9 @@ export function hubCalls(o: {
       if (!from) throw new Error("Every account that sends commits is at work");
       busy.add(from);
       try {
-        return landed(await send(from, call("commit", { operator, ...bundle, signatures }), true, { signal, since }));
+        const done = await send(from, call("commit", { operator, ...bundle, signatures }), true, { signal, since });
+        hasLanded = true;
+        return landed(done);
       } catch (e) {
         if (!(e instanceof Refused && e.message.includes("Error(Auth"))) throw e;
         const sender = (await hub.sender({ operator })).result.unwrap();
