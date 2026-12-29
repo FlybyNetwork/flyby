@@ -831,11 +831,16 @@ test("the end of a withdrawal leaves the amount of a deposit as it was typed", a
   assert.equal(page.field("money-amount").value, "50");
 });
 
-test("a deposit on its way is among what stays behind at a log-out", async () => {
+test("a deposit on its way is among what stays behind at a log-out, and so is a withdrawal without an answer", async () => {
   const page = await open(), { purse } = page.money;
   assert.equal(page.stays(), undefined);
   localStorage.setItem(purse["deposit"](purse.coins[0]!).place, `${50n * TOKEN} signed`);
   assert.equal(page.stays(), "50 XLM on its way");
+  const out = { id: "1", symbol: "XLM", to: friend, amount: String(20n * TOKEN), at: Date.now(), calls: called };
+  localStorage.setItem(`${purse["place"]}-1`, JSON.stringify(out));
+  assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that has no answer yet");
+  localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount }));
+  assert.equal(page.stays(), "50 XLM on its way", "Stellar pays that whoever is logged in");
 });
 
 test("what another tab leaves behind is gone on with, from the moment it is noted and each time the panel opens", async (t) => {

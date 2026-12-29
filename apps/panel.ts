@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
+import { amountOf, Before, type Coin, Elsewhere, isOld, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isXlm, payable } from "./trust.ts";
@@ -468,7 +468,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   document.addEventListener("visibilitychange", catchUp);
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
-  signIn.alsoStays(() => purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`).join(" and ") || undefined);
+  signIn.alsoStays(() => [
+    ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
+    ...purse.outs.filter(isUnknown).map((out) => `a withdrawal of ${sumOf(out)} that has no answer yet`),
+  ].join(" and ") || undefined);
 
   return {
     purse,
