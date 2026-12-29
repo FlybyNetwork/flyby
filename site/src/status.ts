@@ -50,7 +50,7 @@ onSession((s, crowded) => {
     return;
   }
   const { closing, full } = s.status;
-  show("session", !closing && !full, closing ? "It's about to end. Cash out what you have in it" : full ? "Nearly out of room, so it takes only cash-outs" : "It answers");
+  show("session", !closing && !full, closing ? "It's about to end. Withdraw what you have in it" : full ? "Nearly out of room, so it takes only withdrawals" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0, s.perSecond === 0 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
@@ -113,7 +113,7 @@ async function money() {
     // The engine has let go of these, and only the operator knows for how much.
     const { waiting, failed } = status.cashOuts;
     const many = waiting + failed;
-    const besides = many ? `. Not counted: ${many} cash-out${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
+    const besides = many ? `. Not counted: ${many} withdrawal${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
     show("money", !lacks, `${lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")}${besides}. The hub is ${status.hub}`);
   } catch (e) {
     if (status && !isCrowded(e)) show("money", false, "It can't be read");

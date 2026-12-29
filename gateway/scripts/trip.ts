@@ -15,7 +15,7 @@ import { type ContractAddress, createWalletClient, Ed25519Signer, toBase58, toHe
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Client, connect, deploy, gas, NETWORKS, openWallet, TOKEN, type Wallet } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { startNode } from "../src/node.ts";
+import { engine, startNode } from "../src/node.ts";
 
 const BLOCK_MS = 10;
 const IDLE_MS = 3000;
@@ -106,6 +106,7 @@ async function follow(url: string, feed: ContractAddress, told: (hash: string) =
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
 const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9614, blockMs: BLOCK_MS });
+console.log(await engine());
 const gateways: ChildProcess[] = [];
 try {
   const client = await connect(node.url);

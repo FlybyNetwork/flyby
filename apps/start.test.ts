@@ -11,7 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ended } from "./bring.ts";
-import { THRUPUT } from "../gateway/src/version.ts";
+import { CORE, THRUPUT } from "../gateway/src/version.ts";
+import { folderIn, listOf } from "../gateway/src/build.ts";
 
 const undo: (() => void)[] = [];
 after(() => undo.reverse().forEach((step) => step()));
@@ -36,6 +37,8 @@ process.on("SIGINT", () => { engine.kill("SIGINT"); process.exit(); });
 setTimeout(() => {}, 60_000);`;
 const GATEWAY = `import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
+writeFileSync("engine.txt", process.env.FLYBY_ENGINE);
+if (!process.env.FLYBY_ENGINE_SAID) throw new Error("It would say again which engine it is");
 writeFileSync("gateway.pid", String(process.pid));
 const runner = spawn(process.execPath, ["runner.cjs"], { stdio: "ignore" });
 process.on("SIGTERM", () => { runner.kill("SIGINT"); process.exit(); });
@@ -89,12 +92,17 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 
+/** Where our build of the engine goes, on a system that has one. */
+const ours = folderIn(".tools");
 /** Starts it, and gives what it says. */
 function run(dir: string, ...args: string[]) {
+  return runAny(dir, "--release", ...args);
+}
+function runAny(dir: string, ...args: string[]) {
   const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: "" } });
   let said = "";
   for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
@@ -474,14 +482,55 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip.*docker compose up/.test(chip)], [1, true], chip);
   const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
   assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  const [both, not] = says(["start.ts", "--release"], { FLYBY_ENGINE: "elsewhere" });
+  assert.deepEqual([both, /^--release takes Thruput's release, and FLYBY_ENGINE names .*elsewhere\. Leave one of them out\.$/m.test(not)], [1, true], not);
   // Without another engine on this computer.
   rmSync(join(dir, ".tools"), { recursive: true });
-  const [bare, most] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
+  const [bare, most] = says(["-r", "./disk.cjs", "start.ts", "--release"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
   assert.deepEqual([bare, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(most)], [1, true], most);
+  // Our build takes far less than building the release.
+  const [, less] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1", PATH: "/usr/bin:/bin" });
+  assert.match(less, ours ? /^Only 1 GB .* needs 2 to start/ : /^Only 1 GB .* needs 5 to start/);
   rmSync(join(dir, "node_modules"), { recursive: true });
-  const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
+  const [first, more] = says(["-r", "./disk.cjs", "start.ts", "--release"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
   assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
+});
+
+test("our build of the engine runs once it's there, unless Thruput's release is asked for", { timeout: 60_000, skip: !ours && "There is none for this system" }, async () => {
+  // A public session fetches none, and runs one that is there.
+  for (const [runs, ...args] of [["(ours) flyby.0"], ["(test)", "--release"], ["(ours) flyby.0", "--live"]] as const) {
+    const dir = await folder({
+      [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours) flyby.0"\n`,
+      [`${ours}/hog-devnode`]: `#!/bin/sh\necho hog-devnode ${CORE}\n`,
+    });
+    for (const name of ["thruput", "hog-devnode"]) chmodSync(join(dir, ours!, name), 0o755);
+    writeFileSync(join(dir, ours!, "files.txt"), listOf(join(dir, ours!)));
+    const { child, over, said } = runAny(dir, "--apps", "site", ...args);
+    // The gateway starts once the engine is there. A public session gets no further without its pages.
+    while (!existsSync(join(dir, "gateway/gateway.pid"))) await sleep(20);
+    assert.match(said(), new RegExp(`The engine is thruput \\S+ ${runs.replace(/[().]/g, "\\$&")} with hog-devnode \\S+, from \\S+\\. .*(npm start|FLYBY_ENGINE)`));
+    assert.equal(readFileSync(join(dir, "gateway/engine.txt"), "utf8"), join(dir, runs === "(test)" ? ".tools/bin" : ours!));
+    assert.doesNotMatch(said(), /Fetching|without it/);
+    child.kill("SIGINT");
+    await over;
+  }
+});
+
+test("a session's file that was cut short is told in words, and nothing starts", { timeout: 60_000 }, async () => {
+  const cut = '{"hub":"CHUB","council":{"members":[{"ur';
+  const dir = await folder({ "gateway/data/testnet/session.json": cut });
+  const { over, said } = run(dir, "--apps", "site");
+  assert.equal(await over, 1);
+  assert.match(said(), /^\S*session\.json is not complete, so nobody knows which session this is\. Bring back its whole folder .*Delete nothing there\.\n$/);
+  const file = join(dir, "gateway/data/testnet/session.json");
+  assert.equal(readFileSync(file, "utf8"), cut);
+  // One that can't be read is not damaged.
+  chmodSync(file, 0);
+  const second = run(dir, "--apps", "site");
+  assert.notEqual(await second.over, 0);
+  assert.match(second.said(), /EACCES/);
+  assert.doesNotMatch(second.said(), /Bring back/);
 });
 
 test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {

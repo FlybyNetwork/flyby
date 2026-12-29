@@ -11,17 +11,17 @@ Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
 makes a block about every 10 ms while people use it, on our server
-(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
+(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for Thruput's release without our patches. The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
-`npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
+Our public session runs Thruput's engine with our patches, for short blocks and many small calls on one machine. `npm start` fetches the same build if there is one for the system, and otherwise uses Thruput's release. Session contracts use Thruput's
 Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
 what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 
 ## Start
 
-Needs Node 22.18 or newer, and Rust with `rustup`. Work in a clone of the Flyby repository:
+Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository:
 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
@@ -31,7 +31,7 @@ npm run example    # in a second terminal: one record and one token, all the way
 ```
 
 - It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
-- The first run compiles the engine for some minutes. `CARGO_BUILD_JOBS=4 npm start` spares some cores.
+- The first run downloads the engine. On a system without a build of ours it compiles Thruput's release for some minutes, and `CARGO_BUILD_JOBS=4 npm start` spares some cores.
 - `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
 - All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
 - Ignore price source warnings.

@@ -3,10 +3,12 @@
 The raw output behind the numbers in the [README](../README.md), and how to get it again: [transactions](#transactions),
 [the way out](#the-way-out), [the rules of an app](#the-rules-of-an-app), [speed](#speed), [the council](#the-council).
 
+Our public session runs Thruput's engine [with our patches](https://flyby.network/docs/operator/#our-engine), so every time that was measured on it is with them.
+
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
-| On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
+| On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone, 86 of the seconds for building Thruput's release | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | A new project outside the repository has its own contracts on our public session after about four minutes, and its counter goes there and back | [own-project.txt](own-project.txt), with each step. The page's times are made by [own-project.mjs](own-project.mjs) | The [quickstart](https://flyby.network/docs/quickstart/#your-own-project)'s lines, then `node evidence/own-project.mjs` while `npm run dev` runs | A busy Apple M1 Max, 28 December 2026. The SDK and the crates came from the same Mac, as they weren't public yet |
 | A record of one of Stellar's example contracts goes to a session and back, with 137 lines added to that contract and 1 taken out | [single-offer.txt](single-offer.txt), with each step and transaction | `node evidence/single-offer.ts`, with `npm start` running | A Mac with an M1 Max and much else to do, on Stellar testnet, 29 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
@@ -47,8 +49,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
-To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For the
-engine with our patches, put `FLYBY_ENGINE=$PWD/.engine` before the first.
+To time a session of your own, stop `npm start` and run these in two terminals. They use the build with our patches, if
+it's there. For Thruput's release, start `npm start -- --release` once: it says the release's folder. Then put `FLYBY_ENGINE=<that folder>` before both.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
@@ -171,8 +173,8 @@ On the server that runs our apps, with our patches to the engine:
 
 The engine is the work of Thruput's developers, and we thank them for it. Our patches fit it to how a session uses it.
 
-On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` runs Thruput's release. Both
-ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
+On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` fetches a build with our patches, if there is one
+for the system. Both engines ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
 
 | Users | Thruput's release | [With our patches](https://flyby.network/docs/operator/#our-engine) |
 | --- | --- | --- |
@@ -184,7 +186,7 @@ The timings with the patches are from before patch 21 in `engine-patches/hogd`. 
 
 The blocks are the range over the rounds. To count your own session's, run `node evidence/pace.mjs http://127.0.0.1:8787 1`.
 
-With `npm start`, more than three busy players of Holdfast behind one internet address are held back now and then, as our gateway counts a
+With Thruput's release, more than three busy players of Holdfast behind one internet address are held back now and then, as our gateway counts a
 call three times there. With the patches [eight aren't](one-address.txt), even if all of them fire without a pause.
 
 ## The council
@@ -198,8 +200,8 @@ from the session's folder to cheat with them, and needs about 7 GB of memory.
   members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
   begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs,
   and [has to be](https://flyby.network/docs/council/#disk).
-- **Another run.** `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts` makes a block every 100 ms, with
-  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
+- **Another run.** `node evidence/council.ts` makes a block every 100 ms, with
+  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer, which `npm start` fetches. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 - **The changed block.** Member 4 stops signing and says why. Started again, it checks every block from the first.
