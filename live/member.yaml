@@ -1,6 +1,7 @@
 # A member of ours, on any server. It calls the session by itself, so it needs no address and no open port:
 #   export SESSION=https://session.flyby.network NAME="Our US server" WHERE="Portland, USA"
 #   docker compose -p council-eu -f live/member.yaml up -d --build
+# For more than a day or two it needs an XFS disk, which live/member.sh makes and this file doesn't: that script then starts it too.
 # Another -p for each member on the machine: that names its folder, which holds its key.
 # Never two members of one session on the same machine: with four, losing two for good ends the session's payouts.
 # Never `down -v`: without its folder a member can't sign again.

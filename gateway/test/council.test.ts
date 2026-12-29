@@ -330,9 +330,11 @@ test("a member signs neither more than was cashed out nor another state", async 
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
   // Each keeps it once, under the operator's signature, and tells the session.
   const kept = readFileSync(join(root, "one", "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
-  assert.equal(kept.length, 1);
-  assert.deepEqual(fromText(kept[0].body), { bundle });
-  assert.equal(await whatIsAsked(kept[0].header, operator().rawPublicKey(), members[0]!.key), hashOf(kept[0].body));
+  // The two before are results that an earlier test made up.
+  assert.equal(kept.length, 3);
+  const { header, body } = kept.at(-1);
+  assert.deepEqual(fromText(body), { bundle });
+  assert.equal(await whatIsAsked(header, operator().rawPublicKey(), members[0]!.key), hashOf(body));
   assert.match(members[0]!.report().refused!.why, /says something else of commit/);
 });
 

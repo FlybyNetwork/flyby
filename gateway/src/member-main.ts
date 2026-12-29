@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
 import { freeOf, importFailed, installUntil } from "./install.ts";
 import { plainly } from "./plainly.ts";
+import { endsEarly } from "./space.ts";
 
 const [{ NETWORKS }, { keyIn, startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
   const why = importFailed(e);
@@ -77,6 +78,13 @@ const member = await startMember({
   },
 });
 report({ kind: "ready", url: member.url, key: member.key, signs: member.report().signs } as { kind: string });
+const HOUR_MS = 3_600_000;
+const checkFolder = () => {
+  const why = endsEarly(statfsSync(values.dir).type, member.report().block, true);
+  if (why) report({ kind: "ext4", why } as { kind: string });
+};
+checkFolder();
+const checking = setInterval(checkFolder, 6 * HOUR_MS);
 const EVERY_MS = 60_000;
 let was = member.report().block;
 const progress = setInterval(() => {
@@ -89,6 +97,7 @@ const progress = setInterval(() => {
   was = block;
 }, EVERY_MS);
 endAfter(async () => {
+  clearInterval(checking);
   clearInterval(progress);
   await member.stop();
   report({ kind: "stopped" });

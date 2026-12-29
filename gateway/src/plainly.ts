@@ -44,6 +44,7 @@ export function plainly(say: (text: string) => void) {
           : "Tell others who use this session, and ask its operator what happened. Started again, it checks every block from the first");
       case "stuck": return say(`It can sign nothing new: ${why}`);
       case "refused": return say(`Refused to sign something that its own engine did not get: ${why}. It is kept in refused.jsonl, with the operator's signature. Ask the operator about it, and tell others`);
+      case "ext4": return say(`Look at this soon: ${why}`);
       case "full": return once("full", `Its disk is nearly full, with ${event.free} GB free. It signs nothing until there are ${event.need}. Make room, and start it again if it doesn't by itself`);
       case "error": return say(`It stopped: ${why}. ${FIX}`);
       case "stopped": return say("Stopped. It signs nothing while it's off, so start it again soon");

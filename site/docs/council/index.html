@@ -5,10 +5,14 @@
   <p class="lede">Members run every block again on their own engines, and sign a commit, a cash-out or results only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
   <section id="run">
     <h2>Run a member</h2>
-    <p>This starts a member for our public session in Europe, on Linux, or on Windows with Docker Desktop. It needs an Intel or AMD processor:</p>
+    <p>This starts a member for our public session in Europe, on a rented server with Ubuntu 24.04 and an Intel or AMD processor. Run it as root:</p>
+    <pre data-name="On the server"><code>curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"</code></pre>
+    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. To update it, run the same again: its key and blocks stay. To read what it says:</p>
+    <pre data-name="On the server"><code>docker logs -f flyby-member</code></pre>
+    <p>To try one for a day or two, on Linux or on Windows with Docker Desktop, this is enough:</p>
     <pre data-name="In a terminal, with Docker"><code>docker run -d --name flyby-member --restart unless-stopped -v flyby-member:/data $(docker build -q -f live/member.Dockerfile https://github.com/FlybyNetwork/flyby.git) --session https://session.flyby.network --by "Your name"</code></pre>
-    <p>The first time takes a few minutes. Then read what it says:</p>
-    <pre data-name="In the same terminal"><code>docker logs -f flyby-member</code></pre>
+    <p>It keeps its blocks on the computer's own disk. On ext4, which Docker Desktop uses too, one folder takes about 8.4 million blocks: a day at 100 a second. <a href="/docs/operator/#disk">Why</a></p>
+    <p>Then:</p>
     <ol>
       <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
       <li>It runs every block since the session began, which can take hours.</li>
@@ -17,13 +21,14 @@
     <ul>
       <li>It opens no port and needs no address, as it calls the session itself.</li>
       <li>Have 8&nbsp;GB of memory, or 16 on Windows, where Docker gets half of it. It takes 1 to 2&nbsp;GB, and could come to need 5: it stores all that the session's contracts store, and our public session may use as much.</li>
-      <li>It takes about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by 10 to 24&nbsp;KB a block on an ordinary disk: some 5&nbsp;GB on a quiet day, and 40&nbsp;GB or more on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
+      <li>It takes about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. On a very busy day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
+      <li>It keeps every block. On the disk that the script makes, a million take about 5.5&nbsp;GB, by what our session's own disk took. That's 2&nbsp;GB a day with nobody there, 16 at our session's average so far, and 48 at 100 blocks a second all day. So for nine days have 20, 150 or 430&nbsp;GB. On ext4 it takes at least twice as much.</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
       <li>If your computer restarts, it goes on by itself. After a long time off it first has to catch up, and signs nothing until then.</li>
       <li>With under 2&nbsp;GB of disk free it stops, and says so. It goes on once there are 3.</li>
       <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
-      <li>To update it, run <code>docker rm -f flyby-member</code> and then the first command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
-      <li>A session can also start with your member on its council. Then nobody has to add it later. Make its key first, and send it before the session starts. It's the same command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
+      <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
+      <li>A session can also start with your member on its council. Then nobody has to add it later. Start it before the session does and send its key: it goes on trying until the session is there. For the key alone, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
       <li>One member watches one session. Our session in the US has no council.</li>
     </ul>
     <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>
@@ -206,7 +211,7 @@ chmod +x .engine/quick/thruput</code></pre>
         same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
       <li>So with these patches and <code>eatmydata</code>, a day at that pace takes three to six hours. With the engine that <code>npm start</code>
         installs, check a session's first hours, with <code>--to</code>.</li>
-      <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a>. If the session's engine has more memory, as our public one
+      <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a> on ext4. If the session's engine has more memory, as our public one
         with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
