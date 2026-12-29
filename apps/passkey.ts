@@ -47,7 +47,7 @@ class NoRoom extends Told {
 }
 
 /** An account that isn't on Stellar is made only once its passkey has signed in this app, and nobody pressed anything that could ask for that. */
-class Unproven extends Told {
+export class Unproven extends Told {
   constructor() {
     super("Your passkey has to confirm first that this account is yours, so nothing was sent. Try again.");
   }

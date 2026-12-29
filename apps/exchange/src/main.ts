@@ -17,6 +17,7 @@ import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { CONFIRM, payable } from "../../trust.ts";
+import { Unproven } from "../../passkey.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
@@ -801,8 +802,8 @@ async function finish() {
   say("One moment", "Letting the exchange take what you trade.");
   await patient(() => player.finish(who), (text) => say("One moment", `${text}.`)).catch((e) => {
     console.error(e);
-    // They have no XLM here, and nobody asked for any.
-    if (e instanceof WalletError || e instanceof TooLittle) isIdle = true;
+    // They have no XLM here, and nobody asked for any. Or their passkey has to confirm it, which it does with their next press.
+    if (e instanceof WalletError || e instanceof TooLittle || e instanceof Unproven) isIdle = true;
     else say("Not finished", whyNot(e));
   });
   settingUp = false;
