@@ -12,7 +12,7 @@ import { publish } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
-import { type Board, FILE } from "../src/income.ts";
+import type { Board } from "../src/income.ts";
 import { startIncome } from "./income.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -119,7 +119,7 @@ for (const [name, pair] of Object.entries(others)) {
 const income = await startIncome(flyby, {
   file: join(values.dir, `income-${flyby.status.port}.json`),
   markets,
-  publish: (its) => publish(fileURLToPath(new URL(FILE, page)), { app: its.apps.btc!, ...its }, values.served),
+  pages: [fileURLToPath(page), ...(values.served ? [values.served] : [])],
   report: log,
 });
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });

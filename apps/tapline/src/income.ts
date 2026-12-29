@@ -1,7 +1,7 @@
 // What the house took in and paid out over time, from the totals that `keeper/income.ts` notes once an hour.
 // The house is the pool. Nothing is made up for hours without a note: such days are told as one.
 
-import { COLUMN, DOLLAR, PAIRS } from "./market.ts";
+import { DOLLAR, PAIRS } from "./market.ts";
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -9,29 +9,28 @@ export const DAY = 24 * HOUR;
 export const FILE = "income.json";
 /** How long after midnight, UTC, a note still stands for it. */
 const LATE = 600_000;
-/** How long every note is kept. Of older days only the first is. */
-const KEPT = 8 * DAY;
+/** So many of the newest notes are kept: more than a week of hours. Of older days only the first is. */
+const KEPT = 200;
 
 export type Board = keyof typeof PAIRS;
 /** What the pool kept of every $100 in our tests, see `evidence/odds-bitcoin.txt` and `evidence/odds-xlm.txt`. */
-export const TESTED: Record<Board, number> = { btc: 4, xlm: 13 };
+export const TESTED: Partial<Record<Board, number>> = { btc: 4, xlm: 13 };
 
 /** A market's totals since it was made, in the token's smallest unit. */
 export interface Count {
   taps: string;
   staked: string;
   paid: string;
-  /** Stakes of taps that never counted, in `staked` and `paid` too. */
-  back: string;
   held: string;
   owed: string;
   /** In milliseconds. */
   since: number;
-  /** Of the taps since the note before. */
+  /** Of the taps since the board's note before. */
   risk: Risk;
 }
 export interface Note {
   at: number;
+  /** Only those that answered. */
   boards: Partial<Record<Board, Count>>;
 }
 export interface Income {
@@ -45,7 +44,7 @@ export interface Risk {
   /** The variance of what it pays, and the most that one column could cost it. */
   swing: number;
   most: number;
-  /** False if some taps may be missing here, as the program or its stream was down. */
+  /** Whether every tap that was settled in that time was heard. */
   whole: boolean;
 }
 
@@ -80,17 +79,19 @@ export interface Flow {
   kept: number;
 }
 
-/** What came in and went out on these boards from one note to another, or since their markets were made. */
-export function flow(from: Note | undefined, until: Note, names = Object.keys(until.boards) as Board[]): Flow {
+/** The boards of a note. */
+export const boardsOf = (notes: Note[]) => (Object.keys(PAIRS) as Board[]).filter((name) => notes.some(({ boards }) => boards[name]));
+
+/** The notes that have each of these boards, or are older than its market. Only between such notes a sum is right. */
+function usable(notes: Note[], names: Board[]) {
+  const made = new Map(names.map((name) => [name, notes.findLast(({ boards }) => boards[name])?.boards[name]!.since ?? Infinity]));
+  return notes.filter(({ at, boards }) => names.some((name) => boards[name]) && names.every((name) => boards[name] || made.get(name)! >= at));
+}
+
+/** What came in and went out on these boards between two usable notes, or since their markets were made. */
+export function flow(from: Note | undefined, until: Note, names: Board[]): Flow {
   const sum = { taps: 0n, staked: 0n, paid: 0n };
-  for (const name of names) {
-    const [now, then] = [until.boards[name], from?.boards[name]];
-    if (!now) continue;
-    const grown = (of: "taps" | "staked" | "paid" | "back") => BigInt(now[of]) - BigInt(then?.[of] ?? 0);
-    sum.taps += grown("taps");
-    sum.staked += grown("staked") - grown("back");
-    sum.paid += grown("paid") - grown("back");
-  }
+  for (const name of names) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(until.boards[name]?.[part] ?? 0) - BigInt(from?.boards[name]?.[part] ?? 0);
   const dollars = (units: bigint) => Number(units) / Number(DOLLAR);
   const start = Math.min(...names.map((name) => until.boards[name]?.since ?? Infinity));
   return { from: from?.at ?? start, until: until.at, taps: Number(sum.taps), staked: dollars(sum.staked), paid: dollars(sum.paid), kept: dollars(sum.staked - sum.paid) };
@@ -100,38 +101,45 @@ const dayOf = (at: number) => Math.floor(at / DAY);
 /** The notes that stand for a midnight. */
 const midnights = (notes: Note[]) => notes.filter(({ at }, i) => at % DAY <= LATE && (!i || dayOf(notes[i - 1]!.at) < dayOf(at)));
 
-/** Each day, UTC, the last until the newest note. Days without a note at the midnight between them come as one. */
-export function days(notes: Note[]): Flow[] {
-  const newest = notes.at(-1);
+/** Each day, UTC, the last until the newest note. Days without a usable note at the midnight between them come as one. */
+export function days(notes: Note[], names = boardsOf(notes)): Flow[] {
+  const all = usable(notes, names), newest = all.at(-1);
   if (!newest) return [];
-  const ends = midnights(notes);
+  const ends = midnights(all);
   if (ends.at(-1) !== newest) ends.push(newest);
-  return ends.map((end, i) => flow(ends[i - 1], end)).filter(({ from, until }) => until > from);
+  return ends.map((end, i) => flow(ends[i - 1], end, names)).filter(({ from, until }) => until > from);
 }
 
-/** The newest note and the one a day before it, or the last before that. Without one, all since the markets were made. */
-export function lastDay(notes: Note[]) {
-  const until = notes.at(-1);
-  return until && { from: notes.findLast(({ at }) => at <= until.at - DAY + LATE), until };
+/** The note a day before the newest, or the last before that. Without one a sum counts since the markets were made. */
+const dayBefore = (notes: Note[]) => notes.findLast(({ at }) => at <= notes.at(-1)!.at - DAY + LATE);
+
+/** What came in and went out in the last 24 hours, or since `from` if that is not `isDay`. Nothing if a board is not in the newest note. */
+export function lastDay(notes: Note[], names: Board[]) {
+  const all = usable(notes, names), newest = all.at(-1);
+  if (!newest || newest !== notes.at(-1)) return;
+  const its = flow(dayBefore(all), newest, names);
+  // A market that is younger than a day has no more to tell.
+  return { ...its, isDay: names.every((name) => (dayBefore(all)?.at ?? newest.boards[name]!.since) >= newest.at - DAY - LATE) };
 }
 
 /** What the pools hold if every open tap wins, and what they were given, which can be told while no tap is open. */
 export function pool(notes: Note[], name: Board) {
   const free = ({ held, owed }: Count) => BigInt(held) - BigInt(owed);
-  const counts = notes.flatMap(({ boards }) => boards[name] ?? []);
-  const idle = counts.findLast(({ owed }) => owed === "0");
-  const newest = counts.at(-1);
+  const idle = notes.findLast(({ boards }) => boards[name]?.owed === "0")?.boards[name];
+  const newest = notes.at(-1)?.boards[name];
   if (!newest) return;
   const dollars = (units: bigint) => Number(units) / Number(DOLLAR);
   return { holds: dollars(free(newest)), given: idle && dollars(BigInt(idle.held) - BigInt(idle.staked) + BigInt(idle.paid)) };
 }
 
-/** Whether a board's pool lost more than its odds make likely, since the note before or in a day. */
+/** Whether a board's pool lost more than its odds make likely, since its note before or in a day. */
 export function losses(notes: Note[], name: Board) {
-  const newest = notes.at(-1), before = notes.at(-2), day = lastDay(notes)?.from;
+  const all = usable(notes, [name]), newest = all.at(-1), before = all.at(-2);
+  if (!newest || newest !== notes.at(-1)) return [];
+  const day = dayBefore(all);
   return ([["last", before], ["day", day === before ? undefined : day]] as const).flatMap(([since, from]) => {
-    if (!newest || !from) return [];
-    const risks = notes.filter(({ at }) => at > from.at).flatMap(({ boards }) => boards[name]?.risk ?? []);
+    if (!from) return [];
+    const risks = all.filter(({ at }) => at > from.at).flatMap(({ boards }) => boards[name]?.risk ?? []);
     const limit = limitOf({ swing: risks.reduce((sum, { swing }) => sum + swing, 0), most: Math.max(0, ...risks.map(({ most }) => most)) });
     const { kept, staked, until } = flow(from, newest, [name]);
     return -kept > limit ? [{ since, hours: (until - from.at) / HOUR, lost: -kept, staked, limit, whole: risks.every(({ whole }) => whole) }] : [];
@@ -140,10 +148,10 @@ export function losses(notes: Note[], name: Board) {
 
 /** The notes that are still needed. */
 export function trim(notes: Note[]) {
-  const ends = new Set(midnights(notes)), newest = notes.at(-1)?.at ?? 0;
-  return notes.filter((note) => note.at > newest - KEPT || ends.has(note));
+  const ends = new Set(midnights(notes));
+  return notes.filter((note, i) => i >= notes.length - KEPT || ends.has(note));
 }
+export const isNewDay = (notes: Note[]) => dayOf(notes.at(-2)?.at ?? 0) < dayOf(notes.at(-1)?.at ?? 0);
 
 /** Milliseconds until the next hour, when a note is due. */
 export const untilHour = (now: number) => HOUR - (now % HOUR);
-export const columnEnds = (column: bigint) => (Number(column) + 1) * COLUMN * 1000;

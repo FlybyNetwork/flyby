@@ -63,6 +63,7 @@ td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space
 
 /* What the house kept: grey above nothing, red below */
 #h-all { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
+#h-heads small { display: block; font-size: 0.6875rem; }
 .kept { margin: 0; }
 .kept .plot { position: relative; height: 11rem; margin-top: 1.6rem; display: flex; }
 .kept .line { position: absolute; inset-inline: 0; border-top: 1px solid var(--line); font: 400 0.75rem var(--mono); color: var(--faint); }
