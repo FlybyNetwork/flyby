@@ -10,7 +10,7 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
   const timers: NodeJS.Timeout[] = [];
   return {
     /** Says when a source goes silent or doubts itself, and when it is sound again. */
-    noticed(name: string, source: PriceSource, gone = "without one of the sources that back it, as that is silent or warns of its own price", back = "backed by that source again") {
+    noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
       let there = true;
       let heard = Date.now();
       timers.push(setInterval(() => {

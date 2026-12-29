@@ -43,6 +43,8 @@ class PretendHub {
   /** The ledger its answers are from. */
   ledger = 1;
   behind = false;
+  /** How many more times its network is to say that it isn't there. */
+  lacks = 0;
   /** The ledger a server that is behind answers from. */
   behindAt = 0;
   /** Records its events are still to tell of. */
@@ -252,7 +254,7 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
-    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }) },
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
     client: engine,
     calls: hub.calls,
     wallet,
@@ -575,6 +577,7 @@ test("the link's health tells a silent Stellar from one app's refused record", a
 
 test("a network that begins again under a running session is told of once, and is no silent server", async () => {
   const hub = new PretendHub();
+  hub.calls.hub.options.contractId = StrKey.encodeContract(Buffer.alloc(32));
   const read = hub.getEvents;
   hub.ledger = 950;
   hub.getEvents = async () => {
@@ -583,16 +586,23 @@ test("a network that begins again under a running session is told of once, and i
   };
   const b = open(hub, { ledger: 1000 });
   const resets = () => b.events.filter((e) => e.kind === "stuck" && /was reset: it is at ledger 7,/.test(e.why)).length;
-  await until("a server that is behind", () => b.events.some((e) => e.kind === "retrying"));
-  assert.equal(b.health().reset, undefined);
+  const retried = () => b.events.filter((e) => e.kind === "retrying").length;
+  await until("a server that is behind", () => retried() === 1);
+  // One that is far behind still has the hub.
   hub.ledger = 7;
+  await until("a server that is far behind", () => retried() === 3);
+  hub.lacks = 1;
+  await until("one wrong answer", () => retried() === 4);
+  assert.equal(b.health().reset, undefined);
+  hub.lacks = Number.POSITIVE_INFINITY;
   await until("the reset", () => b.health().reset === true);
   const before = b.events.length;
   await sleep(1200);
   assert.deepEqual([resets(), b.events.length], [1, before]);
-  // It was a server far behind after all.
+  // The hub is still gone once the new network has come as far.
   hub.ledger = 1001;
-  await until("its events again", () => b.health().reset === undefined);
+  await sleep(1200);
+  assert.equal(b.health().reset, true);
   await b.stop();
 });
 

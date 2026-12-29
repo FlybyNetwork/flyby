@@ -8,7 +8,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { beganAgain, type BridgeEvent, type Progress, remembered, resetText, startBridge } from "./bridge.ts";
+import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -42,7 +42,7 @@ import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, land, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -185,11 +185,9 @@ export async function startSession(options: SessionOptions) {
       options.onError(new Error("This session's own contracts were made from other code than is here, and stay as they are. If calls to them fail, go back to that code"));
     }
     const stellar = openRpc(net);
+    if (isKnown) await findHub(stellar, saved.hub, dir, options.onError);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
-    const { oldestLedger, latestLedger } = await patiently(() => stellar.getHealth(), options.onError);
-    if (beganAgain(saved.progress, latestLedger)) {
-      throw new Error(`${resetText(latestLedger)}. Move ${dir} away to start a new one`);
-    }
+    const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
     if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
@@ -203,10 +201,7 @@ export async function startSession(options: SessionOptions) {
     const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
-    })), options.onError, (e) => isKnown && isMissing(e)).catch((e) => {
-      if (!isMissing(e)) throw e;
-      throw new Error(`Stellar doesn't know this session's accounts. Either its network was reset, and the hub and all in it are gone: then move ${dir} away to start a new one. Or keys.json there is another session's`, { cause: e });
-    });
+    })), options.onError);
     const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
@@ -460,8 +455,11 @@ export function orderSize({ has, enough, full, unit, most, room }: Record<"has" 
 export const isClosing = ({ closing, caps }: Pick<SessionOptions, "closing" | "caps">, saved: Pick<Saved, "closing">) =>
   Boolean(closing || (saved.closing && ![...(caps?.values() ?? [])].some((cap) => cap > 0n)));
 
-/** Accounts stay for good, so one that was there is missing only on another network, or on one that has begun again. */
-const isMissing = (e: unknown) => e instanceof Error && e.message.startsWith("Account not found");
+/** Throws if Stellar says again and again that it doesn't have a session's hub, as after a reset. A read that fails says nothing. */
+export async function findHub(server: Parameters<typeof isThere>[0], hub: string, dir: string, onError: (error: unknown) => void, ms = BEHIND_MS) {
+  if (await comesTrue(() => patiently(() => isThere(server, hub), onError), ms)) return;
+  throw new Error(`Stellar says that it has no contract ${hub}, which is this session's hub. Keep ${dir}, as only its keys can pay out what the hub holds. Check first that this is the right network and that its server is in order. After a reset of a test network the hub is gone with all in it, and a new session takes another folder`);
+}
 
 /** What a limit on the hub should be now. Only the one that every session used to get is raised,
  * as any other was set by the session's operator. */

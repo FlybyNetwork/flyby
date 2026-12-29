@@ -17,7 +17,7 @@ import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
-import { type Bundle, type CashOut, type HubCalls, type Queued, Refused, refusedWith } from "./stellar.ts";
+import { type Bundle, type CashOut, type HubCalls, isThere, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 
@@ -160,9 +160,6 @@ export const remembered = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor
 export const beganAgain = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor">, latestLedger: number) =>
   (cursor ? heardUpTo(cursor) : ledger) > latestLedger + 100;
 
-export const resetText = (latestLedger: number) =>
-  `Stellar's network was reset: it is at ledger ${latestLedger}, and this session was further. Its hub and all in it are gone`;
-
 /** The last ledger whose events have all been read. */
 export function heardUpTo(cursor: string | undefined) {
   const position = /^\d+/.exec(cursor ?? "")?.[0] ?? "0";
@@ -203,7 +200,7 @@ class Bridge {
   private changed = false;
   private saveAfter = 0;
   private largest = false;
-  /** Stellar has begun again without all that is here. */
+  /** Stellar has begun again without our hub. It stays so, though the new network gets as far as the old one was. */
   private isReset = false;
   private tries = 0;
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
@@ -262,8 +259,9 @@ class Bridge {
   // Stellar to engine
 
   async bringIn() {
-    const { stellar, calls } = this.o;
+    const { stellar, calls, report } = this.o;
     const { hub, operator } = calls;
+    if (this.isReset) return;
     const topics = ["Delegated", "Deposited", "UndelegationRequested", "RolledBack"].map((name) =>
       hub.spec.eventTopicFilter(name, { operator }),
     );
@@ -274,14 +272,17 @@ class Bridge {
     const page = await stellar.getEvents(
       cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: ledger, limit: 100 },
     ).catch(async (e) => {
-      // It refuses a place past its last ledger.
-      const { latestLedger } = await stellar.getHealth().catch(() => { throw e; });
+      // It refuses a place past its last ledger, and so does a server that is far behind.
+      const { latestLedger } = await stellar.getHealth();
       if (!beganAgain(this.read, latestLedger)) throw e;
-      if (!this.isReset) this.o.report({ kind: "stuck", what: "the link to Stellar", why: resetText(latestLedger) });
+      for (let asked = 0; asked < 2; asked++) {
+        if (asked) await sleep(1000);
+        if (await isThere(stellar, hub.options.contractId)) throw e;
+      }
+      report({ kind: "stuck", what: "the link to Stellar", why: `Stellar's network was reset: it is at ledger ${latestLedger}, this session was further, and its hub is gone with all in it` });
       this.isReset = true;
     });
     if (!page) return;
-    this.isReset = false;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);

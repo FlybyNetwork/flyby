@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Asset, contract, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -683,21 +683,14 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   assert.deepEqual(await again(0n), [false, 0n]);
 });
 
-test("a session doesn't start on a network that has begun again, and says so", async () => {
+test("a session doesn't start where its hub isn't there, and says so", async () => {
   await session.stop();
   const next = join(dir, "next");
-  const changed = async (name: string, change: (was: any) => object) => {
-    const file = join(next, name);
-    const was = load(file) as object;
-    save(file, { ...was, ...change(was) });
-    const why = await open(next).then(() => "it started", String);
-    save(file, was);
-    return why;
-  };
-  const far = `${10_000_000n << 32n}-0`;
-  assert.match(await changed("session.json", ({ progress }) => ({ progress: { ...progress, cursor: far } })), /network was reset/);
-  // The new network may have more ledgers by now than the old one had.
-  assert.match(await changed("keys.json", () => ({ payer: randomBytes(32).toString("hex") })), /doesn't know this session's accounts/);
+  const file = join(next, "session.json");
+  const was = load(file) as object;
+  save(file, { ...was, hub: StrKey.encodeContract(randomBytes(32)) });
+  await assert.rejects(open(next), /has no contract C.* Keep /);
+  save(file, was);
   session = await open(next);
 });
 

@@ -83,7 +83,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
-      <li>If Stellar's test network is reset, the hub and all in it are gone. The log and <a href="/status/">the status page</a> say so, but the session runs on until you stop it. Then move its folder away and start a new one. Council members and the witness don't tell a reset from a server that is behind.</li>
+      <li>If Stellar's test network is reset, the hub and all in it are gone. The log and <a href="/status/">the status page</a> say so, but the session runs on until you stop it. Look the hub up on Stellar yourself before you believe it, then start a new session in another folder. Council members and the witness don't tell a reset from a server that is behind.</li>
       <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. Bids that were never opened there <a href="#old-auction">get their money back by hand</a>.</li>
       <li id="outgrow">%CELL% was <code>engulf</code> before 28 December 2026. After the update it starts with new contracts and new keys, and neither its page nor <code>live/owed.ts</code> reads the old ones. So have everyone cash out before, and keep the old data. Then use <code>outgrow</code> after <code>--apps</code>, <code>VITE_OUTGROW</code> instead of <code>VITE_ENGULF</code>, and the folder <code>apps/outgrow/data</code> and volume <code>outgrow</code>, which start empty. The page answers with a 404 until the first start has built it.</li>
     </ul>
@@ -188,7 +188,7 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
     <h2>End a session</h2>
     <p>Tokens left in a session that has stopped for good stay in the hub, so give users time to cash out.</p>
     <ol>
-      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
+      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
       <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
