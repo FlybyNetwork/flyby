@@ -124,7 +124,7 @@ The public session runs [with them](https://flyby.network/docs/operator/#our-eng
 
 ## What it uses of Stellar
 
-Protocol 30 in all 18 contracts in `contracts/stellar`, passkey accounts, calls across contracts and SEP-40 oracles.
+Protocol 30 in all 19 contracts in `contracts/stellar`, passkey accounts, calls across contracts and SEP-40 oracles.
 [Each with its place in the code](evidence/README.md#what-it-uses-of-stellar)
 
 ## Related work

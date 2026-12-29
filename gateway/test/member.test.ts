@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { type AddressInfo } from "node:net";
@@ -726,6 +726,7 @@ test("what a member found wrong is said after a new start too, also on a full di
   const seen = new Seen(join(root, "seen.db"));
   seen.begin(900, 1, "00");
   seen.close();
+  save(join(root, "session.json"), { hub: "h", operator: 1, port: "p" });
   const recent = await start(true);
   assert.equal(recent.report().from, 900);
   await recent.stop();
@@ -738,6 +739,20 @@ test("without an engine that can begin at a recent state a member says so at onc
     session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, recent: true, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
   }), /begin at a recent state.*leave out --recent/);
   assert(!existsSync(dir));
+});
+
+test("a member asks for the engine that its folder needs, also if this start doesn't say so", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-least-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const least = (name: string, more = {}) => new Promise<number>((done, fail) => void startMember({
+    session: "http://127.0.0.1:9/", dir: join(root, name), host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {}, ...more,
+    install: async (_, least) => done(least),
+  }).then((member) => t.after(() => member.stop()), fail));
+  for (const [name, file] of [["trimmed", "events/keep-from"], ["begun", "begin-at-state"]] as const) {
+    mkdirSync(join(root, name, "engine/chain/events"), { recursive: true });
+    writeFileSync(join(root, name, "engine/chain", file), "");
+  }
+  assert.deepEqual([await least("new"), await least("recent", { recent: true }), await least("keeps", { keepHours: 72 }), await least("trimmed"), await least("begun")], [0, 3, 3, 3, 3]);
 });
 
 test("a key signs only for the folder that remembers what it signed", async (t) => {

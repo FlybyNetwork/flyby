@@ -204,3 +204,16 @@ test("no page takes the engine that npm start fetches for Thruput's release", ()
   assert.ok(pages.length > 40);
   assert.deepEqual(pages.filter((name) => wrong.test(text(name).replace(/<[^>]*>|`/g, "").replace(/\s+/g, " "))), []);
 });
+
+test("whoever asks for a check waits for what it says", () => {
+  const files = ["gateway/src", "gateway/scripts", "sdk/src", "live", "evidence"].flatMap((dir) =>
+    readdirSync(new URL(`../${dir}`, import.meta.url)).filter((name) => name.endsWith(".ts")).map((name) => `${dir}/${name}`)).concat("start.ts");
+  const checks = sorted(files.flatMap((path) => found(path, /^export async function (check\w+)/gm)));
+  assert.ok(checks.includes("checkForCouncil"));
+  const forgotten = files.flatMap((path) => {
+    // One that is of this file may have the same name, and nothing to wait for.
+    const others = checks.filter((name) => !text(path).includes(`export function ${name}(`));
+    return found(path, new RegExp(`^(?!.*(?:await|return|function|=>) (?:\\(await import\\("[^"]+"\\)\\)\\.)?(?:${others.join("|")})\\()(.*\\b(?:${others.join("|")})\\(.*)`, "gm")).map((line) => `${path}: ${line.trim()}`);
+  });
+  assert.deepEqual(forgotten, []);
+});

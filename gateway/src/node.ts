@@ -300,6 +300,9 @@ export async function checkForRecent() {
   if (buildOf(await theEngine()) < FORGETS) throw new Error(BEGINS);
 }
 
+/** Which build of ours the engine in this folder needs, if `asks` for one that lets blocks go or begins at a state, or if it has done that before. */
+export const neededIn = (dir: string, asks = false) => (asks || [KEEP_FROM, BEGIN_AT].some((file) => existsSync(join(dir, file))) ? FORGETS : 0);
+
 /** Which build of ours a council needs on this network. With another engine, one call of anybody's could stop every member for good. On a network of your own nobody else calls. */
 export const neededBy = (network: string) => (network === "local" ? 0 : REPEATS);
 export async function checkForCouncil(network: string) {
