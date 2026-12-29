@@ -399,7 +399,7 @@ test("the page goes on asking by itself, also for what another tab left, and say
     let ahead = 0;
     const clock = mock.method(Date, "now", () => now + (ahead += 1000));
     Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
-    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /This page goes on asking/);
+    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /we can't tell whether it went out\. This page goes on asking while this session runs\. Look at your balance/);
     clock.mock.restore();
     if (isOther) void watching.resume(who);
     world.isSilent = false;
@@ -1084,7 +1084,7 @@ test("a deposit whose record is gone once it was sent is never called unsent, an
   it.flyby.deposit = async (...how) => deposit(...how).finally(() => {
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
   });
-  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), (e: Error) => e instanceof NoWord && e.message === "No answer yet for your $50.00. This page goes on asking, also if you open it again later.");
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), (e: Error) => e instanceof NoWord && e.message === "No answer yet for your $50.00. This page goes on asking while this session runs, also if you open it again later.");
   assert.equal(purse.coming(dollar!), FIFTY);
   // And once more while the page goes on with it by itself.
   await assert.rejects(purse.bring(who, dollar!), NoWord);

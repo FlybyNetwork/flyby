@@ -359,7 +359,7 @@ test("money that comes is told step by step, and what went wrong with it too", a
     await go(page);
     assert.match(page.status(), says);
   }
-  bring.mock.mockImplementation(async () => { throw new NoWord("No answer yet for your 20 XLM. This page goes on asking, also if you open it again later."); });
+  bring.mock.mockImplementation(async () => { throw new NoWord("No answer yet for your 20 XLM. This page goes on asking while this session runs, also if you open it again later."); });
   await go(page);
   assert.match(page.status(), /^No answer yet for your 20 XLM\. This page goes on asking/);
 });
@@ -544,7 +544,7 @@ test("a deposit on its way is in the list, also after the panel was opened anew,
 test("what was said of one without an end gives way to its end, also if another tab found that", async (t) => {
   t.mock.method(Purse.prototype, "withdraw", async function (this: InstanceType<typeof Purse>) {
     this["keep"]({ id: "a", symbol: "XLM", to: me, amount: String(5n * TOKEN), calls: called, at: Date.now() });
-    throw new NoWord("No answer yet for your 5 XLM. This page goes on asking, also if you open it again later.");
+    throw new NoWord("No answer yet for your 5 XLM. This page goes on asking while this session runs, also if you open it again later.");
   });
   const page = await open(), { purse } = page.money;
   page.type("money-amount", "5");

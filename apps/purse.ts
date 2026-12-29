@@ -258,7 +258,7 @@ export class Purse {
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, { isUntold: went !== false });
-      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
+      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;
@@ -479,7 +479,7 @@ export class Purse {
         } catch (e) {
           console.warn("It could not be kept again:", e);
         }
-        throw new NoWord(`No answer yet for your ${amountOf(deposit.sum, coin.symbol)}. This page goes on asking, also if you open it again later.`, { cause: e });
+        throw new NoWord(`No answer yet for your ${amountOf(deposit.sum, coin.symbol)}. This page goes on asking while this session runs, also if you open it again later.`, { cause: e });
       }
       if (!isOurs) {
         // Another tab's may be on its way.
