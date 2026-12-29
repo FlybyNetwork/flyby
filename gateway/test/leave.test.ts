@@ -31,7 +31,7 @@ test("a browser, which has no Buffer, can look up what is due to an address", as
 test("what a key may send anywhere goes to no account that can't send it on, and what the hub holds for that address alone still does", async (t) => {
   const [hub, token, wallet] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string], locked = Keypair.random().publicKey();
   const session = { network: NETWORKS.testnet, hub, operator: 1, tokens: [token] }, seed = new Uint8Array(32).fill(7), payer = Keypair.random();
-  let [own, held, later, isThere] = [0n, 0n, 0n, true];
+  let [own, held, later, isThere, memo] = [0n, 0n, 0n, true, false];
   const sent: string[] = [];
   t.mock.method(contract.AssembledTransaction, "build", async ({ method, args }: { method: string; args: { toXdr(): Uint8Array }[] }) => {
     const isHeld = [wallet, locked].some((to) => Buffer.from(args[2]?.toXdr() ?? []).includes(Buffer.from(standIn(to))));
@@ -49,9 +49,9 @@ test("what a key may send anywhere goes to no account that can't send it on, and
     return { lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableStellarAsset" }, storage: [] } } } } };
   });
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => (
-    { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : [] }));
-  for (const [to, why] of [[wallet, /one passkey alone/], [locked, /account is locked/]] as const) {
-    own = 50n;
+    { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : memo ? [{}] : [] }));
+  for (const [to, why, isMade] of [[wallet, /one passkey alone/, true], [wallet, /no account at this address/, false], [locked, /account is locked/, true]] as const) {
+    [own, isThere] = [50n, isMade];
     await assert.rejects(leave(session, { seed, to, payer }), why);
     assert.deepEqual(sent.splice(0), []);
     held = 30n;
@@ -64,7 +64,10 @@ test("what a key may send anywhere goes to no account that can't send it on, and
     later = 0n;
   }
   await assert.rejects(leave(session, { seed, to: wallet, payer }), NotOnePasskeys);
-  [held, isThere] = [30n, false];
-  await assert.rejects(leave(session, { seed, to: wallet, payer }), /no account at this address/);
+  // At an exchange nobody could tell whose it is, so it stays in the hub, and the error says until when.
+  memo = true;
+  await assert.rejects(leave(session, { seed, to: locked, payer }), /needs a memo.* Use an account of your own/);
+  held = 30n;
+  await assert.rejects(leave(session, { seed, to: locked, payer }), /needs a memo.* waits there until its entry config\.memo_required is taken away/);
   assert.deepEqual(sent, []);
 });

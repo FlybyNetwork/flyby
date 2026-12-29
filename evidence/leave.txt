@@ -39,3 +39,19 @@ $ npm run leave -- held.json --to CC3M34UJFJ2DHDAOMVKEJJ4AH3RDDIUXGR6TZDE2RAAYSB
 pays the 5 XLM and says of the rest: "This contract on Stellar isn't an account that one passkey alone can sign for."
   https://testnet.steexp.com/tx/08d34f98fdb5bf527e804f928d5af22ef0c6eaed17f3563c1aa0711ff50c7319
 The same once more sends nothing. The hub still counts the 4 XLM for the player's key, for an account of theirs.
+
+What the hub holds for an address alone, through the page, 20:19 to 20:22 UTC, with the commit that added this text
+The browser had neither passkey, so nothing could be confirmed there. The players' keys had nothing of their own.
+Hub CA6P3FDSTPY4IDWTJOEV4P25LT3BLAPQZCGMHS37SJBP7T4NLEUQWJRQ, new, with days of 5 ledgers too. Its operator never ran either.
+3 XLM kept for a passkey's account, CAVC3FW4CWEYEKXN4BIHY744RRMGTEAVKANUMVI6SZVLXD26IAU7XROU
+  https://testnet.steexp.com/tx/59175fa504803d047bf27ab1376aaab6d3cfc2bd9bbafde3261f8c294cc82602
+3 XLM kept for the address of a passkey whose account wasn't made yet, CCDYB4HP37ENG2HMXLGR3OHS5C5HR2F62XWCMZMIW5Y4XFB7HFWXVVCD
+  https://testnet.steexp.com/tx/04564d9957e69b70cd8f64ebabfef3a423391ec2b8f1638254b12a7bb4d418bb
+The page asks the operator for a sign of life, closes it after the wait, and pays both
+  https://testnet.steexp.com/tx/e08c622b6c851022d090532565e60fee661f65b337cc6345597ee6ee6bbcb8c7
+  https://testnet.steexp.com/tx/f838c8c09165b3d980a57f69d6481a5175b66d2234ce1fb5561e42e2270f217e
+  https://testnet.steexp.com/tx/69ddf08f4f417bf4cc92c1465f780daabef888fde7411b754d3e04cf7f1df4aa
+  https://testnet.steexp.com/tx/aedf16e4f7f991c36760e35d0e4fb482f245e15d7804a6a77a57694f45ee8e1e
+Then the second passkey's browser made its account, which had the 3 XLM and got 10,000 from the test network's faucet.
+It could spend all 10,003 with its passkey, here into another operator of the same hub
+  https://testnet.steexp.com/tx/0d81d351f09b434f432d7a4831bec17f9e392da1e6cea1fe7c196507708dcb1a
