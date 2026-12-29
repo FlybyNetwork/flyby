@@ -146,7 +146,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>An engine waits after each block until the disk has it. A witness can make everything again, so it needn't. <a href="#disk">A council member can't</a>. On Linux, install
         <code>eatmydata</code> and put it before the command: <code>eatmydata npm run witness</code>. For a short check, a folder in memory does the
         same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
-      <li>So with these patches and <code>eatmydata</code>, a day at that pace takes four to six hours. With the engine that <code>npm start</code>
+      <li>So with these patches and <code>eatmydata</code>, a day at that pace takes three to six hours. With the engine that <code>npm start</code>
         installs, check a session's first hours, with <code>--to</code>.</li>
       <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a>. If the session's engine has more memory, as our public one
         with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
