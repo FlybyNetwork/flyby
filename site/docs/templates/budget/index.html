@@ -33,7 +33,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="end">
     <h2>Closing</h2>
-    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, anyone may call <code>close</code>. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
+    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
@@ -84,7 +84,7 @@ rate.min(budget.total)</code></pre>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>Only one transaction in each block can pay from a budget, because two at once could spend the same money. One transaction can hold several payments, and the shop answers each.</li>
       <li>Anyone who follows the session can read the order numbers. The shop here sells free prices. One that sells more than that has to ask the buyer to prove that an order is theirs, and allow for a crash that undoes the last payments.</li>
-      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. After its end time anyone can close it.</li>
+      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. The page that shows it then closes it a few seconds after its time, also if it's opened later. Until then what's left stays on the session. Nothing can be spent from it, and anyone can call <code>close</code>.</li>
       <li>The contract on Stellar lends each budget to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. More can follow up to <code>total</code>.</li>

@@ -90,7 +90,7 @@
       <p id="nobody">Nobody has banked a pot yet.</p>
       <ol id="table"></ol>
       <p>The ten best, read from <a id="contract" target="_blank" rel="noopener">the contract on Stellar</a>. A row belongs to the account beside the name, or else to a key in the player's browser.</p>
-      <p>Stellar takes these numbers from the operator, who could also pick lucky seeds for rounds of its own. You can play as many rounds as you like, and so can a program.</p>
+      <p>Stellar takes each number from the record of the player who lent it, never from anyone else's word. The operator signs what is in a lent record, though, so a dishonest one could write a round into it that nobody played, or pick lucky seeds for rounds of its own. You can play as many rounds as you like, and so can a program.</p>
       <p><button id="keep" type="button" hidden></button></p>
     </aside>
 
@@ -109,7 +109,7 @@
       <h3>What you have to trust</h3>
       <p>One operator runs the session, and Stellar doesn't check its work. One number is possible for each roll: it follows from the operator's key, a seed from your browser and your count of rolls in this game. The contract checks a proof of that, and you can't know the number before you roll. The operator learns it first, though, and a dishonest one could refuse to roll. Then you can only end the game, and the pot is lost.</p>
       <p>Your browser asks for the key and the count ahead of your roll, before it sends the seed, and the proof compares both. If it had no count by then, or you rolled in another tab in between, the proof says that it can't rule out another number.</p>
-      <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the record that last reached Stellar.</p>
+      <p>If the operator goes silent, press "End game". About an hour later a button here takes back the record that last reached Stellar. Both work without the session, also if it's gone when you open this page.</p>
       <p>This is an unaudited prototype on a test network. There is no money in it.</p>
     </aside>
     <script type="module" src="/src/main.ts"></script>
