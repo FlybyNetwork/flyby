@@ -10,7 +10,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { renamed } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
-import { FILE, fileOf, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
+import { FILE, fileOf, isKey, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
 const root = import.meta.dirname;
 const SESSION = "https://session.flyby.network";
@@ -25,7 +25,7 @@ if (why) fail(why);
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
     recursive: true,
-    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)) && !basename(path).startsWith(".env"),
+    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)) && !isKey(basename(path)),
   });
 const change = (file: string, ...changes: [from: string, to: string][]) => {
   const path = join(app, file);
@@ -97,6 +97,8 @@ function own(out: string) {
     }
   }
   change("../why.ts", [`import { WalletError } from "./wallet.ts";\n`, ""], ["  if (e instanceof WalletError) return ALONE;\n", ""]);
+  // A project's keys are in its data folders only, and its other files can have any name but keys.json.
+  change("../preview.ts", [`, \`*-\${"[A-Za-z0-9]".repeat(32)}*.json*\`, "{key,keys,keeper,host,site}.json*"`, `, "**/keys.json"`], [" Their files stay in here by name too, if the folder was moved.", ""]);
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
   for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
   writeFileSync(join(out, "contracts/sources.txt"), "");
@@ -141,7 +143,7 @@ function own(out: string) {
     check: "flyby link && tsc",
     postinstall: "flyby link",
   };
-  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);
+  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides: { axios: overrides.axios }, devDependencies }, null, 2)}\n`);
 }
 
 function template(from: string) {

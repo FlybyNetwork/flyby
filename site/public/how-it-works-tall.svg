@@ -43,7 +43,7 @@
 
   <rect class="layer" x="14" y="500" width="352" height="276" rx="8" />
   <text class="name" x="24" y="525">Session</text>
-  <text x="24" y="545">10-millisecond blocks</text>
+  <text x="24" y="545">A block about every 10 ms</text>
   <rect class="box" x="24" y="564" width="142" height="72" rx="5" />
   <text class="name mid" x="95" y="596">Session contract</text>
   <text class="mid" x="95" y="617">changes the record</text>

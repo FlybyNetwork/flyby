@@ -1,0 +1,215 @@
+What six accounts of ours did on our US session, https://session-us.flyby.network, in the night to 29 December 2026
+This is our own play with our own accounts, for three hours, and not visitors. A program of ours drove them, through the public SDK. Apart from the session's own deposits for its faucet, nobody else brought anything to Stellar there. This list is from the hub's own events on Stellar testnet.
+A witness ran all of it again and found it right: witness.txt, part 5.
+
+Hub CBAJJFDEHD5UKMS2OSQYJEAX3ERY22BDKKEIDEDFSNYMLMH4HZLX3TW3
+Holdfast's winners' table on Stellar CDEQDULYCJYZFI3QHQF5I47MZSRXYDEVAQEOFMEMXTACZLLWOKNVIXRA
+The starter's app on Stellar CCL3DSNEJT6A7NYT7UDUDEDJGGEXLQ5J3TB3GGXBYPMNGDWZORMF35H3
+our-account-1 GB3I4DNV75DD5NWZSCKBZXJ3JO7A3RVPN62DMDPU2LVQO4KMXHAJL73K
+our-account-2 GDFU4JPQFPSQLEPNNMBL5SIEOEZEEXCIKBNZHLS3BDUC24XI4UZVSDKW
+our-account-3 GAHD7HDZDNW2QVBJEZEULUZY37M7EDSG3FQZYLEIOZ2NAYUQGYME3QD3
+our-account-4 GBMRFIYDYW3BRTUQU6LKHIQ75NEDNRCUP42XR6G7XDUSZYHZNFUMLNVL
+our-account-5 GCBOAFE4HOADJGJXDFZE2ABT6SXYO6Z6SUM5GJ3M4IUGTKTJI3SNQTXM
+our-account-6 GD7IJFYCUFCUFR5FT6E3P7WP62VB5QEVQR3CPRZCZRNIM323YVFNPVZU
+
+28 rounds won, 99 counters committed, 35 deposits, 38 cash-outs. All times are UTC.
+2026-12-28 23:59:41  our-account-1  deposits 51 XLM                   https://testnet.steexp.com/tx/c1c3a867bb949956cb2d28ee30f2d13ca187040f4aaf6cc8e1f32d378adc469f
+2026-12-28 23:59:41  our-account-1  counter committed                 https://testnet.steexp.com/tx/a3e5da0044fcda93c0f4c13b0802613c5ebdefb14b8634ab85bd768bfa4b39ba
+2026-12-29 00:00:16  our-account-2  counter committed                 https://testnet.steexp.com/tx/4eaa67d79f27ef0fd919bf981d0e1697c741081b5554adb6c42c56619a027510
+2026-12-29 00:00:46  our-account-2  deposits 45 XLM                   https://testnet.steexp.com/tx/502a339733839e146424c12ac62546dfbc0e9fb7fe7764eba0ce3f0d89e5d713
+2026-12-29 00:00:56  our-account-3  counter committed                 https://testnet.steexp.com/tx/f5efa8046e8d8317075426eb33f4b6bba6f1c7af8ec2beff10c9565dd2b2d30c
+2026-12-29 00:01:36  our-account-4  counter committed                 https://testnet.steexp.com/tx/90b07f5bb04ece36a3607243de1da8a0cb96ef991237fdbc55d287db14898be0
+2026-12-29 00:02:16  our-account-3  deposits 38 XLM                   https://testnet.steexp.com/tx/6f62be4bc3300a82436b6ffc5c1e8af51a674757d5b3c199d8cc1f7ac1ce5bb1
+2026-12-29 00:02:21  our-account-5  counter committed                 https://testnet.steexp.com/tx/b865eb10e91895002ada6e9250e0ed970d93ce749459cd7dfcd6fbe0b8fb9917
+2026-12-29 00:02:56  our-account-6  counter committed                 https://testnet.steexp.com/tx/06f99337aee05efb3551a1eb176f29053e4ea413951c31c92693799f22376c85
+2026-12-29 00:03:46  our-account-4  deposits 50 XLM                   https://testnet.steexp.com/tx/a537fa6d0c13963613291518f3156457539379455a98a263fc4a80388ad29ddf
+2026-12-29 00:04:56  our-account-1  wins round 6 with 20 kills        https://testnet.steexp.com/tx/767e005505deb7fd74fe26e223f3d403d4fdf7d82a6d81f655310a7317e3c7c3
+2026-12-29 00:05:16  our-account-5  deposits 60 XLM                   https://testnet.steexp.com/tx/ab2da0e79896e869a5bbc55a16a277ed1ef4b4b6fe61ab01a95a2c7945a7a9c6
+2026-12-29 00:06:41  our-account-1  is paid 25.5 XLM                  https://testnet.steexp.com/tx/9d799002c0843ac1bc2b826ba6a322f4ee034158aaa079d60fb3602be155c28c
+2026-12-29 00:06:46  our-account-6  deposits 24 XLM                   https://testnet.steexp.com/tx/f250b747d2c0ce8245857f9076a8de8a854a48189dce6a62d532a42295c704e6
+2026-12-29 00:10:06  our-account-2  is paid 22.5 XLM                  https://testnet.steexp.com/tx/b029df510213ba4ec7235206ad9194e10949ef31e3bc3ef867b787069db584ec
+2026-12-29 00:11:01  our-account-1  wins round 7 with 20 kills        https://testnet.steexp.com/tx/f4a39176b3b25d1ba062ba96ae4991a5118fcea8fc1e63f128e76cfddcaf422e
+2026-12-29 00:11:46  our-account-5  is paid 30 XLM                    https://testnet.steexp.com/tx/a1884153d6a518e6b2b16ec1d44fdee3b6a2975e61641809eea7cc3d1aae28f4
+2026-12-29 00:11:51  our-account-1  counter committed                 https://testnet.steexp.com/tx/8911f99ae029d9daf0085b9b3f43ace6e4e5e53c727a391f7a5f6c5ca7e313aa
+2026-12-29 00:12:16  our-account-6  is paid 12 XLM                    https://testnet.steexp.com/tx/cce5b1a2c6afcac742059d855bf0cad44eea4e5587ff0243364099e8efd5633b
+2026-12-29 00:12:21  our-account-3  is paid 19 XLM                    https://testnet.steexp.com/tx/595b98b63bdd04ad4b6e1b4b207146acc74b7b0c037bb5dac163df10b8147053
+2026-12-29 00:13:36  our-account-4  is paid 25 XLM                    https://testnet.steexp.com/tx/75669d82ab1f1e91ff31e34fbea33de9ce00a6ab3523d374651bab1bdddefe50
+2026-12-29 00:15:36  our-account-3  counter committed                 https://testnet.steexp.com/tx/9493c963ea4bb9a0ae624c69afbe3003946622df5f2f8c01db64f6093590d80a
+2026-12-29 00:15:46  our-account-2  counter committed                 https://testnet.steexp.com/tx/680426ca99a43c2e4bbb441db5e5fe604ff5ee4d184c0515dff45a490b40a7e7
+2026-12-29 00:17:11  our-account-3  wins round 8 with 17 kills        https://testnet.steexp.com/tx/9d40093efc133af50c7818fd7fb9ccdc9f497e62d71885bc92855bbfef1c1f8b
+2026-12-29 00:18:36  our-account-4  counter committed                 https://testnet.steexp.com/tx/b78bf8118f354f9cb17ca0f1e4d5075d3dff89123ccfe187ae33f5705723e7eb
+2026-12-29 00:18:51  our-account-6  counter committed                 https://testnet.steexp.com/tx/0295817e1315626e0ed6a0e514f453a64cb77b5ecc4394d6c61641578601f15f
+2026-12-29 00:18:56  our-account-5  counter committed                 https://testnet.steexp.com/tx/258817129e127ca210ba8dde63598367955ce2d9bb9de66c97a8cbc5d3b916ed
+2026-12-29 00:23:16  our-account-2  wins round 9 with 19 kills        https://testnet.steexp.com/tx/67af9710180b7ebae4e9e085259552fb91c3ac62486f14412673e664d541fc95
+2026-12-29 00:27:56  our-account-3  wins round 10 with 20 kills       https://testnet.steexp.com/tx/ba149a453fc2873061557920da46e5d0fae1b11d0e90869ab78a333b3a942e8e
+2026-12-29 00:28:31  our-account-3  counter committed                 https://testnet.steexp.com/tx/6408518839c4901350c94ce769d2ddd8692179194f8096d7b88846592d0c0b49
+2026-12-29 00:29:26  our-account-1  counter committed                 https://testnet.steexp.com/tx/136e7502a4051f730c2c8b1247ceb43fe477d4616cbfbbc490f1aae2b047c919
+2026-12-29 00:31:01  our-account-6  counter committed                 https://testnet.steexp.com/tx/1b7e08d24b7335380ede53099289deb365bae8b75e0a392e908e2e38517a649a
+2026-12-29 00:32:06  our-account-4  counter committed                 https://testnet.steexp.com/tx/245b7d7a305fe177334ca655dfd998ada6c282579fca531485ee1736c31efdd0
+2026-12-29 00:32:41  our-account-2  counter committed                 https://testnet.steexp.com/tx/80e2b3f4db8d8d0bf8653314356ec11c26c87791675e4ea5ab31348ee029c32b
+2026-12-29 00:33:46  our-account-1  deposits 41 XLM                   https://testnet.steexp.com/tx/d905bdc7ee1a9fd748cef91f0beb1ec81242e205890c6508bb605ca0e4d0e6ef
+2026-12-29 00:33:56  our-account-1  wins round 11 with 20 kills       https://testnet.steexp.com/tx/7544e994d81a85ffac78e9ba5c7c2e3d6aedb03fbc8c29639d84bf504ded7003
+2026-12-29 00:34:51  our-account-5  deposits 71 XLM                   https://testnet.steexp.com/tx/500666b6f623ffbb3575c6f2aa6e3577229d7d66a35bf9bd45a5b18d2884d56d
+2026-12-29 00:36:26  our-account-5  counter committed                 https://testnet.steexp.com/tx/2bf612ba6a0c41f9fe489302afe86dc8af75c284cd59e8ff6c7300bfb2dce6e3
+2026-12-29 00:36:26  our-account-6  deposits 72 XLM                   https://testnet.steexp.com/tx/27b7ebb11de6428fde62b912540bb6bd1873cd71cc217d07c5e0193fed2a2ef8
+2026-12-29 00:38:56  our-account-3  deposits 69 XLM                   https://testnet.steexp.com/tx/d6f5492bc9be64e59d3790f7739dff5d9393e0dd3a20f77929683da9b6d6be3b
+2026-12-29 00:39:51  our-account-2  wins round 12 with 20 kills       https://testnet.steexp.com/tx/9889b2dd13674933d6880fe9beb0e0ab1b55bce22084054ee06b1e346c7c47a9
+2026-12-29 00:40:06  our-account-5  is paid 35.5 XLM                  https://testnet.steexp.com/tx/1cb448d85b0cdec8e5050e2b3e76db07d33a14c5e5b243b911b48be1ffe2c387
+2026-12-29 00:40:41  our-account-2  deposits 48 XLM                   https://testnet.steexp.com/tx/7e2ad0f78f751048da0cfcaecd3b43c0f40cfcde83b574ff41ce350e4fc903c7
+2026-12-29 00:41:56  our-account-4  deposits 71 XLM                   https://testnet.steexp.com/tx/1428ec307cbee5be80fd4c8f642d88364893e7aadf7610dae1d4312dec4b98a4
+2026-12-29 00:42:06  our-account-1  counter committed                 https://testnet.steexp.com/tx/b2e9f1ef3b5810ebd2514818912f9dc9f64a4114898e64b8e90ff0b4a5a8148f
+2026-12-29 00:42:36  our-account-6  is paid 36 XLM                    https://testnet.steexp.com/tx/6c34788ba3201b2a39b6a6326eb7c66cd416903dd2792d9a552193057e729c72
+2026-12-29 00:43:36  our-account-1  is paid 20.5 XLM                  https://testnet.steexp.com/tx/ac54dfc5f4bf875352439459004ccdfd0f10f61e573f7d793a8d44969f1fb825
+2026-12-29 00:44:11  our-account-3  counter committed                 https://testnet.steexp.com/tx/29089ad2402838fe00eed8d0192a34ba70b347a6151060217ad85ea6b578e413
+2026-12-29 00:46:01  our-account-2  wins round 13 with 18 kills       https://testnet.steexp.com/tx/98d8effec9e234e821792f7c460c4b61591025f5513a151c77e63080829fe33e
+2026-12-29 00:47:26  our-account-4  is paid 35.5 XLM                  https://testnet.steexp.com/tx/832c698298ac96367c69c8f3043f2438217c030359f1830c7cdf4f3cf03dee01
+2026-12-29 00:47:31  our-account-2  is paid 24 XLM                    https://testnet.steexp.com/tx/4454e6f7d5ff9954f74754cebaa15fb23971ba280db27f5417f0f14d78c3ac69
+2026-12-29 00:47:46  our-account-3  is paid 34.5 XLM                  https://testnet.steexp.com/tx/9b8f6ceca1187fb0f2b9d5033863eaf6ae8ffaf5cf3944b300460184b6044b17
+2026-12-29 00:48:11  our-account-2  counter committed                 https://testnet.steexp.com/tx/546c6272153a48463c3637bc4a4a9d2517f7ba09376ea9a9449e51e343dd0baa
+2026-12-29 00:48:21  our-account-6  counter committed                 https://testnet.steexp.com/tx/c879982e323e59027395e0372c970c1b442b0d2aa6554f1a1de19f1509dfcf7d
+2026-12-29 00:48:26  our-account-4  counter committed                 https://testnet.steexp.com/tx/0590bc8089d8019a336aa8ed0f07ea75e41a70a36133a9d5f94b41ff3ed98e29
+2026-12-29 00:49:26  our-account-5  counter committed                 https://testnet.steexp.com/tx/9505c8a290cc7f2b711f5eac03ad4ef055777cdfac6ed3ac982efe6092d43b65
+2026-12-29 00:52:06  our-account-1  wins round 14 with 19 kills       https://testnet.steexp.com/tx/b2127937506b66dfdd5b9e377561d6926738a888a5f5a6e795a776783cf5e2c6
+2026-12-29 00:55:21  our-account-1  counter committed                 https://testnet.steexp.com/tx/10f43c0aaab93ffef809e66cd4698c2831dd5067b30c9018db4e05b89f43fa44
+2026-12-29 00:58:16  our-account-3  wins round 15 with 18 kills       https://testnet.steexp.com/tx/965852b9a32788d4437bb7aa2f218fd1a0369b3a36bd8863a736fa4613944002
+2026-12-29 00:59:26  our-account-3  counter committed                 https://testnet.steexp.com/tx/725272b5da3e8c3c41a7f07f1f0cb9b9ae54241b590f8d5d9eb02af29014e1db
+2026-12-29 01:02:26  our-account-1  deposits 24 XLM                   https://testnet.steexp.com/tx/595b300d10c96fe3074b08d6317fac71b6e433fc12ffd36fdbc17ea0af2854c4
+2026-12-29 01:02:26  our-account-1  counter committed                 https://testnet.steexp.com/tx/f086af034ca32aec110af2bf6508590e76017053ff3723001bd792a85e253cea
+2026-12-29 01:03:06  our-account-2  counter committed                 https://testnet.steexp.com/tx/bb4cdbb14cd2c17fa31eb411a40ecf52f89425df0b72248901d3ea54bb2c974e
+2026-12-29 01:03:46  our-account-3  counter committed                 https://testnet.steexp.com/tx/bd997e038bef05b5cf068958d1ec6e37314e8165fed94570894bb3baf2c2ba3d
+2026-12-29 01:03:51  our-account-2  deposits 67 XLM                   https://testnet.steexp.com/tx/8f1ec10786e7530f4692cd8a1bf162ad3d6edcdc512519c72b8f880d2fa5245c
+2026-12-29 01:04:26  our-account-4  counter committed                 https://testnet.steexp.com/tx/0d1e1d46d2160a480968b4daa9c3b17ecb0720fe36de769ac98d5be36c64d744
+2026-12-29 01:05:06  our-account-5  counter committed                 https://testnet.steexp.com/tx/8f6588ffecf436605f91c1922a5a9587bb2706a432bdc23c2e557dcc86ce2f34
+2026-12-29 01:08:51  our-account-5  deposits 48 XLM                   https://testnet.steexp.com/tx/9e440df542235ed2f4a9cc8b1813c3b82250430b398527c148f3aeda7da1f0e2
+2026-12-29 01:08:51  our-account-4  deposits 21 XLM                   https://testnet.steexp.com/tx/cec73836677348162e7fbbf233ba49bf6586582dae4813a89127283de889cc34
+2026-12-29 01:08:51  our-account-3  deposits 35 XLM                   https://testnet.steexp.com/tx/8723b8105478c10a35deb63cad1a3d9e282097b1f8d261e3c2d90e600a04ca25
+2026-12-29 01:08:51  our-account-1  is paid 12 XLM                    https://testnet.steexp.com/tx/f6b8778272bd9bd9b863e9f75c652ff3550c659e83739e1088f6e02c6c77eb48
+2026-12-29 01:08:56  our-account-6  counter committed                 https://testnet.steexp.com/tx/d54318b43e0afb54bdfcdfa16356956bea3f8132624cb49d9828179d66b5c42b
+2026-12-29 01:09:56  our-account-6  deposits 74 XLM                   https://testnet.steexp.com/tx/5e3cd2fdfd5f6093c600fa05c21d6ea86c2d5faa0e418dbf6723eb36c99a1968
+2026-12-29 01:10:31  our-account-3  wins round 17 with 8 kills        https://testnet.steexp.com/tx/eba2e4ece9f7a554198aebad236a728b256d6ee244bfa1f8a9db677872a90683
+2026-12-29 01:11:26  our-account-1  counter committed                 https://testnet.steexp.com/tx/bfc0948d87a719ae2ce2b3257c6881fe019de1454ab9d89cec92e9b9861e2da0
+2026-12-29 01:12:21  our-account-2  counter committed                 https://testnet.steexp.com/tx/470f9cc558380ba8431accb9b3e46d010cde5a2b64737383c1844d911294c869
+2026-12-29 01:13:01  our-account-2  is paid 33.5 XLM                  https://testnet.steexp.com/tx/4b3134e6d17bece2d09f905ab991a8b978dc46fff87b2c220ad183df76ba6a04
+2026-12-29 01:13:36  our-account-5  is paid 24 XLM                    https://testnet.steexp.com/tx/79b40e0e319afb81ced7adefd4db11e0cb80a29b6f8cafe0755d7d8cc2a1bd2b
+2026-12-29 01:14:21  our-account-4  counter committed                 https://testnet.steexp.com/tx/41b6ab60cb485008577e4399f86fb20c31f70dfac10d4b41f79ba3fcc0ab42b1
+2026-12-29 01:14:46  our-account-3  counter committed                 https://testnet.steexp.com/tx/1a038926465b441135551d2c3304af20eec2461c877e1c299d8882141c5811d8
+2026-12-29 01:15:41  our-account-6  is paid 37 XLM                    https://testnet.steexp.com/tx/e572bb6a3bdd8d13e6536e8de3cbd3ec70e7e627b55c9d7bce7d1fa1b83065dd
+2026-12-29 01:15:51  our-account-5  counter committed                 https://testnet.steexp.com/tx/82e614931d51768ee046b4e5a5076e40352835c0125df3b909873579f0ada574
+2026-12-29 01:16:11  our-account-3  is paid 17.5 XLM                  https://testnet.steexp.com/tx/c45a5e9f5ab2ef5abaa89f6aadf3ca56eb6940f38855bc10623f54573f9a02d4
+2026-12-29 01:16:41  our-account-1  wins round 18 with 19 kills       https://testnet.steexp.com/tx/5e709852b7fe8c4d62cdb8098e47395e25d56f14e86db49841bc925f16775a73
+2026-12-29 01:18:06  our-account-4  is paid 10.5 XLM                  https://testnet.steexp.com/tx/ff7b7f048eb059281f939848bf8d3e73877092a16ebbe352190d16702d8137b6
+2026-12-29 01:20:36  our-account-1  counter committed                 https://testnet.steexp.com/tx/8d0cb3333ad576f4a72516c418e998abf8e5ac13fc9c5d47585cc40652b2dc07
+2026-12-29 01:20:46  our-account-6  counter committed                 https://testnet.steexp.com/tx/d00cb7d68380bfb3fd4746fbce11f5b885e51fd2b04049834fdf0653026be815
+2026-12-29 01:21:06  our-account-2  counter committed                 https://testnet.steexp.com/tx/4735c1a5d7f336095101968bf4e0c1add62e6beacb9a1cd11163c411f439ef92
+2026-12-29 01:22:31  our-account-3  wins round 19 with 20 kills       https://testnet.steexp.com/tx/51b407d6ee9ffebe4d72e2406c31c85b90e707c3a9344f45b0e7f2991dd9a18b
+2026-12-29 01:23:01  our-account-3  counter committed                 https://testnet.steexp.com/tx/b9209eff9309edda2beffdafc241f0d854511f6e247003b374be965e1e9a55b5
+2026-12-29 01:23:36  our-account-4  counter committed                 https://testnet.steexp.com/tx/01e5c04e27d3cc6b7b201a5577db9703ba8f6eb677e4756aca35b722d39a3521
+2026-12-29 01:24:16  our-account-5  counter committed                 https://testnet.steexp.com/tx/b9db2b5dffb47613291c0e4b82f1bea1ae89f2c91a486d1537a1c49d7a5f2746
+2026-12-29 01:29:31  our-account-1  counter committed                 https://testnet.steexp.com/tx/d8063d3dc2f1adc36c5a54e56dc410d9b53564ac4ee4069f0379107dd85aada4
+2026-12-29 01:30:31  our-account-2  counter committed                 https://testnet.steexp.com/tx/c7c843cf48c8534619c34efbbfa1c7c7ec217f4804aebb5559c322ef0c9328a5
+2026-12-29 01:30:56  our-account-6  counter committed                 https://testnet.steexp.com/tx/107f41910e5f8432a9a48ca9bf90e29478f8823ee423c1047c7a9e199928df05
+2026-12-29 01:31:51  our-account-3  counter committed                 https://testnet.steexp.com/tx/26a06170c02d4aaf41038fb298e82a53ea3477d5982d5f0b0b539a76b145bd3d
+2026-12-29 01:32:41  our-account-5  counter committed                 https://testnet.steexp.com/tx/60f853addf5662be0b9027af714c62b961c88a0ea11f2ac5586a1a0e107f345f
+2026-12-29 01:34:46  our-account-2  wins round 21 with 20 kills       https://testnet.steexp.com/tx/fb9f657737dd1bc5aaee39cbdb8b64ee3cfe7429aa73fbd3d89e3bed025cccb2
+2026-12-29 01:35:21  our-account-4  counter committed                 https://testnet.steexp.com/tx/3c0ffcdb89c648589c36d515c4fe4c6348ae9af296cf46a0cf5d5b8539e4dbec
+2026-12-29 01:36:06  our-account-1  deposits 28 XLM                   https://testnet.steexp.com/tx/97b05cb25295c466915f0076746862c34c1f56839021ac577b341e4fc76c0a3c
+2026-12-29 01:39:01  our-account-2  counter committed                 https://testnet.steexp.com/tx/d3fb9880ac291d9c5be1c97b36d9e995416f6178fd5cca8d22f93817df325a55
+2026-12-29 01:40:56  our-account-3  wins round 22 with 19 kills       https://testnet.steexp.com/tx/5aba8633207be1d1d043392e5079da177f0bda093c4f3806af836beaa0033ebe
+2026-12-29 01:41:06  our-account-1  counter committed                 https://testnet.steexp.com/tx/3788e298199d86aa76b899552c274db88b4a1bc9eb8440d6285f229f353a83c6
+2026-12-29 01:41:16  our-account-5  counter committed                 https://testnet.steexp.com/tx/6ac4d32d52489552d672678863b9ac00455c2ed364d4e82936b19c95242ff7db
+2026-12-29 01:41:46  our-account-6  counter committed                 https://testnet.steexp.com/tx/956de7e7fb8994e702c8a9a9c14577cc5aa25e45914b4ba6b62739299387c9e8
+2026-12-29 01:42:01  our-account-3  counter committed                 https://testnet.steexp.com/tx/1ef35aba21a009c8c7bb372ab01688e1129cae379fafaf7c9c8d3929ef1b6721
+2026-12-29 01:43:11  our-account-4  deposits 40 XLM                   https://testnet.steexp.com/tx/872539e3497c3f3ce17b25b73ea8831046f02ea074c2232d19be07383e84f5c1
+2026-12-29 01:44:01  our-account-1  is paid 14 XLM                    https://testnet.steexp.com/tx/0c81ffbc82f3d20ea78df3156c7a6e11db12d75fff58ac20747ea1dc2fe54fe2
+2026-12-29 01:44:36  our-account-2  deposits 74 XLM                   https://testnet.steexp.com/tx/50dacf00e726b6b38983eb86b2d35319dd1bde532ef7a7a85dd7ce193304c88d
+2026-12-29 01:44:41  our-account-6  deposits 49 XLM                   https://testnet.steexp.com/tx/46bc0d640e0d1da327e615d8ab43f588af5c00c982c5af356214517d10f15338
+2026-12-29 01:45:16  our-account-5  deposits 23 XLM                   https://testnet.steexp.com/tx/a39d9ac5c50f74df34d9b6725d8ca98a1341f7c8b0c98ba78bb5ffed4d06035a
+2026-12-29 01:46:01  our-account-4  counter committed                 https://testnet.steexp.com/tx/55c41d51891e76b3942e24fa4f51033a7ad8a693585c35adfb9ae1378ef3fb97
+2026-12-29 01:46:11  our-account-3  wins round 23 with 20 kills       https://testnet.steexp.com/tx/13865ef74baa7dc9f93ed04d6130c41e41c9aee1888850fbef302955074b51e1
+2026-12-29 01:48:01  our-account-3  deposits 45 XLM                   https://testnet.steexp.com/tx/847f77d62e97fe1dabe93b30bbf2025dd7566e86a5c29418d8a8c2d5e261fdcf
+2026-12-29 01:50:16  our-account-2  counter committed                 https://testnet.steexp.com/tx/0014caca46c92a0066b352b3cbaea5a45882b38d81b8b66eea09c621de344490
+2026-12-29 01:50:31  our-account-1  counter committed                 https://testnet.steexp.com/tx/63cc475382770fd379c2a5e895f159388720665e7cffd620ca04e946b9694d64
+2026-12-29 01:51:21  our-account-3  counter committed                 https://testnet.steexp.com/tx/14be5b8bc2758a62b92542ff887111f68642961c4ccf2cee740ebdaae37987fe
+2026-12-29 01:52:01  our-account-5  counter committed                 https://testnet.steexp.com/tx/3de4b4019f4fd288854e9b9277b2937569c98c4b3f2d1bf8d79ec64444bf3232
+2026-12-29 01:52:11  our-account-4  is paid 20 XLM                    https://testnet.steexp.com/tx/d1040371696f77597ea190ecd6ecf1daa827e7aea28002cc37bdac2565da6027
+2026-12-29 01:52:16  our-account-3  wins round 24 with 16 kills       https://testnet.steexp.com/tx/a7b8009214b1dfeb6916c7d5e48c825b093fa88ffa9ebb9d35787e972268d542
+2026-12-29 01:52:31  our-account-2  is paid 37 XLM                    https://testnet.steexp.com/tx/cb08eabb2031e1aa01a79b39ddfa3318a14f72ea0444ffe863eb37cb2e0403bc
+2026-12-29 01:52:51  our-account-6  is paid 24.5 XLM                  https://testnet.steexp.com/tx/cf08ecfd2d9e61a0b82d2bf4530038719a1a542a2b8cf27b89ed0283322a823c
+2026-12-29 01:53:06  our-account-6  counter committed                 https://testnet.steexp.com/tx/2db21b6317c94a8b43e4ee523208e3362a476db0fd9ead8074192abebd8f2183
+2026-12-29 01:54:41  our-account-3  is paid 22.5 XLM                  https://testnet.steexp.com/tx/286a83cfbfd4393a5397a292eb4a2e51fde3381f1dc38894ce01d5b54ea39fb0
+2026-12-29 01:55:01  our-account-5  is paid 11.5 XLM                  https://testnet.steexp.com/tx/524ce52eba6a4a9132e2ce64bf64d6a0fad45d34a1120c9ba5487c1bb70e2db6
+2026-12-29 01:55:21  our-account-4  counter committed                 https://testnet.steexp.com/tx/1b07658296810b50604e078614a12c1867bd21429fbe3f27e4b844f88688b0f1
+2026-12-29 01:58:26  our-account-3  wins round 25 with 16 kills       https://testnet.steexp.com/tx/3dd9e5269d5951d717e3cee2e76ada74c87efd71f5c002579fcf6e322258f83d
+2026-12-29 01:58:41  our-account-1  counter committed                 https://testnet.steexp.com/tx/bfc21a86a48ee78b49bea47f0dced1105c45606783e854812b458d443aeeb35b
+2026-12-29 01:59:11  our-account-2  counter committed                 https://testnet.steexp.com/tx/bfd122957b28c5ffe262bc00f1f7a8b7fd779bc906610094fe8270cf138d9680
+2026-12-29 01:59:36  our-account-3  counter committed                 https://testnet.steexp.com/tx/befb37492a0f5da4e6fa511da9af999e77c25a876663ef4fadaa1e6b1a352d89
+2026-12-29 02:01:16  our-account-6  counter committed                 https://testnet.steexp.com/tx/08ea9c505209d624911749bcc0c9528df35a022e6797cf1c16ffd7bc903d0e10
+2026-12-29 02:02:31  our-account-5  counter committed                 https://testnet.steexp.com/tx/9898f245b99cf2c813454bc2d9bbbcde3fa03217c45ad4f1954c8b61dfadd49d
+2026-12-29 02:03:36  our-account-4  counter committed                 https://testnet.steexp.com/tx/8ec490b2b73d9423c0733cb62b38fa7b3e53f5104b805baae07beb8195e20d7d
+2026-12-29 02:04:36  our-account-3  wins round 26 with 18 kills       https://testnet.steexp.com/tx/0e53d5ec75e2c17b1e9e9026fd4edc87840759f74e1ad6b2088f70687a2030f2
+2026-12-29 02:07:31  our-account-2  counter committed                 https://testnet.steexp.com/tx/c18046789d0645402f3cf49c09119a627d5a8f63e76768220a46defa5943fdb5
+2026-12-29 02:08:01  our-account-3  counter committed                 https://testnet.steexp.com/tx/18ed265d58a6db860a55dddb45533aaafdb8d8261a919934d9e1a67ddda21688
+2026-12-29 02:09:06  our-account-1  counter committed                 https://testnet.steexp.com/tx/addf03ddfe96261d60290decaaed15af6162a5dc7dc01f12fd2be198997b291a
+2026-12-29 02:10:21  our-account-1  deposits 43 XLM                   https://testnet.steexp.com/tx/5f30133ae506e5fa4cff2353a5151d9bd0240bc8534e26e71afae59a972b9096
+2026-12-29 02:10:41  our-account-5  wins round 27 with 17 kills       https://testnet.steexp.com/tx/459aab2de1eeda68894a44a253cf36b262655056b88244c0460d142922959cfc
+2026-12-29 02:11:11  our-account-5  counter committed                 https://testnet.steexp.com/tx/d89ef3f9611d796908043d33434ebadb4e4649ded92fd02260769ee4151e52e7
+2026-12-29 02:12:06  our-account-6  counter committed                 https://testnet.steexp.com/tx/6a594f3f043c8a12295395b5454942827b0414749556a20336ebcdbd17c9e2f4
+2026-12-29 02:14:11  our-account-4  counter committed                 https://testnet.steexp.com/tx/1d7c0f248fce495e9ef41065b90d6e1f397aa194aad387346fda89e8aa3ed68a
+2026-12-29 02:15:56  our-account-1  is paid 21.5 XLM                  https://testnet.steexp.com/tx/5f9e9fd645606d72dd5a9c762eae5cd68e5671481d29202cea5de502362cd972
+2026-12-29 02:16:51  our-account-6  wins round 28 with 17 kills       https://testnet.steexp.com/tx/111454b65c07616d2a7cbc4d019d432e20f8de084532cc75bf02f75380660416
+2026-12-29 02:17:21  our-account-3  deposits 35 XLM                   https://testnet.steexp.com/tx/675d6ae0465b55150c9a16febf23b12a2c719867c2e705367eb4942bfc983602
+2026-12-29 02:18:36  our-account-3  counter committed                 https://testnet.steexp.com/tx/89a07c79f5e7e4a7fe63eb8b5be5a3c4a7262d920b0a2fc3b908a0b57737ab2d
+2026-12-29 02:18:56  our-account-2  counter committed                 https://testnet.steexp.com/tx/44bc8cc54483900b9489808b96ec14ac1a8172b943ebecef221d503c8e0c2aa5
+2026-12-29 02:20:16  our-account-6  counter committed                 https://testnet.steexp.com/tx/04640aae4d95d5b8acc1ef3d5b5767217463f301946a8eeac85f6991401e2edd
+2026-12-29 02:20:46  our-account-5  counter committed                 https://testnet.steexp.com/tx/8b3a32f2ec2b85a559ff69f04b995f382275f236611f0e5c673eb3aacbe8bfe3
+2026-12-29 02:20:51  our-account-1  counter committed                 https://testnet.steexp.com/tx/c622bfc2c04806057a14c4a2a6f69d402dff159a27fcce038d8746cc202e1d34
+2026-12-29 02:21:41  our-account-6  deposits 31 XLM                   https://testnet.steexp.com/tx/e5b89f1c5fda0e65a562f5a167e1c03a2c66b9b2c711fc4879a4fbb91f0f7be9
+2026-12-29 02:22:01  our-account-3  is paid 17.5 XLM                  https://testnet.steexp.com/tx/34904922198c0fca1792cd27cfe51dfb4ce02be72acd7c5b080213a76281db03
+2026-12-29 02:22:26  our-account-2  deposits 72 XLM                   https://testnet.steexp.com/tx/e928fd91f52a9ea8017143829b89ba0368f59e9c345689175f08eea8bccfb6ba
+2026-12-29 02:22:41  our-account-6  wins round 29 with 20 kills       https://testnet.steexp.com/tx/085b3de49da25c42649d5429348676cbaa2a665ed7134b0deaa370effdf52c90
+2026-12-29 02:23:26  our-account-4  counter committed                 https://testnet.steexp.com/tx/a4bf6ba5a0d19c89d5ec7a215ea1bb2bae2e2533a1ce9bb4e786b059da01c978
+2026-12-29 02:23:51  our-account-4  deposits 48 XLM                   https://testnet.steexp.com/tx/cf7089677515c4e0e4cef92ec1131347f31b47d6a5e4d07d29f4cca67e50345a
+2026-12-29 02:26:46  our-account-3  counter committed                 https://testnet.steexp.com/tx/a263c9d4e4656fda116d5f1fa2b196736db9e4e37a33bbedcccb1927e44a9a4c
+2026-12-29 02:26:51  our-account-5  deposits 37 XLM                   https://testnet.steexp.com/tx/f7be221df7dbfcc9e08a73c7a125d4abbc4d8d782f4dd540271680e50df9f52a
+2026-12-29 02:26:56  our-account-6  is paid 15.5 XLM                  https://testnet.steexp.com/tx/dc968868a273e7fcd624b03f0f87b35aa145ca1cfaf11b7f25328d1cde0aab83
+2026-12-29 02:27:36  our-account-2  is paid 36 XLM                    https://testnet.steexp.com/tx/bdfa8e928c4a88f93c5874673e5d10cd6ffb1a63850e77e1c00c77fe074716c6
+2026-12-29 02:28:46  our-account-6  wins round 30 with 18 kills       https://testnet.steexp.com/tx/0d7b2061b42a9f90c48ccc723271352ad6cadab11716b3955ebfeb7f70b02241
+2026-12-29 02:28:56  our-account-1  counter committed                 https://testnet.steexp.com/tx/26898f0c0ddc8237fafcf32c70015df90aaf3ddada878f0c60ee1146bcc406b5
+2026-12-29 02:29:11  our-account-2  counter committed                 https://testnet.steexp.com/tx/c0a176b4e22bde4feb485089f3b4140285191c17f11565f22709472cf9e4057d
+2026-12-29 02:30:31  our-account-6  counter committed                 https://testnet.steexp.com/tx/891ea22290531a3df0d58fa3a25776836730e2d92439d4e6f4919807c6080766
+2026-12-29 02:31:31  our-account-5  counter committed                 https://testnet.steexp.com/tx/c3d4ad8f709ed56d86125216837bbc0729ec976527e24557f9112382e9ee38af
+2026-12-29 02:33:46  our-account-4  is paid 24 XLM                    https://testnet.steexp.com/tx/577bc931c45179eecd04379c97b0b22f1f4a2bac60947bb782be1c9da745f7c5
+2026-12-29 02:34:56  our-account-4  wins round 31 with 17 kills       https://testnet.steexp.com/tx/197bdd574eb5cdb5cdf14bf3fa56293bc216cb33aff4f5c6a117101efe0065d6
+2026-12-29 02:35:01  our-account-4  counter committed                 https://testnet.steexp.com/tx/5181893efc8214a4f6739835f9c1f7b4b7212577f42639faa10a7d04d71a1a2b
+2026-12-29 02:35:31  our-account-3  counter committed                 https://testnet.steexp.com/tx/38fba153e86d25d10869faefd7b735686069fb20ede59a740cbea6b836e698a5
+2026-12-29 02:35:41  our-account-5  is paid 18.5 XLM                  https://testnet.steexp.com/tx/5d8e785d067a9a10e867d8f3a65eda0ea2e16c8dfe8b07608ee7beea2dc9491b
+2026-12-29 02:38:46  our-account-6  counter committed                 https://testnet.steexp.com/tx/ad75a61a5147c779008e1938305f7b71af2636b615e2119d4389bbeed9f00c98
+2026-12-29 02:39:06  our-account-1  counter committed                 https://testnet.steexp.com/tx/1938f7b28e0e7e1caaa2cacc3887d737135189a6891274559a48261609214e12
+2026-12-29 02:40:31  our-account-2  counter committed                 https://testnet.steexp.com/tx/f39ba4e9e384978991d3304c0ec02b38b24862676e102857c069b70dbdbaed0a
+2026-12-29 02:41:01  our-account-1  deposits 50 XLM                   https://testnet.steexp.com/tx/e34f08c596df408d01f0304d8e96e41de2fc1865da2876fa974cd071cf3e818e
+2026-12-29 02:41:06  our-account-6  wins round 32 with 15 kills       https://testnet.steexp.com/tx/c6a3daa247d379430be06d6ba69d0976af8b6d67be53ae86ba6fa20b556512c8
+2026-12-29 02:43:16  our-account-5  counter committed                 https://testnet.steexp.com/tx/f271bfd59ea83f23c54fe84950a0258a807075008d907f320ffa6739b5bce8f2
+2026-12-29 02:44:21  our-account-3  counter committed                 https://testnet.steexp.com/tx/8852d2018385a81384258a87754406abc721c7cd43162f660f6cf055cfc17f03
+2026-12-29 02:45:11  our-account-4  counter committed                 https://testnet.steexp.com/tx/5bf8d153375c381d619c5b1a5e4cd9dabc06583f51855d7ea0afb8c81af75e98
+2026-12-29 02:46:31  our-account-5  wins round 33 with 20 kills       https://testnet.steexp.com/tx/565966109ad4b747029bc08e33c04c202b1677456536e7d268fcab6e28a132c2
+2026-12-29 02:47:21  our-account-1  counter committed                 https://testnet.steexp.com/tx/b695a7e484ae449a6dcbfed1222a4eae99d1649dcbb1dc24642fae1db0ff3140
+2026-12-29 02:49:36  our-account-6  counter committed                 https://testnet.steexp.com/tx/8a0667475acf5b981512429b167d8ad10afbe48c9522d8bf2bfd8d7a4007ef31
+2026-12-29 02:50:06  our-account-1  is paid 25 XLM                    https://testnet.steexp.com/tx/210cd224aadce878bed44934b118de40b15faaae14a3d022f6cc012dffbb745e
+2026-12-29 02:51:21  our-account-2  deposits 27 XLM                   https://testnet.steexp.com/tx/3cd15f19b37c68d392edc3e47402a0099f474a514cec80359061136c8adf0941
+2026-12-29 02:52:01  our-account-6  wins round 34 with 20 kills       https://testnet.steexp.com/tx/e2aac58b285ca296ab56ecdc89156abb0a273ba6a25a092f225a2f6be1bfbf81
+2026-12-29 02:52:11  our-account-3  deposits 27 XLM                   https://testnet.steexp.com/tx/4eb6a93c5230ad84178a03c9055b9991b7bf78d2f85e292f22ce525297fd2b1a
+2026-12-29 02:52:21  our-account-2  counter committed                 https://testnet.steexp.com/tx/9347afc9da25686f0347e4eb7ee84316a731c789a20e179aa19715666f16a84f
+2026-12-29 02:53:31  our-account-5  counter committed                 https://testnet.steexp.com/tx/901a559d54eceba58e4e8c7833ffc173b6f07327917edb60e2018efbe7a6ace7
+2026-12-29 02:55:26  our-account-3  counter committed                 https://testnet.steexp.com/tx/f378fd5620d8f012d13d57dd69b3fa35dffd54d56b751ff1f3c852cb23f5b7ad
+2026-12-29 02:56:21  our-account-1  counter committed                 https://testnet.steexp.com/tx/522a2145101194c1b8374e660026e3093e31fa60b21cc5417039ecc050a09440
+2026-12-29 02:56:31  our-account-4  counter committed                 https://testnet.steexp.com/tx/8d5ef093f72dca896d8aa0481b3cbfe94e38d023d23f2318df6eadd30c2f91fd
+2026-12-29 02:57:06  our-account-6  deposits 45 XLM                   https://testnet.steexp.com/tx/59ada9212dee7e5115891dff75145442197c14c88e2e6a956e6aed4663a8f43b
+2026-12-29 02:57:16  our-account-4  deposits 65 XLM                   https://testnet.steexp.com/tx/2d68defc88f3fec9caf8567b9ec37425a63b097794a03716341a8b044e20e08f
+2026-12-29 02:57:31  our-account-2  is paid 13.5 XLM                  https://testnet.steexp.com/tx/44c3f1002fdc2aa64afd2830b488e9b5cd8337d9102c4c363939f4e3af78ba74
+2026-12-29 02:58:01  our-account-6  wins round 35 with 20 kills       https://testnet.steexp.com/tx/a519def8be273be2afce3690580963a9f34290a0eb4bc682e2393766448dbd3b
+2026-12-29 02:59:11  our-account-1  is paid 118.5 XLM                 https://testnet.steexp.com/tx/ab156fcd9e8fde39d0978f11cb86def9e58826e024c186209df046a64c7eed30
+2026-12-29 02:59:21  our-account-2  is paid 166.5 XLM                 https://testnet.steexp.com/tx/22f1fce8c7803fd0e8ca424c021f9962400400b5bfcdf7e865912828a21b7155
+2026-12-29 02:59:31  our-account-3  is paid 138 XLM                   https://testnet.steexp.com/tx/a02b2745f82f7e668487c50103d3703138111b45e51ed841cb176d217014279a
+2026-12-29 02:59:41  our-account-4  is paid 180 XLM                   https://testnet.steexp.com/tx/b290ace44eaa751fa2201f8161091883852a8d20a2117681dbbfe2361a9b3fb8
+2026-12-29 02:59:46  our-account-5  is paid 119.5 XLM                 https://testnet.steexp.com/tx/5315a52dd59ffdee13c6aa910b9ac64c6a60ab77dbf450bcd8391dbd42f1b866
+2026-12-29 02:59:56  our-account-6  is paid 170 XLM                   https://testnet.steexp.com/tx/187832417d2f1523d48be9f2f7f70d9381d19c21ab9aa46c60847837b5edb93c
