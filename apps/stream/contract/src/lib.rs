@@ -69,7 +69,7 @@ pub struct Stream {
     pub ends: TimePoint,
     /// How long it runs from the first money on, in nanoseconds.
     pub time: u64,
-    /// Who puts the first money in, or anyone could start its time.
+    /// The only one who adds money, or anyone could start its time, or take the one place that a block has for a pause.
     pub from: ContractAddress,
     /// Not earned yet, as of `since`.
     pub left: i128,
@@ -214,14 +214,14 @@ impl Streams {
         self.streams.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds money to a stream. Anyone may once `from` did, but what is not earned goes to its payer.
+    /// Adds money to a stream.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut stream = self.running(id);
+        ensure(get_caller() == stream.from, StreamError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
         if stream.is_waiting() {
-            ensure(get_caller() == stream.from, StreamError::NotAllowed);
             stream.ends = self.timer(id, stream.time);
             stream.since = now;
         }
@@ -302,7 +302,7 @@ impl FlybyApp for Streams {
         let config = self.config.get();
         ensure(config.port == get_caller(), StreamError::NotAllowed);
         ensure(*app == config.home, StreamError::Stranger);
-        // Who puts the first money in, the rate, the seconds it runs, the length of the payer's
+        // Who adds the money, the rate, the seconds it runs, the length of the payer's
         // address, and both addresses.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(StreamError::BadTerms);

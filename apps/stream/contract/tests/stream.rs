@@ -645,7 +645,7 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     w.receive(ID + 1, HOME, RATE, 40_000).assert_success();
     w.at(15_000);
     let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
-    add(90 * RATE).assert_success();
+    add(40 * RATE).assert_success();
     // More money brings no more time, and what cannot be earned in it goes back.
     w.at(20_000);
     add(RATE).assert_success();
@@ -655,7 +655,7 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     w.at(55_001);
     assert_eq!(
         paid(&w.run("operator", tick)),
-        [(TO, 90 * RATE), (PAYER, RATE)]
+        [(TO, 40 * RATE), (PAYER, RATE)]
     );
 }
 
@@ -676,13 +676,38 @@ fn only_the_one_who_opened_it_starts_its_time() {
     let add = |name, amount| w.run(name, move || streams().fund(next, amount));
     fails(add("anyone", 1), StreamError::NotAllowed);
     w.at(20_000);
-    add("payer", 90 * RATE).assert_success();
-    // By then more brings no more time, so it may come from anyone.
+    add("payer", 40 * RATE).assert_success();
+    // More brings no more time.
     w.at(21_000);
-    add("anyone", 1).assert_success();
+    add("payer", 1).assert_success();
     let stream = w.run("operator", move || streams().stream(next));
     let stream = stream.assert_return_as::<Option<Stream>>().unwrap();
     assert_eq!(*stream.ends, (w.start + 60_000) * 1_000_000);
+}
+
+#[test]
+fn nobody_else_holds_up_a_pause_or_its_end() {
+    let w = World::new();
+    w.run("operator", || {
+        port().credit(ID + 1, &XLM, &who("anyone"), 9)
+    })
+    .assert_success();
+    w.at(10);
+    w.run("anyone", || token().adjust_allowance(&who("streams"), 9))
+        .assert_success();
+    // A block has one place for a change of a stream, and theirs would take it.
+    let add = || w.run("anyone", || streams().fund(ID, 1));
+    w.at(11);
+    let added = add();
+    w.pause(true).assert_success();
+    fails(added, StreamError::NotAllowed);
+    w.at(12);
+    let added = add();
+    w.run("operator", || {
+        FlybyAppClient::new(&who("streams")).flyby_release(ID)
+    })
+    .assert_success();
+    fails(added, StreamError::NotAllowed);
 }
 
 #[test]

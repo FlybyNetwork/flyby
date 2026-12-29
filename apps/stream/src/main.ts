@@ -131,7 +131,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
   TooLate: "The stream's time is up. Both sides get paid out now.",
-  NotAllowed: "The first money has to come from the browser that opened the stream.",
+  NotAllowed: "Only the browser that opened the stream can add money or pause it.",
   NotHere: `This stream is over.${watched ? "" : " Start a new one."}`,
   NotOver: "The stream still runs. Try again in a few seconds.",
   BadAmount: "The stream can't take that amount.",
