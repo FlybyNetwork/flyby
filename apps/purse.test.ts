@@ -436,6 +436,34 @@ test("a withdrawal that a closed operator can't pay any more is over, and one th
   Object.assign(stellar, { paid: 0n, closed: false, due: 0n });
 });
 
+test("with a closed operator an older withdrawal is over too, as it would be paid only together with the newer one to that address", async () => {
+  // Both of 50, and the hub counts 70.
+  Object.assign(stellar, { paid: 0n, closed: true, due: 70n * TOKEN });
+  const { flyby, account } = playing(), ended: Out[] = [];
+  const purse = new Purse(flyby, "app", account, () => {}, (out) => ended.push(out)), [xlm] = purse.coins;
+  await purse.withdraw(xlm!, me, FIFTY);
+  purse.saw(purse.outs);
+  await purse.withdraw(xlm!, me, FIFTY);
+  await settled(() => ended.length > 1);
+  assert.deepEqual(purse.outs.map(({ isOver }) => isOver), [true, true]);
+  Object.assign(stellar, { closed: false, due: 0n });
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+});
+
+test("a withdrawal is over only if two looks in turn find that, as Stellar's servers can be a ledger apart", async () => {
+  Object.assign(stellar, { paid: 0n, closed: true, due: 0n });
+  const { flyby, account } = playing(), ended: Out[] = [], { length } = stellar.asked;
+  // It was paid all along, as the server that says what is left for them already knew.
+  const catchesUp = setInterval(() => { if (stellar.asked.length > length + 2) stellar.paid = FIFTY; });
+  const purse = new Purse(flyby, "app", account, () => {}, (out) => ended.push(out));
+  await purse.withdraw(purse.coins[0]!, me, FIFTY);
+  await settled(() => ended.length > 0);
+  assert.deepEqual([purse.outs[0]!.isPaid, purse.outs[0]!.isOver], [true, undefined]);
+  clearInterval(catchesUp);
+  Object.assign(stellar, { paid: 0n, closed: false });
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+});
+
 /** Two tabs, and what each was told. */
 function twoTabs(it: ReturnType<typeof playing>) {
   return [0, 1].map(() => {

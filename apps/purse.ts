@@ -465,8 +465,12 @@ export class Purse {
         // A closed operator still pays what the hub counts, and that never grows again. Leaving with the file takes all of it.
         if (tries % 8 === 0 && (await on.standing({ operator })).result.closed) {
           const { deposited, result: won, paid } = (await on.account(whose)).result;
-          // Paid in between, it counts as paid.
-          if (deposited + won - paid < BigInt(out.total) - result && (await on.paid({ ...whose, to: out.to })).result === result) this.note(out, { isOver: true });
+          const wasShort = isShort;
+          // The gateway sends all of an address at once, so with the newest the older ones are over too.
+          const all = this.outs.filter((one) => one.to === out.to && this.tokenOf(one) === token && one.total && !one.isBack).map((one) => BigInt(one.total!));
+          isShort = deposited + won - paid < all.reduce((most, one) => (one > most ? one : most), BigInt(out.total)) - result;
+          // The two answers can be of different ledgers, one from before it was paid. So it counts once the next look, some ledgers later, finds the same.
+          if (isShort && wasShort) this.note(out, { isOver: true });
         }
       } catch (e) {
         console.warn("Stellar does not say yet whether it has paid:", e);
@@ -495,6 +499,7 @@ export class Purse {
     const rpc = openRpc(network);
     const topics = [[nativeToScVal("cashed_out", { type: "symbol" }), nativeToScVal(operator, { type: "u32" }), nativeToScVal(token, { type: "address" })].map((topic) => topic.toXdr("base64"))];
     const player = this.me.address.join();
+    let isShort = false;
     // A server that is behind shows it a little later.
     for (let tries = 0; tries < 5; tries++, await pause(2000)) {
       try {
