@@ -15,7 +15,8 @@ What is assumed:
   could take with orders as quick as the maker's.
 - An order takes as long for the maker as for the takers, so that isn't counted. In the last column the takers are 65 ms quicker.
 - Where the record has no price, for example because the exchanges disagree, the time until the next move is left out.
-- 0.05% is the least distance of our own market maker on Exchange. It goes further out when the price moves more. Here it doesn't.
+- The distance never changes here. Our own market maker on Exchange starts at 0.05% while it holds as much in XLM as in dollars. The
+  more it has of one, the closer it sells that, and it goes further out when the price moves more.
 
 Not counted: people who trade for other reasons and pay for the distance, and what the maker's holdings gain or lose afterwards. So
 this isn't the profit or loss of a market maker, and two days of one coin don't stand for others. +- is one standard error, over the hours.

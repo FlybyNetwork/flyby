@@ -48,7 +48,7 @@ The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need 
 Teams whose app changes many times a second, such as [somebody who quotes on an exchange](https://flyby.network/use/#worked).
 [Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes and most trading of real assets.
 
-Our [eleven apps](https://flyby.network/apps/) show what a session adds: Exchange, Stream, Budget, Tapline, Sealed bids, Up or down, Holdfast,
+Our [eleven apps](https://flyby.network/apps/) show what a session adds: Tapline, Holdfast, Exchange, Budget, Stream, Sealed bids, Up or down,
 Outgrow, Roulette, Coin flip and Dice. Their money is test money, and [some of their players are our bots](https://flyby.network/docs/project/#real).
 
 ## On testnet

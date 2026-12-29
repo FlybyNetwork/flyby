@@ -40,6 +40,7 @@
         <table class="plain reach day">
           <thead><tr><th>Offers from the price</th><th>The maker moves them once a ledger</th><th>It moves them every 250 ms</th></tr></thead>
           <tbody>
+            <tr><td>0.005%</td><td data-in="Once a ledger">$601 to $1,203</td><td data-in="Every 250 ms">$1,462</td></tr>
             <tr><td>0.01%</td><td data-in="Once a ledger">$429 to $859</td><td data-in="Every 250 ms">$656</td></tr>
             <tr><td>0.02%</td><td data-in="Once a ledger">$230 to $461</td><td data-in="Every 250 ms">$200</td></tr>
             <tr><td>0.05%</td><td data-in="Once a ledger">$49 to $97</td><td data-in="Every 250 ms">$18</td></tr>
@@ -48,12 +49,13 @@
           </tbody>
         </table>
         </div>
-        <p>We assumed the average XLM price of five exchanges on 27 and 28 December 2026, $1,000 offered on each side at every move, and takers who see a new price when the maker does and whose orders take as long as the maker's (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.ts">the script</a>, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.txt">its output and the rest of what we assumed</a>).</p>
+        <p>We assumed the average XLM price of five exchanges on 27 and 28 December 2026, $1,000 offered on each side at every move, and takers who have no costs, see a new price when the maker does and whose orders take as long as the maker's (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.ts">the script</a>, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.txt">its output and the rest of what we assumed</a>).</p>
+        <p>With costs of their own, for example to sell what they bought somewhere else, takers take less. If that's 0.1%, the amounts at 0.05% are $12 to $25 once a ledger, and $0.68 every 250 ms. If it's 0.02%, they are $38 to $75, and $12.</p>
         <p>Stellar shuffles the orders in a ledger, so that nobody can count on being first. The lower figure is for takers who come before the maker in half of the ledgers, the higher one for takers who always do. With 250 ms, takers always get the best moment, the most they could take. With orders 65 ms quicker than the maker's they'd take more, $30 a day at 0.05%. Stellar's fees for all those moves are only $0.04 a day.</p>
         <ul>
-          <li><b>Very close to the price</b>, at 0.01%, moving more often doesn't have to help. The offers are renewed more often, and taken more often.</li>
-          <li><b>A little further out</b>, moving more often helps. At 0.02% the two can still be close. At 0.05%, the least distance of our own market maker, it's $18 a day, and $49 or more with a move each ledger.</li>
-          <li><b>Far from the price</b>, at 0.2%, a move each ledger is enough for most: the price passed an offer three to six times a day.</li>
+          <li><b>Very close to the price</b>, at 0.005%, moving every 250 ms costs the maker more than moving once a ledger. The offers are renewed more often, and taken more often. At 0.01% it can be either. If takers have costs of 0.02%, it does help at 0.01%: $209, and $273 to $545 once a ledger.</li>
+          <li><b>A little further out</b>, moving more often helps. At 0.02% the two can still be close. At 0.05% it's $18 a day, and $49 or more with a move each ledger. Our own market maker starts at that distance while it holds as much in XLM as in dollars.</li>
+          <li><b>Far from the price</b>, at 0.2%, a move each ledger is enough for most: takers traded on an offer three to six times a day.</li>
         </ul>
         <p>This isn't a maker's profit or loss. It leaves out everyone who trades for other reasons, and it's two days of one coin.</p>
         <p>For swaps, for offers that stay for hours, and for whoever quotes a few times a minute, Stellar's own order book is better, as <a href="#choose">nobody has to trust an operator</a>.</p>
@@ -77,7 +79,7 @@
       <section id="payments" class="case">
         <div>
           <h2>Small, frequent payments</h2>
-          <p>People deposit once and pay as they go. The operator holds the tokens until they cash out, so keep amounts small.</p>
+          <p>People deposit once and pay as they go. Stellar holds the tokens, but nobody can cash out without the operator's signature, so keep amounts small.</p>
           <p class="see">Try <a data-app="stream">Stream</a>, or start from <a href="/docs/templates/stream/">its template</a>. <a href="/docs/tokens/">How tokens move</a></p>
         </div>
         <dl class="legs">
