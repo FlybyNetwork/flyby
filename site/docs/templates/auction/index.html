@@ -110,7 +110,9 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>A seller can bid on their own lot. The contract doesn't refuse it, as a second account would get around that and nothing can tell the two apart. It works like a hidden lowest price: to win you have to beat that bid too, and you still pay only your own.</li>
       <li>Whoever bids the top price first can't be beaten. Sellers should set it well above what they expect.</li>
       <li>On our own lots the same program sells, runs two bots that bid, and has the key to every bid. The bots bid with the seller's money. What a bot bids follows from its own key and the lot's number, and each buys under an address of its own.</li>
-      <li>If the operator goes silent, the sale waits until it returns. Bidders can <a href="/security/#money">take out their money</a>, also what is set aside for their bids. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
+      <li>If the operator goes silent, bidders can <a href="/security/#money">take out their money</a>, also what is set aside for their bids. The seller calls <code>cancel</code>, and after the operator is closed, about a day after somebody asked, <code>rollback</code> gives the lot back.</li>
+      <li>Nobody gets both a lot and its price. If the hub counts more for the seller than their lots sold for on Stellar, <code>rollback</code> is refused with <code>MaybePaid</code>, and the lot stays locked. That happens if the operator went silent after it posted the price and before the sale reached Stellar: the seller has the money, and the buyer has nothing to show for it on Stellar. It also happens to a seller who got money on that session from another contract, such as a stream.</li>
+      <li>The other way round, a sale can reach Stellar in the last moments before the operator's results do. Then the lot is sold, and the price still counts for the buyer.</li>
       <li>The top price is at least 1 XLM, as the contract pays to store each bid.</li>
     </ul>
   </section>

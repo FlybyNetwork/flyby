@@ -132,15 +132,67 @@ fn a_lot_says_whose_session_it_went_to() {
 }
 
 #[test]
-fn a_seller_cannot_take_back_a_lot_that_may_have_been_paid_for() {
+fn a_seller_cannot_take_back_a_lot_while_its_session_may_sell_it() {
     let w = world();
     let lamp = w.open();
     let ready = w.house.cancel(&lamp);
     w.chain.ledger().set_sequence_number(ready + 1);
+    assert_eq!(w.house.try_rollback(&lamp), Err(Ok(Error::StillOpen)));
     // However late it comes, what the session made of it counts.
     assert!(!w.house.lot(&lamp).over);
     assert!(w.end(lamp, &w.sold(&w.seller, 1)));
     assert_eq!(w.house.lot(&lamp).buyer, Some(w.seller.clone()));
+}
+
+#[test]
+fn a_lot_comes_back_once_when_its_operator_is_closed() {
+    let w = world();
+    let (lamp, vase) = (w.open(), w.open());
+    w.house.cancel(&lamp);
+    w.hub.close();
+    // Nobody asked for this one yet.
+    assert!(w.house.try_rollback(&vase).is_err());
+    w.house.rollback(&lamp);
+    let lot = w.house.lot(&lamp);
+    assert_eq!((lot.over, lot.buyer, lot.price), (true, None, 0));
+    assert!(w.house.try_rollback(&lamp).is_err());
+    // A sale that was signed before comes too late.
+    assert!(!w.end(lamp, &w.sold(&w.seller, 1)));
+    assert_eq!(w.house.lot(&lamp).buyer, None);
+}
+
+#[test]
+fn only_its_seller_takes_a_lot_back() {
+    let w = world();
+    let lamp = w.open();
+    w.house.cancel(&lamp);
+    w.hub.close();
+    w.chain.set_auths(&[]);
+    assert!(w.house.try_rollback(&lamp).is_err());
+    assert!(!w.house.lot(&lamp).over);
+}
+
+/// Results and sales reach Stellar one by one, and an operator can go silent between them.
+#[test]
+fn a_seller_never_gets_both_the_lot_and_its_price() {
+    let w = world();
+    let (lamp, vase) = (w.open(), w.open());
+    let xlm = w.chain.deployer().with_stellar_asset([0; 4]);
+    let paid = |amount| w.hub.paid_out(&xlm.deployed_address(), &w.seller, amount);
+    assert!(w.end(lamp, &w.sold(&Address::generate(&w.chain), 500)));
+    w.house.cancel(&vase);
+    w.hub.close();
+    // For the lamp, and for the vase too.
+    paid(501);
+    assert_eq!(w.house.try_rollback(&vase), Err(Ok(Error::MaybePaid)));
+    assert!(!w.house.lot(&vase).over);
+    // For the lamp only.
+    paid(500);
+    w.house.rollback(&vase);
+    assert_eq!(w.house.lot(&vase).buyer, None);
+    // The lamp is its buyer's.
+    assert!(w.house.try_rollback(&lamp).is_err());
+    assert_eq!(w.house.lot(&lamp).price, 500);
 }
 
 #[test]

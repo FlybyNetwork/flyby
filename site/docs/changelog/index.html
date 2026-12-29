@@ -24,6 +24,7 @@
 <li>The operator's key for random values is on its Stellar account, and <a href="/docs/reference/typescript/#randomKeyOf"><code>randomKeyOf</code></a> reads it there.</li>
 <li><a href="/docs/council/">Council members</a> and witnesses stop at a sealed number that ended without a secret which was on Stellar in time.</li>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
+<li>The <a href="/docs/templates/auction/#limits">auction</a>'s contract on Stellar has <code>rollback</code>: once an operator is closed, a seller gets an unsold lot back.</li>
 </ul>
 <h3>For operators</h3>
 <ul>
