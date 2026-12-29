@@ -271,6 +271,7 @@ mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
 mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { home: "HOME" }, flyby: { wallet() {}, status: { network: { passphrase: "Test" } } } }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
+mock.module("./loan.ts", { namedExports: { Loan: class {} } });
 
 const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
 const press = async (id: string) => {

@@ -307,6 +307,15 @@ fn told(result: &TransactResult) -> Vec<Told> {
         }
     };
     let sent = result.filter_events::<CommitEvent>(&who("port"));
+    // The contract on Stellar gets the same to check, but for one that goes home, which it checks as it arrives.
+    let checks = result.filter_events::<ActionEvent>(&who("port"));
+    let to_check = sent.iter().filter(|e| !e.payload().release);
+    assert_eq!(checks.len(), to_check.clone().count());
+    for (check, sent) in checks.iter().zip(to_check) {
+        let (check, sent) = (check.payload(), sent.payload());
+        assert_eq!((check.app, check.contract), (sent.app, HOME));
+        assert_eq!(check.data.as_slice(), sent.state.as_slice());
+    }
     sent.iter()
         .map(|e| read(e.payload().state.as_slice()))
         .collect()

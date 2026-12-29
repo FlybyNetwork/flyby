@@ -297,7 +297,8 @@ impl Predict {
         self.last.set_exclusive(&state(&bytes));
     }
 
-    /// Sends Stellar what it does not have yet, and says whether this bet's timer has to come again for it.
+    /// Sends Stellar what it does not have yet, for the contract there to check it before it takes it over. Says whether this
+    /// bet's timer has to come again for it.
     fn send(&mut self, id: u64) -> bool {
         let Some(market) = self.here() else {
             return false;
@@ -325,7 +326,11 @@ impl Predict {
             by: 0,
             next: 0,
         });
-        self.config.get().port.client().commit(market, last);
+        let Config { port, home, .. } = self.config.get();
+        let data = last.as_slice().try_into().ok();
+        let port = port.client();
+        port.commit(market, last);
+        port.act(market, &home, data.or_throw(PredictError::NotHere));
         false
     }
 

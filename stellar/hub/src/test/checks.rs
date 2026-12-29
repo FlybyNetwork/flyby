@@ -6,6 +6,8 @@ use flyby_stellar::HubClient;
 #[contract]
 struct Grows;
 
+/// The hub takes it, and the app fails as it is told of it.
+const ASIDE: u8 = 253;
 const PANICS: u8 = 254;
 const NEVER_ENDS: u8 = 255;
 
@@ -49,6 +51,7 @@ impl Grows {
     }
 
     pub fn flyby_action(env: Env, _app: Address, data: Bytes) {
+        assert_ne!(data.get(0), Some(ASIDE));
         env.storage().instance().set(&2, &data);
     }
 
@@ -262,4 +265,27 @@ fn a_state_that_stays_the_same_always_passes() {
     };
     assert_eq!(w.send(&bundle), Ok(()));
     assert_eq!(w.hub.record(&app, &key), None);
+}
+
+#[test]
+fn what_an_app_leaves_aside_or_refuses_stops_no_payout_and_nobodys_way_out() {
+    let w = world();
+    let (op, app, other) = (w.operator(1, 1), w.grows(), w.grows());
+    let [a, b] = [&app, &other].map(|of| of.lend(&w.hub.address, &op, &w.byte(1), &true));
+    let (cash, home) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.put(op, 0, 600);
+    w.put(op, 1, 400);
+    let send = |of: &GrowsClient, id, after, state| {
+        w.grow(op, of, vec![&w.env, w.step(1, id, after, state, false)])
+    };
+    assert_eq!(send(&app, a, 0, ASIDE), Ok(()));
+    assert_eq!(app.noted().2, None);
+    assert_eq!(send(&app, a, 1, 6), Err(Some(Error::Refused)));
+
+    assert_eq!(send(&other, b, 0, 6), Ok(()));
+    assert_eq!(w.pay_player(op, 0, &cash, 100), Ok(100));
+    assert_eq!(w.post(op, 1, &[(0, -40), (1, 40)]), Ok(()));
+    w.close(op);
+    assert_eq!(w.leave(op, 0, &home), Ok(460));
+    assert_eq!(w.leave(op, 1, &home), Ok(440));
 }

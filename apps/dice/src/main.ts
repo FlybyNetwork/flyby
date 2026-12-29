@@ -11,6 +11,8 @@ import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
 import { face, land, spin } from "./die.ts";
 import { Game, type Rolled } from "./game.ts";
+import { Loan } from "./loan.ts";
+import { waysOut } from "./out.ts";
 import { startSounds } from "./sounds.ts";
 
 const play = startSounds($<HTMLButtonElement>("mute"));
@@ -49,7 +51,8 @@ const unkept = () => (mine?.account ? 0n : most(mine?.best ?? 0n, (now ?? leavin
 /** Where the keys of a player are who has not signed in. Those of an account are beside them. */
 const KEYS = "dice-test-keys";
 const THEIRS = `${KEYS.replace("test-", "")}-`;
-const joined = join();
+let out: ReturnType<typeof waysOut> | undefined;
+const joined = join((contracts) => (out ??= waysOut(new Loan(contracts, contracts.home, keys(KEYS).stellar))).tell());
 /** They sign in to keep their best round, so this player becomes the account's. */
 let isKeeping = false;
 /** Before the player's keys are read. Its questions come before the session answers too, so they need nothing from below. */
@@ -73,6 +76,11 @@ const signIn = startSignIn({
 });
 
 const { flyby, contracts } = await joined;
+if (await out?.end()) {
+  // Its buttons are for a page without a session.
+  location.reload();
+  await new Promise(() => {});
+}
 const own = keys(KEYS);
 const game = new Game(flyby, contracts, own);
 /** The transaction that brought a best round to Stellar, of the last one that this browser saw come. */
@@ -322,12 +330,13 @@ async function goOn() {
   }
 }
 
-/** Whose best round belongs in the table and was not there at the last look. */
-let missing: string[] = [];
 /** The best round of each that this page has asked for, or is asking for. */
 const offered = new Map<string, bigint>();
-/** Others can push a row out and then give up their own, and the call that brings a round to the table can be dropped. Whoever comes
- * back to that has theirs put in again: this player's, and that of the account that is signed in if another player did better for it. */
+/** Whose best round belongs in the table and was not there at the last look. */
+let missing: string[] = [];
+/** Has the contract put a best round into the table once the player's record on Stellar has it. Others can push a row out and then give
+ * up their own, so whoever comes back to that has theirs put in again: this player's, and that of the account that is signed in if
+ * another player did better for it. */
 async function comeBack() {
   if (!mine) return;
   const all: { who: string; best: bigint; account?: string | null }[] = [{ who: game.user, ...mine }];

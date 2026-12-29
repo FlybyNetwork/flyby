@@ -15,5 +15,13 @@ export const Error = {
     /**
      * A total fell, or the prices end before those that are here. The same ones may come again.
      */
-    5: { message: "GoesBack" }
+    5: { message: "GoesBack" },
+    /**
+     * The lowest or the highest price is too far from the guard's.
+     */
+    6: { message: "TooFar" },
+    /**
+     * The prices end at a time that has not come yet.
+     */
+    7: { message: "TooNew" }
 };

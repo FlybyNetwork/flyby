@@ -636,7 +636,22 @@ signIn.onChange(() => {
   void seek();
 });
 void seek();
-setInterval(draw, 250);
+/** The streams that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
+const closed = new Set<bigint>();
+async function closeLate() {
+  // By a clock that is fast its time would seem up.
+  if (!late() || !clock.isTold || closed.has(now!.id)) return;
+  const { id } = now!;
+  closed.add(id);
+  try {
+    if (watched) await me.prepare();
+    await me.close(id);
+    await again();
+  } catch (e) {
+    console.warn(e);
+  }
+}
+setInterval(() => { draw(); void closeLate(); }, 250);
 $("notice").textContent = "";
 draw();
 count();

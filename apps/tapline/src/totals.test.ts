@@ -5,11 +5,11 @@ import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Tapline, tapline } from "./tapline.ts";
-import { homeOf, look, rowsOf } from "./totals.ts";
+import { allows, answerOf, homeOf, look, rowsOf } from "./totals.ts";
 
 /** Stellar's time, which this computer's is far from. */
 const NOW = 1_798_100_000;
-const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32) };
+const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32), low: 3n, high: 4n, compared: 1_798_000_060n };
 
 /** What a market says once it has settled a tap. */
 const SETTLED = (() => {
@@ -28,6 +28,42 @@ test("a market says itself where its totals are, and one that does not answer is
   const ask = () => homeOf({ client: {} } as Flyby, app);
   assert.deepEqual([await ask(), await ask(), await ask()], [home, undefined, undefined], "none yet, and too old to have any");
   await assert.rejects(ask(), /offline/);
+});
+
+test("Stellar is asked about what a market says now, in the bytes of a report and after the prices that it has", async (t) => {
+  const app = new Uint8Array(32).fill(1) as ContractAddress;
+  const old = Buffer.alloc(152);
+  old.writeBigUInt64BE(77n, 96);
+  let state: Buffer | undefined = old;
+  const session = { client: {}, status: {}, record: async () => state && { state } } as unknown as Flyby;
+  t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: 6n, staked: 200n, paid: 190n, held: -1n, owed: (1n << 64n) + 5n, since: 9n } }));
+  let says = async () => ({ result: { isOk: () => false } });
+  const asked: { key: Buffer; old: Buffer; new: Buffer }[] = [];
+  const ask = () => allows(session, "", app, { flyby_check: (args: never) => (asked.push(args), says()) } as never);
+  assert.equal(await ask(), false);
+  const sent = asked[0]!.new;
+  assert.deepEqual([asked[0]!.key.toString(), asked[0]!.old, sent.length], ["totals", old, 152]);
+  const sum = (i: number) => (sent.readBigInt64BE(i * 16) << 64n) + sent.readBigUInt64BE(i * 16 + 8);
+  assert.deepEqual([0, 1, 2, 3, 4].map(sum), [6n, 200n, 190n, -1n, (1n << 64n) + 5n]);
+  assert.deepEqual([80, 88, 96].map((at) => sent.readBigUInt64BE(at)), [9n, 77n, 77n]);
+  assert(sent.subarray(104).every((byte) => !byte));
+  says = async () => { throw new Error("no such function, or no answer"); };
+  assert.equal(await ask(), true);
+  state = undefined;
+  assert.equal(await ask(), true, "it isn't lent");
+  assert.equal(asked.length, 2);
+});
+
+test("a report that never landed counts as refused if Stellar's contract says so twice", async () => {
+  const said = { number: "4", ok: true };
+  const answer = async (verdict: object, ...answers: boolean[]) => {
+    const got = await answerOf({} as Flyby, "", new Uint8Array(32) as ContractAddress, undefined, async () => verdict, async () => answers.shift()!, 0);
+    return [got, answers.length];
+  };
+  assert.deepEqual(await answer(said, true), [said, 0]);
+  assert.deepEqual(await answer(said, false, true), [said, 0]);
+  assert.deepEqual(await answer(said, false, false), [{ number: "4", ok: false }, 0]);
+  assert.deepEqual(await answer({ number: "4", ok: false }, false), [{ number: "4", ok: false }, 1], "it was told of a refusal and doesn't ask");
 });
 
 test("a page shows a board's totals, or says why it has none", async (t) => {
@@ -106,4 +142,6 @@ test("the totals are shown in dollars, with what came back of every hundred", ()
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 123_400_000n, since: 1_798_000_000n, ...PROOF };
   assert.deepEqual(rowsOf(totals).slice(0, 6), ["1,234", "$9.00", "$5.57", "61.88", "$2,003.43", "$12.34"]);
   assert.equal(rowsOf({ ...totals, taps: 0n, staked: 0n, paid: 0n })[3], "–");
+  assert.match(rowsOf(totals)[8]!, /2026/);
+  assert.equal(rowsOf({ ...totals, compared: 0n })[8], "–", "no guard had a price yet");
 });
