@@ -132,7 +132,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
   TooLate: "The stream's time is up. Both sides get paid out now.",
-  NotAllowed: "The first money has to come from the browser that opened the stream.",
+  NotAllowed: "Only the browser that opened the stream can add money or pause it.",
   NotHere: `This stream is over.${watched ? "" : " Start a new one."}`,
   NotOver: "The stream still runs. Try again in a few seconds.",
   BadAmount: "The stream can't take that amount.",
@@ -153,7 +153,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : watched ? "It has ended" : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "The session says that more was paid than you signed for, and Stellar refuses that." : watched ? "It has ended" : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() <= 0 ? "" : watched || isMine() || isDry ? took : "Only the browser that started it can pause it.";
   if (!watched) {
@@ -640,7 +640,22 @@ signIn.onChange(() => {
   void seek();
 });
 void seek();
-setInterval(draw, 250);
+/** The streams that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
+const closed = new Set<bigint>();
+async function closeLate() {
+  // By a clock that is fast its time would seem up.
+  if (!late() || !clock.isTold || closed.has(now!.id)) return;
+  const { id } = now!;
+  closed.add(id);
+  try {
+    if (watched) await me.prepare();
+    await me.close(id);
+    await again();
+  } catch (e) {
+    console.warn(e);
+  }
+}
+setInterval(() => { draw(); void closeLate(); }, 250);
 $("notice").textContent = "";
 draw();
 count();

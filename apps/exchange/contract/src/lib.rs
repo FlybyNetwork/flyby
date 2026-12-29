@@ -30,6 +30,9 @@ pub const DEPTH: usize = 32;
 /// Open orders one account may have. They have to fit the 1024 bytes a call can
 /// return, and so do the prices below.
 pub const MINE: usize = 16;
+/// Places on a full side that one account can take from others. Past that its own orders make way.
+/// Our market maker needs this many.
+pub const SHARE: usize = DEPTH / 4;
 /// Prices shown on each side.
 pub const SHOWN: usize = 24;
 /// Small enough that no sum over the book can overflow.
@@ -285,6 +288,17 @@ fn levels(side: &[Order], now: u64) -> Vec<Level> {
     levels
 }
 
+/// What the orders of an account hold.
+fn held(open: &Orders, owner: &ContractAddress) -> Amounts {
+    let mine = |o: &&Order| o.owner == *owner;
+    Amounts {
+        lots: open.asks.iter().filter(mine).map(|o| o.lots as i128).sum(),
+        quote: (open.bids.iter().filter(mine))
+            .map(|o| worth(o.price, o.lots))
+            .sum(),
+    }
+}
+
 fn worth(price: u64, lots: u64) -> i128 {
     price as i128 * lots as i128
 }
@@ -304,12 +318,6 @@ impl Book {
         } else {
             &mut self.open.asks
         }
-    }
-
-    /// These tell whether anything in it changed: the rest of an order never does.
-    fn marks(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        let open = self.open.bids.iter().chain(&self.open.asks);
-        open.map(|o| (o.id, o.lots))
     }
 
     fn take_all_of(&mut self, owner: &ContractAddress, dues: &mut Dues) {
@@ -406,6 +414,7 @@ impl Book {
     /// promises the least, of equal ones the worse price, then the newer. A thousandth away
     /// from the best price a promise counts half, two thousandths away a third, and so on: small
     /// orders at the best price must not push out all others, nor large ones a little behind it.
+    /// Whoever has more than their share there loses one of their own, or one that is over.
     fn rest(&mut self, buy: bool, order: Order, now: u64, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
@@ -437,7 +446,12 @@ impl Book {
             };
             held * 10_000 / (10 + (o.price.abs_diff(best) as i128 * 10_000 / best as i128))
         };
-        let least = (0..side.len()).rev().min_by_key(|&i| promise(&side[i]));
+        let me = side[ahead].owner;
+        let is_within = side.iter().filter(|o| o.owner == me).count() <= SHARE;
+        let least = (0..side.len())
+            .rev()
+            .filter(|&i| is_within || side[i].owner == me || over(side[i].until, now))
+            .min_by_key(|&i| promise(&side[i]));
         let gone = side.remove(least.unwrap_or(ahead));
         dues.release(buy, &gone);
         if gone.id != id {
@@ -502,9 +516,9 @@ impl Exchange {
         state.or_throw(ExchangeError::WrongRecord)
     }
 
-    /// Moves everybody's tokens. The caller's come in first, as they may be
+    /// Moves everybody's tokens, and says what is still held for them. The caller's come in first, as they may be
     /// what the others are paid with.
-    fn settle(config: &Config, me: &ContractAddress, dues: &Dues) {
+    fn settle(config: &Config, me: &ContractAddress, dues: &Dues, before: &Orders, after: &Orders) {
         let lot = config.lot as i128;
         let here = get_current_address();
         for (who, due) in &dues.0 {
@@ -521,6 +535,15 @@ impl Exchange {
             for (token, amount) in [(&config.base, due.lots * lot), (&config.quote, due.quote)] {
                 if amount > 0 {
                     token.client().transfer(who, amount);
+                }
+            }
+            let (had, has) = (held(before, who), held(after, who));
+            for (token, had, has) in [
+                (&config.base, had.lots * lot, has.lots * lot),
+                (&config.quote, had.quote, has.quote),
+            ] {
+                if had != has {
+                    FlybyTokenClient::new(&token.address()).hold_for(0, who, has);
                 }
             }
         }
@@ -623,7 +646,7 @@ impl Exchange {
         let config = self.config.get();
         let me = get_caller();
         let mut book = self.book.get();
-        let (before, now) = (book.marks().collect::<Vec<_>>(), now());
+        let (before, now) = (book.open.clone(), now());
         let mut dues = Dues::default();
         if replace {
             book.take_all_of(&me, &mut dues);
@@ -647,11 +670,11 @@ impl Exchange {
             order.open = mine.iter().find(|o| o.id == order.id).map_or(0, |o| o.lots);
         }
         // One call a block can write the book, so a call without effect must not.
-        if book.marks().eq(before) {
+        if book.open == before {
             return placed;
         }
         self.book.set_exclusive(&book);
-        Self::settle(&config, &me, &dues);
+        Self::settle(&config, &me, &dues, &before, &book.open);
         log_event(&BookEvent { owner: me });
         placed
     }
@@ -660,6 +683,7 @@ impl Exchange {
     pub fn cancel(&mut self, order: u64) {
         let me = get_caller();
         let mut book = self.book.get();
+        let before = book.open.clone();
         let mut dues = Dues::default();
         for buy in [true, false] {
             let side = book.side(buy);
@@ -670,7 +694,7 @@ impl Exchange {
         }
         ensure(!dues.0.is_empty(), ExchangeError::NoOrder);
         self.book.set_exclusive(&book);
-        Self::settle(&self.config.get(), &me, &dues);
+        Self::settle(&self.config.get(), &me, &dues, &before, &book.open);
         log_event(&BookEvent { owner: me });
     }
 }

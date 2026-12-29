@@ -28,6 +28,9 @@ const __gh_entrypoints = {
   FlybyToken: {
     v0_1: {
       exit: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4fd1c471b84d9773")),
+      holdFor: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("7d7b41de8ed3dba2")),
+      holdTimes: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3655577b05e84844")),
+      payOut: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("081ec4f8c9dd0ee3")),
     },
   },
 } as const;
@@ -48,6 +51,27 @@ export namespace flyby_engine {
 
     export interface ExitEventFilter {
       "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+    }
+
+    export interface HoldEvent extends __gh_client_contract.DecodedContractEvent<
+      "HoldEvent",
+      { "holder": __gh_protocol.ContractAddress; "player": __gh_protocol.ContractAddress },
+      { "id": bigint; "amount": bigint }
+    > {}
+
+    export interface HoldEventFilter {
+      "holder"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+      "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+    }
+
+    export interface HoldTimesEvent extends __gh_client_contract.DecodedContractEvent<
+      "HoldTimesEvent",
+      { "holder": __gh_protocol.ContractAddress },
+      { "id": bigint; "times": bigint }
+    > {}
+
+    export interface HoldTimesEventFilter {
+      "holder"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
     }
   }
 }
@@ -189,6 +213,25 @@ export namespace FlybyToken {
     }
     export type ExitResult = void;
 
+    export interface HoldForArgs {
+      id: bigint;
+      player: __gh_protocol.ContractAddress;
+      amount: bigint;
+    }
+    export type HoldForResult = void;
+
+    export interface HoldTimesArgs {
+      id: bigint;
+      times: bigint;
+    }
+    export type HoldTimesResult = void;
+
+    export interface PayOutArgs {
+      to: __gh_codegen.flyby_engine$v0_1$StellarAddress;
+      amount: bigint;
+    }
+    export type PayOutResult = void;
+
     export type DeclaredException = never;
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
   }
@@ -311,6 +354,34 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
         },
+        {
+          name: __gh_s("hold_for"),
+          args: [
+            { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("hold_times"),
+          args: [
+            { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("times"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("pay_out"),
+          args: [
+            { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
       ],
     },
   ],
@@ -360,6 +431,29 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
         { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
         { name: __gh_s("total"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("HoldEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("02a820ba8c7286160f6b6b4a5343b0fa5bce4c6d67dde3889c69a893703b9823")),
+      topics: [
+        { name: __gh_s("holder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+      ],
+      fields: [
+        { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("HoldTimesEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("f5b78c24f570741d959165983ab8a165847eea7205559698c82eac65343964e0")),
+      topics: [
+        { name: __gh_s("holder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+      ],
+      fields: [
+        { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("times"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
       ],
     },
     {
@@ -780,6 +874,98 @@ export const FlybyToken = {
       ],
       codecs: __gh_codecs,
     }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    holdFor: __gh_client_contract.defineContractMethod<
+      FlybyToken.v0_1.HoldForArgs,
+      FlybyToken.v0_1.HoldForResult,
+      FlybyToken.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyToken",
+      interfaceVersion: "0.1.0",
+      abiName: "hold_for",
+      publicName: "holdFor",
+      entrypoint: __gh_entrypoints.FlybyToken.v0_1.holdFor,
+      effect: spec.interfaces[1]!.methods[1]!.effect,
+      args: [
+        {
+          abiName: "id",
+          publicName: "id",
+          type: spec.interfaces[1]!.methods[1]!.args[0]!.ty,
+        },
+        {
+          abiName: "player",
+          publicName: "player",
+          type: spec.interfaces[1]!.methods[1]!.args[1]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[1]!.methods[1]!.args[2]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[1]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    holdTimes: __gh_client_contract.defineContractMethod<
+      FlybyToken.v0_1.HoldTimesArgs,
+      FlybyToken.v0_1.HoldTimesResult,
+      FlybyToken.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyToken",
+      interfaceVersion: "0.1.0",
+      abiName: "hold_times",
+      publicName: "holdTimes",
+      entrypoint: __gh_entrypoints.FlybyToken.v0_1.holdTimes,
+      effect: spec.interfaces[1]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "id",
+          publicName: "id",
+          type: spec.interfaces[1]!.methods[2]!.args[0]!.ty,
+        },
+        {
+          abiName: "times",
+          publicName: "times",
+          type: spec.interfaces[1]!.methods[2]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[2]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    payOut: __gh_client_contract.defineContractMethod<
+      FlybyToken.v0_1.PayOutArgs,
+      FlybyToken.v0_1.PayOutResult,
+      FlybyToken.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyToken",
+      interfaceVersion: "0.1.0",
+      abiName: "pay_out",
+      publicName: "payOut",
+      entrypoint: __gh_entrypoints.FlybyToken.v0_1.payOut,
+      effect: spec.interfaces[1]!.methods[3]!.effect,
+      args: [
+        {
+          abiName: "to",
+          publicName: "to",
+          type: spec.interfaces[1]!.methods[3]!.args[0]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[1]!.methods[3]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[3]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
   },
 } as const;
 
@@ -807,6 +993,53 @@ export const flyby_engine = {
       ],
       codecs: __gh_codecs,
     }),
+    HoldEvent: __gh_client_contract.defineContractEvent<
+      "HoldEvent",
+      flyby_engine.v0_1.HoldEvent["topics"],
+      flyby_engine.v0_1.HoldEvent["fields"],
+      flyby_engine.v0_1.HoldEventFilter
+    >({
+      name: "HoldEvent",
+      signature: spec.events[1]!.signature,
+      topics: [
+        {
+          name: "holder",
+          type: spec.events[1]!.topics[0]!.ty,
+          representation: "address",
+        },
+        {
+          name: "player",
+          type: spec.events[1]!.topics[1]!.ty,
+          representation: "address",
+        },
+      ],
+      fields: [
+        { name: "id", type: spec.events[1]!.fields[0]!.ty },
+        { name: "amount", type: spec.events[1]!.fields[1]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    HoldTimesEvent: __gh_client_contract.defineContractEvent<
+      "HoldTimesEvent",
+      flyby_engine.v0_1.HoldTimesEvent["topics"],
+      flyby_engine.v0_1.HoldTimesEvent["fields"],
+      flyby_engine.v0_1.HoldTimesEventFilter
+    >({
+      name: "HoldTimesEvent",
+      signature: spec.events[2]!.signature,
+      topics: [
+        {
+          name: "holder",
+          type: spec.events[2]!.topics[0]!.ty,
+          representation: "address",
+        },
+      ],
+      fields: [
+        { name: "id", type: spec.events[2]!.fields[0]!.ty },
+        { name: "times", type: spec.events[2]!.fields[1]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
   },
 } as const;
 
@@ -830,21 +1063,21 @@ export const thruput_erc20_if = {
         thruput_erc20_if.v0_1.events.AllowanceChangeEventFilter
       >({
         name: "AllowanceChangeEvent",
-        signature: spec.events[1]!.signature,
+        signature: spec.events[3]!.signature,
         topics: [
           {
             name: "owner",
-            type: spec.events[1]!.topics[0]!.ty,
+            type: spec.events[3]!.topics[0]!.ty,
             representation: "address",
           },
           {
             name: "spender",
-            type: spec.events[1]!.topics[1]!.ty,
+            type: spec.events[3]!.topics[1]!.ty,
             representation: "address",
           },
         ],
         fields: [
-          { name: "difference", type: spec.events[1]!.fields[0]!.ty },
+          { name: "difference", type: spec.events[3]!.fields[0]!.ty },
         ],
         codecs: __gh_codecs,
       }),
@@ -855,21 +1088,21 @@ export const thruput_erc20_if = {
         thruput_erc20_if.v0_1.events.AllowanceDeleteEventFilter
       >({
         name: "AllowanceDeleteEvent",
-        signature: spec.events[2]!.signature,
+        signature: spec.events[4]!.signature,
         topics: [
           {
             name: "owner",
-            type: spec.events[2]!.topics[0]!.ty,
+            type: spec.events[4]!.topics[0]!.ty,
             representation: "address",
           },
           {
             name: "spender",
-            type: spec.events[2]!.topics[1]!.ty,
+            type: spec.events[4]!.topics[1]!.ty,
             representation: "address",
           },
         ],
         fields: [
-          { name: "removed", type: spec.events[2]!.fields[0]!.ty },
+          { name: "removed", type: spec.events[4]!.fields[0]!.ty },
         ],
         codecs: __gh_codecs,
       }),
@@ -880,16 +1113,16 @@ export const thruput_erc20_if = {
         thruput_erc20_if.v0_1.events.MintEventFilter
       >({
         name: "MintEvent",
-        signature: spec.events[3]!.signature,
+        signature: spec.events[5]!.signature,
         topics: [
           {
             name: "to",
-            type: spec.events[3]!.topics[0]!.ty,
+            type: spec.events[5]!.topics[0]!.ty,
             representation: "address",
           },
         ],
         fields: [
-          { name: "amount", type: spec.events[3]!.fields[0]!.ty },
+          { name: "amount", type: spec.events[5]!.fields[0]!.ty },
         ],
         codecs: __gh_codecs,
       }),
@@ -900,21 +1133,21 @@ export const thruput_erc20_if = {
         thruput_erc20_if.v0_1.events.TransferEventFilter
       >({
         name: "TransferEvent",
-        signature: spec.events[4]!.signature,
+        signature: spec.events[6]!.signature,
         topics: [
           {
             name: "from",
-            type: spec.events[4]!.topics[0]!.ty,
+            type: spec.events[6]!.topics[0]!.ty,
             representation: "address",
           },
           {
             name: "to",
-            type: spec.events[4]!.topics[1]!.ty,
+            type: spec.events[6]!.topics[1]!.ty,
             representation: "address",
           },
         ],
         fields: [
-          { name: "amount", type: spec.events[4]!.fields[0]!.ty },
+          { name: "amount", type: spec.events[6]!.fields[0]!.ty },
         ],
         codecs: __gh_codecs,
       }),
@@ -922,10 +1155,10 @@ export const thruput_erc20_if = {
   },
 } as const;
 
-export type ERC20Event = flyby_engine.v0_1.ExitEvent | thruput_erc20_if.v0_1.events.AllowanceChangeEvent | thruput_erc20_if.v0_1.events.AllowanceDeleteEvent | thruput_erc20_if.v0_1.events.MintEvent | thruput_erc20_if.v0_1.events.TransferEvent;
+export type ERC20Event = flyby_engine.v0_1.ExitEvent | flyby_engine.v0_1.HoldEvent | flyby_engine.v0_1.HoldTimesEvent | thruput_erc20_if.v0_1.events.AllowanceChangeEvent | thruput_erc20_if.v0_1.events.AllowanceDeleteEvent | thruput_erc20_if.v0_1.events.MintEvent | thruput_erc20_if.v0_1.events.TransferEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): ERC20Event | null {
-  return flyby_engine.v0_1.ExitEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.AllowanceChangeEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.AllowanceDeleteEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.MintEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.TransferEvent.decode(__gh_event);
+  return flyby_engine.v0_1.ExitEvent.decode(__gh_event) ?? flyby_engine.v0_1.HoldEvent.decode(__gh_event) ?? flyby_engine.v0_1.HoldTimesEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.AllowanceChangeEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.AllowanceDeleteEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.MintEvent.decode(__gh_event) ?? thruput_erc20_if.v0_1.events.TransferEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

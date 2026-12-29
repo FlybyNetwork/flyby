@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sessionClock } from "../../clock.ts";
@@ -45,6 +46,7 @@ function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n |
   return { player, called, asked, balances, failing: (e?: typeof fail) => (fail = e), waiting: (until: Promise<void>) => (slow = until) };
 }
 
+const settled = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 const done = () => new Promise((then) => setTimeout(then, 400));
 
 test("a withdrawal never asks the faucet, also after a call that had too little to pay with", async () => {
@@ -129,9 +131,16 @@ test("winnings at a table that was replaced are collected there", async () => {
 });
 
 test("a ball that is stuck is thrown, or given up after two minutes, and its round is not forgotten", async () => {
-  for (const [stage, late, help] of [[0n, 1000, []], [0n, 2000, ["spin 7"]], [1n, 2000, []], [1n, 121_000, ["void 7"]], [0n, 121_000, ["void 7"]]] as const) {
+  const hour = 3_600_000;
+  for (const [stage, late, help, answered] of [
+    [0n, 1000, []], [0n, 2000, ["spin 7"]], [1n, 2000, []], [1n, 121_000, ["void 7"]], [0n, 121_000, ["void 7"]],
+    // The operator's part is out, so the table waits an hour for a ledger.
+    [1n, 121_000, [], 5000], [1n, hour + 4000, [], 5000], [1n, hour + 6000, ["void 7"], 5000],
+  ] as const) {
+    mock.method(FlybyRandom.v0_1.sealed, "view", async () => ({ value: stage ? { answer: answered ? { at: BigInt(closes(7) + answered) } : null } : null }));
     const { player, called } = playing([7], { 7: { stage, number: 0n } });
     assert.deepEqual(await player.owed(7, closes(7) + late), []);
+    await settled();
     assert.deepEqual(player.stuck.map(({ round, staked }) => [round, staked > 0n]), [[7, true]]);
     assert.deepEqual(called, help);
     assert.deepEqual(kept(), [7]);

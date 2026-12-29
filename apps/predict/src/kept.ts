@@ -14,7 +14,7 @@ export interface Kept {
 
 export async function readKept({ status }: Pick<Flyby, "status">, home: string, contract: Pick<Home, "market"> = new Home({ ...readOptions(status.network), contractId: home }), server?: Server): Promise<Kept> {
   const read = await contract.market();
-  const market = read.result.unwrap() ?? undefined;
+  const market = read.result ?? undefined;
   const { latestLedger } = read.simulation as { latestLedger: number };
   // Without it the market is still worth showing.
   const commit = await newestCommit(status, home, latestLedger, server).catch((e) => void console.warn("Could not find the commit:", e));
@@ -22,9 +22,10 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
 }
 
 /** The rows on the page, from top to bottom. */
-export const rowsOf = ({ bets, won, lost, held, owed }: Market) => [
+export const rowsOf = ({ bets, won, lost, held, owed, checked }: Market) => [
   `${bets.toLocaleString("en")}, ${won.toLocaleString("en")} won and ${lost.toLocaleString("en")} lost`,
   `${xlm(held)} / ${xlm(owed)} XLM`,
+  `${checked.bets.toLocaleString("en")} of ${bets.toLocaleString("en")} bets`,
 ];
 
 /** The bets that Stellar keeps, newest first, with both prices of each. */

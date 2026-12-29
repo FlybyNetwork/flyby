@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Game } from "./dice/src/game.ts";
+import "./pretend.ts";
 import { Trip } from "./starter/src/trip.ts";
 
 type Held = { delegation: bigint; rollback_from?: number } | undefined;
@@ -14,7 +15,7 @@ const lent = {
   game: (records: Held[], onSession: boolean) => new Game(flyby(records, onSession), contracts, keys),
 };
 const flyby = (records: Held[], onSession: boolean) => ({
-  status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015" } },
+  status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015" }, random: contracts.app },
   wallet: () => ({}),
   record: async () => (records.length > 1 ? records.shift() : records[0]),
   arrived: async (_: bigint, left: () => Promise<boolean>) => onSession || !(await left()),

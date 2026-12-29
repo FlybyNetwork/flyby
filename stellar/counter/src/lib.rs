@@ -18,6 +18,7 @@ pub enum Error {
     NotAllowed = 3,
     /// The owner has not chosen a session yet.
     NoSession = 4,
+    GoesDown = 5,
 }
 
 #[contracttype]
@@ -69,7 +70,7 @@ impl Counter {
             .get(&Key::Session)
             .ok_or(Error::NoSession)?;
         let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
-        Ok(hub(&env).delegate(
+        Ok(hub(&env).delegate_checked(
             &env.current_contract_address(),
             &user.to_xdr(&env),
             &state,
@@ -87,8 +88,7 @@ impl Counter {
     pub fn rollback(env: Env, user: Address) -> Result<u64, Error> {
         user.require_auth();
         let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
-        // A session can commit anything. If it is no count, the one it was lent stays.
-        let count = decode(&state).unwrap_or_else(|_| stored(&env, &user));
+        let count = decode(&state)?;
         env.storage().persistent().set(&Key::Count(user), &count);
         Ok(count)
     }
@@ -104,6 +104,14 @@ impl Counter {
 
     pub fn high_score(env: Env) -> u64 {
         env.storage().instance().get(&Key::HighScore).unwrap_or(0)
+    }
+
+    /// The rule that Stellar holds a session to: a count never goes down.
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        if decode(&new)? < decode(&old)? {
+            return Err(Error::GoesDown);
+        }
+        Ok(())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {

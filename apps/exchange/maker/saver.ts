@@ -20,9 +20,10 @@ const DEAR_MS = 3_600_000;
 /** Stellar archives a contract that nobody calls for 30 days. */
 const RENEW_MS = 7 * 86_400_000;
 
-export async function makeHome({ status: { network, hub } }: Flyby, owner: Keypair) {
+export async function makeHome({ status: { network, hub, tokens } }: Flyby, owner: Keypair) {
+  const [base, quote] = ["XLM", "TESTUSD"].map((symbol) => tokens.find((t) => t.symbol === symbol)!.stellar) as [string, string];
   const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
-  const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
+  const made = await Home.deploy({ hub, owner: owner.publicKey(), base, quote }, { ...clientOptions(network, owner), wasmHash });
   return (await made.signAndSend()).result.options.contractId;
 }
 

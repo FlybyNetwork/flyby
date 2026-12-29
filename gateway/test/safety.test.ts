@@ -1,0 +1,160 @@
+// What an operator can do about a stolen key, a long absence and a lost folder, on a real session.
+// Needs a local Stellar network; see NETWORKS.local in the SDK.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mock, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { Ed25519Signer } from "@thruputchain/client";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import { clientOptions, dueTo, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, run, standIn, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { ledgerOf, restoreCopy, saveCopy } from "../src/backup.ts";
+import { asOwner } from "../src/operator.ts";
+import { startSession } from "../src/session.ts";
+import { toText } from "../src/text.ts";
+import { whole } from "../src/whole.ts";
+import { quickHub } from "./quick.ts";
+
+const net = NETWORKS.local;
+const log: any[] = [];
+
+async function until(what: string, read: () => unknown, seconds = 240) {
+  for (const end = Date.now() + seconds * 1000; !(await read()); await sleep(200)) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(log.slice(-6)).slice(0, 2500)}`);
+  }
+}
+
+test("an owner limits, pauses and hands over, the session outlives a long absence and a lost folder, and its player leaves without it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-safety-"));
+  const dir = join(root, "session");
+  let session: Awaited<ReturnType<typeof startSession>> | undefined;
+  t.after(async () => {
+    await session?.stop();
+    mock.restoreAll();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const user = Keypair.random();
+  await friendbot(net, user.publicKey());
+  const wasmHash = await uploadCode(net, user, quickHub().quick);
+  const id = (await (await Hub.deploy({ ...clientOptions(net, user), wasmHash })).signAndSend()).result.options.contractId;
+  // So little that the faucet brings none, and all of the pool is the user's.
+  const open = async (more: object = {}) => (session = await startSession({
+    dir, stellar: net, hub: id, port: 9684, blockMs: 100, caps: new Map([["XLM", 20_000n * TOKEN]]),
+    report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }), ...more,
+  }));
+  const stop = async () => {
+    const running = session!;
+    session = undefined;
+    await running.stop();
+  };
+  await open();
+  const { operator, hub, tokens: [xlm] } = session!;
+  const token = xlm!.stellar;
+  const seed = randomBytes(32);
+  const wallet = () => openWallet(session!.client, Ed25519Signer.fromSeed(seed));
+  const player = Buffer.from(wallet().account.address);
+  await fund(session!.wallet, wallet().account.address, 10n * TOKEN);
+  const deposit = async (amount: bigint) =>
+    (await (await hub.deposit({ from: user.publicKey(), operator, token, player, amount: amount * TOKEN }, clientOptions(net, user))).signAndSend()).result.unwrap();
+  const has = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session!.client, address: xlm!.engine, args: { addr: wallet().account.address } }))).value / TOKEN;
+  const exit = (amount: bigint) => run(wallet(), FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount: amount * TOKEN }));
+  await deposit(9000n);
+  await until("the credit", async () => (await has()) === 9000n);
+
+  const first = Keypair.fromRawEd25519Seed(Buffer.from(JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")).owner, "hex"));
+  const owner = await asOwner(net, id, first);
+  const paid = async () => (await owner.hub.paid({ operator, token, player, to: user.publicKey() })).result / TOKEN;
+  /** In ledgers, of which a day of this hub has five. */
+  const now = async () => (await openRpc(net).getLatestLedger()).sequence;
+
+  await owner.send(owner.hub.set_limit({ operator, token, most: 1000n * TOKEN }));
+  await exit(2500n);
+  await until("the first part", async () => (await paid()) === 1000n);
+  await until("the limit", () => session!.cashOuts().closed?.[token]?.why === "limit");
+  assert.equal(session!.cashOuts().failed, 0);
+  await until("all of it", async () => (await paid()) === 2500n, 400);
+  await until("an empty list", () => !session!.cashOuts().waiting);
+
+  const end = await owner.send(owner.hub.pause({ operator, ledgers: 30 }));
+  await assert.rejects(deposit(1n));
+  await exit(100n);
+  await until("the pause", () => session!.cashOuts().closed?.[token]?.why === "paused");
+  assert.equal(await paid(), 2500n);
+  await until("the payout after it", async () => (await paid()) === 2600n, 400);
+  assert((await now()) >= end);
+
+  // From here on the owner's key is not in the session's folder.
+  const second = Keypair.random();
+  await owner.send(owner.hub.offer_owner({ operator, to: second.publicKey() }));
+  const next = await asOwner(net, id, second);
+  await next.send(next.hub.accept_owner({ operator }));
+  await assert.rejects(owner.send(owner.hub.pause({ operator, ledgers: 1 })));
+
+  await stop();
+  const [copy, ledger] = [join(root, "copy"), ledgerOf(openRpc(net))];
+  await saveCopy(dir, copy, ledger);
+  // A deposit that comes while it is off, and Stellar's server forgets all that was.
+  await deposit(40n);
+  const newest = await now();
+  await until("a later ledger", async () => (await now()) > newest + 1);
+  const { getHealth } = rpc.Server.prototype;
+  mock.method(rpc.Server.prototype, "getHealth", async function (this: rpc.Server) {
+    return { ...(await getHealth.call(this)), oldestLedger: newest };
+  });
+  await assert.rejects(open({ caps: new Map([["XLM", 0n]]) }), /Only the operator's owner can change what the hub may hold/);
+  await open({ url: "http://elsewhere.example" });
+  assert(log.some(({ e }) => /The hub says another address/.test(e ?? "")));
+  assert(log.some(({ why }) => /goes on from what the hub says/.test(why ?? "")));
+  await until("the deposit it missed", async () => (await has()) === 6440n);
+  await exit(40n);
+  await until("a cash-out after it", async () => (await paid()) === 2640n);
+  await until("an empty list", () => !session!.cashOuts().waiting);
+  await stop();
+  mock.restoreAll();
+
+  await assert.rejects(restoreCopy(copy, join(root, "old"), ledger), /too old/);
+  const newer = join(root, "newer");
+  await saveCopy(dir, newer, ledger);
+  rmSync(dir, { recursive: true });
+  await restoreCopy(newer, dir, ledger);
+  await open();
+  assert.equal(await has(), 6400n);
+  await exit(400n);
+  await until("a cash-out from the copy", async () => (await paid()) === 3040n);
+  const pool = (await session!.hub.pool({ operator, token })).result;
+  assert.deepEqual([pool.deposited, pool.paid], [9040n * TOKEN, 3040n * TOKEN]);
+
+  // What an account says it holds for a friend is the friend's, and what it pays out is its recipient's, paid or not.
+  await next.send(next.hub.pause({ operator, ledgers: 40 }));
+  const [friend, seller] = [randomBytes(32), Keypair.random()];
+  await friendbot(net, seller.publicKey());
+  const friendly = Buffer.from(openWallet(session!.client, Ed25519Signer.fromSeed(friend)).account.address);
+  const { holdFor, holdTimes, payOut } = FlybyToken.v0_1;
+  await run(wallet(), holdFor.invocation(xlm!.engine, gas(), { id: 7n, player: friendly as never, amount: 500n * TOKEN }));
+  await run(wallet(), holdTimes.invocation(xlm!.engine, gas(), { id: 7n, times: 2n }));
+  await run(wallet(), payOut.invocation(xlm!.engine, gas(), { to: toEngine(seller.publicKey()), amount: 300n * TOKEN }));
+  // It posts results as it starts, and then every five minutes.
+  await stop();
+  await open();
+  const result = async (whose: Buffer) => (await hub.account({ operator, token, player: whose })).result.result / TOKEN;
+  await until("the results", async () => (await result(friendly)) === 1000n);
+  assert.deepEqual([await result(player), await result(Buffer.from(standIn(seller.publicKey())))], [-1300n, 300n]);
+
+  // It never comes back. Neither the limit nor a pause of its owner keeps the player's money.
+  await stop();
+  const left = { network: net, hub: id, operator, tokens: [token] };
+  const go = () => leave(left, { seed, to: user.publicKey(), payer: user });
+  const asked = await go();
+  assert(asked.waitFor && !asked.paid.length);
+  await until("the day to pass", async () => (await now()) >= asked.waitFor!.ledger);
+  assert.deepEqual(await go(), { paid: [{ token, amount: 4700n * TOKEN }], failed: [] });
+  assert.deepEqual(await dueTo(left, { seed }), [{ token, amount: 0n }]);
+  assert.deepEqual((await leave(left, { seed: friend, to: user.publicKey(), payer: user })).paid, [{ token, amount: 1000n * TOKEN }]);
+  assert.deepEqual((await leave(left, { to: seller.publicKey(), payer: user })).paid, [{ token, amount: 300n * TOKEN }]);
+  await assert.rejects(deposit(1n));
+});

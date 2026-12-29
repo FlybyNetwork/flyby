@@ -21,7 +21,6 @@ const ROWS: u32 = 30;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
-    NotAllowed = 2,
     /// The owner has not chosen a session yet.
     NoSession = 3,
     /// Another account has the user's place.
@@ -139,9 +138,9 @@ impl Dice {
         })
     }
 
-    /// Puts a player or an account back into the table with the best round that this contract has of
-    /// them. Somebody can push others out with many keys and then make one place of their own. So
-    /// anyone may ask for this, for anyone.
+    /// Puts a player or an account into the table, or back into it, with the best round that their own
+    /// record has. Somebody can push others out with many keys and then make one place of their own.
+    /// So anyone may ask for this, for anyone.
     pub fn offer(env: Env, who: Address) -> Result<(), Error> {
         let user = best_of(&env, &who).map_or(who, |place| place.user);
         let best = Self::score(env.clone(), user.clone())?.best;
@@ -153,22 +152,6 @@ impl Dice {
         hub(&env).address.require_auth();
         let user = Address::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
         store(&env, user, &state)
-    }
-
-    /// A player beat their own best round: `data` is its sum, then their address.
-    pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
-        if app != env.current_contract_address() {
-            return Err(Error::NotAllowed);
-        }
-        if data.len() < 4 {
-            return Err(Error::BadState);
-        }
-        let best: BytesN<4> = data.slice(..4).try_into().map_err(|_| Error::BadState)?;
-        let best = u32::from_be_bytes(best.to_array());
-        let user = Address::from_xdr(&env, &data.slice(4..)).map_err(|_| Error::BadState)?;
-        place(&env, user, best);
-        Ok(())
     }
 
     /// Puts the user's place, now and later, under an account. The account signs the call. The
@@ -192,7 +175,7 @@ impl Dice {
         }
         let slot = Key::Account(user.clone());
         env.storage().persistent().set(&slot, &account);
-        // An action can be dropped, and with it a place.
+        // Nobody may have offered it yet.
         let best = Self::score(env.clone(), user.clone())?.best;
         place(&env, user, best);
         Ok(())
@@ -275,7 +258,7 @@ fn store(env: &Env, user: Address, state: &Bytes) -> Result<(), Error> {
     let score = decode(state)?;
     let slot = Key::Score(user.clone());
     env.storage().persistent().set(&slot, &score);
-    // An action can be dropped, and with it a place.
+    // Nobody may have offered it yet.
     place(env, user, score.best);
     Ok(())
 }

@@ -1,13 +1,13 @@
-import { engineAddress, randomSeed, TOKEN } from "@flyby/sdk";
+import { engineAddress, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices } from "../../buttons.ts";
-import { sayDraw } from "../../draws.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { Told, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
+import { sayDraw } from "../../secrets.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
 import { startCoin } from "./coin.ts";
@@ -256,14 +256,14 @@ async function pays(on: bigint) {
   if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or add some from Stellar under "Your money".`);
 }
 
-/** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
+/** Sends a stake. Its secret is kept before, as somebody can come at once and the answer can get lost. */
 async function send(heads: boolean, stake: bigint, waits = false) {
-  const [seed, before] = [randomSeed(), me.sent];
-  own = me.sent = me.note(heads, stake, seed);
-  if (air) air.sent = performance.now();
   sending = true;
+  const before = me.sent;
   try {
-    await me.flip(heads, stake, seed, waits);
+    const sent = own = me.sent = await me.note(heads, stake);
+    if (air) air.sent = performance.now();
+    await me.flip(sent, waits);
   } catch (e) {
     // Without an answer it may still land.
     if (isSure(e)) me.sent = before;
@@ -310,19 +310,26 @@ let landing: Flip | undefined;
 /** Whether it began before that one, or before the one in the air. A slow answer can still tell of it. */
 const isOver = (flip: Flip) => [landing, air?.flip].some((newer) => newer && flip.at < newer.at) || (!!air && !air.flip && !isOwn(flip));
 /** What this browser sent for it. */
-const sentFor = (flip: Flip) => [me.sent, own].find((one) => one?.seed === me.seedIn(flip));
+const sentFor = (flip: Flip) => [me.sent, own].find((one) => one?.hash === me.hashIn(flip));
+/** What came of a coin that never landed. */
+function ended(landed: Landed) {
+  const won = me.hasWon(landed), { flip } = landed;
+  if (won === undefined) return "Your stake is back.";
+  return won ? `The other side didn't open its secret within an hour, so you won ${xlm(flip.stake)} XLM.`
+    : `Your browser didn't open its secret within an hour, so ${flip.rival ? "the other side" : "our bot"} got your ${xlm(flip.stake)} XLM.`;
+}
 /** Shows how this player's coin landed, once. */
-async function land({ flip, heads: up }: Landed) {
+async function land(landed: Landed) {
+  const { flip, heads: up } = landed;
   if (landing && idOf(landing) === idOf(flip)) return;
-  const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
+  const isIts = (one?: Sent) => one?.hash === me.hashIn(flip);
   const sent = sentFor(flip);
   if (isOver(flip)) {
     if (isIts(me.sent)) me.sent = undefined;
-    if (up === null) say("An earlier coin never landed, and its stake is back.");
+    if (up === null) say(`An earlier coin never landed. ${ended(landed)}`);
     return;
   }
   landing = flip;
-  void me.ahead();
   const mine = me.side(flip);
   const landedAt = performance.now(), since = air?.since ?? landedAt;
   const ms = air?.sent === undefined || !isOwn(flip) ? undefined : landedAt - air.sent;
@@ -333,7 +340,7 @@ async function land({ flip, heads: up }: Landed) {
     turn++;
     coin.drop(mine);
     play("back");
-    say("The coin never landed, and your stake is back.");
+    say(`The coin never landed. ${ended(landed)}`);
   } else {
     const won = up === mine;
     if (!air) coin.toss();
@@ -443,7 +450,7 @@ const { again } = flyby.watch({
     const seats = found.seats.filter((one) => toBase58(one.player) === toBase58(me.address));
     const { flip } = found;
     // Neither of these, it may be over, and this page have missed it.
-    const isThere = !!sent && (seats.some((one) => one.heads === sent.heads && one.stake === sent.stake) || (!!flip && me.seedIn(flip) === sent.seed));
+    const isThere = !!sent && (seats.some((one) => one.heads === sent.heads && one.stake === sent.stake) || (!!flip && me.hashIn(flip) === sent.hash));
     const ask = sent && !isThere && !isSending ? sent : flip ? undefined : air?.flip;
     const done = ask && await me.landed(ask);
     // What it won may be newer than what was read before.
@@ -451,17 +458,15 @@ const { again } = flyby.watch({
     return { found, all, held: money, approved, before, done, seat: seats[0] ?? old?.seat, old, lost: done ? undefined : ask };
   },
   show: ({ found, all, held, approved, before, done, seat: mine, old, lost }) => {
-    const could = ready && !!now?.is_open;
     [now, count, ready] = [found, all, approved && held >= TOKEN];
     if (before === turn) {
       seat = mine;
       // What came of a coin shows only once it lies there.
-      if (!air) balance = done && !isOver(done.flip) && done.heads === me.side(done.flip) ? held - 2n * done.flip.stake : held;
+      if (!air) balance = done && !isOver(done.flip) && done.heads !== null && me.hasWon(done) ? held - 2n * done.flip.stake : held;
     }
     if (found.flip) up(found.flip);
     follow(old);
     if (done) void land(done);
-    if (ready && now?.is_open && !air && !sending) me.refresh(!could);
     if (lost) miss(lost);
     else gone = undefined;
     draw();
@@ -479,30 +484,31 @@ const { again } = flyby.watch({
 });
 
 /** Whether this page sent it. */
-const isOwn = (flip: Flip) => me.seedIn(flip) === own?.seed;
+const isOwn = (flip: Flip) => me.hashIn(flip) === own?.hash;
 
 /** Tells of a coin at an older version of this contract, and how it landed. */
 function follow(old?: Older) {
   if (old?.flip && !behind) say(`Your ${xlm(old.flip.stake)} XLM are still in the air in an older version of this game. If that coin never lands, they come back.`);
   behind = old?.flip && { app: old.app, flip: old.flip };
+  if (behind) reveal(behind.flip, behind.app);
   if (!old?.landed) return;
   const { flip, heads } = old.landed;
-  const won = heads === me.side(flip);
-  say(heads === null ? `Your last coin never landed in an older version of this game, and your ${xlm(flip.stake)} XLM are back.`
+  const won = me.hasWon(old.landed);
+  say(heads === null ? `Your last coin never landed in an older version of this game. ${ended(old.landed)}`
     : `${heads ? "Heads" : "Tails"} in an older version of this game. You ${won ? "won" : "lost"} ${xlm(flip.stake)} XLM.`);
   void again();
 }
 
 /** Gives a flip up whose end is not found, or the page would wait for it for ever. */
 function miss(lost: Sent | Flip) {
-  const sent = "seed" in lost ? lost : undefined;
-  const id = sent?.seed ?? idOf(lost as Flip);
+  const sent = "hash" in lost ? lost : undefined;
+  const id = sent?.hash ?? idOf(lost as Flip);
   if (sending) return;
   if (gone?.id !== id) gone = { id, at: Date.now() };
   // One that got no answer may still go up.
   const isOver = !!air || !sent || sent.left || Date.now() - sent.since > 2 * LOST_MS;
   if (!isOver || Date.now() - gone.at < GONE_MS) return;
-  if (sent && sent.seed === me.sent?.seed) me.sent = undefined;
+  if (sent && sent.hash === me.sent?.hash) me.sent = undefined;
   gone = undefined;
   if (air) {
     coin.drop(air.heads);
@@ -527,7 +533,23 @@ function up(flip: Flip) {
     play("toss");
   }
   air.flip = flip;
+  reveal(flip);
   draw();
+}
+/** The coin whose secret is on its way, and when that began. */
+let opening: { id: string; since: number } | undefined;
+/** Opens this browser's secret as soon as the operator has given its part. Without that the coin can't land. */
+function reveal(flip: Flip, app?: ContractAddress) {
+  if (opening?.id === idOf(flip)) return;
+  const mine = opening = { id: idOf(flip), since: performance.now() };
+  me.open(flip, app).catch((e) => {
+    console.warn(e);
+    if (landing && idOf(landing) === mine.id) return;
+    if (e instanceof Told) return say(e.message);
+    say("The session hasn't taken your secret yet, and the coin can't land without it. This page tries again.");
+    // The next look tries again.
+    if (opening === mine) opening = undefined;
+  });
 }
 setInterval(() => {
   if (!air && !seat && !me.sent && !behind) return;
@@ -555,20 +577,20 @@ $("proof").addEventListener("beforetoggle", async (e) => {
   const isShown = () => shown === mine;
   tell("Checking", "");
   $("operator").textContent = one.flip.rival ? ""
-    : "The operator learns the number first, and also runs the bot you flip against. It could refuse to answer when you win, and you'd only get your stake back.";
+    : "The operator also runs the bot you flip against. It gave its part without knowing your secret, but it could refuse to take the secret of a flip that you've won.";
   $("stellar").textContent = "Looking";
   try {
     if (!one.sent) throw new Told("This page didn't send this flip, so it can't check it.");
-    const { value, seed, key, asked, answered, is } = await me.proof(one, one.sent);
+    const { value, part: theirs, secrets, key, asked, answered, opened, is } = await me.proof(one, one.sent);
     if (!isShown()) return;
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("rule").innerHTML = `It begins with <b>${value[0]}</b>. From 0 to 7 is heads, and from 8 to f is tails.`;
-    $("whose").textContent = one.flip.rival ? "Both browsers' seeds, as one" : "Your browser's seed";
-    $("seed").textContent = seed;
-    $("key").textContent = key!;
-    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after your stake was sent`}`;
-    if (is === "shared") $("operator").textContent = "The operator learns the number first. It could have told whoever joined second how the coin would land.";
-    tell(...sayDraw(is, "This flip", "flips"));
+    $("part").textContent = theirs;
+    $("whose").textContent = one.flip.rival ? "Both browsers' secrets" : "Your browser's secret";
+    $("secrets").textContent = secrets.join(" ");
+    $("key").textContent = key;
+    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, the operator's part in ${answered.toLocaleString("en")}, the ${one.flip.rival ? "last secret" : "secret"} in ${opened.toLocaleString("en")}${one.ms === undefined ? "" : `. It had landed ${(one.ms / 1000).toFixed(2)} s after your stake was sent`}`;
+    tell(...sayDraw(is, "This flip"));
     void compare(one, value, isShown);
   } catch (why) {
     console.warn(why);
@@ -578,7 +600,7 @@ $("proof").addEventListener("beforetoggle", async (e) => {
 
 const onTestnet = flyby.status.network.passphrase.startsWith("Test");
 /** Tells whether Stellar has this flip, as soon as it does and while the proof is open. */
-async function compare(one: Landed, value: string, isShown: () => boolean) {
+async function compare(one: Done, value: string, isShown: () => boolean) {
   while (isShown()) {
     let isDone = true, hash: string | undefined;
     const text = await me.onStellar(one, value).then((all) => {
@@ -608,10 +630,7 @@ async function compare(one: Landed, value: string, isShown: () => boolean) {
 }
 
 /** With the first read, whose answer lets them press. */
-const readAll = () => {
-  void me.ahead();
-  return again();
-};
+const readAll = () => again();
 /** Whoever is signed in finds the money there before the first press. */
 const prepare = () => signIn.who && readAll().then(() => (ready ? undefined : signIn.money(say).then(again))).then(() => {
   hadFirst = true;

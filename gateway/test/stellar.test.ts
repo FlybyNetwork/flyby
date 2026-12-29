@@ -7,8 +7,9 @@ import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
+import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
+import { AGAINST_RULES, assetContract, bundleMessage, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -140,6 +141,37 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("a commit that breaks a rule of its app is told from any other refusal", async () => {
+  const { hub, operator } = calls;
+  const by = clientOptions(net, app);
+  const wasmHash = await uploadCode(net, app, "flyby_counter");
+  const made = await (await Counter.deploy({ hub: hub.options.contractId, owner: app.publicKey() }, { ...by, wasmHash })).signAndSend();
+  const counter = new Counter({ ...by, contractId: made.result.options.contractId });
+  await (await counter.set_session({ operator, engine_app: randomBytes(32) })).signAndSend();
+  const delegation = (await (await counter.delegate({ user: app.publicKey(), player: randomBytes(32) })).signAndSend()).result.unwrap();
+  const key = Buffer.from(new Address(app.publicKey()).toScVal().toXdr());
+  const count = (after: bigint, n: number) =>
+    calls.commit({ app: counter.options.contractId, commits: [{ key, delegation, after, number: after + 1n, state: Buffer.from([0, 0, 0, 0, 0, 0, 0, n]), release: false }], actions: [] });
+  await count(0n, 5);
+  await assert.rejects(count(1n, 3), (e) => refusedWith(e) === AGAINST_RULES);
+  await assert.rejects(count(0n, 6), (e) => e instanceof Refused && refusedWith(e) !== AGAINST_RULES);
+  await count(1n, 6);
+  assert.equal((await counter.count({ user: app.publicKey() })).result.unwrap(), 6n);
+});
+
+test("while the hub takes commits from another account, no bundle is blamed for it", async () => {
+  const app = probe.options.contractId;
+  const { hub, operator } = calls;
+  const asOwner = openHub(net, hub.options.contractId, owner!);
+  const name = async (sender: string) => (await (await asOwner.set_sender({ operator, sender })).signAndSend()).result.unwrap();
+  const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, 1]) })).result!;
+  const next = { app, commits: [{ ...commit(1, delegation, Buffer.alloc(8), false), after: 1n, number: 2n }], actions: [] };
+  await name(stranger!.publicKey());
+  await assert.rejects(calls.commit(next), (e: Error) => !(e instanceof Refused) && /takes commits only from G/.test(e.message));
+  await name(owner!.publicKey());
+  await calls.commit(next);
 });
 
 test("an operator announces new signers, and its owner's account sends nothing for it", async () => {

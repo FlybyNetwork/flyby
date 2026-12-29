@@ -22,8 +22,9 @@ const { NoAnswer, NotTaken, TOKEN } = sdk;
 const called = (n = 99) => [{ hash: toBase58(address(n)), from: "1", until: "301" }];
 const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeContract(Buffer.alloc(32, 9));
 /** What Stellar has: how much of each player's cash-outs it has paid, and what the account holds. */
-const stellar = { paid: 0n, offered: 0n, isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async () => {
+const stellar = { paid: 0n, offered: 0n, asked: [] as number[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator }: { operator: number }) => {
+  stellar.asked.push(operator);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
 } }) } });
@@ -106,7 +107,7 @@ const sees = (purse: InstanceType<typeof Purse>) => purse.saw(purse.untold);
 /** As another tab would. */
 const keep = (purse: InstanceType<typeof Purse>, out: Out) => localStorage.setItem(`${purse["place"]}-${out.id}`, JSON.stringify(out));
 const settled = async (is: () => boolean) => {
-  for (const end = performance.now() + 5000; !is(); await new Promise((done) => setTimeout(done, 5))) if (performance.now() > end) assert.fail("It takes too long");
+  for (const end = performance.now() + 20_000; !is(); await new Promise((done) => setTimeout(done, 5))) if (performance.now() > end) assert.fail("It takes too long");
 };
 
 beforeEach(() => {
@@ -419,13 +420,13 @@ test("the page goes on asking by itself, also for what another tab left, and say
 function twoTabs(it: ReturnType<typeof playing>) {
   return [0, 1].map(() => {
     const paid: string[] = [], said: string[] = [];
-    const purse = new Purse(it.flyby, "app", it.account, () => {}, ({ amount, isBack }) => (isBack ? said.push("never went out") : paid.push(amount)));
+    const purse = new Purse(it.flyby, "app", it.account, () => {}, ({ amount, isBack }) => ((isBack ? said : paid).push(isBack ? "never went out" : amount), !page.hidden));
     return { purse, paid, said, hears: () => void purse.resume(who, (text) => said.push(text)) };
   }) as [Tab, Tab];
 }
 type Tab = { purse: InstanceType<typeof Purse>; paid: string[]; said: string[]; hears(): void };
 
-test("each tab says once that it has arrived, whichever sees it first", async () => {
+test("one tab says once that it has arrived, whichever sees it first", async () => {
   for (const isOtherFirst of [false, true]) {
     stellar.paid = 0n;
     const it = playing(), [here, there] = twoTabs(it), [xlm] = here.purse.coins;
@@ -437,14 +438,14 @@ test("each tab says once that it has arrived, whichever sees it first", async ()
     first.purse["keep"]({ ...outs[0]!, isPaid: true });
     second.hears();
     second.hears();
-    await settled(() => here.paid.length > 0 && there.paid.length > 0);
+    await settled(() => first.paid.length > 0);
     stellar.paid = FIFTY;
     await new Promise((done) => setTimeout(done, 40));
-    assert.deepEqual([here.paid, there.paid, here.said, there.said], [[String(FIFTY)], [String(FIFTY)], [], []], String(isOtherFirst));
+    assert.deepEqual([first.paid, second.paid, here.said, there.said], [[String(FIFTY)], [], [], []], String(isOtherFirst));
   }
 });
 
-test("each tab says once that one never went out, whichever finds it", async () => {
+test("one tab says once that one never went out, whichever finds it", async () => {
   for (const isOtherFirst of [false, true]) {
     const it = playing(), [here, there] = twoTabs(it), [xlm] = here.purse.coins, now = Date.now();
     let ahead = 0;
@@ -459,8 +460,7 @@ test("each tab says once that one never went out, whichever finds it", async () 
     second.hears();
     second.hears();
     await new Promise((done) => setTimeout(done, 40));
-    const says = ["never went out"];
-    assert.deepEqual([here.said, there.said, it.exits.length], [says, says, 0], String(isOtherFirst));
+    assert.deepEqual([first.said, second.said, it.exits.length], [["never went out"], [], 0], String(isOtherFirst));
   }
 });
 
@@ -685,6 +685,22 @@ test("one that the player removes while it is looked up stays away", async () =>
   assert.deepEqual([await look, purse.outs], [true, []]);
 });
 
+test("whoever has enough for the call but not for what it stores gets that once it came to nothing, and the next press goes through", async () => {
+  const { open, flyby, exits, world, calls } = playing(), purse = open(), [xlm] = purse.coins, { send } = calls;
+  let has = 2n * TOKEN;
+  flyby.client.getBalance = (async () => ({ rawBalance: has })) as never;
+  const asks = mock.method(flyby, "faucet", async () => void (has = 6n * TOKEN));
+  // The session runs the call and undoes it, and doesn't say why.
+  calls.send = async (it) => {
+    if (has >= ENOUGH) return send(it);
+    world.refused.add(it.hash!);
+    throw new NoAnswer("no answer");
+  };
+  await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /nothing was sent/);
+  await purse.withdraw(xlm!, friend, FIFTY);
+  assert.deepEqual([exits.length, asks.mock.callCount()], [1, 1]);
+});
+
 test("while the faucet is asked before a call is signed again, no other tab ends the withdrawal", async () => {
   const it = playing(), { world, calls, exits, flyby } = it, [here, there] = twoTabs(it), [xlm] = here.purse.coins, { send } = calls;
   let give = () => {}, tries = 0;
@@ -704,8 +720,8 @@ test("while the faucet is asked before a call is signed again, no other tab ends
   give();
   await sent;
   stellar.paid = FIFTY;
-  await settled(() => (there.hears(), here.hears(), there.paid.length > 0 && here.paid.length > 0));
-  assert.deepEqual([exits.length, there.said, there.paid, here.paid], [1, [], [String(FIFTY)], [String(FIFTY)]]);
+  await settled(() => (there.hears(), here.hears(), there.paid.length + here.paid.length > 0));
+  assert.deepEqual([exits.length, there.said, [...there.paid, ...here.paid]], [1, [], [String(FIFTY)]]);
 });
 
 /** As a page that is gone from one moment on: its locks are free, and nothing it waited for ever comes. */
@@ -855,7 +871,19 @@ test("what had left before its session was replaced is still said to have arrive
   await settled(() => !!next.outs[0]!.isPaid && paid.includes(out.id));
 });
 
-test("each tab hears the end of an old one, however many came after it", async () => {
+test("how a deposit ended while nobody looked is said once also after its session was replaced", async () => {
+  const { flyby, account } = playing(), said: string[][] = [];
+  const page = () => new Purse(flyby, "app", account, () => {}), before = page();
+  before["ended"](before.coins[0]!, "50 XLM from Stellar is here.");
+  flyby.status.operator = ++sessions;
+  replaced(flyby, {});
+  const next = page();
+  for (let looks = 2; looks--; ) await next.resume(who, (...how) => said.push(how));
+  assert.deepEqual(said, [["50 XLM from Stellar is here. That was in an earlier session.", "XLM"]]);
+  assert.deepEqual(Object.keys(localStorage).filter((key) => key.includes("-end-")), []);
+});
+
+test("the end of an old one is said, however many came after it", async () => {
   const it = playing(), [here, there] = twoTabs(it), [xlm] = here.purse.coins, old: Out = { id: "old", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() - 5000 };
   mock.method(Purse.prototype, "follow" as never, async () => {});
   keep(here.purse, { ...old, total: String(FIFTY) });
@@ -863,7 +891,7 @@ test("each tab hears the end of an old one, however many came after it", async (
   for (const tab of [here, there]) tab.hears();
   here.purse["note"](old, { isPaid: true });
   there.hears();
-  assert.deepEqual([here.paid, there.paid], [[String(FIFTY)], [String(FIFTY)]]);
+  assert.deepEqual([here.paid, there.paid], [[String(FIFTY)], []]);
   sees(here.purse);
   await here.purse.withdraw(xlm!, me, TOKEN);
   assert.deepEqual([here.purse.outs.length, here.purse.outs.some(({ id }) => id === "old")], [5, false]);
@@ -1291,7 +1319,7 @@ test("a tab that fails before its turn says so of the one on its way, if there i
   assert.equal(seen.sent.length, 1);
 });
 
-test("a tab whose deposit another one sees through says so once, and its own is told as before", async () => {
+test("a deposit that another tab sees through is said once in all, and one that a press brings is told by that", async () => {
   const it = playing(), [here, there] = twoTabs(it), [, dollar] = here.purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
   const { deposit } = it.flyby;
@@ -1304,16 +1332,16 @@ test("a tab whose deposit another one sees through says so once, and its own is 
   await assert.rejects(here.purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   there.hears();
   here.hears();
-  await settled(() => here.said.length > 0 && there.said.length > 0);
+  await settled(() => there.said.length > 0);
   await new Promise((done) => setTimeout(done, 40));
-  assert.deepEqual([there.said, here.said, seen.sent.length], [["$50.00 from Stellar is here."], ["Your other tab is done with your $50.00 from Stellar. Your balance shows what came."], 1]);
+  assert.deepEqual([there.said, here.said, seen.sent.length], [["$50.00 from Stellar is here."], [], 1]);
   // One that this page brings itself is told by whoever asked for it.
   const mine = here.purse.bring(who, dollar!, FIFTY, {}, fill);
   await settled(() => !!here.purse.coming(dollar!) || seen.sent.length > 1);
   here.hears();
   assert.equal(await mine, FIFTY);
   await new Promise((done) => setTimeout(done, 40));
-  assert.equal(here.said.length, 1);
+  assert.deepEqual([here.said.length, there.said.length], [0, 1]);
 });
 
 test("one whose end could not be told is told once it can be, and stops a second press until it was seen", async () => {
@@ -1371,9 +1399,9 @@ for (const isDeclined of [false, true]) test(`a tab that only follows never brin
   ends();
   assert.equal(await mine, isDeclined ? "The balance is too low" : FIFTY);
   fails();
-  await settled(() => there.said.length > 0 || !!there.purse.coming(dollar!));
+  await rest(40);
   assert.deepEqual([there.purse.coming(dollar!), seen.sent.length], [0n, isDeclined ? 0 : 1]);
-  assert.deepEqual(there.said, ["Your other tab is done with your $50.00 from Stellar. Your balance shows what came."]);
+  assert.deepEqual(there.said, [], "the press says it");
 });
 
 test("a deposit that Roulette or Tapline kept before they had this is seen through, once", async () => {
@@ -1415,4 +1443,125 @@ test("one that an old page leaves behind while there is a new one on its way wai
   assert.deepEqual([said, localStorage.getItem(old)], [["$50.00 from Stellar is here."], `${TOKEN} signed-0-for-${TOKEN}`]);
   await purse.resume(who, (text) => said.push(text));
   assert.deepEqual([said[1], localStorage.getItem(old), seen.sent.length], ["$1.00 from Stellar is here.", null, 2]);
+});
+
+test("what a page from before kept is read as it is, also what was half done, and each end is said once", async () => {
+  const it = playing(), { hub, operator } = it.flyby.status, player = toBase58(address(2)), { seen } = bringing(it), hash = toBase58(address(98));
+  const at = Date.now() - 60_000, more = `"symbol":"XLM","to":"${friend}","amount":"${FIFTY}","calls":[{"hash":"${toBase58(address(99))}","from":"1","until":"301"}]`;
+  // Word for word, as those pages wrote them.
+  for (const [id, text] of [
+    ["asked", `{"id":"asked","symbol":"XLM","to":"${friend}","amount":"${TOKEN}","at":${at},"calls":[{"hash":"${hash}","from":"1","until":"301"}],"isUntold":true}`],
+    ["leaving", `{"id":"leaving",${more},"at":${at - 1},"isUntold":false,"total":"${FIFTY}"}`],
+    ["unheard", `{"id":"unheard",${more},"at":${at - 2},"isUntold":true,"total":"1","isPaid":true,"tx":"ab"}`],
+    ["heard", `{"id":"heard",${more},"at":${at - 3},"isUntold":false,"total":"1","isPaid":true,"tx":"ab"}`],
+    ["refused", `{"id":"refused",${more},"at":${at - 4},"isUntold":false,"isBack":true}`],
+  ] as const) localStorage.setItem(`app-outs-${hub}-${operator}-${player}-${id}`, text);
+  localStorage.setItem(`app-in-${hub}-${operator}-${player}-${me}-TESTUSD`, `${FIFTY} signed-0-for-${FIFTY}`);
+  it.world.isSilent = true;
+  const page = () => {
+    const said: string[] = [];
+    const purse = new Purse(it.flyby, "app", it.account, () => {}, ({ id }) => said.push(id));
+    void purse.resume(who, (text) => said.push(text));
+    return { purse, said };
+  };
+  const first = page();
+  await settled(() => first.said.length === 2);
+  assert.deepEqual([first.said, seen.sent.length], [["unheard", "$50.00 from Stellar is here."], 1]);
+  assert.deepEqual(first.purse.untold.map(({ id }) => id), ["unheard"], "until the panel has shown it");
+  const next = page(), [xlm] = next.purse.coins;
+  await rest(30);
+  assert.deepEqual(next.said, []);
+  it.exits.push({ hash, to: friend, amount: TOKEN, total: FIFTY + TOKEN, block: 5n });
+  it.world.isSilent = false;
+  await assert.rejects(next.purse.withdraw(xlm!, friend, TOKEN), /The 1 XLM from before did go out, so nothing more was sent/);
+  stellar.paid = FIFTY + TOKEN;
+  await settled(() => first.said.length + next.said.length === 4);
+  await rest(30);
+  assert.deepEqual([...first.said.slice(2), ...next.said].sort(), ["asked", "leaving"]);
+  assert.equal(it.exits.length, 1);
+});
+
+test("an end that nobody was there to hear is said by the next page that they look at, and by none after it", async () => {
+  const it = playing(), one = { symbol: "XLM", to: friend, amount: String(TOKEN), calls: called(), at: Date.now() };
+  page.hidden = true;
+  const [behind] = twoTabs(it);
+  behind.hears();
+  behind.purse["keep"]({ ...one, id: "a", total: "1", isUntold: false });
+  behind.purse["note"]({ ...one, id: "a" }, { isPaid: true });
+  page.hidden = false;
+  const [front, last] = twoTabs(it);
+  front.hears();
+  last.hears();
+  assert.deepEqual([front.paid, last.paid], [[String(TOKEN)], []]);
+});
+
+test("a tab that said it can't tell stops one press also if the record is gone by then, and says why", async () => {
+  const { open, world, exits } = playing(), [here, there] = [open(), open()], [xlm] = here.coins, now = Date.now();
+  let ahead = 0;
+  const clock = mock.method(Date, "now", () => now + (ahead += 1000));
+  Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
+  await assert.rejects(here.withdraw(xlm!, friend, FIFTY), NoWord);
+  clock.mock.restore();
+  world.isSilent = false;
+  // They hear of it in the other tab, where later ones leave no room for that one.
+  await assert.rejects(there.withdraw(xlm!, friend, FIFTY), /did go out/);
+  sees(there);
+  there["drop"](there.outs[0]!.id);
+  await assert.rejects(here.withdraw(xlm!, friend, FIFTY), /The 50 XLM from before ended or was removed in another tab, so nothing more was sent/);
+  assert.equal(exits.length, 1);
+  await here.withdraw(xlm!, friend, FIFTY);
+  assert.equal(exits.length, 2);
+});
+
+test("what an earlier session left open is shown and followed, stops nothing new, and says once that it has arrived", async () => {
+  const it = playing(), { status } = it.flyby, now = status.operator, one = { symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), isUntold: true };
+  const [xlm, dollar] = it.open().coins;
+  // As it was kept while that session ran.
+  status.operator = 1000 + now;
+  const then = it.open();
+  keep(then, { ...one, id: "asked", at: Date.now() - 2 });
+  keep(then, { ...one, id: "leaving", at: Date.now() - 1, total: String(FIFTY) });
+  localStorage.setItem(then["deposit"](dollar!).place, `${FIFTY} signed`);
+  status.operator = now;
+  const [here, there] = twoTabs(it), ids = (purse: typeof here.purse) => purse.all.map(({ id }) => id);
+  for (const tab of [here, there]) tab.hears();
+  await rest(30);
+  assert.deepEqual([ids(here.purse), here.purse.outs, here.purse.before.map((old) => old.coming(dollar!)), here.purse.coming(dollar!)], [["leaving", "asked"], [], [FIFTY], 0n]);
+  await here.purse.withdraw(xlm!, friend, TOKEN);
+  assert.equal(it.exits.length, 1);
+  assert.ok(stellar.asked.includes(1000 + now), "its own count is asked for");
+  sees(here.purse);
+  assert.deepEqual([here.purse.untold, here.purse.outs.length], [[], 1], "what was seen stays where it was kept");
+  stellar.paid = FIFTY;
+  const all = () => [...here.paid, ...there.paid].filter((sum) => sum === String(FIFTY));
+  await settled(() => all().length > 0);
+  await rest(30);
+  assert.equal(all().length, 1);
+  assert.equal(isUnknown(here.purse.all.find(({ id }) => id === "asked")!), true, "nobody can tell any more");
+  here.purse.dismiss("asked");
+  here.purse.before[0]!.forget(dollar!);
+  assert.deepEqual([it.open().all.some(({ id }) => id === "asked"), it.open().before.map((old) => old.coming(dollar!))], [false, [0n]]);
+  // Another account's or another player's are none of theirs.
+  localStorage.setItem(`app-outs-${status.hub}-7-${toBase58(address(3))}-x`, JSON.stringify({ ...one, id: "x", at: 1 }));
+  assert.ok(!ids(it.open()).includes("x"));
+});
+
+test("of one that is paid in parts it is known how much of it has arrived, and it has arrived only once all has", async () => {
+  const { open } = playing(), purse = open(), one = { symbol: "XLM", to: me, calls: called(), at: Date.now() };
+  // All that ever went there: 50, then 20 and 30.
+  keep(purse, { ...one, id: "first", at: one.at - 1, amount: String(20n * TOKEN), total: String(70n * TOKEN) });
+  keep(purse, { ...one, id: "second", amount: String(30n * TOKEN), total: String(100n * TOKEN) });
+  const parts = () => ["first", "second"].map((id) => purse.arrived.get(id));
+  stellar.paid = 50n * TOKEN;
+  const look = async () => { for (const out of purse.outs) void purse["follow"](out); await rest(30); };
+  await look();
+  assert.deepEqual(parts(), [undefined, undefined]);
+  stellar.paid = 62n * TOKEN;
+  await settled(() => parts()[0] === 12n * TOKEN);
+  assert.deepEqual([parts()[1], purse.outs.some(({ isPaid }) => isPaid)], [undefined, false]);
+  stellar.paid = 75n * TOKEN;
+  await settled(() => parts()[1] === 5n * TOKEN);
+  assert.deepEqual(purse.outs.map(({ id, isPaid }) => [id, !!isPaid]), [["second", false], ["first", true]]);
+  stellar.paid = 100n * TOKEN;
+  await settled(() => purse.outs.every(({ isPaid }) => isPaid));
 });

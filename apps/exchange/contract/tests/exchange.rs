@@ -7,6 +7,9 @@ use thruput_sdk::*;
 #[path = "../../../../engine/testapp/pairs.rs"]
 mod pairs;
 use pairs::every_two_in_one_block;
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
 
 const FUND: i128 = 1_000_000_000_000;
 const LOT: i128 = 100;
@@ -71,6 +74,7 @@ impl Fails for TransactResult {
 
 struct Market {
     env: TestEnvironmentHandle,
+    said: Holds,
     names: Vec<&'static str>,
 }
 
@@ -99,6 +103,7 @@ impl Market {
         }
         let m = Market {
             env,
+            said: Holds::default(),
             names: names.to_vec(),
         };
         m.run("owner", || {
@@ -136,7 +141,9 @@ impl Market {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("base"), who("quote")]);
+        result
     }
 
     /// Places orders in a block of their own.
@@ -236,6 +243,24 @@ impl Market {
             .sum();
         let asks: i128 = book.asks.iter().map(|o| o.lots as i128 * LOT).sum();
         assert_eq!(self.held("exchange"), (asks, bids));
+        // Everybody's offers are said to be theirs, to the last unit.
+        for name in &self.names {
+            let sum = |side: &[Order], each: fn(&Order) -> i128| -> i128 {
+                let mine = side.iter().filter(|o| o.owner == who(name));
+                mine.map(each).sum()
+            };
+            let theirs = [
+                ("base", sum(&book.asks, |o| o.lots as i128 * LOT)),
+                (
+                    "quote",
+                    sum(&book.bids, |o| o.price as i128 * o.lots as i128),
+                ),
+            ];
+            for (token, amount) in theirs {
+                let said = self.said.of(who(token), who("exchange"), who(name));
+                assert_eq!(said, amount, "{name}, {token}");
+            }
+        }
         let depth: Depth = self.run("anyone", || app().depth()).assert_return_as();
         let now = self.now();
         let live = |o: &&Order| o.until == 0 || now < o.until;
@@ -586,6 +611,41 @@ fn a_full_side_gives_up_an_order_whose_time_is_over_first() {
     assert_eq!(m.place("dave", sell(98, 5)).open, 5);
     assert_eq!(m.held("alice"), (FUND, FUND));
     assert!(m.check().asks.iter().all(|o| o.until == 0));
+}
+
+#[test]
+fn one_account_takes_no_more_than_its_share_of_a_full_side_from_others() {
+    let names: Vec<&'static str> = (0..=DEPTH).map(|i| &*format!("p{i}").leak()).collect();
+    let m = Market::with(&names);
+    let until = m.now() + 100;
+    for (i, name) in names[1..].iter().enumerate() {
+        let until = if i == 0 { until } else { 0 };
+        let (ask, bid) = (sell(100, 5), buy(90, 5));
+        m.send(name, vec![NewOrder { until, ..ask }, bid], false)
+            .assert_success();
+    }
+    let strangers = |side: &[Order]| side.iter().filter(|o| o.owner != who(names[0])).count();
+    // Far more than all the others offer together, in one call and again and again.
+    let large = [vec![sell(99, 500); MINE / 2], vec![buy(91, 500); MINE / 2]].concat();
+    for replace in [false, true, true] {
+        m.send(names[0], large.clone(), replace).assert_success();
+        let book = m.check();
+        assert_eq!((book.asks.len(), book.bids.len()), (DEPTH, DEPTH));
+        assert_eq!(strangers(&book.asks), DEPTH - SHARE);
+        assert_eq!(strangers(&book.bids), DEPTH - SHARE);
+    }
+    let one_sided = m.send(names[0], vec![sell(99, 500); MINE], true);
+    assert!(
+        one_sided
+            .filter_events::<PushedOutEvent>(&who("exchange"))
+            .is_empty()
+    );
+    let placed: Vec<Placed> = one_sided.assert_return_as();
+    assert_eq!(placed.iter().filter(|p| p.open > 0).count(), SHARE);
+    // One that is over still makes way for it.
+    m.at(until);
+    m.place(names[0], sell(99, 500));
+    assert_eq!(strangers(&m.check().asks), DEPTH - SHARE - 1);
 }
 
 #[test]

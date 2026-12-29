@@ -50,7 +50,7 @@ export function session(entry: { balance: bigint; numSubEntries: number; ext?: o
     url: `http://session-${gateways.size}`,
     client: { getBalance: async () => ({ rawBalance: 0n }), getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: blockHeight }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
     status: {
-      hub: "hub", operator: 1, blockMs: 10, port: toBase58(address(6)), network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
+      hub: "hub", operator: 1, blockMs: 10, port: toBase58(address(6)), random: toBase58(address(5)), network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
       tokens: [
         { symbol: "XLM", engine: toBase58(address(8)), stellar: "XLM" },
         { symbol: "TESTUSD", engine: toBase58(address(9)), stellar: "TESTUSD" },

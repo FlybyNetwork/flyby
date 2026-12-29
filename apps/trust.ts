@@ -29,9 +29,13 @@ async function assetOf(net: StellarNetwork, token: string) {
 
 export const isXlm = (net: StellarNetwork, token: string) => token === Asset.native().contractId(net.passphrase);
 
-/** Whether an account on Stellar can be paid a token. A contract's account always can. */
-export async function isTrusting(net: StellarNetwork, address: string, token: string) {
-  return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
+/** Whether an account on Stellar can be paid this much of a token. A contract's account always can, and any that is there can take XLM. One
+ * that isn't is opened by 1 XLM or more. */
+export async function isTrusting(net: StellarNetwork, address: string, token: string, amount = 0n) {
+  if (address.startsWith("C")) return true;
+  if (isXlm(net, token)) return amount >= TOKEN || !!(await entryOf(net, address));
+  const room = await roomFor(net, address, token);
+  return room !== undefined && room >= amount;
 }
 
 /** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */

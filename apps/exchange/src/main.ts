@@ -65,6 +65,7 @@ let asks: Level[] = [];
 let mine: Offer[] = [];
 let ahead = Number.NEGATIVE_INFINITY;
 let trader: Trader | undefined;
+let purse: ReturnType<typeof startMoney> | undefined;
 /** The test money that everybody starts with is on its way. */
 let arriving = false;
 let money = { xlm: 0n, dollars: 0n };
@@ -75,10 +76,11 @@ let isBookRead = false;
 let settingUp = false;
 /** This tab asks for a deposit, or waits for one. */
 let isBringing = false;
-/** A deposit is on its way, from this tab or any other. Until it is here nobody is asked for one. */
-const isComing = () => isBringing || !!trader?.isComing;
+/** A deposit is on its way, from this tab or any other, or from "Your money". Until it is here nobody is asked for one. */
+const isComing = () => isBringing || !!trader?.isComing || !!purse?.coming();
 /** The head of what is said of it, which goes once it is here. */
 const DEPOSITING = "Depositing";
+const sayComing = () => say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
 
 let opened: (flyby: Flyby) => void;
 const session = new Promise<Flyby>((done) => (opened = done));
@@ -122,7 +124,7 @@ const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 let isIdle = true;
 /** Says what happened, under the button, where it stays until something else does. An order without an answer yet keeps that place. */
 function say(head: string, text: string, { detail = "", time = false } = {}) {
-  if (placing) return;
+  if (placing) return false;
   isIdle = false;
   $("state").hidden = false;
   $("head").textContent = head;
@@ -452,7 +454,7 @@ const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
-  if (!ready && isComing()) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
+  if (!ready && isComing()) return sayComing();
   // `finish` has said what it's at, and says when it's done.
   if (!ready && settingUp) return;
   if (!ready) {
@@ -560,6 +562,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } finally {
     guess.end();
     sayEarly("order");
+    // What came meanwhile had no room to be said, and leaves the order its own time.
+    setTimeout(() => purse?.purse.tellEnds(), 5000);
   }
   showMine();
 }
@@ -814,6 +818,10 @@ async function bring() {
   const { who } = signIn, player = trader;
   if (isBringing || !who || !player) return;
   const isNew = !player.isComing;
+  if (isNew && isComing()) {
+    sayComing();
+    return showCards();
+  }
   isBringing = true;
   /** Not over what they did meanwhile. */
   const go = (head: string, text: string) => {
@@ -868,7 +876,7 @@ $("trades").addEventListener("focusout", (e) => {
 signIn.onChange(() => void showMine());
 // Another tab may have brought or taken money.
 addEventListener("storage", (e) => {
-  if (e.key?.startsWith("exchange-more-")) void showMine();
+  if (/^exchange-(more|in)-/.test(e.key ?? "")) void showMine();
 });
 for (const seen of ["visibilitychange", "focus"]) {
   addEventListener(seen, () => {
@@ -1070,7 +1078,7 @@ async function open() {
     guess.end();
     void showMine();
   };
-  const purse = startMoney({
+  purse = startMoney({
     flyby, me: player, signIn, name: "exchange", coins: ["XLM", "TESTUSD"], comes: () => (player.isComing ? BigInt(START) * TOKEN : 0n), changed: moneyMoved, say: (text) => say("Your money", text),
     inPlay: () => {
       const [asks, bids] = [mine.filter(({ buy }) => !buy), mine.filter(({ buy }) => buy)];
@@ -1081,7 +1089,7 @@ async function open() {
       return sums.length ? `${sums.join(" and ")} more is in open offers. Cancel them to withdraw it.` : "";
     },
   });
-  for (const id of ["more", "ways"]) $(id).onclick = () => void purse.open();
+  for (const id of ["more", "ways"]) $(id).onclick = () => void purse!.open();
   void pressedBefore();
   if (market.home) void followKept(flyby, market.home);
   setInterval(() => {

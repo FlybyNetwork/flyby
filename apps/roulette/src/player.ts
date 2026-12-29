@@ -9,7 +9,7 @@ import { dollarOf } from "../../tapline/src/market.ts";
 import { Chips } from "./chips.ts";
 import { isDry, isShort, NoGift } from "./gift.ts";
 import { Roulette } from "./roulette.ts";
-import { broughtBy, closes, DOLLAR, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
+import { broughtBy, closes, DOLLAR, endsAt, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
 const { table, ball, laid, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
 /** What the faucet gives a new player. */
@@ -290,7 +290,7 @@ export class Player extends Account {
     const seen = await Promise.all(this.rounds(app).filter((round) => round <= last).map(async (round) => {
       const [on, bets] = await Promise.all([this.ball(round, app), this.betsOf(round, this.address, app)]);
       const isVoid = on?.stage === VOID;
-      if (on && !isVoid && on.stage !== LANDED) this.help(app, round, on.stage, now - closes(round));
+      if (on && !isVoid && on.stage !== LANDED) void this.help(app, round, on.stage, now).catch((e) => console.warn("Could not help the ball:", e));
       const isOver = isVoid || on?.stage === LANDED;
       const { staked, back, net } = broughtBy(bets, on?.number);
       return {
@@ -305,11 +305,11 @@ export class Player extends Account {
     return seen.filter(({ staked }) => staked);
   }
 
-  private help(app: ContractAddress, round: number, stage: bigint, late: number) {
-    const args = { round: BigInt(round) };
-    const help = late > LOST_MS ? calls.void : late > LATE_MS && stage === WAITING ? spin : undefined;
-    // Someone else may have been first.
-    if (help) this.call(help.invocation(app, gas(), args), help).catch((e) => console.warn("Could not help the ball:", e));
+  /** Someone else may be first, which fails then. */
+  private async help(app: ContractAddress, round: number, stage: bigint, now: number) {
+    const late = now - closes(round);
+    const help = late > LOST_MS && now > await endsAt(this.flyby, app, round) ? calls.void : late > LATE_MS && stage === WAITING ? spin : undefined;
+    if (help) await this.call(help.invocation(app, gas(), { round: BigInt(round) }), help);
   }
 
   /** Takes what a round's bets won. Those that lost go too, as the table pays for their storage until then. */
