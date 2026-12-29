@@ -2,6 +2,8 @@ import { vouches } from "./index-price.ts";
 import type { PriceSource } from "./prices.ts";
 
 const CHECK_MS = 60_000;
+/** After so many checks, a day, what still goes wrong is told of again. */
+const AGAIN = 1440;
 /** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
 const AWAY_MS = 10_000;
 
@@ -33,15 +35,19 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
     },
-    /** Says when something is `wrong`, once, and when it no longer is. With a count of how much is, also when that gets to 10, 100 and so on. */
+    /** Says when something is `wrong`, once a day, and when it no longer is. With a count of how much is, also when that gets to 10, 100 and so on. */
     going(wrong: () => string | undefined, back: string, count = () => 1) {
-      let told = 0;
+      let [told, since] = [0, 0];
       const look = async () => {
         const why = wrong();
         const size = why ? String(count()).length : 0;
-        if (why && size > told) log({ kind: "warning", why });
-        else if (told && !why) log({ kind: "note", why: back });
-        told = size && Math.max(told, size);
+        if (!why) {
+          if (told) log({ kind: "note", why: back });
+          told = 0;
+        } else if (size > told || ++since >= AGAIN) {
+          log({ kind: "warning", why });
+          [told, since] = [size, 0];
+        }
       };
       timers.push(setInterval(() => void look().catch(onError), CHECK_MS));
     },

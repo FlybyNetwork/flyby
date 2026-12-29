@@ -81,13 +81,15 @@ export class Refused extends Error {
 
 export const refusedWith = (e: unknown) => (e instanceof Refused ? e.why : 0);
 /** What the token says of whoever has too little or is frozen, which can be the hub, or takes no more. */
-const BALANCE = 10;
-const DEAUTHORIZED = 11;
+export const BALANCE = 10;
+export const DEAUTHORIZED = 11;
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
 /** Our own number: one of the first two, and it isn't the hub. */
 export const FULL_OR_FROZEN = 100;
+/** One of the first two, and nobody could be asked whose matter it is. */
+export const UNSURE = 101;
 
 /** Refusals that say nothing about the call itself. */
 const PASSING = new Set([
@@ -289,8 +291,9 @@ export function hubCalls(o: {
         return await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
       } catch (e) {
         const code = refusedWith(e);
-        if ((code !== BALANCE && code !== DEAUTHORIZED) || !(await canPay(out).catch(() => false))) throw e;
-        throw new Refused((e as Refused).message, FULL_OR_FROZEN);
+        if (code !== BALANCE && code !== DEAUTHORIZED) throw e;
+        const why = await canPay(out).then((can) => (can ? FULL_OR_FROZEN : code), () => UNSURE);
+        throw new Refused((e as Refused).message, why);
       }
     },
   };

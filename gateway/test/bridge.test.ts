@@ -24,6 +24,7 @@ import {
   type Queued,
   Refused,
   FULL_OR_FROZEN,
+  UNSURE,
   TOO_LITTLE,
 } from "../src/stellar.ts";
 
@@ -1051,6 +1052,22 @@ test("the last reason Stellar gave for a refused cash-out is kept until it is pa
   payments.failed(cashOut("small", 5n), true, 0);
   payments.paid(cashOut("line", 5n));
   assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 3, fullOrFrozen: 1 });
+  for (const to of ["full", "odd"]) payments.failed(cashOut(to, 5n), true, UNSURE);
+  assert.equal(payments.health().fullOrFrozen, 1, "nobody could be asked, so what was known stays");
+  payments.close();
+});
+
+test("refusals kept from before the account's side was told from the hub's count as the account's until the next try", () => {
+  const file = owing(["old", "older"].map((to) => cashOut(to, 5n)));
+  const db = new DatabaseSync(file);
+  db.exec("UPDATE payment SET refusals = 3, tries = 3, why = CASE recipient WHEN 'old' THEN 10 ELSE 11 END; PRAGMA user_version = 0");
+  db.close();
+  let payments = new Payments(file);
+  assert.equal(payments.health().fullOrFrozen, 2);
+  payments.failed(cashOut("old", 5n), true, 10);
+  payments.close();
+  payments = new Payments(file);
+  assert.equal(payments.health().fullOrFrozen, 1, "one from now on is not taken for an old one");
   payments.close();
 });
 

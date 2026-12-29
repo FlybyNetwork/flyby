@@ -8,7 +8,7 @@ import { before, test } from "node:test";
 import { Address, Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, Contract, contract, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, FULL_OR_FROZEN, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, FULL_OR_FROZEN, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, UNSURE, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -142,7 +142,7 @@ test("a call Stellar refuses is told apart from one that did not get through", a
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
 });
 
-test("an account that takes no more of a token is told from a hub that has too little of it itself", async () => {
+test("an account that takes no more of a token is told from a hub that has too little of it itself", async (t) => {
   const { operator } = calls;
   const hub = openHub(net, calls.hub.options.contractId, owner!);
   const [issuer, full, frozen, fine] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
@@ -166,6 +166,13 @@ test("an account that takes no more of a token is told from a hub that has too l
   const why = (to: Keypair) =>
     calls.cashOut({ token, player: deposit.player, to: to.publicKey(), total: 6n, amount: 6n }).then(() => "paid", refusedWith);
   assert.deepEqual([await why(full), await why(frozen)], [FULL_OR_FROZEN, FULL_OR_FROZEN]);
+  const build = contract.AssembledTransaction.build;
+  const silent = t.mock.method(contract.AssembledTransaction, "build", (async (o: any) => {
+    if (o.method === "balance") throw new Error("no answer");
+    return build.call(contract.AssembledTransaction, o);
+  }) as typeof build);
+  assert.equal(await why(full), UNSURE);
+  silent.mock.restore();
   const from = hub.options.contractId;
   await (await coin.clawback({ from, amount: 95n })).signAndSend();
   assert.deepEqual([await why(fine), await why(full)], [10, 10], "the hub has 5 left");

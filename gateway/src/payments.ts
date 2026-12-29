@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
-import { type CashOut, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE } from "./stellar.ts";
+import { BALANCE, type CashOut, DEAUTHORIZED, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE, UNSURE } from "./stellar.ts";
 
 type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number };
 
@@ -62,6 +62,10 @@ export class Payments {
     }
     if (!this.#db.prepare("SELECT 1 FROM pragma_table_info('payment') WHERE name = 'why'").get()) {
       this.#db.exec("ALTER TABLE payment ADD COLUMN why INTEGER NOT NULL DEFAULT 0");
+    }
+    // Before version 1 these two stood for a full or frozen account as well, which most of them are. The next try finds out.
+    if (!this.#db.prepare("PRAGMA user_version").get()!.user_version) {
+      this.#db.exec(`UPDATE payment SET why = ${FULL_OR_FROZEN} WHERE why IN (${BALANCE}, ${DEAUTHORIZED}); PRAGMA user_version = 1`);
     }
     this.#db.exec(`
       CREATE INDEX IF NOT EXISTS new_by_age ON payment (since) WHERE refusals = 0;
@@ -176,7 +180,7 @@ export class Payments {
 
   /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it, and
    * half a minute if Stellar or the council could not be reached. That says nothing about
-   * this payment, so it keeps its place. `why` is the number of the error it was refused with, if there was one. */
+   * this payment, so it keeps its place. `why` is the number of the error it was refused with, if there was one. The last one stays if this one's is unsure. */
   failed(out: CashOut, refused: boolean, why = 0) {
     const row = this.#find(out);
     const before = refused ? row?.refusals : row && row.tries - 1;
@@ -185,7 +189,7 @@ export class Payments {
     const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = CASE WHEN ? THEN ? ELSE why END, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), Number(refused), why, Date.now() + wait, ...which(out));
+      .run(Number(refused), Number(refused), Number(refused && why !== UNSURE), why, Date.now() + wait, ...which(out));
   }
 
   close() {

@@ -75,7 +75,7 @@ test("a contract that takes no more prices while the session rests is told of wi
   assert.equal(said.at(-1), "note: The contract for BTC/USD takes prices again");
 });
 
-test("what goes wrong is told of within a minute, once, and so is its end", async (t) => {
+test("what goes wrong is told of within a minute, once a day, and so is its end", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const said: string[] = [];
   let wrong: string | undefined;
@@ -88,12 +88,14 @@ test("what goes wrong is told of within a minute, once, and so is its end", asyn
   wrong = "nobody is paid";
   minutes(5);
   assert.deepEqual(said, ["warning: nobody is paid"]);
+  minutes(1440);
+  assert.deepEqual(said.splice(1), ["warning: nobody is paid"]);
   wrong = undefined;
   minutes(5);
   assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
 });
 
-test("what grows tenfold is told of again, and not when it shrinks and comes back", async (t) => {
+test("what grows tenfold is told of again, and what shrinks and comes back after a day at the latest", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const said: string[] = [];
   let refused = 0;
@@ -102,6 +104,9 @@ test("what grows tenfold is told of again, and not when it shrinks and comes bac
   going(() => (refused ? `${refused} refused` : undefined), "none refused", () => refused);
   for (refused of [0, 3, 9, 10, 11, 9, 99, 1000, 5, 1200, 0, 0, 2]) t.mock.timers.tick(60_000);
   assert.deepEqual(said, ["warning: 3 refused", "warning: 10 refused", "warning: 1000 refused", "note: none refused", "warning: 2 refused"]);
+  for (refused of [12, 1, 90]) t.mock.timers.tick(60_000);
+  for (let i = 0; i < 1440; i++) t.mock.timers.tick(60_000);
+  assert.deepEqual(said.slice(5), ["warning: 12 refused", "warning: 90 refused"]);
 });
 
 test("a look that fails is an error like any other, and the next one is made", async (t) => {

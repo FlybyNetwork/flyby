@@ -183,7 +183,7 @@ const refused = () => {
   const { failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0 } = session.cashOuts();
   return failed - noTrustline - tooLittle - fullOrFrozen;
 };
-going(() => (refused() ? `Cash-outs that Stellar refuses for a reason other than the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
+going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
