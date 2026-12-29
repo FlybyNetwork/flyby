@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BID, errorCode, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, errorCode, openRpc, randomKeyName, randomKeyAt, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub, SignerChange } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -64,6 +64,23 @@ export async function assetContract(net: StellarNetwork, key: Keypair, asset = A
 
 function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
   return submit(openRpc(net), net.passphrase, key, operation);
+}
+
+/** Has the operator's account say which key the session's random values follow from. Said once, it stays. */
+export async function tellRandomKey(net: StellarNetwork, owner: Keypair, port: string, key: Uint8Array, sending: (tx: Transaction) => Promise<void>) {
+  const said = await randomKeyAt(net, owner.publicKey(), port);
+  if (said) {
+    if (!Buffer.from(said.key).equals(key)) throw new Refused(`The account ${owner.publicKey()} names another key for this session's random values on Stellar`);
+    return;
+  }
+  const server = openRpc(net);
+  const tx = new TransactionBuilder(await server.getAccount(owner.publicKey()), { fee: BID, networkPassphrase: net.passphrase })
+    .addOperation(Operation.manageData({ name: randomKeyName(port), value: Buffer.from(key) }))
+    .setTimeout(VALID_SECONDS)
+    .build();
+  tx.sign(owner);
+  await sending(tx);
+  await land(server, tx);
 }
 
 /** Stellar looked at the transaction and will not take it as it is. */

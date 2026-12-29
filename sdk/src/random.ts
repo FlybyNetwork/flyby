@@ -42,6 +42,35 @@ export async function checkRandom(asked: Asked, answered: Answered, operator: Ui
   return same(expected.slice(0, 16), proof.challenge) && same(await hash("flyby_random/val", proof.point), value);
 }
 
+/** What a sealed request is for, and the hashes of the secrets that open it. */
+export type Seal = Pick<flyby_engine.v0_1.RandomSealEvent["fields"], "terms" | "hashes">;
+export type Ledger = flyby_engine.v0_1.Ledger;
+
+/** A secret for a sealed request, and the hash to send with it. Nobody may get the secret before the operator has answered. */
+export async function randomSecret() {
+  const secret = randomSeed();
+  return { secret, hash: await secretHash(secret) };
+}
+
+export const secretHash = async (secret: Uint8Array) => bytes32(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(secret))));
+
+/** Whether the operator's part of a sealed request is the only one it could give, as `checkRandom` finds, and is for these terms
+ * and hashes. Check before you open: what the operator then can't know is what your secret makes of it. */
+export async function checkSealed(asked: Asked, { terms, hashes }: Seal, answered: Answered, operator: Uint8Array) {
+  return same(asked.fields.seed, await hash("flyby_random/sea", terms, ...hashes)) && (await checkRandom(asked, answered, operator));
+}
+
+/** The number of a sealed request, from the operator's part and the secrets in the order of their hashes. */
+export const openedNumber = async (part: Uint8Array, secrets: readonly Uint8Array[]) =>
+  bytes32(await hash("flyby_random/end", part, ...secrets));
+
+/** The number of a request that a ledger opens. */
+export async function ledgerNumber(part: Uint8Array, { transactions, closed_ms }: Pick<Ledger, "transactions" | "closed_ms">) {
+  const at = new Uint8Array(8);
+  new DataView(at.buffer).setBigUint64(0, closed_ms);
+  return bytes32(await hash("flyby_random/led", part, transactions, at));
+}
+
 /** The operator's side: the public key of a secret of 32 bytes, and what proves each value. */
 export function randomProver(secret: Uint8Array) {
   const wide = async (...parts: Uint8Array[]) =>

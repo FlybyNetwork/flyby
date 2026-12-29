@@ -12,16 +12,18 @@ import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { flyby_engine as port_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Owed, startServices } from "../src/services.ts";
+import { ledger, serverOf } from "./ledgers.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean, ledgers = [ledger(1, 0)]) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
   });
+  mock.method(FlybyRandom.v0_1.validators, "view", async () => ({ value: { network: address(8), keys: [address(9)] } }));
   const proved: unknown[] = [];
   const saves: Owed[] = [];
   const starting = startServices({
@@ -42,6 +44,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
       await proving();
       return { point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) } as any;
     },
+    stellar: serverOf(ledgers),
     blockMs: 2,
     isFull,
     owed,
@@ -393,7 +396,7 @@ test("a flood of events does not hold up the timers and requests of an app with 
   // Each filter says whose events it wants.
   mock.method(flyby_engine.v0_1.TaskEvent, "filter", (f: any) => f);
   mock.method(random_engine.v0_1.RandomRequestEvent, "filter", (f: any) => f);
-  mock.method(random_engine.v0_1.RandomEvent, "filter", (f: any) => f);
+  for (const kind of ["RandomEvent", "RandomSealEvent", "RandomLedgerEvent", "RandomTakenEvent"] as const) mock.method(random_engine.v0_1[kind], "filter", (f: any) => f);
   const of = (block: number, what: object) => ({ blockHeight: BigInt(block), event: { topics: [], data: new Uint8Array(), ...what } });
   const request = (count: bigint) => ({ request: { name: "RandomRequestEvent", topics: { app: mine }, fields: { tag: 1n, count, seed: new Uint8Array(32) } } });
   const answer = { answer: { name: "RandomEvent", topics: { app: mine }, fields: { tag: 1n } } };
@@ -505,6 +508,65 @@ test("a random request is the same one after a restart", async (t) => {
   await until(() => second.proved.length > 0);
   const { app, tag, count, seed: kept } = second.proved[0] as any;
   assert.deepEqual([toBase58(app), tag, count, toBase58(kept)], [toBase58(address(7)), 9n, 3n, toBase58(seed as any)]);
+});
+
+/** The random contract's word on requests that a ledger opens, by tag: when their answer was out, or that it isn't yet. */
+function seals(answers: Record<string, number | null>) {
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    const at = answers[tag];
+    return { value: at === undefined ? null : { answer: at === null ? null : { at: BigInt(at) } } };
+  });
+  mock.method(FlybyRandom.v0_1.bring, "invocation", (_to: unknown, _gas: unknown, args: object) => args);
+}
+const none = { block: "50", tasks: [], requests: [] };
+
+test("the first ledger after the answer is brought, also one that closed while nobody was here", async (t) => {
+  t.after(() => mock.restoreAll());
+  const answered = Date.now() - 60_000;
+  seals({ 1: answered, 2: null });
+  // One is too early by a moment, and the first after it is of a validator that the session doesn't know.
+  const all = [ledger(1, answered - 4000), ledger(2, answered + 1000), ledger(3, answered + 1500, 7), ledger(4, answered + 6000), ledger(5, answered + 11_000)];
+  const calls: any[] = [];
+  const { starting, saves } = start(t, { ...none, ledgers: ["1", "2", "3"].map((tag) => ({ app, tag })) }, [], async ({ invocation }: any) => (calls.push(invocation), {}), 5, undefined, undefined, undefined, all);
+  await starting;
+  await until(() => calls.length === 1);
+  assert.deepEqual([calls[0].tag, calls[0].ledger.closed_ms, "sequence" in calls[0].ledger], [1n, BigInt(answered + 6000), false]);
+  // One still waits for its answer, and one is over.
+  await until(() => saves.at(-1)?.ledgers?.length === 1);
+  assert.deepEqual(saves.at(-1)!.ledgers, [{ app, tag: "2" }]);
+  assert.equal(calls.length, 1);
+});
+
+test("a request that waits for a ledger is known from its events until it is open or taken back", async (t) => {
+  t.after(() => mock.restoreAll());
+  const answered = Date.now() - 5000;
+  seals({ 1: answered, 2: answered, 3: answered });
+  const names = ["RandomRequestEvent", "RandomSealEvent", "RandomEvent", "RandomTakenEvent", "RandomLedgerEvent"] as const;
+  for (const name of names) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const said = (name: typeof names[number], tag: bigint, more = {}) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, count: 1n, seed: address(0), ...more } } } });
+  const ask = (tag: bigint, hashes: Uint8Array[] = []) => [said("RandomRequestEvent", tag), said("RandomSealEvent", tag, { hashes }), said("RandomEvent", tag)];
+  const calls: any[] = [];
+  const events = [...ask(1n), ...ask(2n), said("RandomTakenEvent", 2n), ...ask(3n), said("RandomLedgerEvent", 3n), ...ask(4n, [address(4)])];
+  const { starting, saves } = start(t, none, events, async ({ invocation }: any) => (calls.push(invocation), {}), 5, undefined, undefined, undefined, [ledger(1, answered - 1000), ledger(2, answered + 4000)]);
+  await starting;
+  await until(() => calls.length > 0 && saves.at(-1)?.ledgers?.length === 0);
+  await sleep(100);
+  assert.deepEqual(calls.map(({ tag }) => tag), [1n]);
+  assert.deepEqual(saves.at(-1)!.requests, []);
+});
+
+test("a ledger that Stellar doesn't give yet is waited for, and a call that is lost is sent again", async (t) => {
+  t.after(() => mock.restoreAll());
+  const answered = Date.now();
+  seals({ 1: answered });
+  const all = [ledger(1, answered - 3000)];
+  let calls = 0;
+  const { starting } = start(t, { ...none, ledgers: [{ app, tag: "1" }] }, [], async () => { if (++calls < 3) throw new Error("The call was lost"); return {}; }, 5, undefined, undefined, undefined, all);
+  await starting;
+  await sleep(400);
+  assert.equal(calls, 0);
+  all.push(ledger(2, answered + 2000));
+  await until(() => calls === 3);
 });
 
 test("a session whose random contract is not made for our key is not opened", async (t) => {

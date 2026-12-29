@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -10,6 +10,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
+  bytes32,
   type Client,
   clientOptions,
   connect,
@@ -28,6 +29,7 @@ import {
   type StellarNetwork,
   toEngine,
   TOKEN,
+  validatorsOf,
   type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -42,7 +44,7 @@ import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, land, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -275,6 +277,8 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const prover = keys.draws(port);
+    // Before anyone can ask for one: from here on every value is settled.
+    await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
     const stopServices = await startServices({
       client,
       wallet,
@@ -283,6 +287,7 @@ export async function startSession(options: SessionOptions) {
       port,
       key: await prover.key,
       prove: prover.prove,
+      stellar,
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,
@@ -561,8 +566,9 @@ async function setUp(
   for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const drawn = await draws(port).key;
+  const trusted = { network: bytes32(hash(Buffer.from(net.passphrase))), keys: await validatorsOf(net) };
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn, stellar: trusted }),
   );
   const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
   const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>
