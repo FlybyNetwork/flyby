@@ -50,6 +50,7 @@ import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
 import { keysIn, stocked } from "./stocked.ts";
 import { whole } from "../src/whole.ts";
+import { shows } from "./shows.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
@@ -335,8 +336,7 @@ test("the faucet's test dollars go back out to Stellar", async () => {
   const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
   await session.giveDollars(wallet.account.address);
   const args = { addr: wallet.account.address };
-  const read = await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: dollar.engine, args }));
-  assert.equal(read.value, 1000n * TOKEN);
+  await shows(async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: dollar.engine, args }))).value, 1000n * TOKEN);
 
   // Stellar accounts choose which assets they take.
   const issuer = session.hub.options.publicKey!;
@@ -491,7 +491,8 @@ test("timers run and dice are rolled, also across a restart", async () => {
   const { count, countEvery, roll } = EngineCounter.v0_1;
   const ask = { client: session.client, address: game, args: { delegation } };
   const read = () => whole(async () => (await count.view(ask)).value);
-  const start = await read();
+  const start = await onStellar();
+  await shows(read, start);
 
   await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 50n, times: 25n }));
   await until("25 ticks", async () => (await read()) === start + 25n);

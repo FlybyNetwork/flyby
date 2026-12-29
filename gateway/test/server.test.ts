@@ -46,6 +46,7 @@ import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
 import { giftsFor } from "../src/space.ts";
 import { Unsure } from "../src/stock.ts";
+import { shows } from "./shows.ts";
 
 const url = "http://127.0.0.1:9621";
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -695,8 +696,8 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const exit = (amount: bigint) =>
     FlybyToken.v0_1.exit.call({ address: token, gasLimit: gas(), args: { to: toEngine(Keypair.random().publicKey()), amount } });
   const pass = ERC20.v0_1.transfer.call({ address: token, gasLimit: gas(), args: { receiver: operator.account.address, amount: 1n } });
-  const left = async () =>
-    (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr: player.account.address } })).value;
+  const left = (amount: bigint) =>
+    shows(async () => (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr: player.account.address } })).value, amount);
   const send = (...calls: ContractCall[]) => wallet.executeCallsAndWait({ calls, gasLimit: gas(100_000_000n) });
 
   let body = "";
@@ -715,7 +716,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() });
   isFull = true;
   assert.doesNotMatch(await again(), /cash-outs/);
-  assert.equal(await left(), 99n);
+  await left(99n);
 
   // A question that carries a call is no call, however it is written, so the call is as new as before.
   await assert.rejects(openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() }), /run out of room/);
@@ -726,10 +727,10 @@ test("a session that is full still lets players cash out, and do nothing else", 
   body = refusedOnce;
   await sleep(3000);
   assert.match(await again(), /run out of room/);
-  assert.equal(await left(), 99n);
+  await left(99n);
 
   await send(exit(39n));
-  assert.equal(await left(), 60n);
+  await left(60n);
   const because = (why: RegExp) => (e: Error) => e instanceof NotTaken && why.test(e.message);
   await assert.rejects(send(pass), because(/run out of room/));
   const from = Date.now();
@@ -740,12 +741,12 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const contractsToDeploy = [{ contract_type: ContractType.kRv32, rv32_contract: { data: engineCode("flyby_token") } }] as const;
   await assert.rejects(wallet.executeCallsAndWait({ calls: [exit(1n)], contractsToDeploy, gasLimit: gas() }), because(/run out of room/));
   await send(exit(1n), exit(1n));
-  assert.equal(await left(), 58n);
+  await left(58n);
   // Each of them counts, however they are sent.
   const ten = Array.from({ length: 10 }, () => exit(1n));
   await send(...ten);
   await assert.rejects(send(...ten), because(/Too many cash-outs/));
-  assert.equal(await left(), 48n);
+  await left(48n);
 
   const at9 = (address: string, by = signer) =>
     connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": address } }).then((c) => openWallet(c, by));
@@ -764,7 +765,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
     await assert.rejects(forged, because(/not signed/));
   }
   await (await at9("9.9.8.8")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
-  assert.equal(await left(), 28n);
+  await left(28n);
   // All of them together can fill it as well, each from an address that asked for nothing yet.
   const crowd = await Promise.all(Array.from({ length: 40 }, (_, i) => at9(`9.9.10.${i}`)));
   const turnedAway = await Promise.all(crowd.map(isHeld));

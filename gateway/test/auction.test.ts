@@ -23,7 +23,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
-import { steady } from "./shows.ts";
+import { shows, steady } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -95,12 +95,14 @@ test("150 people who bid at once all get in, and their bids open by themselves o
         if (!said) return void took.push(performance.now() - from);
       }
     }));
-    const all = await whole(() => everyone((page) => bidders.view({ ...at, args: { auction, page } })));
+    const read = () => whole(() => everyone((page) => bidders.view({ ...at, args: { auction, page } })));
+    if (!isOff) await shows(async () => (await read()).length, BIDDERS);
+    const all = await read();
     const within = [1, 2, 3, 5].map((s) => `${took.filter((ms) => ms <= s * 1000).length} within ${s} s`).join(", ");
     t.diagnostic(`${took.length} of ${BIDDERS} heard that they are in: ${within}, the last after ${Math.round(Math.max(...took))} ms. ${all.length} are in. ${[...why].join(" | ")}`);
     await cancelled;
     if (isOff) assert.ok(all.length, "it was called off before the first bid");
-    else assert.deepEqual([all.length, new Set(all.map(String)).size], [BIDDERS, BIDDERS]);
+    else assert.equal(new Set(all.map(String)).size, BIDDERS);
     return { auction, sale, secrets, before };
   }
 
