@@ -374,7 +374,7 @@ function whyRefused(address: string) {
   try {
     notRefused(address);
   } catch (e) {
-    return (e as Error).message;
+    return e instanceof Told ? e.message : undefined;
   }
 }
 
