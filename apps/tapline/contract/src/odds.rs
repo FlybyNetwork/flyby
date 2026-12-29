@@ -98,6 +98,8 @@ pub struct Share {
     /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
     pub wild: u64,
     pub cut: u64,
+    /// And so many hundredths less while the markets that the price is made from are far apart.
+    pub apart: u64,
 }
 
 /// The market at the moment of a tap.
@@ -112,6 +114,8 @@ pub struct Market {
     pub high: u64,
     /// The price at each of `LOOKS`, if there was one.
     pub then: [Option<u64>; 6],
+    /// Whether the markets that the price is made from are far apart.
+    pub apart: bool,
 }
 
 /// How high the rows of a new column are, if a five-second move is `slow` on average: the height that the
@@ -155,18 +159,19 @@ pub fn multiplier(
         .then_some(pays as u32)
 }
 
-/// The same for a tap that was sold already: also when the box has become too likely to be sold since, as long as it
-/// brings more than the stake, and what is sold at most when it has become less likely than that.
+/// The same for a tap that was `sold` so many milliseconds before its column: also when the box has become too likely to be
+/// sold, as long as it brings more than the stake, and the most that was sold then when it has become less likely.
 pub fn landing(
     market: &Market,
     starts: u64,
     wait: u64,
+    sold: u64,
     low: u64,
     row: u64,
     share: Share,
 ) -> Option<u32> {
     let pays = offer(market, starts, wait, low, row, share)?;
-    (pays > 100).then_some(pays.min(most(wait, share)) as u32)
+    (pays > 100).then_some(pays.min(most(sold, share)) as u32)
 }
 
 /// The most that is sold for a column that starts in `wait` milliseconds.
@@ -199,12 +204,12 @@ fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Sha
     if market.then[2..].contains(&None) {
         most = most.max(ask(&[0; 4]));
     }
-    let part = if is_wild(market.slow, market.price, share.wild) {
-        100 - share.cut
-    } else {
-        100
-    };
-    Some(part * SURE / most)
+    let is_wild = is_wild(market.fast.max(market.slow), market.price, share.wild);
+    let cut = if is_wild { share.cut } else { 0 };
+    let apart = if market.apart { share.apart } else { 0 };
+    let part = 100 - cut - apart;
+    // Without `thin` a box may have no chance at all.
+    Some(part * SURE / most.max(1))
 }
 
 /// What a square is priced at: its chance and a little more. More still where

@@ -39,7 +39,7 @@
         <div>
           <h2>Held by the contract</h2>
           <ul>
-            <li>The contract takes your stake at once and decides 50 ms later at which odds the tap counts: those of that moment. Neither you nor we can take it back in between. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
+            <li>A tap is a fixed order. The contract takes your stake at once, and the tap counts at the odds of the first price that comes 50 ms after it, whoever asks and whenever. Its stake, the least odds you take and its moment can't be changed afterwards by anybody. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
             <li>The price feed's own record of each second decides whether the line touched your square.</li>
             <li>Anyone can ask for a tap to be settled. Our own program does it as squares end.</li>
             <li>If more than two of a column's five seconds have no price, every untouched stake on it comes back. Squares touched before it are still paid, so on average such a gap costs the pool.</li>
@@ -158,14 +158,14 @@
             </ol>
           </div>
           <p>The board sells squares all day and night. It's empty only while no price comes in, or while the price is wilder than all but a thousandth of the time.</p>
-          <p>A tap counts at the odds when it lands, at most 20% under what you saw. You can change that to 10% or to any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if nobody decides the tap within a second. A tap that counts can't be taken back.</p>
+          <p>A tap counts at the odds when it lands. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. You can choose 10%, 20% or any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if no price comes within a second. A tap that counts can't be taken back.</p>
           <details>
             <summary>Every other reason</summary>
             <ul>
               <li>Prices began, or came back after more than three seconds, within the last minute.</li>
               <li>The price from a second or some ten seconds ago is missing.</li>
               <li>It's more than 12 rows from the price, or would pay under 1.05× or more than <a href="/odds/#most">the board's most</a>.</li>
-              <li>The win would be more than a quarter of what the column still has set aside for that side of the price. Each side gets a fortieth of the pool for all players together, and at most $2,500 on Bitcoin and $2,000 on XLM.</li>
+              <li>The win would be more than a quarter of what the column still has set aside for that side of the price. Each side gets a fortieth of the pool for all players together, and at most $2,500 on Bitcoin and $2,000 on XLM. So one account can win at most a quarter of what is left on a side of a column. Someone with several accounts can still use up most of it.</li>
               <li>The column didn't open, because of <a href="#brake">the brake</a>.</li>
               <li>All your taps on that square together would pay more than $500.</li>
             </ul>

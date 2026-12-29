@@ -131,6 +131,18 @@ test("a faucet that refuses is asked again by the next tap, and one that is out 
   assert.equal(asked, 3);
 });
 
+test("a tap without an answer is given up after three seconds, when its call can't run any more", async () => {
+  const { flyby } = fresh();
+  let asked: [{ expiryBlocks: bigint }, { timeoutMs?: number }] | undefined;
+  flyby.wallet = (() => ({ account: { address: address(2) }, executeAndWait: async (...args: NonNullable<typeof asked>) => {
+    asked = args;
+    throw new Error("the wait is over");
+  } })) as never;
+  const player = new Player(flyby, address(1));
+  await assert.rejects(player.tap(1, 1, DOLLAR, 0n), NoAnswer);
+  assert.deepEqual([asked![0].expiryBlocks * BigInt(flyby.status.blockMs), asked![1].timeoutMs], [3000n, 3000]);
+});
+
 test("one who cashed out gets new dollars with the next tap", async () => {
   const { flyby, balances } = fresh();
   const player = new Player(flyby, address(1));

@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, LEAD, lineOf, linkTo, marketIn, PAIRS, STAKES, WAIT } from "./market.ts";
+import { askedIn, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, LEAD, leastFor, lineOf, linkTo, marketIn, PAIRS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
   // A price is posted this long after it was heard at most, and is worth nothing if it lands later than this after that.
   assert.ok(SILENT_MS + EACH_SECOND_MS < LEAD * 1000);
+});
+
+test("a tap counts after a drop of 30%, or of half on a long shot, which never counts at less than a likelier square may", () => {
+  assert.deepEqual([105, 200, 500, 501, 510, 699, 700, 710, 3000, 10_000].map((pays) => leastFor(pays)), [73, 140, 350, 350, 350, 350, 350, 355, 1500, 5000]);
+  assert.deepEqual([10, 20, 100].map((slip) => leastFor(3000, slip)), [2700, 2400, 0]);
 });
 
 test("every stake is a whole number of units", () => {

@@ -45,7 +45,7 @@ for (const pair of ["btc", "xlm"] as const) test(`squares of the ${pair} market,
     const [now, fast, slow, low, high] = n as [number, number, number, number, number];
     const [starts, wait, row, height, more, thin, soon, jumpy, most, wild, cut, pays] = n.slice(11) as [number, number, number, number, number, number, number, number, number, number, number, number];
     assert.ok(BigInt(height) >= PAIRS[pair].row, "write them anew: backtest/replay.ts");
-    const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more), thin: BigInt(thin), soon: BigInt(soon), jumpy: BigInt(jumpy), most: BigInt(most), wild: BigInt(wild), cut: BigInt(cut) });
+    const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more), thin: BigInt(thin), soon: BigInt(soon), jumpy: BigInt(jumpy), most: BigInt(most), wild: BigInt(wild), cut: BigInt(cut), apart: 0n });
     assert.equal(got, pays, n.join(" "));
   }
 });

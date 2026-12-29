@@ -52,13 +52,13 @@ const LATE: u64 = 2;
 const PLACES: u64 = 64;
 /// A stake that no price touched is lost only if this many of its column's seconds have one.
 const ENOUGH: usize = 3;
-/// A tap is decided this long after it came, so nobody gains by a price that is not here yet. Zero: as it comes.
+/// A tap counts at the first price that comes this long after it or later, so nobody gains by one that is not here yet.
 pub const WAIT: u64 = 50 * MS;
-/// One that nobody decided in this time gets its stake back. No column starts before that, as `lead` is a second or more.
+/// If none came in this time, the stake goes back. No column starts before that, as `lead` is a second or more.
 pub const PATIENCE: u64 = SECOND;
-/// A tap may ask for this many hundredths of the odds that it came at, and no more: whoever knows better where the price
-/// goes would else have only those taps count that the odds move for.
-const KEEPS: u32 = 90;
+/// So many taps of one player's wait on a box at once. Each new one is written where they are decided, so without an end
+/// to them a player could hold that up.
+pub const WAITS: usize = 4;
 /// The feed keeps prices for a week, and a tap that nobody settled in this many seconds gets its stake back. Later some of
 /// its column's would be gone.
 pub const KEPT: u64 = 600_000;
@@ -78,8 +78,12 @@ pub enum TaplineError {
     ColumnAlreadyOpen = 6,
     /// The box is almost certain to win or to lose.
     NotOnSale = 7,
+    /// As many of the player's taps wait on the box as may.
+    TooMany = 8,
     StakeTooSmall = 9,
     StakeTooLarge = 10,
+    /// The box pays less now than its player asks at least.
+    OddsMoved = 11,
     /// One bet would pay more than the market pays for one.
     BetTooLarge = 12,
     NoTap = 13,
@@ -113,11 +117,14 @@ pub struct Config {
     pub jumpy: u64,
     /// The most hundredths that a box pays.
     pub most: u64,
-    /// While the average five-second move is more than this, in millionths of the price, boxes pay `cut` hundredths less.
+    /// While five-second moves are more than this on average, over half a minute or over four, in millionths of the price, boxes
+    /// pay `cut` hundredths less.
     pub wild: u64,
     pub cut: u64,
-    /// Above this nothing is sold at all.
+    /// Above this over four minutes nothing is sold at all.
     pub wildest: u64,
+    /// While the markets that the price is made from are far apart, boxes pay so many hundredths less.
+    pub apart: u64,
     /// A column takes no taps in this many seconds before it starts.
     pub lead: u64,
     pub least_stake: i128,
@@ -127,7 +134,7 @@ pub struct Config {
 
 /// All that a player tapped on one box.
 #[contract_type]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tap {
     /// Of all that counts.
     pub stake: i128,
@@ -135,20 +142,22 @@ pub struct Tap {
     pub payout: i128,
     /// Of its row, which begins at the price `row * height`.
     pub height: u64,
-    /// The stake that is not decided yet.
-    pub waiting: i128,
-    /// The least odds its player takes for that, in hundredths.
-    pub least: u32,
-    /// When the last of it came, or zero.
-    pub came: u64,
+    /// What is not decided yet, oldest first.
+    pub waits: Vec<Wait>,
 }
 
-/// What a player's taps that count may win on one side of a column.
+/// A tap that is not decided yet. Nothing that anyone does later changes it.
 #[contract_type]
-#[derive(Clone, Copy, Debug)]
-pub struct Wins {
-    pub column: u64,
-    pub sum: i128,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wait {
+    pub stake: i128,
+    /// What it pays at the odds that it came at. That much is set aside for it.
+    pub payout: i128,
+    /// The least odds its player takes, in hundredths.
+    pub least: u32,
+    pub came: u64,
+    /// Whether its box was above the price, so whose room it has.
+    pub is_above: bool,
 }
 
 /// Where a tap is.
@@ -197,9 +206,9 @@ pub struct Book {
 pub struct Totals {
     pub taps: i128,
     pub staked: i128,
-    /// Payouts of wins, and stakes given back.
+    /// Payouts of wins, and stakes that came back as too few prices did.
     pub paid: i128,
-    /// The part of `staked`, and of `paid`, that was given back as it never counted.
+    /// Stakes that never counted and went back. They are in none of the three above.
     pub back: i128,
     /// The tokens in this contract: the pool, and the stakes of open taps.
     pub held: i128,
@@ -298,8 +307,10 @@ pub struct Tapline {
     lost: Map<u64, Balance>,
     won: Map<u64, Balance>,
     taps: Map<u64, Map<u64, Map<ContractAddress, Value<Tap>>>>,
-    /// By player, side and place. As many columns are on sale at once as there are places, and a later one takes over.
-    wins: Map<ContractAddress, Map<bool, Map<u64, Value<Wins>>>>,
+    /// What a player's taps may win, by side and place, and the column that a place is for. As many columns are on sale at once as
+    /// there are places, and a later one takes over.
+    wins: Map<ContractAddress, Map<bool, Map<u64, Balance>>>,
+    winning: Map<ContractAddress, Map<bool, Map<u64, Value<u64>>>>,
     /// What the pool may still lose to taps that are not settled: of all, and by column.
     risk: Balance,
     owing: Map<u64, Balance>,
@@ -408,16 +419,52 @@ impl Tapline {
         }
     }
 
+    /// The market now. None while the last price is old.
     fn market(&self, config: &Config, now: u64) -> Option<odds::Market> {
         let feed = config.feed.client();
         let quote = feed.quote()?;
-        let second = now / SECOND;
-        let steady =
-            now.saturating_sub(*quote.at) <= STALE && second >= quote.since.saturating_add(WARM_UP);
-        if !steady || odds::is_wild(quote.slow, quote.price, config.wildest) {
+        let is_fresh = now.saturating_sub(*quote.at) <= STALE;
+        let range = is_fresh.then(|| feed.range((now / SECOND).saturating_sub(4), 5))??;
+        let last = Self::moment(config, *quote.at);
+        let moment = Moment {
+            quote,
+            low: range.low,
+            high: range.high,
+            apart: last.is_some_and(|last| last.apart),
+        };
+        self.market_at(config, &moment, now / SECOND)
+    }
+
+    /// The first price at `at` or later, if it came.
+    fn moment(config: &Config, at: u64) -> Option<Moment> {
+        FlybyMomentsClient::new(&config.feed).first(at)
+    }
+
+    /// The market when a price came. It's the same whenever it is asked for: the seconds before that are over.
+    fn market_then(&self, config: &Config, moment: &Moment) -> Option<odds::Market> {
+        let second = *moment.quote.at / SECOND;
+        let before = config.feed.client().range(second.saturating_sub(4), 4);
+        let low = before.map_or(moment.low, |range| range.low.min(moment.low));
+        let high = before.map_or(moment.high, |range| range.high.max(moment.high));
+        self.market_at(
+            config,
+            &Moment {
+                low,
+                high,
+                ..*moment
+            },
+            second,
+        )
+    }
+
+    /// With the lowest and the highest price of the last five seconds in `moment`. None if prices are too new or too wild to judge.
+    fn market_at(&self, config: &Config, moment: &Moment, second: u64) -> Option<odds::Market> {
+        let feed = config.feed.client();
+        let quote = &moment.quote;
+        let is_known = second >= quote.since.saturating_add(WARM_UP);
+        if !is_known || odds::is_wild(quote.slow, quote.price, config.wildest) {
             return None;
         }
-        let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
         let then = odds::LOOKS.map(|back| {
             let then = second.saturating_sub(back);
             let near = NEAR.min(back / 2);
@@ -437,9 +484,10 @@ impl Tapline {
             price: quote.price,
             fast: quote.fast,
             slow: quote.slow,
-            low,
-            high,
+            low: moment.low,
+            high: moment.high,
             then,
+            apart: moment.apart,
         })
     }
 
@@ -447,85 +495,168 @@ impl Tapline {
         Some(stake.checked_mul(pays as i128)? / 100)
     }
 
-    /// What waits counts at the odds of now, unless they are under the least its player takes, their part of the column's
-    /// room is used up, or there is no price to go by. Its stake goes back then.
+    fn has_wins(&self, player: &ContractAddress, is_above: bool, column: u64) -> bool {
+        let winning = self.winning.at(player);
+        let winning = winning.at(&is_above);
+        let place = winning.at(&(column % COLUMNS));
+        place.try_get().none_if_missing() == Some(column)
+    }
+
+    /// What a player's taps may win on one side of a column.
+    fn won(&self, player: &ContractAddress, is_above: bool, column: u64) -> i128 {
+        if !self.has_wins(player, is_above, column) {
+            return 0;
+        }
+        let wins = self.wins.at(player);
+        let wins = wins.at(&is_above);
+        wins.at(&(column % COLUMNS)).get()
+    }
+
+    /// Sets `more` aside for a tap, or gives some of it back. By sums that any number of calls in one block can add to: a
+    /// player's next taps must not hold up the decision of those before.
+    fn set_aside(&mut self, player: &ContractAddress, is_above: bool, column: u64, more: i128) {
+        if self.height(column).is_some() {
+            let mut rooms = self.rooms.at_mut(&column);
+            let mut room = rooms.at_mut(&is_above);
+            // The engine checks the sum of what is taken in one block when it commits, and drops any that do not fit.
+            if more > 0 {
+                room.decrease(more);
+            } else {
+                room.lazy_increase(-more);
+            }
+        } else {
+            self.free.lazy_increase(-more);
+        }
+        if self.has_wins(player, is_above, column) {
+            let mut wins = self.wins.at_mut(player);
+            let mut wins = wins.at_mut(&is_above);
+            let mut wins = wins.at_mut(&(column % COLUMNS));
+            if more > 0 {
+                wins.lazy_increase(more);
+            } else {
+                wins.lazy_decrease(-more);
+            }
+        }
+    }
+
+    /// What a tap that waited pays by the price it was to wait for, whenever that is asked: at the odds of then, unless they
+    /// are under the least its player takes. What is set aside for it is always there. If the odds rose, it pays as much
+    /// more as the column's room, its player's part of that and the most for a box leave. None if the stake goes back.
     fn decide(
         &mut self,
         config: &Config,
-        market: Option<&odds::Market>,
+        market: Option<(u64, odds::Market)>,
         place: &Place,
         tap: &Tap,
+        wait: &Wait,
+    ) -> Option<i128> {
+        let Place {
+            column,
+            row,
+            ref player,
+        } = *place;
+        let counts = |pays| {
+            let least = Self::payout(wait.stake, wait.least).unwrap_or(i128::MAX);
+            Self::payout(wait.stake, pays).filter(|payout| *payout >= least.max(wait.stake))
+        };
+        let pays = market.and_then(|(at, market)| {
+            let sold = starts(column).saturating_sub(wait.came) / MS;
+            Self::pays(config, &market, column, row, tap.height, at, Some(sold))
+        });
+        let payout = pays.and_then(counts).map(|payout| {
+            let paid: i128 = tap.waits.iter().map(|wait| wait.payout).sum();
+            let rooms = self.rooms.at(&column);
+            let room = self.height(column).map(|_| rooms.at(&wait.is_above).get());
+            let part = room.unwrap_or(0) / SHARE - self.won(player, wait.is_above, column);
+            let more = part.min(config.most_payout - tap.payout - wait.payout - paid);
+            payout.min(wait.payout + more.max(0))
+        });
+        let change = payout.unwrap_or(wait.stake) - wait.payout;
+        self.set_aside(player, wait.is_above, column, change);
+        if let Some(payout) = payout {
+            let win = payout - wait.stake;
+            self.risk.lazy_increase(win);
+            self.owing.at_mut(&(column % PLACES)).lazy_increase(win);
+        }
+        payout
+    }
+
+    /// Decides those of a player's taps on a box whose price came, oldest first, and gives back the stakes of those that no price
+    /// came for in time. `known` is the market by the last price that was looked up here.
+    fn decide_due(
+        &mut self,
+        config: &Config,
+        place: &Place,
         now: u64,
+        known: &mut Option<(u64, Option<odds::Market>)>,
     ) {
         let Place {
             column,
             row,
             player,
         } = *place;
-        let stake = tap.waiting;
-        let least = Self::payout(stake, tap.least).unwrap_or(i128::MAX);
-        let payout = market
-            .and_then(|market| Self::pays(config, market, column, row, tap.height, now, true))
-            .and_then(|pays| Self::payout(stake, pays))
-            .map(|payout| payout.min(config.most_payout - tap.payout))
-            .filter(|payout| *payout >= least.max(stake));
-        let is_above = market.is_some_and(|market| market.price < row * tap.height);
-        let mut wins = self.wins.at_mut(&player);
-        let mut wins = wins.at_mut(&is_above);
-        let mut wins = wins.at_mut(&(column % COLUMNS));
-        let had = wins.try_get().none_if_missing();
-        let had = had.filter(|had| had.column == column);
-        let mut rooms = self.rooms.at_mut(&column);
-        let mut room = rooms.at_mut(&is_above);
-        let sum = |payout: &i128| had.map_or(0, |had| had.sum) + payout - stake;
-        let Some(payout) = payout.filter(|payout| sum(payout) <= room.get() / SHARE) else {
-            return self.give_back(config, place, tap);
+        let Some(mut tap) = self.tap_of(column, row, &player) else {
+            return;
         };
-        wins.set_exclusive(&Wins {
-            column,
-            sum: sum(&payout),
-        });
-        // The engine checks the sum of what is taken in one block when it commits, and drops any that do not fit.
-        room.decrease(payout - stake);
-        self.risk.increase(payout - stake);
-        self.owing
-            .at_mut(&(column % PLACES))
-            .increase(payout - stake);
-        let (stake, payout) = (tap.stake + stake, tap.payout + payout);
+        let (mut decided, mut back) = (0, 0);
+        while let Some(wait) = tap.waits.first().copied() {
+            let [due, end] = [WAIT, PATIENCE].map(|after| wait.came + after);
+            let moment = (now >= due).then(|| Self::moment(config, due)).flatten();
+            if moment.is_none() && now < end {
+                break;
+            }
+            let market = moment
+                .filter(|moment| *moment.quote.at < end)
+                .and_then(|moment| {
+                    let at = *moment.quote.at;
+                    let market = known
+                        .filter(|(then, _)| *then == at)
+                        .map_or_else(|| self.market_then(config, &moment), |(_, market)| market);
+                    *known = Some((at, market));
+                    market.map(|market| (at, market))
+                });
+            tap.waits.remove(0);
+            decided += 1;
+            if let Some(payout) = self.decide(config, market, place, &tap, &wait) {
+                tap.stake += wait.stake;
+                tap.payout += payout;
+                log_event(&LandEvent {
+                    player,
+                    column,
+                    row,
+                    stake: tap.stake,
+                    payout: tap.payout,
+                });
+            } else {
+                back += wait.stake;
+                log_event(&SettleEvent {
+                    player,
+                    column,
+                    row,
+                    stake: wait.stake,
+                    paid: wait.stake,
+                    height: tap.height,
+                    counted: false,
+                });
+            }
+        }
+        if decided == 0 {
+            return;
+        }
+        let left = tap.stake + tap.waits.iter().map(|wait| wait.stake).sum::<i128>();
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
-        taps.at_mut(&player).set_exclusive(&Tap {
-            stake,
-            payout,
-            height: tap.height,
-            ..Tap::default()
-        });
-        log_event(&LandEvent {
-            player,
-            column,
-            row,
-            stake,
-            payout,
-        });
-    }
-
-    /// What waits does not count.
-    fn give_back(&mut self, config: &Config, place: &Place, tap: &Tap) {
-        let mut taps = self.taps.at_mut(&place.column);
-        let mut taps = taps.at_mut(&place.row);
-        let mut has = taps.at_mut(&place.player);
-        if tap.stake == 0 {
-            has.delete_exclusive();
+        let mut has = taps.at_mut(&player);
+        if left > 0 {
+            has.set_exclusive(&tap);
         } else {
-            has.set_exclusive(&Tap {
-                stake: tap.stake,
-                payout: tap.payout,
-                height: tap.height,
-                ..Tap::default()
-            });
+            has.delete_exclusive();
         }
-        self.back.lazy_increase(tap.waiting);
-        self.pay(config, place, tap.height, tap.waiting, tap.waiting, false);
+        if back > 0 {
+            self.back.lazy_increase(back);
+            config.token.client().transfer(&player, back);
+            FlybyTokenClient::new(&config.token).hold_for(tag(column, row), &player, left);
+        }
     }
 
     /// Ends all that counts of a tap with what it gets.
@@ -562,43 +693,25 @@ impl Tapline {
         } else {
             self.won.at_mut(&hour).lazy_increase(stake - paid);
         }
-        self.pay(config, place, height, stake, paid, true);
-    }
-
-    fn pay(
-        &mut self,
-        config: &Config,
-        place: &Place,
-        height: u64,
-        stake: i128,
-        paid: i128,
-        counted: bool,
-    ) {
-        let Place {
-            column,
-            row,
-            player,
-        } = *place;
         self.settled.lazy_increase(1);
         self.staked.lazy_increase(stake);
         if paid > 0 {
             self.paid.lazy_increase(paid);
-            config.token.client().transfer(&player, paid);
+            config.token.client().transfer(player, paid);
         }
-        let left = self.tap_of(column, row, &player);
-        let left = left.map_or(0, |tap| tap.stake + tap.waiting);
-        FlybyTokenClient::new(&config.token).hold_for(tag(column, row), &player, left);
+        FlybyTokenClient::new(&config.token).hold_for(tag(*column, *row), player, 0);
         log_event(&SettleEvent {
-            player,
-            column,
-            row,
+            player: *player,
+            column: *column,
+            row: *row,
             stake,
             paid,
             height,
-            counted,
+            counted: true,
         });
     }
 
+    /// The odds of a box at a moment. For a tap that was `sold` so many milliseconds before its column, those that it lands at.
     fn pays(
         config: &Config,
         market: &odds::Market,
@@ -606,31 +719,25 @@ impl Tapline {
         row: u64,
         height: u64,
         now: u64,
-        is_sold: bool,
+        sold: Option<u64>,
     ) -> Option<u32> {
         let starts = starts(column);
         let wait = starts.checked_sub(now)? / MS;
-        let odds = if is_sold {
-            odds::landing
-        } else {
-            odds::multiplier
+        let share = odds::Share {
+            more: config.more,
+            thin: config.thin,
+            soon: config.soon,
+            jumpy: config.jumpy,
+            most: config.most,
+            wild: config.wild,
+            cut: config.cut,
+            apart: config.apart,
         };
-        odds(
-            market,
-            starts / SECOND,
-            wait,
-            row.checked_mul(height)?,
-            height,
-            odds::Share {
-                more: config.more,
-                thin: config.thin,
-                soon: config.soon,
-                jumpy: config.jumpy,
-                most: config.most,
-                wild: config.wild,
-                cut: config.cut,
-            },
-        )
+        let (low, starts) = (row.checked_mul(height)?, starts / SECOND);
+        match sold {
+            Some(sold) => odds::landing(market, starts, wait, sold, low, height, share),
+            None => odds::multiplier(market, starts, wait, low, height, share),
+        }
     }
 }
 
@@ -650,6 +757,7 @@ impl Tapline {
         wild: u64,
         cut: u64,
         wildest: u64,
+        apart: u64,
         lead: u64,
         least_stake: i128,
         most_payout: i128,
@@ -666,8 +774,10 @@ impl Tapline {
                 && jumpy <= MOST_MORE
                 && (odds::LEAST..=odds::MOST).contains(&most)
                 && wild > 0
-                && cut < 100
-                && wildest > 0
+                && cut.saturating_add(apart) < 100
+                && wild <= wildest
+                // Odds that aren't cut have no line of their own.
+                && (cut == 0) == (wild == wildest)
                 && (1..COLUMN * COLUMNS).contains(&lead)
                 && least_stake > 0
                 && most_payout > least_stake,
@@ -686,6 +796,7 @@ impl Tapline {
             wild,
             cut,
             wildest,
+            apart,
             lead,
             least_stake,
             most_payout,
@@ -726,7 +837,7 @@ impl Tapline {
             let market = market
                 .as_ref()
                 .filter(|_| height > 0 && on_sale(&config, column, now));
-            let pays = |row| Self::pays(&config, market?, column, row, height, now, false);
+            let pays = |row| Self::pays(&config, market?, column, row, height, now, None);
             let rows = row..row.saturating_add(rows as u64);
             Line {
                 height,
@@ -820,7 +931,7 @@ impl Tapline {
     }
 
     /// Gives a column's unused room back to the pool once taps on it have
-    /// ended and the last is decided. Anyone may call this.
+    /// ended and the last can be decided. Anyone may call this. What is set aside for one that nobody decided yet stays.
     pub fn close(&mut self, column: u64) {
         let now = *get_block_timepoint();
         ensure(
@@ -838,8 +949,8 @@ impl Tapline {
         log_event(&CloseEvent { column });
     }
 
-    /// Stakes on a box, or adds to what its player has there. The stake is taken now, and `land` decides at which odds it
-    /// counts: those of that moment, if they are `least` hundredths or more, see `KEEPS`. Whoever adds before that waits again for all of it.
+    /// Stakes on a box, or adds to what its player has there. The stake and what it may win are taken now, and it's a fixed order
+    /// from then on: it counts at the odds of the first price that comes `WAIT` later, if those are `least` hundredths or more.
     pub fn tap(&mut self, column: u64, row: u64, stake: i128, least: u32) {
         let config = self.config.get();
         let now = *get_block_timepoint();
@@ -850,26 +961,46 @@ impl Tapline {
             .filter(|_| on_sale(&config, column, now))
             .or_throw(TaplineError::ColumnClosed);
         let market = self.market(&config, now).or_throw(TaplineError::Paused);
-        let pays = Self::pays(&config, &market, column, row, height, now, true)
+        // For the most that is sold, if the box has become less likely than that since its player saw it.
+        let left = starts(column).saturating_sub(now) / MS;
+        let pays = Self::pays(&config, &market, column, row, height, now, Some(left))
+            .filter(|pays| *pays as u64 >= odds::LEAST)
             .or_throw(TaplineError::NotOnSale);
+        // Asking for more than there is would be a way to have a tap count only if its odds rise.
+        ensure(pays >= least, TaplineError::OddsMoved);
         let payout = Self::payout(stake, pays).or_throw(TaplineError::StakeTooLarge);
+        let mut tap = self.tap_of(column, row, &player).unwrap_or(Tap {
+            height,
+            ..Tap::default()
+        });
+        ensure(tap.waits.len() < WAITS, TaplineError::TooMany);
         let is_above = market.price < row * height;
-        let room = self.rooms.at(&column).at(&is_above).get();
-        ensure(payout - stake <= room / SHARE, TaplineError::StakeTooLarge);
-        let had = self.tap_of(column, row, &player).unwrap_or_default();
-        let waiting = had.waiting + stake;
-        let all = Self::payout(waiting, pays).map(|payout| payout + had.payout);
+        tap.waits.push(Wait {
+            stake,
+            payout,
+            least,
+            came: now,
+            is_above,
+        });
+        let waiting = |of: fn(&Wait) -> i128| tap.waits.iter().map(of).sum::<i128>();
         ensure(
-            all.is_some_and(|all| all <= config.most_payout),
+            tap.payout + waiting(|wait| wait.payout) <= config.most_payout,
             TaplineError::BetTooLarge,
         );
-        let tap = Tap {
-            height,
-            waiting,
-            least: had.least.max(least.min(pays * KEEPS / 100)),
-            came: now,
-            ..had
-        };
+        let room = self.rooms.at(&column).at(&is_above).get();
+        let won = self.won(&player, is_above, column) + payout - stake;
+        ensure(won <= room / SHARE, TaplineError::StakeTooLarge);
+        if !self.has_wins(&player, is_above, column) {
+            let place = column % COLUMNS;
+            let mut winning = self.winning.at_mut(&player);
+            let mut winning = winning.at_mut(&is_above);
+            winning.at_mut(&place).set_exclusive(&column);
+            let mut wins = self.wins.at_mut(&player);
+            let mut wins = wins.at_mut(&is_above);
+            wins.at_mut(&place).delete_exclusive();
+        }
+        self.set_aside(&player, is_above, column, payout - stake);
+        let staked = tap.stake + waiting(|wait| wait.stake);
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
         taps.at_mut(&player).set_exclusive(&tap);
@@ -879,7 +1010,6 @@ impl Tapline {
             .client()
             .transfer_from(&player, &get_current_address(), stake);
         // Its stake and not what it may win, which is still nobody's word.
-        let staked = tap.stake + waiting;
         FlybyTokenClient::new(&config.token).hold_for(tag(column, row), &player, staked);
         log_event(&TapEvent {
             player,
@@ -888,33 +1018,22 @@ impl Tapline {
             stake,
             height,
         });
-        if WAIT == 0 {
-            let place = Place {
-                column,
-                row,
-                player,
-            };
-            self.decide(&config, Some(&market), &place, &tap, now);
-        }
     }
 
-    /// Decides the taps among these that came `WAIT` ago or earlier. Anyone may call this for anyone.
+    /// Decides the taps on these boxes whose price came, see `tap`. Anyone may call this for anyone, and it changes nothing
+    /// when they do. If no price came within `PATIENCE`, or nobody called before the feed let go of it, the stake goes back.
     pub fn land(&mut self, taps: Vec<Place>) {
         let config = self.config.get();
         let now = *get_block_timepoint();
-        let market = self.market(&config, now);
+        let mut known = None;
         for place in &taps {
-            let is_due = |tap: &Tap| (tap.came + WAIT..tap.came + PATIENCE).contains(&now);
-            let tap = self.tap_of(place.column, place.row, &place.player);
-            if let Some(tap) = tap.filter(|tap| tap.waiting > 0 && is_due(tap)) {
-                self.decide(&config, market.as_ref(), place, &tap, now);
-            }
+            self.decide_due(&config, place, now, &mut known);
         }
     }
 
     /// Pays a tap as soon as a price touched its box, or closes it once its
-    /// column is over. Anyone may call this for anyone. One that nobody decided
-    /// in time gets its stake back first, and what counted before stays.
+    /// column is over. Anyone may call this for anyone. What still waits long
+    /// after it should have been decided is only decided by this.
     ///
     /// A touch is never taken back, so it can be paid at once. A second without
     /// a price holds none, and with too few prices the others get their stake back.
@@ -929,9 +1048,9 @@ impl Tapline {
         let tap = self
             .tap_of(column, row, player)
             .or_throw(TaplineError::NoTap);
-        if tap.waiting > 0 {
-            ensure(now >= tap.came + PATIENCE, TaplineError::TooEarly);
-            return self.give_back(&config, &place, &tap);
+        if let Some(wait) = tap.waits.first() {
+            ensure(now >= wait.came + PATIENCE, TaplineError::TooEarly);
+            return self.decide_due(&config, &place, now, &mut None);
         }
         let Tap {
             stake,
@@ -969,14 +1088,14 @@ impl Tapline {
 
     pub fn totals(&self) -> Totals {
         let token = self.config.get().token;
-        let staked = self.staked.get();
+        let (staked, back) = (self.staked.get(), self.back.get());
         Totals {
             taps: self.settled.get(),
             staked,
             paid: self.paid.get(),
-            back: self.back.get(),
+            back,
             held: token.client().get_balance_of(&get_current_address()),
-            owed: self.risk.get() + self.placed.get() - staked,
+            owed: self.risk.get() + self.placed.get() - staked - back,
             since: self.since.get(),
         }
     }

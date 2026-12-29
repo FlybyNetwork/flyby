@@ -47,9 +47,10 @@ export class Breaks {
 export const NO_PRICE = "No live price right now";
 export const LATE = "Short break: the price is late. Your squares stay.";
 export const TOO_WILD = "Too wild right now. Squares are back when it calms down. Yours play on.";
-export const APART = "The exchanges don't agree on the price right now. New squares open once they do. Yours play on.";
+export const APART = "The exchanges don't agree on the price right now. Squares are back once they do. Yours play on.";
 /** While squares are sold, but pay less. */
 export const WILD = "Wild prices, lower odds for now";
+export const UNSURE = "The exchanges disagree a little, lower odds for now";
 export const REFUSED = "Stellar refused this board's last totals, so no new squares open until it accepts some. Your squares play on.";
 
 type Quote = Awaited<ReturnType<typeof FlybyFeed.v0_1.quote.view>>["value"];

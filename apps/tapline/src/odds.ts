@@ -83,6 +83,8 @@ export interface Market {
   high: number;
   /** The price at each of `LOOKS`, where it is known. */
   then: (number | undefined)[];
+  /** Whether the markets that the price is made from are far apart. */
+  apart?: boolean;
 }
 
 export interface Price {
@@ -92,12 +94,15 @@ export interface Price {
   pays: number;
 }
 
-type Priced = Pick<Pair, "row" | "more" | "thin" | "soon" | "jumpy" | "most" | "wild" | "cut">;
+type Priced = Pick<Pair, "row" | "more" | "thin" | "soon" | "jumpy" | "most" | "wild" | "cut" | "apart">;
 /** What the odds ask by themselves, with nothing on top. */
-export const BARE = { more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n };
+export const BARE = { more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
 
 /** Whether the average five-second move is more than `limit` millionths of the price. */
 export const isWild = ({ slow, price }: { slow: number | bigint; price: number | bigint }, limit: bigint) => BigInt(slow) * 1_000_000n > BigInt(price) * limit;
+/** Whether all odds are lower for it: that starts after half a minute of wild moves already. */
+export const isCut = ({ fast, slow, price }: { fast: number | bigint; slow: number | bigint; price: number | bigint }, { wild }: Pick<Pair, "wild">) =>
+  isWild({ slow: BigInt(fast) > BigInt(slow) ? fast : slow, price }, wild);
 
 /** Prices the row whose lowest price is `row` rows of this pair up, for this column, starting in `wait` ms. */
 export function price(market: Market, column: number, wait: number, row: number, pair: Priced = PAIRS.btc): Price {
@@ -118,7 +123,8 @@ export function price(market: Market, column: number, wait: number, row: number,
     const still = ask([0n, 0n, 0n, 0n]);
     if (still.asked > most.asked) most = still;
   }
-  return { chance: Number(most.found) / Number(SURE), pays: Number(((isWild(market, pair.wild) ? 100n - pair.cut : 100n) * SURE) / most.asked) };
+  const part = 100n - (isCut(market, pair) ? pair.cut : 0n) - (market.apart ? pair.apart : 0n);
+  return { chance: Number(most.found) / Number(SURE), pays: Number((part * SURE) / (most.asked || 1n)) };
 }
 
 /** The most that is sold for a column that starts in `wait` milliseconds. */
@@ -128,9 +134,14 @@ export const mostAt = (wait: number, most: bigint) => Math.min(Number(most), wai
 export function multiplier(market: Market, column: number, wait: number, row: number, pair: Priced = PAIRS.btc) {
   // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
   if (market.then[0] === undefined || market.then[1] === undefined) return 0;
+  const pays = landsAt(market, column, wait, row, pair);
+  return pays <= mostAt(wait, pair.most) ? pays : 0;
+}
+/** What a tap counts at, before the most that is sold: less likely squares than that count at the most. 0 if it wouldn't. */
+export function landsAt(market: Market, column: number, wait: number, row: number, pair: Priced) {
   if (Math.abs(row - Math.floor(market.price / Number(pair.row))) > ROWS) return 0;
   const { pays } = price(market, column, wait, row, pair);
-  return pays >= LEAST && pays <= mostAt(wait, pair.most) ? pays : 0;
+  return pays >= LEAST ? pays : 0;
 }
 
 /** What a square is priced at: its chance and a little more. More still where few such moments were seen, or

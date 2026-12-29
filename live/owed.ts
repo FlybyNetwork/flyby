@@ -204,7 +204,8 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
         }))),
         ...[...last.values()].filter((e) => !done.has(key(e))).map(({ column, row, player }) => ({
           ask: Tapline.v0_1.tapOf.viewRequest({ address, args: { column, row, player } }),
-          owes: (tap: { payout: bigint; waiting: bigint } | null) => dollars(tap ? tap.payout + tap.waiting : 0n),
+          // For what waits, all that it may win is set aside with it.
+          owes: (tap: { payout: bigint; waits: { payout: bigint }[] } | null) => dollars(tap ? tap.waits.reduce((sum, wait) => sum + wait.payout, tap.payout) : 0n),
         })),
       ],
     };

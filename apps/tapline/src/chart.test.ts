@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { type Board, Chart, eased, firstOnSale, follow, ROWS, squaresOn } from "./chart.ts";
+import { type Board, Chart, eased, firstOnSale, follow, renewed, ROWS, squaresOn } from "./chart.ts";
 import { COLUMN, COLUMNS, Heights, PAIRS } from "./market.ts";
+import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
 
 const PAIR = { ...PAIRS.btc, row: 1_000_000_000n };
@@ -51,6 +52,20 @@ test("the tip of the line smooths ticks, is quick over a real move, and never go
   assert.ok(walk(1000, 1000.2, 100) < 0.5, "a tick");
   assert.ok(walk(1000, 1010, 100) > 0.75, "a row");
   assert.ok(walk(1000, 1010, 600) > 0.97);
+});
+
+test("the board goes by the newest price, and a square that rises above the most shows the most", () => {
+  const at = (price: number) => ({ price, fast: 4 * 10 ** 8, slow: 4 * 10 ** 8, low: price - 1, high: price + 1, then: Array<number>(6).fill(price) });
+  const [now, column] = [1_700_000_000_000, 340_000_003];
+  const from = 6000 - (ROWS - 1) / 2;
+  const odds = (price: number) => Array.from({ length: ROWS }, (_, j) => multiplier(at(price), column, 15_000, from + j, { ...PAIR, row: PAIR.row }));
+  const [before, after] = [6000.5 * ROW, 5998.5 * ROW].map(odds) as [number[], number[]];
+  const board = { column, lines: [{ height: ROW, row: from, pays: before }, { height: 0, row: 0, pays: [] }, { height: ROW, row: from, pays: before.map(() => 0) }] };
+  const { lines } = renewed(board, at(5998.5 * ROW), now, PAIR);
+  const rose = before.flatMap((pays, j) => (pays && !after[j] ? [j] : []));
+  assert.ok(rose.length > 0 && after.some(Boolean));
+  assert.deepEqual(lines[0]!.pays, after.map((pays, j) => (rose.includes(j) ? Number(PAIR.most) : pays)));
+  assert.deepEqual(lines.slice(1), board.lines.slice(1), "what is not open stays so");
 });
 
 test("a column goes off sale as long before it starts as the market says", () => {
@@ -148,17 +163,17 @@ test("a tap goes by the odds that were seen or read out, and nobody buys far fro
   taps.length = 0;
   press("ArrowUp");
   assert.match(chart.describe(board(200)), /pays 2.00 times/);
-  draws(161);
+  draws(141);
   press("Enter");
   assert.equal(chart.moved(), false);
   assert.equal(taps.length, 1);
   assert.equal(taps[0]![2], 200, "with the keyboard, what was read out");
-  draws(159);
+  draws(139);
   press("Enter");
   assert.deepEqual([taps.length, chart.moved()], [1, true]);
-  chart.describe(board(159));
+  chart.describe(board(139));
   press("Enter");
-  assert.deepEqual([taps.length, taps[1]![2]], [2, 159], "it was read out anew");
+  assert.deepEqual([taps.length, taps[1]![2]], [2, 139], "it was read out anew");
 
   // The next column has rows twice as high, so the square beside is the one that has the same price.
   heights.set(column, ROW);

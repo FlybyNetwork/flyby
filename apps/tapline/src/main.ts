@@ -2,21 +2,22 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarNetwork } from "@flyby/sdk";
-import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, stateNow, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
-import { APART, Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, whyPaused, whyShut, WILD } from "./breaks.ts";
+import { APART, Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
-import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, linkTo, marketIn, MOST_PAYOUT, PAIRS, remember, SLIP, SLIPS, STAKES } from "./market.ts";
+import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, renewed, ROWS } from "./chart.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, remember, SLIPS, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
-import { isWild } from "./odds.ts";
+import { Book } from "./feed.ts";
+import { isCut, LOOKS, type Market } from "./odds.ts";
 import { startPanel } from "./panel.ts";
 import { startPlayers } from "./players.ts";
 import { Player } from "./player.ts";
@@ -85,16 +86,22 @@ function readStake() {
   }
 }
 readStake();
-/** How far the odds may fall until a tap lands, in hundredths. */
+/** How far the odds may fall until a tap lands, in hundredths, if the player chose that. */
 const DROP = "tapline-drop";
-let slip = SLIP;
+let slip: number | undefined;
 try {
-  slip = SLIPS.find((one) => String(one) === localStorage.getItem(DROP)) ?? slip;
+  slip = SLIPS.find((one) => String(one) === localStorage.getItem(DROP));
 } catch {}
 const drop = $<HTMLSelectElement>("drop");
-drop.append(...SLIPS.map((one) => new Option(one === 100 ? "any drop" : `up to ${one}%`, String(one), one === SLIP, one === slip)));
+drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "30%, half above 5x" : one === 100 ? "any drop" : `up to ${one}%`, String(one ?? ""), !one, one === slip)));
+const showFalls = () => {
+  const least = leastFor(3000, slip) / 100;
+  $("falls").textContent = least ? `A 30x square may count at ${least}x or more. Under that, your whole stake comes back.` : "A tap counts at any odds. A 30x square may pay much less.";
+};
+showFalls();
 drop.onchange = () => {
-  slip = Number(drop.value);
+  slip = drop.value ? Number(drop.value) : undefined;
+  showFalls();
   try {
     localStorage.setItem(DROP, drop.value);
   } catch {}
@@ -120,6 +127,7 @@ function notice(text: string) {
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), Math.max(2500, text.length * 60));
 }
 
+const times = (pays: number) => `${pays.toFixed(2)}x`;
 const say = (text: string) => {
   $("said").textContent = text;
 };
@@ -203,9 +211,19 @@ for (const news of ["storage", "pageshow"]) {
 const breaks = new Breaks();
 /** They may have money from before that nothing on this page tells of. */
 let isBack = false;
+/** Whether they were shown how far the odds may fall: who played before that was the rule has to see it once too. */
+const TOLD = "tapline-falls";
+let isTold = false;
+try {
+  isTold = !!localStorage.getItem(TOLD);
+} catch {}
 function tapped() {
   if ($("start").hidden) return;
   $("start").hidden = true;
+  isTold = true;
+  try {
+    localStorage.setItem(TOLD, "1");
+  } catch {}
   player!.tapped();
 }
 
@@ -213,7 +231,7 @@ function tapped() {
 function showWay() {
   $("try").hidden = isIn();
   $("stake").hidden = !isIn();
-  if (isIn()) $("start").hidden = isBack || bets.running.length > 0;
+  if (isIn()) $("start").hidden = (isBack && isTold) || bets.running.length > 0;
   showOpen();
 }
 $("real").onclick = () => void (signIn ? logInFirst(signIn, notice) : notice("Your browser blocks this site from storing your key, so you can only practise."));
@@ -309,7 +327,7 @@ async function tap(column: number, row: number, seen: number) {
     await player!.ready();
     ready = true;
     sentAt.set(`${column}/${row}`, performance.now());
-    await player!.tap(column, row, cost, BigInt(Math.floor(((seen || pays) * (100 - slip)) / 100)));
+    await player!.tap(column, row, cost, BigInt(leastFor(seen || pays, slip)));
     landed.add(mark);
   } catch (e) {
     console.warn(e);
@@ -322,13 +340,21 @@ async function tap(column: number, row: number, seen: number) {
       money! += cost;
       showMoney();
     }
-    notice(ready ? why(e) : whyNotReady(e));
+    if (/OddsMoved|NotOnSale/.test(String(e))) moved(column, row);
+    else notice(ready ? why(e) : whyNotReady(e));
     if (isKnown) play("refused");
     if (!ready) void bring();
     if (ready && !refusal(e)) resync().catch(console.warn);
     // Also if what else was missed cannot be read: the stake is off the balance.
     void showBalance();
   }
+}
+
+/** The odds fell by more than the player allows, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
+function moved(column: number, row: number) {
+  chart.flash(column, row);
+  const now = payAt(board, column, row);
+  say(`The odds fell before that tap landed. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
 }
 
 function whyNotReady(e: unknown) {
@@ -344,8 +370,7 @@ function why(e: unknown) {
   return whyNot(e, {
     StakeTooLarge: `The pool can't cover that much on that square. ${SMALLER}`,
     ColumnClosed: "That square closed first. Your stake is untouched.",
-    NotOnSale: "That square is no longer for sale. Your stake is untouched.",
-    AlreadyTapped: "You already have a bet on that square.",
+    TooMany: "Your last taps on that square are still on their way. Tap it again in a moment.",
     Paused: "Paused until the price is steady again.",
   });
 }
@@ -452,6 +477,8 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     const from = sentAt.get(`${column}/${row}`);
     if (live && from) $("speed").textContent = `Last tap counted after ${Math.round(performance.now() - from)} ms`;
     say(`${named(mark.stake)} placed. It pays $${exactly(mark.payout)} if the line touches it in the next ${Math.max(1, (mark.column + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
+    const { landed } = mark;
+    if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
     if (mark.state === "hit") showMoney();
     return showOpen();
   }
@@ -467,11 +494,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
       showMoney();
       showOpen();
       if (live) play("refused");
-      chart.flash(mark.column, mark.row);
-      const now = payAt(board, mark.column, mark.row);
-      // A second tap would end the same way then.
-      if (now * back.stake >= back.payout * (100 - slip)) return notice(`That was too much for the pool on that column. ${SMALLER}`);
-      return say(`The odds fell before that tap landed. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
+      return moved(mark.column, mark.row);
     }
     const end = bets.settle(event);
     panel.ended({ column: Number(column), row: Number(row), height: Number(height), stake: units(stake), paid: units(paid) });
@@ -702,6 +725,9 @@ async function open() {
             recall().then(seeOthers).catch(console.warn);
           }
           remember(prices, at, Number(quote.fields.price) / 1e8);
+          book.push(Number(quote.fields.price), at);
+          latest = quote.fields.at;
+          renew();
           touched(bets.price(Number(quote.fields.price), at));
           if (!isIn()) practised(trial.price(Number(quote.fields.price), at));
           continue;
@@ -741,8 +767,8 @@ async function open() {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (refusal.is) refusal.look();
     const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: pair.wildest });
-    if (paused) return paused;
-    if (feeds?.some(({ name, unsettled }) => name === pair.feed && unsettled)) return APART;
+    const isApart = feeds?.some(({ name, unsettled }) => name === pair.feed && unsettled);
+    if (paused) return isApart && (paused === LATE || paused === NO_PRICE) ? APART : paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
     // With nobody there the keeper opens none, and does within a moment of the first who comes.
@@ -783,12 +809,13 @@ async function open() {
       const lines = value.map(({ height, row, pays }) => ({ height: Number(height), row: Number(row), pays: pays.map(Number) }));
       lines.forEach(({ height }, i) => void (height && heights.set(column + i, height)));
       board = { column, lines };
+      renew();
       const isOpen = !!prices.length && isSelling(board);
       if (isOpen) {
         noneSince = undefined;
         refusal.over();
       }
-      closed(!isOpen ? await whyClosed() : isWildNow ? WILD : "");
+      closed(!isOpen ? await whyClosed() : lower);
       answered = performance.now();
       failed = undefined;
     } catch (e) {
@@ -800,18 +827,49 @@ async function open() {
   };
   setInterval(ask, 200);
 
-  let isWildNow = false;
+  /** Why all odds are lower now, if they are. */
+  let lower = "";
+  /** The contract's answer is on its way for a while, and a tap at old odds may not count. */
+  const book = new Book();
+  let latest = 0n;
+  let isKnown = false;
+  let ago: Market["then"] | undefined;
+  let isApart = false;
+  const renew = () => {
+    const second = Math.floor(book.at / 1000);
+    const then = LOOKS.slice(0, 2).map((back) => book.middle(second - back, Math.floor(back / 2)));
+    if (!board || !isKnown || !ago || then.includes(undefined)) return;
+    const { low, high } = book.range(second - 4, 5);
+    board = renewed(board, { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then: [...then, ...ago], apart: isApart }, engineNow(), pair);
+  };
   const askThen = async () => {
     if (document.hidden || !prices.length) return;
     const quote = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    isWildNow = !!quote.value && isWild(quote.value, pair.wild);
+    lower = quote.value && isCut(quote.value, pair) ? WILD : isApart ? UNSURE : "";
+    const { at = 0n, since, fast, slow } = quote.value ?? {};
+    // An answer from a second before would undo what this page has counted since.
+    if (Math.floor(Number(at / 1_000_000n) / 1000) === Math.floor(book.at / 1000)) {
+      Object.assign(book, { since: Number(since), fast: Number(fast), slow: Number(slow) });
+      isKnown = true;
+    }
     const now = Math.floor(engineNow() / 1000);
+    const bars = await barsOf(LOOKS.slice(2).map((back) => now - back));
+    ago = LOOKS.slice(2).map((back) => {
+      const bar = bars.find(({ second }) => second === now - back);
+      return bar && Math.floor((bar.low + bar.high) / 2);
+    });
     await Promise.all(MINUTES.map(async (minutes) => {
       const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(now - 60 * minutes), seconds: 1n } });
       then.set(minutes, value ? (Number(value.low) + Number(value.high)) / 2e8 : undefined);
     }));
     showChanges(prices.at(-1)!.price);
   };
+  const askMark = async () => {
+    if (document.hidden || !latest) return;
+    const { value } = await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: latest } });
+    if (value) isApart = value.apart;
+  };
+  setInterval(() => void askMark().catch(console.warn), 1000);
   setInterval(() => void askThen().catch(console.warn), 5000);
   setTimeout(() => void askThen().catch(console.warn), 1000);
 }

@@ -32,6 +32,16 @@ function page() {
   return { bets, heights, state: () => bets.mine.get(`${C}/${SQUARE}`)?.state, wait: (ms: number) => (time += ms) };
 }
 
+test("a tap says at which odds it counts, also on top of another one", () => {
+  const { bets } = page();
+  bets.send(C, SQUARE, 1, 30);
+  bets.open(placed());
+  assert.deepEqual(bets.land(landed(SQUARE, me, 18n * DOLLAR))!.landed, { seen: 30, pays: 18 });
+  bets.send(C, SQUARE, 1, 20);
+  bets.open(placed());
+  assert.deepEqual(bets.land(landed(SQUARE, me, 39n * DOLLAR, 2n * DOLLAR))!.landed, { seen: 20, pays: 21 });
+});
+
 test("a touch in the first second is a hit at once, and counts once until the session pays", () => {
   const { bets, state } = page();
   open(bets);

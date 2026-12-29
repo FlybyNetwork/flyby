@@ -109,7 +109,8 @@ export class Bets {
     const mark = this.mine.get(keyOf(column, row));
     const more = units(stake) - (mark?.counts.stake ?? 0);
     if (!mark?.came || mark.dropped || more <= NEXT_TO_NOTHING) return;
-    this.take(mark, more);
+    const seen = this.take(mark, more);
+    mark.landed = { seen: seen / more, pays: (units(payout) - mark.counts.payout) / more };
     this.count(mark, { stake: units(stake), payout: units(payout) });
     return mark;
   }
@@ -125,10 +126,16 @@ export class Bets {
     for (let second = mark.column * COLUMN; second < (mark.column + 1) * COLUMN; second++) this.touch(mark, second);
   }
 
-  /** The oldest taps of so much together no longer wait. */
+  /** The oldest taps of so much together no longer wait. Returns what they would have paid by the odds that were seen. */
   private take(mark: Mark, stake: number) {
-    while (stake > NEXT_TO_NOTHING && mark.waits[0]?.came) stake -= mark.waits.shift()!.stake;
+    let payout = 0;
+    while (stake > NEXT_TO_NOTHING && mark.waits[0]?.came) {
+      const tap = mark.waits.shift()!;
+      stake -= tap.stake;
+      payout += tap.payout;
+    }
     if (!mark.waits.some(({ came }) => came)) mark.came = undefined;
+    return payout;
   }
 
   /** What waited on a square of this player's does not count. What did before stays; if nothing did, the square can be tapped

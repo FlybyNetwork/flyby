@@ -76,7 +76,6 @@ async function open(name: string, pair: Pair) {
     leastStake: inUnits(Math.min(...STAKES)),
     pair,
     isAlone: rest.rests,
-    isUnsettled: () => rest.isUnsettled(pair.feed),
     report: (event) => {
       isOld ||= event.kind === "old contract";
       // Its contract on Stellar may be made after the market is open.

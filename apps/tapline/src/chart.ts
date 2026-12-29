@@ -1,4 +1,5 @@
-import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, type Pair, SLIP, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, leastFor, type Pair, STAKES } from "./market.ts";
+import { landsAt, type Market, mostAt } from "./odds.ts";
 
 /** Seconds of past price shown to the left of now. */
 export const PAST = 14;
@@ -51,6 +52,8 @@ export interface Mark {
   ended?: number;
   /** When the session settled it. Until then it stays. */
   sure?: number;
+  /** Of its last tap that counts: the odds the square showed, and those it counted at. */
+  landed?: { seen: number; pays: number };
   /** When it turned out not to have been taken, to fade it out. */
   dropped?: number;
   /** What its square says then, or while it takes long. */
@@ -110,6 +113,23 @@ function saysOf(board: Board | undefined, column: number, row: number) {
   const line = board?.lines[column - board.column];
   return line?.height ? line.pays[row - line.row] : undefined;
 }
+
+/** The board with the odds of a newer price, by the contract's rules. A square that has just gone above the most shows the
+ * most, as a tap on it counts at that. */
+export const renewed = ({ column, lines }: Board, market: Market, now: number, pair: Pair): Board => ({
+  column,
+  lines: lines.map((line, i) => {
+    const wait = (column + i) * COLUMN * 1000 - now;
+    if (wait <= 0 || !line.pays.some(Boolean)) return line;
+    const rows = { ...pair, row: BigInt(line.height) };
+    const most = mostAt(wait, pair.most);
+    const pays = line.pays.map((had, j) => {
+      const now = landsAt(market, column + i, wait, line.row + j, rows);
+      return now <= most ? now : had && most;
+    });
+    return { ...line, pays };
+  }),
+});
 
 export const payAt = (board: Board | undefined, column: number, row: number) => saysOf(board, column, row) ?? 0;
 
@@ -314,7 +334,7 @@ export class Chart {
         // Nor may a press buy another column than the one read out, whose sales have ended meanwhile.
         // Nor at odds far from those that were read out.
         const pays = payAt(this.board, at.column, at.row);
-        if (this.aim.column !== at.column || pays * 100 < this.told * (100 - SLIP)) (this.aim = at), (this.pushed = true);
+        if (this.aim.column !== at.column || pays < leastFor(this.told)) (this.aim = at), (this.pushed = true);
         else if (!e.repeat) tapped(at.column, at.row, this.told);
       } else return;
       e.preventDefault();
