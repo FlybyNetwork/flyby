@@ -18,6 +18,8 @@
     "backup": "cd gateway && node src/backup-main.ts",
     "preoperator": "node old-node.cjs",
     "operator": "cd gateway && node src/operator-main.ts",
+    "premember": "node old-node.cjs",
+    "member": "node gateway/src/member-main.ts",
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
     "preleave": "node old-node.cjs",

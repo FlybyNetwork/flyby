@@ -10,6 +10,43 @@ import {
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
+/** What a council's member says of itself, and signs with its key. */
+export interface CouncilReport {
+  hub?: string;
+  operator?: number;
+  /** It signs while it's `watching`. A `stuck` one missed something and signs only what came before, and a `stopped` one saw something wrong. */
+  state: "waiting" | "watching" | "stuck" | "stopped";
+  /** What keeps it from signing anything new. */
+  why?: string;
+  /** The last block that its own engine ran and that came out the same. */
+  block: number;
+  /** Whether the hub has its key. */
+  signs: boolean;
+  /** By its own clock, in milliseconds. */
+  time: number;
+  /** What it signed last. */
+  signed?: { what: "commit" | "cash-out" | "results"; time: number };
+  /** The last time it was asked to sign something that its own engine did not get. */
+  refused?: { why: string; time: number };
+  name?: string;
+  /** Who runs it, and where. */
+  by?: string;
+  where?: string;
+  /** The session's operator runs it. */
+  ours?: boolean;
+}
+
+const isText = (value: unknown, most: number) => value === undefined || (typeof value === "string" && value.length <= most);
+/** Whether something that a member signed has all that a report needs, and nothing too long to show. */
+export function isCouncilReport(value: any): value is CouncilReport {
+  return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && [value.block, value.time].every(Number.isSafeInteger) && typeof value.signs === "boolean"
+    && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
+    && (value.signed === undefined || (Number.isSafeInteger(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
+    && (value.refused === undefined || (Number.isSafeInteger(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
+}
+/** Whether a member can sign what the session has just made. `block` is the session's newest. */
+export const isAtWork = ({ state, why, signs, block: its }: CouncilReport, block: number) => state === "watching" && !why && signs && its > block - 1000;
+
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
   network: StellarNetwork;
@@ -19,8 +56,9 @@ export interface Status {
   engine?: string;
   /** The account the operator acts with on the engine. */
   account: string;
-  /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. */
-  council?: { threshold: number; members: { url: string; key: string }[] };
+  /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. `on` members are at work now, and
+   * `refusing` ones found something wrong or missed something. GET /council says more of each. */
+  council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   feeds: { name: string; engine: string }[];

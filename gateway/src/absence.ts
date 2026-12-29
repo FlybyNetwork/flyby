@@ -1,5 +1,6 @@
 // What came to a session while it was off for longer than Stellar's servers keep events, by what the hub itself still says.
 
+import { contract } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { Arrival, Client as Hub, Place } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -21,6 +22,9 @@ export type Missed =
   | { name: "Gone"; data: { arrival: bigint } }
   | { name: "RolledBack" | "UndelegationRequested"; data: { delegation: bigint; app: string; key: Uint8Array } };
 
+/** Whether Stellar's server found an entry only in its archive, and did not read it there. */
+export const isArchived = (e: unknown) => e instanceof contract.AssembledTransaction.Errors.ExpiredState;
+
 /** Its hub is from before hubs kept what arrived. */
 export class Unknown extends Error {}
 
@@ -36,8 +40,11 @@ export async function notedSince(hub: Pick<Hub, "newest" | "arrivals">, operator
   }
   while (place && place.number >= from) {
     const at: Place = place;
-    const notes = await read(() => hub.arrivals({ operator, from: at, most: NOTES }));
-    if (!notes.length) throw new Error(`Stellar's server does not show arrival ${at.number}`);
+    const notes = await read(async () => {
+      const answer = await hub.arrivals({ operator, from: at, most: Math.min(NOTES, Number(at.number - from) + 1) });
+      if (!answer.result.length) throw new Error(`Stellar's server does not show arrival ${at.number}`);
+      return answer;
+    });
     for (const { number, brought } of notes) found.set(number, brought);
     place = notes.at(-1)!.before;
   }

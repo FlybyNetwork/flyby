@@ -37,6 +37,7 @@ import { type ContractAddress, type ContractCall, deserializeSignedTransaction, 
 import { ContractType } from "@thruputchain/protocol";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
+import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
@@ -1116,6 +1117,46 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   assert.equal(await ask("?from=2", "9.9.9.9", one), 200);
   letGo();
   await Promise.all(taken);
+});
+
+test("a member's call to the session doesn't count with those of its address", async (t) => {
+  const [one, stranger] = [Keypair.random(), Keypair.random()];
+  const council = { threshold: 2, members: [{ key: one.publicKey() }] };
+  t.after(await startServer({ ...options, line: openLine(), port: 9647, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+  const call = async (from: string, by?: Keypair) => {
+    const said = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start: "", n: 1 });
+    const headers = { "x-forwarded-for": from, ...(by && { [MEMBER]: askedBy(by, "?n=1") }) };
+    return (await fetch("http://127.0.0.1:9647/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(one, said), have: [], answers: [] }) })).status;
+  };
+  assert.deepEqual([await call("8.8.8.8"), await call("8.8.8.8", stranger), await call("8.8.8.8", one)], [403, 403, 200]);
+  await Promise.all(Array.from({ length: 200 }, () => call("9.9.9.9")));
+  assert.equal(await call("9.9.9.9"), 429);
+  assert.equal(await call("9.9.9.9", one), 200);
+});
+
+test("the session tells how many of its council are at work, without those who join", async (t) => {
+  const [one, two, three, late, joins] = Array.from({ length: 5 }, () => Keypair.random());
+  const members = [one, two, three, late].map((key) => ({ key: key!.publicKey() }));
+  const line = openLine();
+  const status = { ...options.status, council: { threshold: 4, members } };
+  t.after(await startServer({ ...options, line, port: 9648, status, joining: () => [joins!.publicKey()] }));
+  const say = async (by: Keypair, more = {}) => {
+    const said = JSON.stringify({ state: "watching", block: 5000, signs: true, time: Date.now(), start: "", n: 1, ...more });
+    const headers = { [MEMBER]: askedBy(by, "?n=1") };
+    return (await fetch("http://127.0.0.1:9648/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(by, said), have: [], answers: [] }) })).json();
+  };
+  for (const [by, more] of [[one!, {}], [two!, { state: "stopped", why: "Block 7" }], [late!, { signs: false }], [joins!, {}]] as const) {
+    const { start } = await say(by);
+    // This one is held, as nobody asks anything.
+    say(by, { start, n: 2, ...more }).catch(() => {});
+  }
+  await sleep(500);
+  const now = await (await fetch("http://127.0.0.1:9648/status")).json();
+  assert.deepEqual([now.council.on, now.council.refusing], [1, 1]);
+  const council = await (await fetch("http://127.0.0.1:9648/council")).json();
+  assert.equal(council.threshold, 4);
+  assert.deepEqual(council.members.map((m: any) => [m.key, !!m.said]), [[one!, true], [two!, true], [three!, false], [late!, true]].map(([key, is]) => [(key as Keypair).publicKey(), is]));
+  assert.deepEqual(council.joining.map((m: any) => m.key), [joins!.publicKey()]);
 });
 
 test("without a proxy, whoever is on this machine gets what an app needs to start, and nobody else does", async (t) => {

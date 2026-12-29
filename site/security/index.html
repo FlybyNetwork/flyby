@@ -85,16 +85,20 @@
         <h2>Council</h2>
         <p>
           <a href="/docs/council/">Its members run every block again</a>, and sign only what their own engine got too. To commit a wrong state or pay
-          deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
+          deposits out wrongly, a bad operator then needs at least two members, or the only one there is. The ones it runs itself count too. On its own it can
           still post wrong prices, hold quick random values back, run the clock late and release records early.
         </p>
+        <p><b>Our public session now:</b> <span data-council>your browser is asking it.</span> <a href="/status/#councils">Each member, whose it is and what it does</a></p>
         <p>
-          The public session has none yet, so there Stellar asks for one signature, and it's ours. You can check that: the hub's
-          <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants, and each commit on Stellar lists who signed it.
-          The <a href="/status/">status page</a> says it too.
+          You needn't believe the page: the hub's <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants,
+          and each commit on Stellar lists who signed it. Whose key it is, only the people who run the members can tell you.
         </p>
         <p>
-          Until then you can check it without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
+          <a href="/docs/council/#run">Run a member yourself</a>. With enough members run by others, we can't settle anything without them.
+          <a href="/docs/council/#who">How many that takes</a>
+        </p>
+        <p>
+          You can also check a session without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
           machine, and compares each commit and cash-out on Stellar with the result. That doesn't stop a wrong one, it shows it afterwards. Tokens
           paid out wrongly don't come back. It has to read Stellar from the session's start, and Stellar's servers keep that for about seven days.
         </p>
@@ -132,7 +136,7 @@
           <li>If the hub has never counted anything for your account, what you won or were paid is only in it from 1 of a token on. Less than that stays in the hub if the operator is closed, unless you cashed it out before.</li>
           <li>What a session contract holds counts for a player if the contract <a href="/docs/tokens/#in-your-contract">says whose it is</a>, as those of our apps do. An open bet counts with its stake. The rest stays in the hub until the operator pays it out. In our apps that's the operator's own money, such as a game's bank. What a contract <a href="/docs/tokens/#underneath">pays out</a> to you is yours at once, and the money goes to your address on Stellar.</li>
           <li>You need the key that the app keeps in your browser. “Your money” saves it to a file. Without it, nobody can take your money out.</li>
-          <li>An operator that signs alone can sign wrong results. With a <a href="#council">council</a> it can't alone.</li>
+          <li>An operator that signs alone can sign wrong results. With a <a href="#council">council</a> it can't alone, unless it runs enough of the members itself.</li>
         </ul>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
@@ -196,5 +200,6 @@ npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
+    <script type="module" src="/src/council-now.ts"></script>
   </body>
 </html>

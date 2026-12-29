@@ -15,7 +15,8 @@ import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
 import { stateAfter } from "../src/results.ts";
 import { takeFirst } from "../src/session.ts";
-import { checkEngine, dropOrphan, FIRST_KEY, FORGETS, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
+import { checkEngine, checkForCouncil, dropOrphan, FIRST_KEY, FORGETS, holdFolder, keepIndex, records, REPEATS, startNode } from "../src/node.ts";
+import { THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -329,6 +330,15 @@ test("a first start that was cut short is made again, but never one that a sessi
   assert(existsSync(last));
 });
 
+test("the engine that a member's image and the operator page name is one that a council takes", () => {
+  const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+  const [image, page] = [read("live/member.Dockerfile"), read("site/docs/operator/index.html")];
+  const [, build] = /releases\/download\/engine-flyby\.(\d+)\//.exec(image)!;
+  assert(Number(build) >= REPEATS, `the image has flyby.${build}, and a council needs flyby.${REPEATS}`);
+  assert.deepEqual([...new Set(page.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
+  assert(page.includes(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1]!), "the page has another hash");
+});
+
 test("an engine that hangs is over too, and another version is not started", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-hang-"));
   const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
@@ -341,6 +351,12 @@ test("an engine that hangs is over too, and another version is not started", asy
   writeFileSync(join(old, "hog-devnode"), "");
   assert.throws(() => checkEngine(old), /0\.48\.0/);
   assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
+  for (const [name, build] of [["", 0], ["-flyby.1", 1], ["-flyby.2", 2], ["-flyby.12", 12]] as const) {
+    writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x${name})'\n`, { mode: 0o755 });
+    assert.equal(checkEngine(old, true), build);
+  }
+  if (!process.env.FLYBY_ENGINE) assert.throws(() => checkForCouncil("testnet"), /flyby\.2 or newer/);
+  checkForCouncil("local");
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

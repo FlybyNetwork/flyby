@@ -1,0 +1,37 @@
+# A member of ours, on any server. It calls the session by itself, so it needs no address and no open port:
+#   export SESSION=https://session.flyby.network NAME="Our US server" WHERE="Portland, USA"
+#   docker compose -p council-eu -f live/member.yaml up -d --build
+# For more than a day or two it needs an XFS disk, which live/member.sh makes and this file doesn't: that script then starts it too.
+# Another -p for each member on the machine: that names its folder, which holds its key.
+# Never two members of one session on the same machine: with four, losing two for good ends the session's payouts.
+# Never `down -v`: without its folder a member can't sign again.
+#
+# A new session with a council, in this order:
+# 1. On each machine, with the lines above: docker compose -p council-eu -f live/member.yaml run --build --rm member --key
+# 2. The session, with all the keys that this printed and those from others: COUNCIL=G…,G…,G…,G… in front of compose.yaml.
+# 3. Each member: up -d --build, as above. The others start theirs. Payouts wait until three sign.
+#
+# An update, on the same day as the session:
+# 1. Tell the others when. On each machine get the new code, and `build` in place of `up -d --build`, so that the next steps are short.
+# 2. Our members, one after the other, each once the one before says "Watching": the same `up -d` again.
+# 3. The session, without COUNCIL. Until it's up too, the new members may refuse the old session. Payouts wait then, and none is lost.
+#    One that is named by its address and still runs an old version signs, but counts as away until it's updated.
+# 4. The status page shows all of ours on, and the next commit goes through. Then the others update theirs, the same day.
+# A version from before members were named by key can't start such a session again, so don't go back to one.
+services:
+  member:
+    build: { context: .., dockerfile: live/member.Dockerfile }
+    command: ["--session", "${SESSION:?}", "--name", "${NAME:?}", "--where", "${WHERE:?}", "--by", "Flyby", "--ours"]
+    init: true
+    logging: { driver: local }
+    restart: unless-stopped
+    stop_grace_period: 60s
+    # The session goes first where it runs beside one.
+    cpu_shares: 512
+    oom_score_adj: 200
+    environment:
+      ENGINE_MEMORY: ${ENGINE_MEMORY:-4G}
+    volumes:
+      - member:/data
+volumes:
+  member:

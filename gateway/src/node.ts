@@ -23,6 +23,8 @@ const LET_GO = "This session has let old blocks go, and this engine can't start 
 export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 
 export const BEGINS = "Only Flyby's newest build of the engine can begin at a recent state. Name its folder in FLYBY_ENGINE, or leave out --recent";
+/** From this build on, calls that race in one block come out the same on every engine. */
+export const REPEATS = 2;
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
@@ -266,6 +268,12 @@ export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
   return Number(OURS.exec(found)?.[1] ?? 0);
+}
+
+/** With another engine, one call of anybody's could stop every member of a council for good. On a network of your own nobody else calls. */
+export function checkForCouncil(network: string) {
+  if (network === "local" || (process.env.FLYBY_ENGINE && checkEngine() >= REPEATS)) return;
+  throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${REPEATS} or newer. Get it as in https://flyby.network/docs/operator/#our-engine, and name its folder in FLYBY_ENGINE`);
 }
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,

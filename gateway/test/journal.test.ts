@@ -202,6 +202,38 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   await runAgain(await connect(second.url), second.url, read);
 });
 
+test("no block makes an answer longer than a member reads", async (t) => {
+  // In the order of the block, small ones first: what is read at once must not grow with them.
+  const calls = [...Array(12).fill(100), ...Array(60).fill(999_000), ...Array(30).fill(100)].map((size, i) => ({ transactionHash: toBase58(new Uint8Array(32).fill(i + 1)), transactionXdr: `${i}:`.padEnd(size, "a") }));
+  const answers: Record<string, (params: any) => object> = {
+    getChainTip: () => ({ blockHeight: "3" }),
+    getBlockByHeight: ({ blockHeight }) => ({ blockHeight, blockTimepoint: "1", txsHash: "t", eventsHash: "e", storageHash: "s" }),
+    getTransactionsByBlock: ({ blockHeight }) => ({ transactions: blockHeight === "1" ? calls : [] }),
+    getTransactionInput: ({ transactionHash }) => calls.find((c) => c.transactionHash === transactionHash)!,
+  };
+  const engine = createServer(async (request, response) => {
+    response.end(JSON.stringify(JSON.parse(await text(request)).map(({ id, method, params }: any) => ({ jsonrpc: "2.0", id, result: answers[method]!(params) }))));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const root = mkdtempSync(join(tmpdir(), "flyby-long-"));
+  const journal = new Journal(join(root, "journal.db"), `http://127.0.0.1:${(engine.address() as AddressInfo).port}`);
+  t.after(async () => {
+    await journal.close();
+    engine.close();
+    engine.closeAllConnections();
+    rmSync(root, { recursive: true, force: true });
+  });
+  let longest = 0;
+  const ask = async (height: number, call?: number) => {
+    const blocks = await journal.blocks(height, 2, call);
+    longest = Math.max(longest, JSON.stringify(blocks).length);
+    return blocks;
+  };
+  const [first] = await whole(await ask(1), ask);
+  assert.deepEqual(first!.calls, calls.map((c) => c.transactionXdr));
+  assert(longest < 5_100_000, `an answer had ${longest} characters`);
+});
+
 test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 120_000 }, async (t) => {
   const { chains: [first], hub, is, options: { session, dir, port } } = await address(t);
   await first!.make(Date.now() - 3_600_000, 400, 1000);

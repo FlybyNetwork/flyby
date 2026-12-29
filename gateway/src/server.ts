@@ -5,10 +5,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { isIPv6 } from "node:net";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, isAtWork, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
+import type { Call, Line } from "./line.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
@@ -137,6 +138,9 @@ const KEEP_BYTES = 16_384;
 export const LIMITS: NonNullable<ServerOptions["limits"]> = { callsPerSecond: 400, faucetPerHour: giftsFor() };
 
 export interface ServerOptions {
+  /** Where members of the council call, and the keys of those who are to join it. */
+  line?: Line;
+  joining?: () => string[];
   port: number;
   host: string;
   /** The private node, and what keeps the signatures of the calls it is sent. */
@@ -204,7 +208,9 @@ export async function startServer(options: ServerOptions) {
   const exiting = allowance(EXITS, EXITS_BURST);
   const renames = allowance(RENAMES / 3600, RENAMES);
   const renamesFrom = allowance(RENAMES_EACH / 3600, RENAMES_EACH, here);
-  const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
+  const its = (options.status.council?.members ?? []).map(({ key }) => key);
+  /** Those who are to join run the session's blocks too, and as many as it has. */
+  const councilKeys = () => [...its, ...(options.joining?.() ?? [])];
   const held = tally();
   const asked = tally();
   const unready = tally();
@@ -391,16 +397,18 @@ export async function startServer(options: ServerOptions) {
   /** No commit or cash-out goes to Stellar while the council is behind, so visitors must not crowd it out. */
   async function member(from: string, request: IncomingMessage, query: string) {
     const header = request.headers[MEMBER];
+    const members = councilKeys();
     if (!header || !members.length || !proofs(from)) return;
     const hash = hashOf(query);
     if (!String(header).startsWith(hash)) return;
-    for (const [i, key] of members.entries()) if (await whatIsAsked(header, key)) return `${KNOWN}${i + 1}`;
+    for (const [i, key] of members.entries()) if (await whatIsAsked(header, StrKey.decodeEd25519PublicKey(key))) return `${KNOWN}${i + 1}`;
   }
 
   async function route(request: IncomingMessage, response: ServerResponse) {
     const url = URL.parse(request.url ?? "/", "http://gateway");
     const from = caller(request, options.behindProxy);
-    const who = (url?.pathname === "/blocks" && await member(from, request, url.search)) || from;
+    const isTheirs = url?.pathname === "/blocks" || (url?.pathname === "/council" && request.method === "POST");
+    const who = (isTheirs && await member(from, request, url.search)) || from;
     if (!calls(who)) throw new Refusal(429, "Too many calls");
     if (!url) throw new Refusal(400, "Not an address");
     const background = url.searchParams.has("background");
@@ -409,7 +417,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight)) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -510,6 +518,18 @@ export async function startServer(options: ServerOptions) {
         });
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
+      }
+      case "GET /council": {
+        const { threshold } = options.status.council ?? { threshold: 1 };
+        return json(who, response, { threshold, members: options.line?.shown(its) ?? [], joining: options.line?.shown(councilKeys().slice(its.length)) ?? [] });
+      }
+      case "POST /council": {
+        if (!options.line || !who.startsWith(KNOWN)) throw new Refusal(403, "Not a member");
+        const left = new AbortController();
+        whenGone(response, () => left.abort());
+        const answer = await options.line.take(await read(who, request) as unknown as Call, councilKeys(), left.signal);
+        if (!answer) throw new Refusal(403, "Not a member");
+        return json(who, response, answer);
       }
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
@@ -794,6 +814,15 @@ export const GIFT = 20;
 const COUNTED = 6;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
+/** How many of the council are at work, and how many have stopped signing for a reason of the session's. */
+export function atWork(line: Line, keys: string[], block: number) {
+  const reports = keys.map((key) => line.report(key));
+  return {
+    on: reports.filter((r) => r && isAtWork(r, block)).length,
+    refusing: reports.filter((r) => r?.state === "stopped" || r?.state === "stuck").length,
+  };
+}
+
 /** Before the number of a member of the council. No address begins like this. */
 const KNOWN = "member ";
 /** Any program on this machine, when no proxy is said to stand before the gateway. */

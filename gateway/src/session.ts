@@ -37,6 +37,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
+import type { Line } from "./line.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { FIRST_KEY, holdFolder, KEEPS_ALL, newestState, startNode } from "./node.ts";
@@ -103,6 +104,8 @@ export interface SessionOptions {
   /** Where the members of the council answer, and how many must sign with the operator
    * among them. What the session was set up with, or the hub's keys were changed to since. */
   council?: { urls: string[]; threshold: number };
+  /** Where members call that have no address. */
+  line?: Line;
   /** Names of feeds to have besides our own. New ones are added to a session that runs already. */
   feeds?: string[];
   /** Where everyone can reach the gateway, which the hub then tells whoever looks for a record. */
@@ -191,7 +194,7 @@ export async function startSession(options: SessionOptions) {
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
     // Operators write them by hand too.
-    for (const member of saved.council?.members ?? []) member.url = place(member.url);
+    for (const member of saved.council?.members ?? []) if (member.url) member.url = place(member.url);
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
@@ -353,7 +356,7 @@ export async function startSession(options: SessionOptions) {
     let held = options.holdFirst ? undefined : false;
     // Named like `payments`, but it can be made again from the engine while that has all blocks.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys });
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, line: options.line, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys });
     /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({

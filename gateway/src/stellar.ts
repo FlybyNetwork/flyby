@@ -19,6 +19,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { askCouncil, type Claim, type Council, OTHER_STATE, UNLIKE } from "./council.ts";
+import type { Line } from "./line.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -303,6 +304,7 @@ export function hubCalls(o: {
   payer: Keypair;
   signer: Keypair;
   council?: Council;
+  line?: Line;
   /** What `letsLeave` says of the hub. */
   hasResults?: boolean;
   /** The session's engine began as each member's does, so they come to the same states. */
@@ -343,7 +345,7 @@ export function hubCalls(o: {
   const landed = ({ txHash, resultXdr }: rpc.Api.GetSuccessfulTransactionResponse) => ({ hash: txHash, fee: BigInt(resultXdr.feeCharged) });
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
-    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
+    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal, o.line) : []),
   ];
   const results: ResultCalls = {
     standing: async () => {

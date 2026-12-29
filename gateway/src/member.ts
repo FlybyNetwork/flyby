@@ -6,7 +6,7 @@
 // to be what the hub said; and its contracts have to be ours, byte for byte.
 
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,12 +19,13 @@ import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { Arrival, ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
-  type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
+  type Client, connect, type CouncilReport, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
-import { notedSince } from "./absence.ts";
+import { isArchived, notedSince } from "./absence.ts";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, OTHER_STATE, said, type Sent, UNLIKE, whatIsAsked } from "./council.ts";
+import { keepLine } from "./line.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { Memos } from "./memos.ts";
 import { startNewest } from "./newest.ts";
@@ -36,25 +37,35 @@ import { COUNT_LOST, openBooks, type OpenBooks, stateAfter } from "./results.ts"
 import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
-import { within } from "./within.ts";
+import { answered, within } from "./within.ts";
 
 /** A secret that is on Stellar for this long, once it could be opened, has to be on the session. */
 const REFUSED_MS = 1_800_000;
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const STATE_MS = 600_000;
+const MOST_REFUSALS = 1000;
 const LOOK_MS = 50;
 /** The same for a witness, and how long that rests after a server refused as it was asked too often. */
 const WITNESS_LOOK_MS = 1000;
 const WITNESS_REST_MS = 10_000;
 /** Stellar's servers forget events after about a week, and refuse a place in them from before. */
 const KEEP_UP_MS = 60_000;
+/** The same after it failed, and how long something holds a member up before it says so: an ordinary deposit takes some seconds. */
+const AGAIN_MS = 10_000;
+const HELD_MS = 20_000;
+/** How often it looks for feeds that were added to the session. */
+const FEEDS_MS = 600_000;
+/** How long an answer of the hub's is waited for before the events are read again. */
+const HUB_MS = 1000;
 /** Blocks run at once. */
 const STEP = 20;
 /** How far a block may be ahead of our own clock: time alone pays out money and ends sales. */
 const AHEAD_MS = 5000;
 /** How old a block may be whose results it signs. They say that the session is alive. */
 const OLD_MS = 3_600_000;
+/** How much later than its own block's time something may be, before a witness says so. */
+export const LATE_MS = 300_000;
 /** Records looked up on Stellar at once, as the operator's gateway waits for the answer. */
 const AT_ONCE = 10;
 /** Blocks whose digest is kept: far more than an engine can be behind after a crash. */
@@ -69,6 +80,8 @@ export interface MemberOptions {
   host: string;
   port: number;
   stellar: StellarNetwork;
+  /** What it says of itself to everybody. */
+  who?: Pick<CouncilReport, "name" | "by" | "where" | "ours">;
   /** Nobody waits for what it signs. So it asks less often, and asks for a block again before it says that it's a wrong one. */
   isWitness?: boolean;
   /** The session's newest block when a witness last looked. */
@@ -94,6 +107,12 @@ interface Session {
   random: string;
   keys: string;
   tokens: { stellar: string; engine: string }[];
+  /** The contracts with its prices. A folder from before they were checked has none. */
+  feeds?: string[];
+  /** The session's newest block when it told of those. */
+  listedAt?: number;
+  /** The build that each of them had when it was checked. A folder from before that was kept has none. */
+  passed?: Record<string, string>;
   /** The operator's own key, the first the hub knows. */
   signer?: string;
   /** The hashes of our own contracts then: ours may be built anew, and the session's stay as they are. */
@@ -101,7 +120,7 @@ interface Session {
 }
 const { RandomTakenEvent } = random_engine.v0_1;
 const { ReceiveEvent } = flyby_engine.v0_1;
-const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
+const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_feed", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
 type OurName = (typeof OUR_NAMES)[number];
 
 /** Why a disagreement may be no lie: our `code` or engine is of another version, or the blocks came `garbled` over the line. */
@@ -169,7 +188,7 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
 }
 
 /** An operator can run one chain after another, each with a port of its own. */
-const nameOf = ({ hub, operator, port }: Session) => `operator ${operator} of hub ${hub} with port ${port}`;
+const nameOf = ({ hub, operator, port }: Pick<Session, "hub" | "operator" | "port">) => `operator ${operator} of hub ${hub} with port ${port}`;
 
 /** The member's key and all that it signed. One is no good without the other: a key that forgot could sign a second
  * history, in which what was paid out already is paid again. */
@@ -207,6 +226,20 @@ function remember(dir: string) {
   }
 }
 
+/** The key of the member in this folder, made now if it has none: a session can name it from its first block. */
+export function keyIn(folder: string) {
+  const dir = resolve(folder);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const letGo = holdFolder(dir, "council member");
+  try {
+    const { signer, seen } = remember(dir);
+    seen.close();
+    return signer.publicKey();
+  } finally {
+    letGo();
+  }
+}
+
 /** Only a key that the hub has signs, and a new one only once the hub no longer has the one before. */
 export function takeKey(seen: Pick<Seen, "signer">, key: string, onHub: string[]) {
   if (!onHub.includes(key)) throw new Error(`The hub does not have ${key} among the operator's keys`);
@@ -231,6 +264,8 @@ export async function startMember(options: MemberOptions) {
   }
   const { signer, seen } = own;
 
+  /** The hub had this key, and no longer has it. */
+  let isDropped = false;
   let state: "waiting" | "watching" | "stuck" | "stopped" = "waiting";
   let why: string | undefined;
   /** Our engine has made a block since it started. */
@@ -250,6 +285,10 @@ export async function startMember(options: MemberOptions) {
   let newest: ReturnType<typeof startNewest> | undefined;
   /** A block that came out differently, until the session has given it again. */
   let doubted: string | undefined;
+  /** The session's clock is ahead of ours. */
+  let early: string | undefined;
+  let signed: CouncilReport["signed"];
+  let { refused } = seen;
 
   const server = createServer(async (request, response) => {
     const answer = (code: number, value: object) =>
@@ -259,12 +298,10 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits ?? seen.refusals(), block: seen.height, ...(seen.from > 1 && { from: seen.from }), signs: seen.signer === signer.publicKey() });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, ...report(), ...(seen.from > 1 && { from: seen.from }) });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
-      const by = session?.signer;
-      if (!by) throw new Error("Not watching yet");
-      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by), signer.publicKey());
+      const hash = await asked(request.headers[ASKED_BY]);
       if (!hash) return void answer(401, { error: "Only the operator may ask" });
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
@@ -272,7 +309,7 @@ export async function startMember(options: MemberOptions) {
         if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
       }
       if (hashOf(text) !== hash) return void answer(401, { error: "Only the operator may ask" });
-      answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
+      answer(200, { signature: await signatureFor(String(request.headers[ASKED_BY]), text) });
     } catch (e) {
       if (!response.headersSent) answer(409, { error: e instanceof Error ? e.message : String(e) });
     }
@@ -284,8 +321,70 @@ export async function startMember(options: MemberOptions) {
     server.once("error", failed).listen(options.port, options.host, done);
   });
 
+  const report = (): CouncilReport => ({
+    ...options.who,
+    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? following?.stellar.holds)?.slice(0, 1000),
+    // After a new start the engine may run again what is known already.
+    block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
+    signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, refused,
+  });
+  /** Its session doesn't know it, or does again, which may come of a change of the council. */
+  async function lookForKey() {
+    if (!following || seen.signer !== signer.publicKey()) return;
+    const { hub, session: { operator } } = following;
+    const { signers } = await patiently(async () => (await hub.operator({ operator })).result.unwrap());
+    isDropped = !signers.some((key) => Buffer.from(key).equals(signer.rawPublicKey()));
+  }
+  /** The hash of what the operator asks of us, if it does. */
+  async function asked(header: unknown) {
+    if (!session?.signer) throw new Error("Not watching yet");
+    return whatIsAsked(header, StrKey.decodeEd25519PublicKey(session.signer), signer.publicKey());
+  }
+  const refusals = new Set<string>();
+  /** Keeps what goes against our own engine, with the operator's signature under it: nobody else has a proof of it. */
+  const refuse = (header: string, body: string, why: string) => {
+    refused = { why: why.slice(0, 1000), time: Date.now() };
+    try {
+      seen.refused = refused;
+    } catch {
+      // Told all the same, on a full disk too.
+    }
+    const hash = hashOf(body);
+    if (refusals.has(hash) || refusals.size >= MOST_REFUSALS) return;
+    try {
+      appendFileSync(join(dir, "refused.jsonl"), JSON.stringify({ at: new Date().toISOString(), why, header, body }) + "\n", { mode: 0o600 });
+      refusals.add(hash);
+      options.report({ kind: "refused", why });
+    } catch (e) {
+      options.report({ kind: "refused", why, lost: String(e) });
+    }
+  };
+  const signatureFor = async (header: string, text: string) => {
+    const claim: Claim = fromText(text);
+    const signature = Buffer.from(await agree(claim).catch((e) => {
+      if (e instanceof Contradiction) refuse(header, text, e.message);
+      throw e;
+    })).toString("base64");
+    isDropped = false;
+    signed = { what: "results" in claim ? "results" : "out" in claim ? "cash-out" : "commit", time: Date.now() };
+    return signature;
+  };
+  let line: string | undefined;
+  if (!options.isWitness) keepLine({
+    session: options.session, signer, report, signal,
+    answer: async (header, body) => {
+      if (body.length > MOST_BODY || await asked(header) !== hashOf(body)) throw new Error("Only the operator may ask");
+      return signatureFor(header, body);
+    },
+    tell: (how, why) => {
+      if (how !== line) options.report({ kind: "line", how, why, signs: seen.signer === signer.publicKey() });
+      if (how !== line && (how === "unknown" || isDropped)) lookForKey().catch(() => {});
+      line = how;
+    },
+  }).catch(() => {});
+
   /** Signs what our own engine comes to at the same block. It counts only as far as it is asked, or an earlier block would be gone. Results
-   * keep an operator from being closed, so a member that no longer agrees signs none, and none of long ago. Those of nobody, which only say
+   * keep an operator from being closed, so a member that no longer agrees signs none, none of long ago, and none for later. Those of nobody, which only say
    * that the session goes on, don't wait for the count. */
   async function agreeOn(results: Results) {
     if (typeof results.block !== "bigint") throw new Error("Results need a block");
@@ -297,21 +396,23 @@ export async function startMember(options: MemberOptions) {
     };
     for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
     const { client, hub, books, session: { operator } } = following;
-    for (let at; results.tokens.length && (at = await books.count(results.block)) !== results.block; late()) {
-      if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
-    }
     const said = results.tokens.flatMap(({ token, players }) =>
       players.map(({ player, result }) => {
         if (hex(player).length !== 64) throw new Error("This is no player");
         return { token, player: toBase58(player as Uint8Array as ContractAddress), result };
       }));
-    const wrong = await books.wrong(said);
-    if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
+    for (let at; said.length && at !== results.block; late()) {
+      const found = await books.check(results.block, said);
+      at = found.at;
+      if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
+      if (found.wrong) throw new Contradiction(`Our engine says something else of what ${found.wrong.player} won`);
+    }
     if (results.state && !seen.isAlike) throw new Error(`The session's engine ${UNLIKE}`);
     if (results.state && hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${results.block}`);
     const made = await timeOf(Number(results.block));
     if (made === undefined || made < Date.now() - OLD_MS) throw new Error(`Block ${results.block} is from too long ago`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
+    await checkNumber(hub, operator, results.number, end, signal);
     late();
     return signer.sign(resultsMessage(hub, operator, results));
   }
@@ -332,7 +433,7 @@ export async function startMember(options: MemberOptions) {
     const refused = "bundle" in claim && seen.refusal(claim.bundle);
     if (refused) throw new Error(`Signs nothing more of ${claim.bundle.app}: ${refused}`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
-    if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
+    if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => within(signal, HOLD_MS, (over) => stellar.hear(ledger, over)));
     return signer.sign(
       "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle),
     );
@@ -362,13 +463,17 @@ export async function startMember(options: MemberOptions) {
       session.signer = StrKey.encodeEd25519PublicKey(Buffer.from(signers[0]!));
       save(sessionFile, session);
     }
+    const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
+    // Which of its feeds an older folder checked is known, but not their builds, and the oldest checked none.
+    const isOlder = !!session.code && !session.passed && !seen.spoiled && !options.isWitness;
+    if (isOlder && (!session.code!.flyby_feed || seen.height >= (session.listedAt ?? 0))) session.feeds?.forEach((feed) => unjudged.add(feed));
     if (!session.code) {
       // Another hub could pay out whatever its maker likes, with our signature or without.
       if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
-        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`, "code");
+        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub. A member joins only with the version of Flyby that its session was opened with, which the operator can name: in front of sh for live/member.sh as VERSION=…, or by git checkout in a clone`, "code");
       }
-      const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
+      session.passed = {};
       save(sessionFile, session);
     }
     // Now, as the engine can take hours to start. It ends by itself, or by being stopped.
@@ -383,16 +488,42 @@ export async function startMember(options: MemberOptions) {
     if (seen.from === 1) await following.books.count(1n).catch((e) => {
       if (String(e).includes(COUNT_LOST)) throw new Unfit("What players won before is not known here any more. The next start begins with the first block");
     });
+    if (line === "unknown") lookForKey().catch(() => {});
+    if (!options.isWitness) lookForFeeds().catch(() => {});
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // A kill can leave blocks that our engine made and nobody compared yet.
     let height = Math.min(tip, seen.height);
     let past = seen.past(height);
-    let checked = false;
+    // A feed can be from a newer version than the rest, as an operator can add one after an update.
+    const passed: Record<string, string> = { ...session.passed };
+    const isOurs = (address: string, name: OurName, found: string) => {
+      if (name !== "flyby_feed") return found === session.code![name];
+      if (![session.code![name], hash(name), passed[address]].includes(found)) {
+        if (!unjudged.has(address)) return false;
+        options.report({ kind: "feed", why: `The prices at ${address} have a build that this version doesn't know. An older version left them as they are, and so does this one` });
+      }
+      passed[address] = found;
+      return true;
+    };
+    let unchecked: (readonly [ContractAddress, OurName])[] = [
+      [port, "flyby_port"],
+      ...tokens.map((t) => [t.engine, "flyby_token"] as const),
+      ...(session.feeds ?? []).map(feedAt),
+      [engineAddress(session.tasks), "flyby_tasks"],
+      [engineAddress(session.random), "flyby_random"],
+      [engineAddress(session.keys), "flyby_keys"],
+    ];
 
     const random = engineAddress(session.random);
     const wanted = [...toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent), RandomTakenEvent.filter({ addresses: [random] })];
     const memos = new Memos(openRpc(options.stellar), options.stellar.passphrase, async () => (await hub.operator({ operator: session.operator })).result.unwrap().owner);
+    const isFirst = (block: number) => block > 1 && block === seen.from;
+    timeOf = async (block) => {
+      if (isFirst(block)) return seen.fromTime;
+      const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
+      return head ? millis(head.blockTimepoint) : undefined;
+    };
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
       while (height > seen.height) {
@@ -403,24 +534,30 @@ export async function startMember(options: MemberOptions) {
       }
     };
     const believe = async (events: EngineEvent[], upTo: number) => {
-      if (events.length && !checked) {
-        await checkCode(client, [
-          [port, "flyby_port"],
-          ...tokens.map((t) => [t.engine, "flyby_token"] as const),
-          [engineAddress(session.tasks), "flyby_tasks"],
-          [engineAddress(session.random), "flyby_random"],
-          [engineAddress(session.keys), "flyby_keys"],
-        ], session.code!);
-        checked = true;
+      unchecked.push(...added.splice(0).map(feedAt));
+      const isEarly = upTo < (session.listedAt ?? Infinity);
+      if (unchecked.length && (events.length || !isEarly)) {
+        unchecked = await checkCode(client, unchecked, isOurs, isEarly);
+        if (Object.keys(passed).length > Object.keys(session.passed ?? {}).length) {
+          save(sessionFile, { ...session, passed });
+          session.passed = { ...passed };
+        }
       }
-      await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
+      await checkArrivals(events, tokens, async (arrival, block) => {
+        const found = await stellar.find(arrival, signal);
+        // Members let a late clock pass, as an honest one can be late too. A witness goes by the blocks' times.
+        if (options.isWitness && found.at) checkClock(block, (await timeOf(Number(block)))!, arrival, found.at);
+        return found;
+      });
       seen.held(events);
       const taken = await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)),
         { read: (since) => patiently(() => memos.read(since, signal)), find: memos.find, get since() { return memos.since; } },
         async (block) => millis((await client.getBlockByHeight({ blockHeight: block }))!.blockTimepoint));
       for (const { app, why } of taken.refused) {
         seen.refuse(app, why);
-        options.report({ kind: "refused", why });
+        // Told to whoever asks about this member. It goes on signing for the others.
+        seen.refused = refused = { why: why.slice(0, 1000), time: Date.now() };
+        options.report({ kind: "secret", why });
       }
       for (const why of taken.unchecked) options.report({ kind: "unchecked", why });
       // One by one, to know which block said what.
@@ -457,15 +594,9 @@ export async function startMember(options: MemberOptions) {
       count: async (height) => (seen.from === 1 ? Number(await following!.books.count(BigInt(height))) : height),
       pack: async () => {},
       forget: async () => {},
-      onError: (e) => options.report({ kind: "error", why: String(e) }),
+      onError: (e) => options.report({ kind: "retrying", why: String(e) }),
     });
-    const isFirst = (block: number) => block > 1 && block === seen.from;
     stateOf = async (block) => (isFirst(block) ? seen.state : block > height ? undefined : seen.isAlike ? keptState(client, block, newest!.oldest) : null);
-    timeOf = async (block) => {
-      if (isFirst(block)) return seen.fromTime;
-      const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
-      return head ? millis(head.blockTimepoint) : undefined;
-    };
     if (height > 1) at = { block: height, time: (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
@@ -504,9 +635,11 @@ export async function startMember(options: MemberOptions) {
   async function untilTime(blocks: Block[]) {
     const last = Math.max(...blocks.map(({ time }) => Number(BigInt(time) / 1_000_000n)));
     for (let tries = 0; last - AHEAD_MS > Date.now(); tries++) {
+      early = `The session's clock is ${Math.round((last - Date.now()) / 1000)} seconds ahead of this member's. One of the two is wrong`;
       if (tries % 60 === 1) options.report({ kind: "retrying", why: `The session's clock is ${last - Date.now()} ms ahead of ours` });
       await sleep(Math.min(1000, last - AHEAD_MS - Date.now() + 1), undefined, { signal });
     }
+    early = undefined;
   }
 
   /** Whatever goes wrong with someone else's server goes away again. */
@@ -522,16 +655,37 @@ export async function startMember(options: MemberOptions) {
     }
   }
 
+  async function readStatus() {
+    const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
+    if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+    return await said(answer, MOST_BODY) as Status;
+  }
+
+  /** Feeds that an operator adds while the session runs, for `follow` to check. */
+  const added: string[] = [];
+  /** Those that nobody can say more of than that an older version of this member left them as they are. */
+  const unjudged = new Set<string>();
+  async function lookForFeeds() {
+    for (const session = await firstLook(); ; await sleep(FEEDS_MS, undefined, { signal })) await patiently(async () => {
+      const { feeds = [], block, ...its } = await readStatus();
+      if (nameOf(its) !== nameOf(session)) throw new Error(`${options.session} is another session now, ${nameOf(its)}, and this member watches ${nameOf(session)}. Name the right address with --session`);
+      const known = session.feeds ?? [];
+      const more = feeds.map(({ engine }) => engine).filter((engine) => !known.includes(engine));
+      if (!more.length && (known.length || session.passed)) return;
+      const next = { feeds: [...known, ...more], listedAt: block, ...(!more.length && { passed: {} }) };
+      save(sessionFile, { ...session, ...next });
+      if (!session.code?.flyby_feed && !session.passed) more.forEach((feed) => unjudged.add(feed));
+      Object.assign(session, next);
+      added.push(...more);
+    });
+  }
+
   async function firstLook(): Promise<Session> {
     if (session) return session;
-    const status = await patiently(async () => {
-      const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
-      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-      return await said(answer, MOST_BODY) as Status;
-    });
-    const { hub, operator, account, port, tasks, random, keys, tokens } = status;
+    const status = await patiently(readStatus);
+    const { hub, operator, account, port, tasks, random, keys, tokens, feeds = [], block: listedAt } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })), feeds: feeds.map(({ engine }) => engine), listedAt };
     save(sessionFile, session);
     seen.session = nameOf(session);
     return session;
@@ -656,6 +810,7 @@ export async function startMember(options: MemberOptions) {
   return {
     url: `http://${options.host}:${options.port}/`,
     key: signer.publicKey(),
+    report,
     get state() {
       return state;
     },
@@ -744,24 +899,40 @@ async function made(client: Client, height: number) {
 const millis = (time: string | bigint) => Number(BigInt(time) / 1_000_000n);
 const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
 
-/** Another contract in their place could let out whatever it wants. */
-async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], ours: Record<OurName, string>) {
-  for (const [address, name] of contracts) {
-    const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
-    if (!found || text(found) !== ours[name]) {
-      throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
-    }
+function feedAt(feed: string): readonly [ContractAddress, OurName] {
+  try {
+    return [engineAddress(feed), "flyby_feed"];
+  } catch {
+    throw new Disagreement(`${feed} is not our flyby_feed`, "code");
   }
 }
 
+/** Another contract in their place could let out whatever it wants. Gives back the feeds that are not there yet, as an operator can add some later. */
+async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], isOurs: (address: string, name: OurName, found: string) => boolean, isEarly: boolean) {
+  const later: typeof contracts = [];
+  for (const contract of contracts) {
+    const [address, name] = contract;
+    const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
+    if (!found && isEarly && name === "flyby_feed") later.push(contract);
+    else if (!found || !isOurs(toBase58(address), name, text(found))) throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
+  }
+  return later;
+}
+
+/** A block can't take in what was not on Stellar by then. With a clock that late, a witness could not tell what was made up afterwards. */
+export function checkClock(block: bigint, made: number, arrival: bigint, landed: number) {
+  if (landed - made <= LATE_MS) return;
+  throw new Disagreement(`Block ${block} says it was made ${Math.floor((landed - made) / 60_000)} minutes before arrival ${arrival} was on Stellar, which it takes in. The session's clock is that late`);
+}
+
 /** What Stellar says of an arrival. Once its event is forgotten, the hub still has the SHA-256 of a record's state. */
-type Arrived = Pick<ContractEvent, "name"> & { data: Partial<Record<string, any>>; stateHash?: string };
+type Arrived = Pick<ContractEvent, "name"> & { data: Partial<Record<string, any>>; stateHash?: string; at?: number };
 
 /** Each record and deposit has to be the one Stellar sent, and tokens come from nowhere else. */
 export async function checkArrivals(
   events: EngineEvent[],
   tokens: { stellar: string; engine: ContractAddress }[],
-  onStellar: (arrival: bigint) => Promise<Arrived>,
+  onStellar: (arrival: bigint, block: bigint) => Promise<Arrived>,
 ) {
   const { CreditEvent } = flyby_engine.v0_1;
   const { MintEvent } = thruput_erc20_if.v0_1.events;
@@ -784,7 +955,7 @@ export async function checkArrivals(
     if (credit) {
       const { arrival } = credit.topics;
       const { stellar, token, player, amount } = credit.fields;
-      const { name, data } = await onStellar(arrival);
+      const { name, data } = await onStellar(arrival, e.blockHeight);
       const known = tokens.find((t) => hex(t.engine) === hex(token))?.stellar;
       const same = name === "Deposited" && data.token === known && data.token === fromEngine(stellar) &&
         hex(data.player!) === hex(player) && data.amount === amount;
@@ -797,7 +968,7 @@ export async function checkArrivals(
     if (!received) continue;
     const { arrival } = received.topics;
     const { engine_app, app, key, state, data } = received.fields;
-    const { name, data: sent, stateHash } = await onStellar(arrival);
+    const { name, data: sent, stateHash } = await onStellar(arrival, e.blockHeight);
     const refused = hex(engine_app) === hex(e.event.address);
     const same = name === "Delegated" && toText(toEngine(sent.app!)) === toText(app) &&
       hex(sent.key!) === hex(key) && (stateHash ?? sha256(sent.state!)) === hex(state) &&
@@ -829,6 +1000,17 @@ export async function checkTaken(events: EngineEvent[], memos: Pick<Memos, "read
     }
   }
   return { refused: [...refused.values()], unchecked };
+}
+
+/** A signature for a later number would keep, and could answer for the operator long after its members stopped agreeing. */
+export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standing">, operator: number, number: bigint, end: number, signal?: AbortSignal) {
+  for (;; await sleep(500, undefined, { signal })) {
+    const next = (await hub.standing({ operator })).result.number + 1n;
+    if (number === next) return;
+    if (number < next) throw new Error(`Results with the number ${number} are on Stellar already`);
+    // Our server may not have the last ones yet.
+    if (Date.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
+  }
 }
 
 /** An action may only run if the commit its app made with it is on Stellar, or goes there
@@ -884,6 +1066,11 @@ export class Arrivals {
   readonly #states: Map<number, string>;
   /** What the blocks take in and we haven't heard from Stellar, as long as that holds them up. */
   waits?: string;
+  /** Stellar has forgotten the last one we looked for, so the hub is asked at once for the next. */
+  #isLate = false;
+  /** Since when it looks for that one, and since when its Stellar server fails. */
+  #since = 0;
+  #failing?: { since: number; why: string };
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000, isWitness = false) {
     this.#seen = seen;
@@ -898,20 +1085,37 @@ export class Arrivals {
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
   async find(arrival: bigint, signal: AbortSignal): Promise<Arrived> {
+    let isOver = false;
+    this.#since = Date.now();
+    return this.#find(arrival, signal, () => isOver).finally(() => (isOver = true));
+  }
+
+  async #find(arrival: bigint, signal: AbortSignal, isFound: () => boolean): Promise<Arrived> {
+    let kept: Arrived | null | undefined, isAway = false, asking: Promise<void> | undefined;
     let state = "it was not looked up on Stellar yet";
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
       this.waits = found ? undefined : `The next block takes in arrival ${arrival}, and ${state}`;
-      if (found) return found;
+      if (found) {
+        this.#isLate = false;
+        return found;
+      }
       // They are read in order, so one with a later one here was gone before we came.
       const isPast = this.#seen.isPast(arrival);
-      const kept = isPast || tries % 10 === 5 ? await this.#kept(arrival).catch(() => undefined) : undefined;
+      if (!asking && (isPast || (this.#isLate && tries === 1) || tries % 10 === 5)) {
+        [kept, isAway] = [undefined, false];
+        asking = this.#kept(arrival, signal, isFound).then((its) => void (kept = its), (e) => void (isAway = isArchived(e))).finally(() => (asking = undefined));
+      }
+      // Not for longer, as the event may come while the hub's answer doesn't.
+      if (asking) await answered(asking, HUB_MS).catch(() => {});
+      if (isAway && tries > 10) throw new Missed(`Stellar's server says that arrival ${arrival} is in its archive, and doesn't read it there. Start this member again with another server, named by --rpc`);
       if (kept) {
+        this.#isLate = true;
         this.waits = undefined;
         return kept;
       }
       if (isPast && kept === null) {
-        throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on`);
+        throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on, so ask the operator to put a new member in its place`);
       }
       let why = state = "Stellar does not show it";
       const more = await this.#read().catch((e) => {
@@ -928,9 +1132,20 @@ export class Arrivals {
   }
 
   /** What the hub itself has kept of it, or `null` from a hub that keeps nothing. */
-  async #kept(arrival: bigint): Promise<Arrived | null | undefined> {
+  async #kept(arrival: bigint, signal: AbortSignal, isOver: () => boolean): Promise<Arrived | null | undefined> {
     if (!this.#noted.has(arrival)) {
-      const noted = await notedSince(this.#hub, this.#operator, arrival);
+      const noted = await notedSince(this.#hub, this.#operator, arrival, async (ask) => {
+        // Thousands of questions in a row hardly ever all go well, so each is asked until it does.
+        for (let tries = 1; ; tries++) {
+          try {
+            return (await ask()).result;
+          } catch (e) {
+            if (lacksCall(e) || isArchived(e) || isOver()) throw e;
+            if (tries % 60 === 10) this.#report({ kind: "retrying", what: `arrival ${arrival}`, why: e instanceof Error ? e.message : String(e) });
+            await sleep(this.#restMs, undefined, { signal });
+          }
+        }
+      });
       if (!noted) return null;
       this.#noted = noted;
     }
@@ -968,17 +1183,30 @@ export class Arrivals {
     }
   }
 
+  /** Why it can sign nothing new, unless that began only just now. */
+  get holds() {
+    const isLong = (since: number) => Date.now() - since > HELD_MS;
+    if (this.waits && isLong(this.#since)) return this.waits;
+    return this.#failing && isLong(this.#failing.since) ? `Its Stellar server doesn't answer: ${this.#failing.why}` : undefined;
+  }
+
   /** Reads on while nothing comes in too, so that our place never gets too old. */
   async keepUp(signal: AbortSignal) {
     while (!signal.aborted) {
       while (await this.#read().catch(() => false)) signal.throwIfAborted();
-      await sleep(KEEP_UP_MS, undefined, { signal });
+      await sleep(this.#failing ? AGAIN_MS : KEEP_UP_MS, undefined, { signal });
     }
   }
 
   /** Whether there was more to read. */
   #read() {
-    return (this.#reading ??= this.#page().finally(() => {
+    return (this.#reading ??= this.#page().then((hasMore) => {
+      this.#failing = undefined;
+      return hasMore;
+    }, (e) => {
+      this.#failing = { since: this.#failing?.since ?? Date.now(), why: e instanceof Error ? e.message : String(e?.message ?? e) };
+      throw e;
+    }).finally(() => {
       this.#reading = undefined;
     }));
   }
@@ -1007,7 +1235,10 @@ export class Arrivals {
           this.#seen.missed();
           return after(oldestLedger);
         }));
-    const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
+    const events = page.events.flatMap(({ topic, value, ledgerClosedAt }) => {
+      const event = this.#hub.parseEvent(topic, value);
+      return event ? { ...event, at: Date.parse(ledgerClosedAt) } : [];
+    });
     for (const { name, data } of events) {
       if (name === "ResultsPosted" && data.state && !this.#isWitness) this.#states.set(Number(data.block), hex(data.state as Uint8Array));
     }
@@ -1145,6 +1376,15 @@ export class Seen {
     this.#write("signer", key);
   }
 
+  /** What it refused last, which the session's page shows for a day, also after a new start. */
+  get refused(): CouncilReport["refused"] {
+    return JSON.parse(this.#note("refused") ?? "null") ?? undefined;
+  }
+
+  set refused(value: NonNullable<CouncilReport["refused"]>) {
+    this.#write("refused", JSON.stringify(value));
+  }
+
   /** A digest of everything up to a block that our engine has already run. */
   past(height: number) {
     if (height === this.from) return "";
@@ -1196,7 +1436,7 @@ export class Seen {
     });
   }
 
-  arrival(number: bigint): ContractEvent | undefined {
+  arrival(number: bigint): (ContractEvent & { at?: number }) | undefined {
     const row = this.#db.prepare("SELECT event FROM arrival WHERE number = ?").get(String(number));
     return row && fromText(row.event as string);
   }

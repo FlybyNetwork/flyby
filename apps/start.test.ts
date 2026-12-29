@@ -68,6 +68,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     ".tools/bin/thruput": `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`,
     "node_modules/vite/bin/vite.js": 'console.log("ready in 1 ms"); setTimeout(() => {}, 60_000);',
     "gateway/src/main.ts": GATEWAY,
+    "gateway/src/node.ts": "export const checkForCouncil = () => {};",
     "gateway/runner.cjs": RUNS_ENGINE,
     "gateway/engine.cjs": ENGINE,
     "gateway/data/testnet/session.json": "{}",
