@@ -4,6 +4,15 @@ import type { PriceSource } from "./prices.ts";
 const CHECK_MS = 60_000;
 /** After so many checks, a day, what still goes wrong is told of again. */
 const AGAIN = 1440;
+/** Whether to say it now: when it changes, and once a day while it stays wrong. */
+export function changes() {
+  let was = true, told = 0;
+  return (isFine: boolean) => {
+    if (isFine === was && (isFine || Date.now() < told + AGAIN * CHECK_MS)) return false;
+    [was, told] = [isFine, Date.now()];
+    return true;
+  };
+}
 /** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
 const AWAY_MS = 10_000;
 
@@ -11,27 +20,25 @@ const AWAY_MS = 10_000;
 export function startAlarm(log: (event: { kind: string; why: string }) => void, onError: (error: unknown) => void) {
   const timers: NodeJS.Timeout[] = [];
   return {
-    /** Says when a source goes silent or doubts itself, and when it is sound again. */
+    /** Says when a source goes silent or doubts itself, again each day, and when it is sound again. */
     noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
-      let there = true;
+      const isNews = changes();
       let heard = Date.now();
       timers.push(setInterval(() => {
         if (vouches(source)) heard = Date.now();
         const now = Date.now() - heard < AWAY_MS;
-        if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
-        there = now;
+        if (isNews(now)) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
       }, 1000));
       return source;
     },
     /** A price that the contract refuses is no error to who posts it. `newest` reads when its last one is from. */
     taken(name: string, source: PriceSource, newest: () => Promise<number | undefined>) {
-      let taken = true;
+      const isNews = changes();
       const read = async () => {
         if (!source.latest()) return;
         const at = await newest();
         const now = at !== undefined && Date.now() - at < CHECK_MS;
-        if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
-        taken = now;
+        if (isNews(now)) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
     },

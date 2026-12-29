@@ -11,7 +11,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
-import { startAlarm } from "./alarm.ts";
+import { changes, startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
@@ -103,6 +103,7 @@ let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
 let room: Room;
 const lastsFor = lasting();
+const isRoomNews = changes(), isEarlyNews = changes();
 const checkRoom = async () => {
   const was = short;
   const { free, ...now } = await roomIn(dir);
@@ -118,12 +119,14 @@ const checkRoom = async () => {
     if (e.code !== "ENOENT") onError(e);
     return listed;
   });
-  if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
-  if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
+  const isNews = isRoomNews(!short.low);
+  if (isNews && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
+  if (short.low && (isNews || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
 };
 const session = await startSession({
   dir,
   isFull: () => short.full,
+  isLow: () => !!short.low,
   onEngine: () => {
     opening = listenFor(SILENT_MS, () => {
       log({ kind: "error", why: "The session was not ready, and said nothing for half an hour" });
@@ -166,7 +169,7 @@ const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
   const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
-  if (why && why !== early) log({ kind: "warning", why });
+  if (why && (isEarlyNews(false) || why !== early)) log({ kind: "warning", why });
   early = why;
 };
 await checkBlocks();

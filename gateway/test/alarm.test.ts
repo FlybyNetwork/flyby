@@ -51,6 +51,16 @@ test("a source that dies while the session rests is told of within eleven second
   assert.deepEqual(said, ["warning: BTC/USD is not posted", "note: BTC/USD is posted again"]);
 });
 
+test("a source that stays silent and a contract that goes on taking no price are told of each day", async (t) => {
+  const { it, said } = resting(t);
+  it.hears = false;
+  for (let i = 0; i < 1470; i++) t.mock.timers.tick(60_000);
+  assert.deepEqual(said, Array(2).fill("warning: BTC/USD is not posted"));
+  [it.hears, it.takes] = [true, false];
+  for (let i = 0; i < 1470; i++, await Promise.resolve()) t.mock.timers.tick(60_000);
+  assert.deepEqual(said.filter((one) => one.includes("has taken no price")).length, 2);
+});
+
 test("a source that warns of its own price is told of like a silent one, and so is the end of it", async (t) => {
   const { it, said, pass } = resting(t);
   await pass(20);
