@@ -370,6 +370,17 @@ test("a read that new blocks overtook, or that came to a crowded gateway, is ask
   assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
 });
 
+test("a read that the gateway gave up after its five seconds is not asked again", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const { client } = await openFlyby(url);
+  overtaken = 2;
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + (overtaken < 2 ? 5000 : 0));
+  await assert.rejects(client.getBalance({ address: contract }), /blocks committed during the view/);
+  assert.equal(overtaken, 1);
+  overtaken = 0;
+});
+
 test("a call without an answer says why", async () => {
   const lost = async () => {
     throw new Error("Could not complete it", { cause: new Error("The engine dropped it") });

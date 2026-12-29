@@ -30,6 +30,8 @@ const LARGE = 10_000;
 const LARGE_RESEND_MS = 2000;
 const OVERTAKEN = -32050;
 const TRIES = 5;
+/** The gateway goes on for five seconds itself, so one that gave up after that is not asked again. */
+const OVERTAKEN_MS = 4000;
 /** The gateway refused it before the engine saw it, as this address asked for too much. */
 const TOO_MANY = 429;
 /** The same, as the request was too long to read. */
@@ -82,11 +84,12 @@ class Transport extends HttpTransport {
   /** Asks again what the gateway had no room for, after a rest, and a read that new blocks overtook
    * twice, which says "retry the view": a slow machine with quick blocks does so often. */
   async #ask<T>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
+    const began = performance.now();
     for (let i = 1; ; i++) {
       try {
         return await super.request<T>(method, params, options);
       } catch (e) {
-        const overtaken = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method);
+        const overtaken = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method) && performance.now() - began < OVERTAKEN_MS;
         const crowded = isCrowded(e);
         if (i === TRIES || options?.signal?.aborted || !(overtaken || crowded)) throw e;
         if (crowded) await rest(REST_MS * 2 ** (i - 1) * (0.5 + Math.random()), options?.signal);
