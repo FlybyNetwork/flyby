@@ -26,7 +26,7 @@ import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
+import { bundleMessage, cashOutMessage, lacksCall, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 import { within } from "./within.ts";
@@ -584,11 +584,14 @@ async function checkCode(client: Client, contracts: (readonly [ContractAddress, 
   }
 }
 
+/** What Stellar says of an arrival. Once its event is forgotten, the hub still has the SHA-256 of a record's state. */
+type Arrived = Pick<ContractEvent, "name"> & { data: Partial<Record<string, any>>; stateHash?: string };
+
 /** Each record and deposit has to be the one Stellar sent, and tokens come from nowhere else. */
 export async function checkArrivals(
   events: EngineEvent[],
   tokens: { stellar: string; engine: ContractAddress }[],
-  onStellar: (arrival: bigint) => Promise<ContractEvent>,
+  onStellar: (arrival: bigint) => Promise<Arrived>,
 ) {
   const { ReceiveEvent, CreditEvent } = flyby_engine.v0_1;
   const { MintEvent } = thruput_erc20_if.v0_1.events;
@@ -624,10 +627,10 @@ export async function checkArrivals(
     if (!received) continue;
     const { arrival } = received.topics;
     const { engine_app, app, key, state, data } = received.fields;
-    const { name, data: sent } = await onStellar(arrival);
+    const { name, data: sent, stateHash } = await onStellar(arrival);
     const refused = hex(engine_app) === hex(e.event.address);
     const same = name === "Delegated" && toText(toEngine(sent.app!)) === toText(app) &&
-      hex(sent.key!) === hex(key) && sha256(sent.state!) === hex(state) &&
+      hex(sent.key!) === hex(key) && (stateHash ?? sha256(sent.state!)) === hex(state) &&
       (refused || (hex(sent.engine_app!) === hex(engine_app) && sha256(sent.data!) === hex(data)));
     if (!same) throw new Disagreement(`Record ${arrival} is not what Stellar says`);
   }
@@ -639,7 +642,7 @@ export async function checkRests(
   operator: number,
   { app, commits, actions }: Extract<Claim, { bundle: unknown }>["bundle"],
   seen: Pick<Seen, "rest" | "takenBack" | "cursor">,
-  hub: Pick<ReturnType<typeof openHub>, "record">,
+  hub: Pick<ReturnType<typeof openHub>, "record" | "taken_back">,
   hear: (ledger: number) => Promise<void>,
 ) {
   /** The last commit that is needed of each record, so that Stellar is asked once for each. */
@@ -662,10 +665,20 @@ export async function checkRests(
     // One of several servers may not have the record yet that another told us of, which is not the same as gone.
     if (simulation!.latestLedger < heard) throw new Error("Stellar's server is behind");
     // Gone home with a commit, unless Stellar said by then that it was taken back.
-    await hear(simulation!.latestLedger);
-    if (seen.takenBack(delegation)) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
+    const { latestLedger } = simulation!;
+    await hear(latestLedger);
+    if (seen.takenBack(delegation) && !(await cameHome(hub, operator, delegation, latestLedger))) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
   };
   for (const some of groups([...needed], AT_ONCE)) await Promise.all(some.map(check));
+}
+
+/** Whether the hub says that a commit brought a record home that was gone by `ledger`. */
+async function cameHome(hub: Pick<ReturnType<typeof openHub>, "taken_back">, operator: number, delegation: bigint, ledger: number) {
+  const { result, simulation } = await hub.taken_back({ operator, delegation }).then((asked) => ({ result: asked.result, simulation: asked.simulation })).catch((e) => {
+    if (!lacksCall(e)) throw e;
+    return { result: true, simulation: undefined };
+  });
+  return !result && simulation!.latestLedger >= ledger;
 }
 
 /** What the hub said came in for this operator, read from Stellar by ourselves. */
@@ -690,14 +703,20 @@ export class Arrivals {
   }
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
-  async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
+  async find(arrival: bigint, signal: AbortSignal): Promise<Arrived> {
     let state = "it was not looked up on Stellar yet";
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
       this.waits = found ? undefined : `The next block takes in arrival ${arrival}, and ${state}`;
       if (found) return found;
       // They are read in order, so one with a later one here was gone before we came.
-      if (this.#seen.isPast(arrival)) {
+      const isPast = this.#seen.isPast(arrival);
+      const kept = isPast || tries % 10 === 5 ? await this.#kept(arrival).catch(() => undefined) : undefined;
+      if (kept) {
+        this.waits = undefined;
+        return kept;
+      }
+      if (isPast && kept === null) {
         throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on`);
       }
       let why = state = "Stellar does not show it";
@@ -712,6 +731,21 @@ export class Arrivals {
       }
       signal.throwIfAborted();
     }
+  }
+
+  /** What the hub itself has kept of it, or `null` from a hub that keeps nothing. */
+  async #kept(arrival: bigint): Promise<Arrived | null | undefined> {
+    const kept = await this.#hub.arrival({ operator: this.#operator, number: arrival }).then((asked) => asked.result).catch((e) => {
+      if (!lacksCall(e)) throw e;
+      return null;
+    });
+    if (!kept) return kept;
+    if (kept.tag === "Deposit") {
+      const [token, player, amount] = kept.values;
+      return { name: "Deposited", data: { arrival, token, player, amount } };
+    }
+    const [app, key, engine_app, state, data] = kept.values;
+    return { name: "Delegated", data: { arrival, app, key, engine_app, data }, stateHash: hex(state) };
   }
 
   /** Reads until everything up to a ledger is known. */
@@ -756,7 +790,11 @@ export class Arrivals {
           this.#seen.missed();
           return after(oldestLedger);
         })
-      : after((await this.#stellar.getHealth()).oldestLedger));
+      : this.#stellar.getHealth().then(({ oldestLedger }) => {
+          // Of what came before we did, nobody here knows what became.
+          this.#seen.missed();
+          return after(oldestLedger);
+        }));
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;
