@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import { standIn, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
+import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, localStorage, session, signer } from "../../pretend.ts";
+import { address, inBrowser, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { earned, needed, Payer } from "./payer.ts";
 import { Streams, stream as types } from "./stream.ts";
@@ -169,7 +170,7 @@ function pageOf(t: TestContext, calls: Sent[][]) {
   return async (id: bigint, to: string, paid: bigint) => {
     [asked, indexed] = [id, 8n];
     let left: bigint | undefined;
-    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
+    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { player: Uint8Array; to: string }) => (assert.deepEqual([of.player, of.to], [standIn(to), to]), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
     return [left, waitsFor];
   };
 }
@@ -273,4 +274,26 @@ test("whoever closes a stream on a new device first gets what the call costs, an
   Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
   await me.close(7n);
   assert.deepEqual(did, ["faucet", "close", "close"]);
+});
+
+test("a browser asks Stellar about what was earned, in the bytes that the session sends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { me } = payer();
+  t.mock.method(me, "look", async () => ({ paid: (3n << 64n) + 10n }));
+  const asked: { key: Uint8Array; old: Uint8Array; new: Uint8Array }[] = [];
+  let said: boolean | undefined;
+  await inBrowser(async () => {
+    void me.broke({ id: 1n, session: 2n, payer: passkey }, {
+      stream: async () => ({ result: { unwrap: () => ({ over: false }) } }),
+      flyby_check: async (args: (typeof asked)[0]) => (asked.push(args), { result: { isOk: () => false } }),
+    } as unknown as Parameters<typeof me.broke>[1]).then((it) => { said = it; });
+    for (let i = 0; i < 60; i++) {
+      await turn();
+      t.mock.timers.tick(5000);
+    }
+  });
+  assert.equal(said, true);
+  const [{ key, old, new: state }] = asked as [(typeof asked)[0]];
+  assert.deepEqual([scValToNative(xdr.ScVal.fromXdr(key)), old.length], [[passkey, 1n], 0]);
+  assert.deepEqual(state, Uint8Array.from([...new Uint8Array(7), 3, ...new Uint8Array(7), 10]));
 });

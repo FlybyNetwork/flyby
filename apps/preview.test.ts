@@ -24,6 +24,28 @@ test("no page's server hands out keys, and each is built with the licences of wh
   }
 });
 
+/** What Node has and a browser doesn't. */
+const NODES = ["Buffer", "process", "global", "setImmediate", "require", "__dirname", "__filename"];
+test("no page of ours, nor what the SDK gives a page, uses what only Node has", async () => {
+  const found: string[] = [];
+  const sdk = { configFile: false as const, input: { input: join(root, "sdk/src/index.ts"), preserveEntrySignatures: "strict" as const } };
+  for (const at of [...pages, "sdk"]) {
+    const { configFile, input } = at === "sdk" ? sdk : { configFile: join(root, at, "vite.config.ts"), input: undefined };
+    const { output } = (await build({
+      root: join(root, at), configFile, logLevel: "silent", build: { write: false, minify: false, rolldownOptions: input },
+      // Only where a file has nothing of its own by that name.
+      define: Object.fromEntries(NODES.flatMap((name) => [name, `globalThis.${name}`].map((it) => [it, `NODES_${name}`]))),
+    })) as Rolldown.RolldownOutput;
+    // A worker comes as one piece.
+    for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
+      // Packages look whether it's there first.
+      if (id.includes("/node_modules/")) continue;
+      for (const [name] of code?.matchAll(/NODES_\w+|__vite[-_]browser[-_]external\S*/g) ?? []) found.push(`${at}: ${id.replace(root, "")} ${name}`);
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
 /** What our programs write that holds no key. A new name is either here or kept in. */
 const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names stopped-feeds ways-out
   app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);

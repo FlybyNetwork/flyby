@@ -19,6 +19,16 @@ export class Store {
     delete this[key];
   }
 }
+/** Runs it without Node's Buffer, which a browser doesn't have. */
+export async function inBrowser<T>(run: () => Promise<T>) {
+  const kept = globalThis.Buffer;
+  try {
+    globalThis.Buffer = undefined as never;
+    return await run();
+  } finally {
+    globalThis.Buffer = kept;
+  }
+}
 export const localStorage = new Store();
 Object.assign(globalThis, { localStorage });
 
