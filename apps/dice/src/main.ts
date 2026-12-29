@@ -1,4 +1,4 @@
-import { FaucetEmpty, needsTokens } from "@flyby/sdk";
+import { FaucetEmpty, needsTokens, NotTaken } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
@@ -185,7 +185,8 @@ function funded() {
   return funding ??= game.fund().catch((e) => {
     console.warn(e);
     const wait = shareIsBack(e);
-    throw new Told(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
+    throw new Told(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute."
+      : e instanceof NotTaken ? "The faucet gave nothing. Try again in a minute." : "The session isn't answering. Try again in a moment.");
   }).finally(() => { funding = undefined; });
 }
 

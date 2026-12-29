@@ -1124,7 +1124,7 @@ test("a press that nobody can pay for ends at once, and the ways out work again"
   const was = state;
   [state, lies, isAway] = [undefined, { ...left, score: 9n, best: 9n, turns: 1n, round: 3n, pot: 6n }, true];
   await load("unpaid");
-  for (const [e, says] of [[new FaucetEmpty(), /faucet is empty/], [new TypeError("Failed to fetch"), /isn't answering/]] as const) {
+  for (const [e, says] of [[new FaucetEmpty(), /faucet is empty/], [new NotTaken("The session gave nothing. Ask again"), /faucet gave nothing/], [new TypeError("Failed to fetch"), /isn't answering/]] as const) {
     given = Promise.reject(e);
     await press("bank");
     assert.match(text("notice"), says);
