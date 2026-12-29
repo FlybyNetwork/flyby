@@ -606,6 +606,25 @@ test("nothing goes to an account that is refused after it was looked up, and bef
   assert.match(page.status(), /^Somebody else may be able to spend from your passkey's account/);
 });
 
+test("a passkey's account is made ready again while they type how much to add, once at a time", async () => {
+  let [asked, done] = [0, () => {}];
+  const signer = () => (asked++, new Promise<void>((is) => (done = is)));
+  const page = await open({ who: { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", signer } });
+  page.type("money-amount", "1");
+  assert.equal(asked, 0, "a withdrawal signs nothing on Stellar");
+  page.money.close();
+  await page.money.open("Add money");
+  for (const [typed, is] of [["1", 1], ["12", 1]] as const) {
+    page.type("money-amount", typed);
+    assert.equal(asked, is);
+  }
+  done();
+  await turns();
+  page.type("money-amount", "125");
+  assert.equal(asked, 2);
+  done();
+});
+
 test("closing the panel stops a withdrawal also while an earlier one is looked up", async (t) => {
   const page = await open();
   let look = () => {};
