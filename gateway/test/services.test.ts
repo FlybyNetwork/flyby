@@ -663,11 +663,77 @@ test("an app that never lets its number in keeps neither its own secrets out nor
   await until(() => calls.includes("open 6 100"));
   assert.deepEqual(calls.filter((call) => call.startsWith("put")).sort(), ["put 6 100", ...[0, 1, 2, 3, 4].map((tag) => `put 7 ${tag}`)]);
   assert.deepEqual(calls.filter((call) => call.startsWith("open 7")), ["open 7 0"]);
-  await until(() => saves.at(-1)?.seals?.length === 0);
+  // Its own wait for it, also over a restart, and nobody else's.
+  await until(() => saves.at(-1)?.seals?.length === 5);
+  assert(saves.at(-1)!.seals!.every((seal) => seal.app === app));
   const stopped = (await starting)();
   ends();
   await stopped;
   assert.equal(calls.filter((call) => call.startsWith("open 7")).length, 1);
+});
+
+test("a number whose last secret came from Stellar is offered to its app until that has it, also after a restart", { timeout: 90_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomOpenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
+  // The first two calls to the app are lost. So is the answer to the second one's `put`, which got in.
+  let lost = 0;
+  const calls = answered(() => hash, (name, tag) => {
+    if (name === "open" && tag === 1n && lost++ < 2) throw new Error("It expired");
+  });
+  let isLost = false;
+  const call = async (given: any) => {
+    const nth = calls.length;
+    await given.invocation();
+    if (calls[nth] === "put 7 2" && !isLost) {
+      isLost = true;
+      throw new Error("It expired");
+    }
+    return {};
+  };
+  const waiting = ["1", "2"].map((tag) => ({ app, tag }));
+  const first = start(t, { ...none, seals: waiting }, [], call, 5, undefined, undefined, undefined, undefined, memos);
+  const stop = await first.starting;
+  await until(() => calls.includes("open 7 1"));
+  await stop();
+  // Without news nothing is saved, and what was stays.
+  const seals = first.saves.at(-1)?.seals ?? waiting;
+  assert.deepEqual(seals, waiting);
+  // What `put` said on the session is read again now, and doesn't mean that the app has it.
+  const events = [1n, 2n].map((tag) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name: "RandomOpenEvent", topics: { app: address(7) }, fields: { tag, value: address(1) } } } }));
+  const second = start(t, { ...none, seals }, events, call, 5, undefined, undefined, undefined, undefined, memos);
+  await second.starting;
+  await until(() => second.saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls.filter((one) => one.startsWith("open")).sort(), ["open 7 1", "open 7 1", "open 7 1", "open 7 2"]);
+  assert.equal(calls.filter((one) => one.startsWith("put")).length, 2);
+});
+
+test("a request that others push out while its answer is on the way keeps its place among those that wait for secrets", async (t) => {
+  t.after(() => mock.restoreAll());
+  let land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const calls = answered(() => address(0), () => {});
+  const said = (blockHeight: bigint, name: string, of: Uint8Array, tag: bigint, more = {}) => ({ blockHeight, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: of }, fields: { tag, ...more } } } });
+  const ask = (of: Uint8Array, tag: bigint) => [said(60n, "RandomRequestEvent", of, tag, { count: 1n, seed: address(0) }), said(60n, "RandomSealEvent", of, tag, { hashes: [address(1)] })];
+  const other = (n: number) => { const of = new Uint8Array(32); new DataView(of.buffer).setUint32(1, n); return of; };
+  // This app has the most, and its newest goes first.
+  const events = [...ask(address(7), 1n), ...ask(address(7), 2n)];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const { starting, saves } = start(t, none, [], async ({ invocation }: any) => { await invocation(); await landed; return {}; }, 5, undefined, client);
+  await starting;
+  await until(() => calls.includes("fulfil 7 2"));
+  events.push(...Array.from({ length: 19_999 }, (_, n) => said(61n, "RandomRequestEvent", other(n), 1n, { count: 1n, seed: address(0) })));
+  tip = 61n;
+  await until(() => saves.at(-1)?.requests.length === 20_000);
+  assert(!saves.at(-1)!.requests.some((one) => one.app === app && one.tag === "2"));
+  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "1" }, { app, tag: "2" }]);
+  land();
 });
 
 test("Stellar is asked for secrets only once somebody who was there would have opened theirs", async (t) => {
@@ -680,8 +746,9 @@ test("Stellar is asked for secrets only once somebody who was there would have o
   const events = [...ask(1n), ...ask(2n), said("RandomOpenEvent", 2n, { value: null }), ...ask(3n), said("RandomOpenEvent", 3n, { value: address(1) }), ...ask(4n), said("RandomTakenEvent", 4n)];
   const { starting, saves } = start(t, none, events);
   await starting;
-  await until(() => saves.at(-1)?.seals?.length === 2);
-  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "1" }, { app, tag: "2" }]);
+  // The third has its number, and only a look says whether its app does.
+  await until(() => saves.at(-1)?.seals?.length === 3);
+  assert.deepEqual(saves.at(-1)!.seals, ["1", "2", "3"].map((tag) => ({ app, tag })));
   await sleep(5500);
   assert.equal(looks, 0);
   await sleep(5500);
