@@ -5,6 +5,7 @@ import { join } from "../../join.ts";
 import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
+import { shareIsBack } from "../../patient.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
@@ -188,7 +189,8 @@ function funded() {
         return await game.fund();
       } catch (e) {
         console.warn(e);
-        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session isn't answering.");
+        const wait = shareIsBack(e);
+        say(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session isn't answering.");
         for (let left = REST_S; left > 0; left--) {
           more(`Next try in 0:${String(left).padStart(2, "0")}`, true);
           await new Promise((done) => setTimeout(done, 1000));

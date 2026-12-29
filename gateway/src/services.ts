@@ -36,6 +36,8 @@ const MOST_SENDING = 32;
 const MOST_SENDING_ALL = 2000;
 /** And for all that no record ever came to from Stellar, of which there can be any number. */
 const MOST_SENDING_OTHERS = 500;
+/** The last of those are for apps with no call out, so that a few greedy ones keep no other from its turn. */
+const FOR_FIRST = 100;
 /** A call that has not run by then has expired. It is tried again, ever later. */
 const RUN_MS = 3000;
 /** How many values the thread that proves them is given for each 10 ms until it is asked again.
@@ -417,7 +419,8 @@ export async function startServices(o: ServiceOptions) {
     if (lines.size && now - behindAt > CALM_MS) closeLines();
     proveNext(now);
     if (o.isFull?.()) return;
-    const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING || (sendingOthers >= MOST_SENDING_OTHERS && !waiting.known.has(appOf(key)));
+    const out = (key: string) => sending.get(appOf(key)) ?? 0;
+    const busy = (key: string) => out(key) >= MOST_SENDING || (!waiting.known.has(appOf(key)) && sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
     const ready = (jobs: Map<string, Job>) => {
       // Without a copy of the list, as this is done for each block and most of them wait for hours.
@@ -427,7 +430,14 @@ export async function startServices(o: ServiceOptions) {
     };
     // The longest wait first, or an app's fast timers would take all of its places.
     const proved = ready(requests).filter(([, j]) => (j as Request).proof);
-    for (const [key, job] of [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due)) {
+    // But first whose app has the fewest calls out, or a long backlog would keep the others waiting.
+    const turns = new Map<string, number>();
+    const inTurn = [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due).map(([key, job]) => {
+      const turn = turns.get(appOf(key)) ?? out(key);
+      turns.set(appOf(key), turn + 1);
+      return { key, job, turn };
+    }).sort((a, b) => a.turn - b.turn);
+    for (const { key, job } of inTurn) {
       if (working.size >= MOST_SENDING_ALL) break;
       if (busy(key)) continue;
       const ticking = tasks.get(key);

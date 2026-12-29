@@ -347,6 +347,9 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip/.test(chip)], [1, true], chip);
   const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
   assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  rmSync(join(dir, "node_modules"), { recursive: true });
+  const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
+  assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 

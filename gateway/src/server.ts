@@ -118,7 +118,7 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
 /** And of one that it refused, never saw, or gave up. */
-const NOT_TAKEN = new Set(["unknown", "dropped"]);
+const NOT_TAKEN = new Set(["unknown", "dropped", "recentFailure"]);
 const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
@@ -195,7 +195,7 @@ export async function startServer(options: ServerOptions) {
   const asked = tally();
   const unready = tally();
   const unread = tally();
-  const lanes = new Map<string, { told: bigint; heard: number; close: () => void; stop: () => Promise<void> }>();
+  const lanes = new Map<string, { told: bigint; needed: number; close: () => void; stop: () => Promise<void> }>();
   /** Contracts that logged more than can be passed on, and until when they are left alone. */
   const busy = new Map<string, number>();
   const streams = new Set<Stream>();
@@ -264,9 +264,9 @@ export async function startServer(options: ServerOptions) {
       // They are read together, so one that logs without end would hold up every other.
       const [loudest] = [...Map.groupBy(wire, (e) => e.contract)].reduce((a, b) => (b[1].length > a[1].length ? b : a));
       if (lanes.size >= MAX_LANES) {
-        // One that has nothing to tell keeps no other from a line. Its followers come back at once, to the shared one.
-        const [name, lane] = [...lanes].reduce((a, b) => (b[1].heard < a[1].heard ? b : a));
-        if (performance.now() > lane.heard + BEHIND_MS) {
+        // One that would keep up beside the others keeps none from a line. Its followers come back at once, to the shared one.
+        const [name, lane] = [...lanes].reduce((a, b) => (b[1].needed < a[1].needed ? b : a));
+        if (performance.now() > lane.needed + BEHIND_MS) {
           cutOff(name);
           lane.close();
         }
@@ -312,7 +312,7 @@ export async function startServer(options: ServerOptions) {
     };
     const lane = {
       told,
-      heard: performance.now(),
+      needed: performance.now(),
       close,
       stop: tail(
         client,
@@ -325,8 +325,8 @@ export async function startServer(options: ServerOptions) {
         (events, behind) => {
           pass(events.map(toWire));
           lane.told = events.at(-1)!.blockHeight;
-          lane.heard = performance.now();
-          if (!behind) keptUp = performance.now();
+          if (behind) lane.needed = performance.now();
+          else keptUp = performance.now();
           if (performance.now() < keptUp + BEHIND_MS) return;
           cutOff(contract);
           close();
@@ -417,7 +417,9 @@ export async function startServer(options: ServerOptions) {
           const blocks = await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
-          return json(who, response, blocks);
+          const answer = JSON.stringify(blocks);
+          calls(who, answer.length / ANSWERED_A_CALL, true);
+          return json(who, response, answer);
         } catch (e) {
           if (left.signal.aborted) calls(who, LEFT_READ, true);
           throw e;
@@ -534,7 +536,7 @@ export async function startServer(options: ServerOptions) {
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
         if (!again) {
-          if (!exiting(rangeOf(who), count)) return tooMany();
+          if (!exiting(who, count)) return tooMany();
           // One that nobody signed is turned away below, and takes nothing from the others.
           if ((await isSigned()) && !exiting("all", count / EXITS_FROM_ALL)) return tooMany();
         }
@@ -554,13 +556,15 @@ export async function startServer(options: ServerOptions) {
     if (method !== "sendTransaction") whenGone(response, () => left.abort());
     const mine = waits ? held : asked;
     mine.add(who, 1);
+    let got = 0;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
-        const text = await answer(id, method, params, holdMs, signal);
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; });
         return settles ? await withReceipt(who, id, text, signal) : text;
       });
     } finally {
       mine.add(who, -1);
+      if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
     }
   }
 
@@ -571,11 +575,11 @@ export async function startServer(options: ServerOptions) {
     return !NOT_TAKEN.has(JSON.parse(text).result.status);
   }
 
-  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal) {
+  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void) {
     const began = Date.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal);
+      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard);
       if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
@@ -651,10 +655,13 @@ export async function startServer(options: ServerOptions) {
       throw new Refusal(429, "Too many streams from one place");
     }
     if (streams.size >= maxStreams) {
-      // Whoever has the most makes room, so that a few places cannot keep everyone else out. The operator's own programs run the apps for all.
-      const others = Map.groupBy([...streams].filter((s) => !isKnown(s.who)), (s) => rangeOf(s.who));
-      const most = [...others.values()].reduce((a, b) => (b.length > a.length ? b : a), []);
-      if (!isKnown(who) && most.length <= inRange.length + 1) throw new Refusal(503, "This session is full: it shows no more pages live right now. Try again in a minute");
+      // Whoever has the most makes room, so that a few places cannot keep everyone else out: an address, or a range that has more than
+      // its four places together. The operator's own programs run the apps for all.
+      const others = [...streams].filter((s) => !isKnown(s.who));
+      const top = (by: Stream[], of: (who: string) => string) => [...Map.groupBy(by, (s) => of(s.who)).values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+      const [one, wide] = [top(others, String), top(others, rangeOf)];
+      const most = wide.length / PLACES > one.length ? top(wide, String) : one;
+      if (!isKnown(who) && Math.max(one.length, wide.length / PLACES) <= Math.max(mine.length + 1, (inRange.length + 1) / PLACES)) throw new Refusal(503, "This session is full: it shows no more pages live right now. Try again in a minute");
       if (most[0]) {
         streams.delete(most[0]);
         most[0].response.destroy();

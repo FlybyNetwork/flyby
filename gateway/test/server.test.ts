@@ -647,13 +647,34 @@ test("a session that shows all the pages it can makes room from whoever rents a 
   const kept: Response[] = [];
   for (let i = 1; i <= 40; i++) assert.equal(await open(`2001:db8:b:${i}::1`), 200);
   // An office, and then one visitor each from many places.
-  for (let i = 0; i < 15; i++) assert.equal(await open("8.1.1.1"), 200);
+  for (let i = 0; i < 8; i++) assert.equal(await open("8.1.1.1"), 200);
   for (let i = 1; i <= 25; i++) assert.equal(await open(`8.2.1.${i}`), 200);
-  for (let i = 1; i <= 13; i++) assert.equal(await open(`8.3.1.${i}`), 200);
-  // Now everyone has one.
+  for (let i = 1; i <= 10; i++) assert.equal(await open(`8.3.1.${i}`), 200);
+  // Now everyone has one, and the range its four.
   const { status } = await fetch(`http://127.0.0.1:9769/events?contract=${name}&background`, { headers: { "x-forwarded-for": "8.4.1.1" } });
   assert.equal(status, 503);
   assert.equal(await open(), 200);
+});
+
+test("a full session keeps a phone network's pages, and takes from the few addresses that hold the most", async (t) => {
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9776, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1, streams: 40 } }));
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const live = new Map<string, number>();
+  const open = async (from: string) => {
+    const { status, body } = await fetch(`http://127.0.0.1:9776/events?contract=${toBase58(operator.account.address)}&background`, { headers: { "x-forwarded-for": from }, signal: stop.signal });
+    if (status !== 200) return status;
+    live.set(from, (live.get(from) ?? 0) + 1);
+    void body!.pipeTo(new WritableStream()).catch(() => {}).then(() => live.set(from, live.get(from)! - 1));
+    return status;
+  };
+  for (let i = 0; i < 40; i++) assert.equal(await open(`8.5.2.${i % 4}`), 200);
+  const phones = Array.from({ length: 18 }, (_, i) => `2001:db8:c:${i}::1`);
+  for (const phone of phones) assert.equal(await open(phone), 200);
+  await sleep(200);
+  assert.deepEqual(phones.map((phone) => live.get(phone)), Array(18).fill(1));
+  for (let i = 0; i < 4; i++) assert([5, 6].includes(live.get(`8.5.2.${i}`)!), `${live.get(`8.5.2.${i}`)} left`);
 });
 
 test("a session that is full still lets players cash out, and do nothing else", async (t) => {
@@ -728,9 +749,13 @@ test("a session that is full still lets players cash out, and do nothing else", 
 
   const at9 = (address: string, by = signer) =>
     connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": address } }).then((c) => openWallet(c, by));
-  // Addresses that one place can take as many of as it likes are one caller.
+  // A range of addresses has four callers' share, for the phones of one network, however many it has.
   await (await at9("2a01:4f9:1:1::1")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
-  await assert.rejects((await at9("2a01:4f9:1:2::1")).executeCallsAndWait({ calls: ten, gasLimit: gas() }), because(/Too many cash-outs/));
+  const isHeld = (one: typeof wallet) =>
+    one.executeCallsAndWait({ calls: Array.from({ length: 16 }, () => exit(1000n)), gasLimit: gas() }).then(() => false, (e: Error) => /Too many cash-outs/.test(e.message));
+  const phones = await Promise.all(Array.from({ length: 12 }, (_, i) => at9(`2a01:4f9:1:${i + 2}::1`)));
+  const through = (await Promise.all(phones.map(isHeld))).filter((held) => !held).length;
+  assert(through >= 3 && through < 8, `${through} of 12`);
   // Those that the player never signed take nothing from the allowance of all.
   const liar = { publicKey: signer.publicKey, sign: (message: Uint8Array) => stranger.sign(message) } as unknown as Ed25519Signer;
   const most = Array.from({ length: 16 }, () => exit(1n));
@@ -742,8 +767,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
   assert.equal(await left(), 28n);
   // All of them together can fill it as well, each from an address that asked for nothing yet.
   const crowd = await Promise.all(Array.from({ length: 40 }, (_, i) => at9(`9.9.10.${i}`)));
-  const turnedAway = await Promise.all(crowd.map((one) =>
-    one.executeCallsAndWait({ calls: Array.from({ length: 16 }, () => exit(1000n)), gasLimit: gas() }).then(() => false, (e: Error) => /Too many cash-outs/.test(e.message))));
+  const turnedAway = await Promise.all(crowd.map(isHeld));
   const refusals = turnedAway.filter(Boolean).length;
   assert(refusals > 0 && refusals < 30, `${refusals} of 40`);
   // It fills again.
@@ -760,6 +784,15 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await openWallet(heard, signer).executeCallsAndWait({ calls: [exit(1n)], gasLimit: gas() });
   for (let i = 0; i < 20; i++) assert.doesNotMatch(await again(), /Too many cash-outs/);
   for (const wrong of [null, { a: 5 }, { a: "call" }, { a: ["cancel"] }]) assert.throws(() => waysOut([], wrong as never), /list of calls/);
+  // One that the engine no longer has would run now, and one that it still has may have run.
+  let has = "recentFailure";
+  const engine = createServer((req, res) => void req.resume().on("end", () => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { status: has } })))).listen(9778, "127.0.0.1");
+  t.after(() => (engine.closeAllConnections(), engine.close()));
+  t.after(await startServer({ ...options, port: 9777, node: "http://127.0.0.1:9778", isFull: () => true, waysOut: () => waysOut([], {}) }));
+  const said = async () => (await fetch("http://127.0.0.1:9777/rpc", { method: "POST", headers, body })).text();
+  assert.match(await said(), /run out of room/);
+  has = "pending";
+  assert.doesNotMatch(await said(), /run out of room/);
   // What an app lists goes on: a feed's price stands in for it here.
   listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
   await run(await at9("9.9.8.5"), push(feed, 7n));
@@ -820,11 +853,19 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
   assert.equal((await open(loud)).status, 200);
 });
 
-test("contracts that logged a lot once and are quiet now leave their lines to others", async (t) => {
+test("contracts that logged a lot once and only a little now leave their lines to others", async (t) => {
   const names = Array.from({ length: 21 }, (_, i) => toBase58(new Uint8Array(32).fill(i + 1) as ContractAddress));
   const popular = names.pop()!;
   let loud: string | undefined;
-  const { client } = logging((name) => (name === loud ? 800 : 0));
+  let trickles = false;
+  const { client } = logging((name) => (name === loud ? 800 : Number(trickles && name !== popular && Math.random() < 0.01)));
+  const alone = new Set<string>();
+  const { getEvents } = client;
+  client.getEvents = ((asked: Parameters<typeof getEvents>[0]) => {
+    const [one, ...others] = asked.filters.flatMap(({ addresses }) => addresses ?? []);
+    if (one && !others.length) alone.add(toBase58(one));
+    return getEvents(asked);
+  }) as typeof getEvents;
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   t.after(await startServer({ ...options, port: 9770, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
   const stop = new AbortController();
@@ -832,14 +873,18 @@ test("contracts that logged a lot once and are quiet now leave their lines to ot
   const open = (of: string[], from: string) => fetch(`http://127.0.0.1:9770/events?${of.map((n) => `contract=${n}`).join("&")}`, { headers: { "x-forwarded-for": from }, signal: stop.signal });
   const watched = await Promise.all([0, 7, 14].map((at) => open(names.slice(at, at + 7), "8.5.1.1")));
   assert(watched.every(({ status }) => status === 200));
+  // One that stays on the shared line, so whichever is asked for alone has a line of its own.
+  watched.push(await open([toBase58(new Uint8Array(32).fill(99) as ContractAddress)], "8.5.1.4"));
   // Read, or it would be cut off for what it leaves unread.
   for (const { body } of watched) void body!.pipeTo(new WritableStream()).catch(() => {});
-  // Long enough for each to fall behind once.
+  // Each falls behind once and gets a line.
   for (const name of names) {
     loud = name;
-    await sleep(700);
+    for (const end = Date.now() + 20_000; !alone.has(name) && Date.now() < end; ) await sleep(20);
+    assert(alone.has(name), "no line of its own");
   }
   loud = undefined;
+  trickles = true;
   await sleep(11_000);
   const crowd = await Promise.all(Array.from({ length: 5 }, () => open([popular], "8.5.1.2")));
   const cut = Promise.race(crowd.map(({ body }) => body!.pipeTo(new WritableStream()).then(() => "ended", () => "cut")));
@@ -851,26 +896,42 @@ test("contracts that logged a lot once and are quiet now leave their lines to ot
 });
 
 test("long answers, requests that are no good and reads that nobody waits for count for what they take", async (t) => {
+  let isHalf = false;
   const engine = createServer(async (req, res) => {
     const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    if (method === "getEvents") return void res.write("x".repeat(3_000_000), () => { isHalf = true; });
     res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "x".repeat(method === "getStorage" ? 3_000_000 : 500) }));
   }).listen(9772, "127.0.0.1");
   t.after(() => (engine.closeAllConnections(), engine.close()));
   let reading = 0;
-  const blocks = (_from: number, _count: number, _call: number, signal: AbortSignal) => {
+  const blocks = async (from: number, _count: number, _call: number, signal: AbortSignal) => {
+    if (from > 1) return [{ height: from, calls: ["x".repeat(from === 2 ? 3_000_000 : 3000)] }];
     reading++;
     return new Promise((_, fail) => signal.addEventListener("abort", () => fail(signal.reason)));
   };
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal: { blocks, askChecked } as unknown as Journal, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
-  t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, limits: { callsPerSecond: 10, faucetPerHour: 1 } }));
+  const journal = { blocks, askChecked } as unknown as Journal;
+  t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 10, faucetPerHour: 1 } }));
   const post = (port: number, from: string, body: string) => fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body }).then(({ status }) => status);
   const ask = (port: number, from: string, method: string) => post(port, from, JSON.stringify({ id: 1, method, params: {} }));
   // Twenty at once, and ordinary answers cost next to nothing.
   assert.deepEqual(await Promise.all(Array.from({ length: 18 }, () => ask(9773, "8.6.1.1", "getBalance"))), Array(18).fill(200));
   assert.deepEqual([await ask(9773, "8.6.1.2", "getStorage"), await ask(9773, "8.6.1.2", "getBalance")], [200, 429]);
   assert.deepEqual([await post(9773, "8.6.1.3", "x".repeat(900_000)), await ask(9773, "8.6.1.3", "getBalance")], [400, 429]);
+  const blocksFrom = (from: number, who: string) => fetch(`http://127.0.0.1:9773/blocks?from=${from}`, { headers: { "x-forwarded-for": who } }).then(async (r) => (await r.text(), r.status));
+  assert.deepEqual([await blocksFrom(2, "8.6.1.5"), await ask(9773, "8.6.1.5", "getBalance")], [200, 429]);
+  for (let i = 0; i < 10; i++) assert.equal(await blocksFrom(3, "8.6.1.6"), 200);
+  // One that leaves before the end has had most of it.
+  const gone = new AbortController();
+  const half = fetch("http://127.0.0.1:9773/rpc", { method: "POST", headers: { "x-forwarded-for": "8.6.1.7" }, body: JSON.stringify({ id: 1, method: "getEvents", params: {} }), signal: gone.signal }).catch(() => {});
+  while (!isHalf) await sleep(10);
+  await sleep(200);
+  gone.abort();
+  await half;
+  await sleep(100);
+  assert.equal(await ask(9773, "8.6.1.7", "getBalance"), 429);
   const leave = new AbortController();
   const read = fetch("http://127.0.0.1:9771/blocks?from=1", { headers: { "x-forwarded-for": "8.6.1.4" }, signal: leave.signal }).catch(() => {});
   while (!reading) await sleep(10);

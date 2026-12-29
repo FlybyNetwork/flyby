@@ -124,8 +124,8 @@ export class Journal {
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature
    * the engine would not take must be neither kept nor passed on. */
-  async askChecked(url: string, body: string, signal?: AbortSignal): Promise<Answer> {
-    if (!sends(body)) return post(url, body, signal);
+  async askChecked(url: string, body: string, signal?: AbortSignal, heard?: (bytes: number) => void): Promise<Answer> {
+    if (!sends(body)) return post(url, body, signal, true, undefined, heard);
     const signed = signedIn(body);
     // Not looked up first: a read of the file can wait for the disk, and everyone with it.
     if (!signed || !(await this.#isValid(signed))) {

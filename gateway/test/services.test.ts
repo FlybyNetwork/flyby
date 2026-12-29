@@ -191,7 +191,34 @@ test("strangers' timers that never run leave places for everyone else's", async 
   const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [toBase58(mine)] }, news, call).starting;
   await until(() => ran >= 32);
   await stop();
-  assert.equal(most, 500);
+  assert.equal(most, 400);
+});
+
+test("a few greedy apps leave one that never had a record its turns", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const honest = address(99);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 99n, due: 0n } } } },
+  });
+  const news = [...Array.from({ length: 16_000 }, (_, i) => timer(address(100 + (i % 16)), i, 50n)), timer(honest, 0, 1000n)];
+  let [out, most, ran] = [0, 0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+    most = Math.max(most, ++out);
+    await sleep(3000);
+    out--;
+    throw new Error("The call was lost");
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => most >= 400);
+  const before = ran;
+  await sleep(10_000);
+  const turns = ran - before;
+  await stop();
+  assert.equal(most, 400);
+  assert(turns >= 8, `${turns} in ten seconds`);
 });
 
 test("a burst of random requests holds up neither timers nor another app's request", async (t) => {

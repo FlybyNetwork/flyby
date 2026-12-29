@@ -222,12 +222,16 @@ if (!live) {
   }
 }
 
-// The session goes by the same numbers, but says so only once everything is installed.
-// Its folder can be on a disk of its own.
-const { bavail, bsize } = statfsSync([join(root, "gateway/data"), root].find((dir) => existsSync(dir))!);
-const freeGb = Math.floor((bavail * bsize) / 1e9);
-if (freeGb < 2 && !existsSync(session)) {
-  console.error(`Only ${freeGb} GB of disk are free. A session takes nothing but cash-outs below 2 GB, so a new one can't start. Make room, best over 10 GB, and start again.`);
+const freeIn = (dir: string) => {
+  const { bavail, bsize } = statfsSync(dir);
+  return Math.floor((bavail * bsize) / 1e9);
+};
+// The session goes by the same numbers, but says so only once everything is installed. Its folder can be on a disk of its own.
+const freeGb = freeIn(existsSync(join(root, "gateway/data")) ? join(root, "gateway/data") : root);
+// Packages and engine come to 1 GB, and building the engine takes more for a while.
+const [left, least] = !existsSync(join(root, "node_modules")) && freeIn(root) < 5 ? [freeIn(root), 5] : [freeGb, 2];
+if (left < least && !existsSync(session)) {
+  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only cash-outs. Make room, best over 10 GB, and start again.`);
   process.exit(1);
 }
 if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only cash-outs.`);
