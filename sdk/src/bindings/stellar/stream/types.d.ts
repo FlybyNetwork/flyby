@@ -35,7 +35,7 @@ export interface Stream {
      */
     earned: bigint | null;
     /**
-     * Who puts the first money in on the session, which starts the time.
+     * The only one who adds money on the session. The first starts the time.
      */
     from: Uint8Array;
     /**

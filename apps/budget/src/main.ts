@@ -6,6 +6,7 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { onlyCloses } from "../../keypad.ts";
+import { closer } from "../../late.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
@@ -149,7 +150,7 @@ const { on, say, draw } = buttons(() => [
     returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " It spent more than the limits you signed allow. The session broke them, and Stellar has noted that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
-  $("there").hidden = !isElsewhere() || isTheirs();
+  $("there").hidden = !isElsewhere() || (isEmpty && isTheirs());
   $("there").textContent = open ? "This budget pays a shop that isn't there any more. End it to get the rest back." : "This budget paid a shop that isn't there any more. What it bought doesn't show here.";
   $("run").textContent = isOn() ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs() || (isTaken && !isOn());
@@ -208,8 +209,8 @@ const quiet = () => performance.now() - news;
 /** It is over, and its last answers don't come any more. */
 const isGivenUp = () => !!now?.over && unanswered() > 0 && isShopOpen() && quiet() > GIVES_UP_MS;
 const GIVES_UP_MS = 60_000;
-/** Whether it waits for its first money, which only the browser that opened it can put in. */
-const isTheirs = () => isOpen() && isWaiting(now!) && toBase58(now!.from) !== toBase58(me.address);
+/** Whether another browser opened it, which alone can add money. */
+const isTheirs = () => isOpen() && toBase58(now!.from) !== toBase58(me.address);
 
 const OTHER_TAB = "The program runs in another tab of yours.";
 const lockOf = (id: bigint) => `budget-${contracts.app}-${id}`;
@@ -644,14 +645,8 @@ function link(id: string, kind: string, address: string) {
 link("contract", "contract", contracts.home);
 $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
 
-/** The budgets that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
-const closed = new Set<bigint>();
-function closeLate() {
-  // By a clock that is fast its time would seem up.
-  if (!late() || !clock.isTold || closed.has(session!)) return;
-  closed.add(session!);
-  me.close(session!).then(again).catch(console.warn);
-}
+/** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
+const closeLate = closer(() => (late() && clock.isTold ? session : undefined), (id) => me.close(id).then(again));
 
 signIn.onChange(() => void lookFor());
 setInterval(() => { draw(); closeLate(); }, 250);

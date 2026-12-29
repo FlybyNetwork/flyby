@@ -262,3 +262,15 @@ test("a press brings more test money when the next stream takes more than is lef
   await me.start(none, none);
   assert.deepEqual([made.asked.deposits.length, made.balances[engine]], [1, 140n * TOKEN]);
 });
+
+test("whoever closes a stream on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Payer(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
+});
