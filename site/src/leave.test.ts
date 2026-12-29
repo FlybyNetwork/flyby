@@ -14,7 +14,7 @@ test("money that contracts kept for a Stellar address is shown and paid to it, w
   const [person, contract] = [Keypair.random().publicKey(), StrKey.encodeContract(Buffer.alloc(32, 2))];
   const kept: Record<string, bigint> = { [person]: 3_000_000n, [contract]: 70_000_000n };
   const left: { to: string; rpc: string }[] = [];
-  let lost = false;
+  let lost = "";
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
@@ -23,7 +23,7 @@ test("money that contracts kept for a Stellar address is shown and paid to it, w
       dueTo: async (_: sdk.Left, { to }: { to?: string }) => [{ token: xlm, amount: (to && kept[to]) || 0n }],
       leave: async ({ network }: sdk.Left, { to }: { to: string }) => {
         left.push({ to, rpc: network.rpcUrl });
-        if (lost) throw new Error("socket hang up at 10.0.0.1");
+        if (lost) throw new Error(lost);
         const amount = kept[to]!;
         kept[to] = 0n;
         return { paid: [{ token: xlm, amount }], failed: [] };
@@ -80,11 +80,15 @@ test("money that contracts kept for a Stellar address is shown and paid to it, w
   // What an error says is for the console.
   t.mock.method(console, "warn", () => {});
   kept[person] = 1n;
-  lost = true;
+  lost = "socket hang up at 10.0.0.1";
   await enter(person);
   await press();
   assert.match(says.textContent, /nobody is paid twice/);
   assert(!go.disabled);
+  lost = "This account is locked: no key can move money out of it any more. Use another one";
+  await press();
+  assert.match(says.textContent, /^That account is locked: .* Nothing was sent\. Use another address\.$/);
+  left.pop();
   await enter(hub);
   go.disabled = false;
   await press();

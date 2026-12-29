@@ -119,6 +119,16 @@ export async function needsMemo(net: StellarNetwork, account: string) {
   return (await openRpc(net).getLedgerEntries(key)).entries.length > 0;
 }
 
+/** Whether no key can move money out of an account on Stellar any more: all of them together weigh less than a payment needs. */
+export async function isLocked(net: StellarNetwork, account: string) {
+  if (!StrKey.isValidEd25519PublicKey(account)) return false;
+  const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(account).xdrAccountId() }));
+  const [found] = (await openRpc(net).getLedgerEntries(key)).entries;
+  if (found?.val.type !== "account") return false;
+  const { thresholds, signers } = found.val.account, [own = 0, , needed = 0] = thresholds.toBytes();
+  return signers.reduce((sum, { weight }) => sum + weight, own) < Math.max(needed, 1);
+}
+
 /** Under what name an operator's account has the key of its random values, for the session with this port. */
 export const randomKeyName = (port: string) => `flyby_random/${port}`;
 

@@ -1,6 +1,6 @@
 // Whether money can be sent to an address that somebody typed. What is sent there can't be had back.
 
-import { needsMemo, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { isLocked, needsMemo, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Told } from "./money.ts";
 import { entryOf, inTime, isXlm, roomFor } from "./trust.ts";
@@ -21,6 +21,8 @@ export interface Asked {
   /** What is on its way there already, and takes room too. */
   before?: bigint;
 }
+
+export const LOCKED = "That account is locked: no key can move money out of it any more.";
 
 /** Why money sent to one of a session's own contracts on Stellar is lost, if that is what this address is. */
 export function whyLost(to: string, hub: string, tokens: string[]) {
@@ -43,7 +45,7 @@ export function addressIn(text: string, { hub, tokens }: Asked["ours"]) {
 
 /** Sees to it that Stellar would pay this to an account now. Gives whether that opens the account. */
 export async function canReceive(to: string, { net, token, symbol, amount, before = 0n }: Asked) {
-  const [entry, memo, room] = await inTime(Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]), WAIT_MS).catch((e) => {
+  const [entry, isStuck, memo, room] = await inTime(Promise.all([entryOf(net, to), isLocked(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]), WAIT_MS).catch((e) => {
     throw new Told("Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment.", { cause: e });
   });
   if (memo) throw new Told("This account needs a note with each payment, and we can't add one. Use another address.");
@@ -52,9 +54,7 @@ export async function canReceive(to: string, { net, token, symbol, amount, befor
     if (amount < OPENS) throw new Told("There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.");
     return { opens: true };
   }
-  // A payment needs keys of this much weight together, and one key at least.
-  const [own = 0, , needed = 0] = entry.thresholds.toBytes();
-  if (entry.signers.reduce((sum, { weight }) => sum + weight, own) < Math.max(needed, 1)) throw new Told("That account is locked: no key can move money out of it any more. Use another address.");
+  if (isStuck) throw new Told(`${LOCKED} Use another address.`);
   if (!isXlm(net, token)) {
     if (room === undefined) throw new Told(`That account can't hold ${symbol} yet. Its owner has to add ${symbol} in their wallet first.`);
     if (room < amount + before) throw new Told(`That account can't take that much ${symbol}${before ? " with what's on its way there already" : ""}.`);

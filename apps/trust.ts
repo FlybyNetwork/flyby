@@ -1,6 +1,7 @@
 import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, friendbot, isLocked, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
+import { Told } from "./money.ts";
 import { brief } from "./who.ts";
 
 const RESERVE = TOKEN / 2n;
@@ -146,7 +147,7 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
   step(`Looking up ${brief(who.address)}`);
   const isCoin = !isXlm(net, token), ask = <T>(question: Promise<T>) => (isWithdrawal ? inTime(question) : question);
   const unsaid = (what: string) => (e: unknown) => void console.warn(`Stellar does not say ${what}:`, e);
-  const [hasMemo, isMissing, line] = await Promise.all([
+  const [hasMemo, isMissing, line, isStuck] = await Promise.all([
     ask(needsMemo(net, who.address)).catch((e) => {
       if (!isWithdrawal) throw e;
       unsaid("whether the account needs a memo")(e);
@@ -154,8 +155,10 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
     isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
+    isWithdrawal ? ask(isLocked(net, who.address)).catch(unsaid("whether the account is locked")) : undefined,
   ]);
   if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
+  if (isStuck) throw new Told("Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent. Withdraw to another address.");
   if (!isCoin) {
     const made = isMissing ? friendbot(net, who.address) : undefined;
     // What is sent to it waits until it is there.

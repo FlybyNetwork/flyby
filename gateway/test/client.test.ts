@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { deploy, gas, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
+import { deploy, gas, isLocked, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { bringMore } from "../../apps/deposit.ts";
@@ -513,6 +513,21 @@ test("nothing is sent to a token's own contract, with a session or without its o
   const { seen } = await cashOut(t, async () => 0, { to });
   assert.match(seen.ended, /token's own contract cannot give back/);
   await assert.rejects(leave({ network: NETWORKS.local, hub, operator: 1, tokens: [to] }, { to, payer: Keypair.random() }), /token's own contract cannot give back/);
+});
+
+test("nothing is sent to an account that no key can move money out of, with a session or without its operator", async (t) => {
+  const to = Keypair.random().publicKey(), hub = StrKey.encodeContract(new Uint8Array(32).fill(3)), network = NETWORKS.local;
+  for (const [weights, signers, isStuck] of [[[0, 0, 0, 0], [], true], [[1, 0, 2, 0], [], true], [[1, 0, 2, 0], [{ weight: 1 }], false], [[1, 0, 0, 0], [], false]] as const) {
+    const account = () => t.mock.method(stellar.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => (
+      { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => weights }, signers } } }] : [] }));
+    account();
+    assert.equal(await isLocked(network, to), isStuck);
+    if (!isStuck) continue;
+    await assert.rejects(leave({ network, hub, operator: 1, tokens: [] }, { to, payer: Keypair.random() }), /account is locked/);
+    const { url } = await gateway(t, () => {}, { operator: 3, tokens: [] });
+    await assert.rejects((await openFlyby(url)).withdraw({} as Wallet, contract, to, 1n), /account is locked/);
+  }
+  assert.equal(await isLocked(network, hub), false, "a contract has no keys");
 });
 
 test("no trustline is looked for if none is needed or `check` is false, and an account that needs a memo is refused at once", async (t) => {

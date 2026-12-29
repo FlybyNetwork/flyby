@@ -228,6 +228,21 @@ test("an account that asks for a memo by now is paid nothing, and without an ans
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });
 
+test("a wallet's own account gets nothing once no key can move money out of it", async () => {
+  const seen = stellar({ trusts: true }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+  const { getLedgerEntries } = rpc.Server.prototype;
+  let weight = 0;
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    return key.type === "account" ? { entries: [{ val: { type: "account", account: { thresholds: { toBytes: () => [weight, 0, 0, 0] }, signers: [] }, value: {} } }] } : getLedgerEntries.call(this, key);
+  });
+  for (const coin of [token, Asset.native().contractId(net.passphrase)]) {
+    weight = 0;
+    await assert.rejects(payable(net, who, coin, () => {}, true), /^Error: Your account on Stellar is locked.*Nothing was sent/);
+    weight = 1;
+    await payable(net, who, coin, () => {}, true);
+  }
+});
+
 test("XLM is read from the account itself, and one that is not there has none", async () => {
   const key = Keypair.random().publicKey(), XLM = Asset.native().contractId(net.passphrase);
   stellar({ trusts: true });

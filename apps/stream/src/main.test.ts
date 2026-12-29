@@ -739,7 +739,7 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   let isThere = false, isAway = true;
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     if (type === "account" && isAway) throw new Error("No answer");
-    return { entries: type === "account" && isThere ? [{}] : [] };
+    return { entries: type === "account" && isThere ? [{ val: {} }] : [] };
   });
   t.mock.method(globalThis, "fetch", async (url: string) => {
     did.push(url);
@@ -756,6 +756,11 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   did.length = 0;
   await start(worker);
   assert.deepEqual(did, ["prepare", `open for ${worker}`], "it is there by now");
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => (
+    { entries: type === "account" ? [{ val: { type, account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : [] }));
+  did.length = 0;
+  await start(worker);
+  assert.deepEqual([did, part("notice").textContent], [[], "That account is locked: no key can move money out of it any more. Enter another address."]);
   part("to").value = "";
 });
 
@@ -824,7 +829,7 @@ test("nothing waits for the passkey any more once another browser signed a strea
   t.mock.method(performance, "now", () => now);
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     now += 3000;
-    return { entries: type === "account" ? [{}] : [] };
+    return { entries: type === "account" ? [{ val: {} }] : [] };
   });
   const isStill = () => [/^Approve/.test(part("open").textContent), !part("steps").hidden, /Press Approve/.test(part("notice").textContent)];
   how = "passkey";
@@ -882,7 +887,7 @@ test("a press that comes too late for the passkey spares the next one what Stell
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     stellarAsked.push(type === "account" ? "account" : "memo");
     now += 1500;
-    return { entries: type === "account" ? [{}] : [] };
+    return { entries: type === "account" ? [{ val: {} }] : [] };
   });
   t.mock.method(console, "warn", () => {});
   [how, place, stellarAsked.length, did.length] = ["passkey", undefined, 0, 0];
@@ -890,21 +895,21 @@ test("a press that comes too late for the passkey spares the next one what Stell
   now = 1_000_000;
   await start(worker);
   assert.match(part("notice").textContent, /^Ready\. Press Approve/);
-  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
+  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "account", "payable"], ["prepare"]]);
   stellarAsked.length = did.length = 0;
   await start(worker);
   assert.deepEqual([stellarAsked, did], [["find"], ["prepare", `open for ${worker}`]], "one may have been opened elsewhere meanwhile");
   // It is only kept for that press, and for that worker.
   stellarAsked.length = 0;
   await start(worker);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"]);
   stellarAsked.length = 0;
   await start(payer);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"]);
   stellarAsked.length = 0;
   now += 61_000;
   await start(payer);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"], "a minute later it may have changed");
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"], "a minute later it may have changed");
   [how, part("to").value] = ["wallet", ""];
 });
 

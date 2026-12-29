@@ -47,7 +47,7 @@ function stellar({ isThere = true, needsMemo = false, line = undefined as { bala
     if (isDown) throw new Error("429 Too Many Requests");
     const kind = key.type;
     if (kind === "data") return { entries: needsMemo ? [{}] : [] };
-    if (kind === "account") return { entries: isThere ? [{ val: { value: { balance: TOKEN, numSubEntries: 0, thresholds: { toBytes: () => weights }, signers, ext: { type: "v0" } } } }] : [] };
+    if (kind === "account") return { entries: isThere ? [{ val: { type: "account", account: { thresholds: { toBytes: () => weights }, signers }, value: { balance: TOKEN } } }] : [] };
     return { entries: line ? [{ val: { value: { ...line, ext: line.buying ? { type: "v1", v1: { liabilities: { buying: line.buying, selling: 0n } } } : { type: "v0" } } } }] : [] };
   });
 }

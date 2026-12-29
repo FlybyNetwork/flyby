@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -338,10 +338,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
-    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
-     * Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does not have that token. With
-     * `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that does not
-     * exist waits too, until it exists or this player is owed 1 XLM there. */
+    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused, and
+     * one that no key can move money out of. Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does
+     * not have that token. With `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that
+     * does not exist waits too, until it exists or this player is owed 1 XLM there. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       if (status.tokens.some(({ stellar }) => stellar === to)) throw new Error("A token's own contract cannot give back what is sent to it");
@@ -350,6 +350,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       if (await needsMemo(status.network, to)) {
         throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
       }
+      if (await isLocked(status.network, to)) throw new Error("This account is locked: no key can move money out of it any more. Use another one");
       if (known && await lacks) {
         throw new NotTaken(`${to} has no trustline for ${known.symbol}, so nothing was sent. Its owner has to add one on Stellar first. With \`check: false\` the tokens are sent now and wait for it`);
       }

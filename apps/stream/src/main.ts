@@ -1,4 +1,4 @@
-import { engineAddress, friendbot, fromEngine, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, friendbot, fromEngine, isLocked, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -13,7 +13,7 @@ import { startMoney } from "../../panel.ts";
 import { notRefused } from "../../passkey.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
-import { whyLost } from "../../recipient.ts";
+import { LOCKED, whyLost } from "../../recipient.ts";
 import { ended } from "../../send.ts";
 import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -438,7 +438,9 @@ async function start() {
     await again();
   }
   if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or add some from Stellar under "Your money".`);
-  if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
+  const [hasMemo, isStuck] = named && !isLooked ? await Promise.all([needsMemo(network, named), isLocked(network, named)]) : [];
+  if (hasMemo) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
+  if (isStuck) throw new Told(`${LOCKED} Enter another address.`);
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && !isLooked && (await isNew(named))) {
     say("Opening their account on Stellar");
