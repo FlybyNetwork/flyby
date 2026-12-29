@@ -8,7 +8,7 @@ import { plain, Told, typed, xlm } from "./money.ts";
 import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { isXlm, payable, roomFor } from "./trust.ts";
+import { isXlm, payable } from "./trust.ts";
 import { brief, isRefused } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
@@ -282,9 +282,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   async function withdraw({ coin, amount: sum, to }: Confirmed) {
     const isOwn = to === me.account;
     if (isOwn) {
-      await payable(network, await signIn.need(), coin.stellar, tell, true);
-      // Without an answer it goes on: what Stellar can't pay now waits.
-      const room = isXlm(network, coin.stellar) || !to.startsWith("G") ? undefined : await roomFor(network, to, coin.stellar).catch((e) => void console.warn("Stellar does not say how much the account can take:", e));
+      const room = await payable(network, await signIn.need(), coin.stellar, tell, true);
       if (room !== undefined && room < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(room, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);
     }
     stillOpen();

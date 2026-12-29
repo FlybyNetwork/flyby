@@ -197,6 +197,16 @@ test("a wallet is asked for nothing to be paid XLM, and its account is made if i
   assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
 });
 
+test("XLM leaves for an account that is missing also if Friendbot can't make it, and nothing comes in from it", async () => {
+  const seen = stellar({ exists: false }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner }, XLM = Asset.native().contractId(net.passphrase);
+  mock.method(globalThis, "fetch", async () => { throw new TypeError("fetch failed"); });
+  const wait = globalThis.setTimeout;
+  const fast = mock.method(globalThis, "setTimeout", (work: () => void) => wait(work, 0));
+  await payable(net, who, XLM, () => {}, true);
+  await assert.rejects(payable(net, who, XLM, () => {}));
+  fast.mock.restore();
+});
+
 test("an account that asks for a memo by now is paid nothing, and without an answer to that it gets only its own money from the session", async () => {
   const seen = stellar({ trusts: true, hasMemo: true });
   const { getLedgerEntries } = rpc.Server.prototype;
@@ -249,4 +259,40 @@ test("a withdrawal asks for the trustline only if Stellar says that it isn't the
   assert.equal(seen.sent, 1);
   await payable(net, by(async () => assert.fail("it is there")), token, () => {}, true);
   assert.equal(seen.sent, 1);
+});
+
+test("while Stellar hangs, a withdrawal waits five seconds for all it asks, and what is answered still counts", async (t) => {
+  const seen = stellar({ trusts: true, hasMemo: true }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+  const XLM = Asset.native().contractId(net.passphrase), { getLedgerEntries } = rpc.Server.prototype;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** Whether it is through by then. */
+  const after = async (ms: number, going: Promise<unknown>) => {
+    let isThrough = false;
+    void going.then(() => (isThrough = true), () => (isThrough = true));
+    const settled = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+    await settled();
+    t.mock.timers.tick(ms);
+    await settled();
+    return isThrough;
+  };
+  const only = (type?: string) => mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    return key.type === type ? getLedgerEntries.call(this, key) : new Promise(() => {});
+  });
+  only();
+  for (const coin of [XLM, token]) {
+    const going = payable(net, who, coin, () => {}, true);
+    assert.deepEqual([await after(4999, going), await after(1, going)], [false, true]);
+    assert.equal(await going, undefined);
+    const comes = payable(net, who, coin, () => {});
+    assert.equal(await after(20_000, comes), false, "what comes in is not sent on a guess");
+  }
+  only("data");
+  const refused = assert.rejects(payable(net, who, token, () => {}, true), /needs a memo/);
+  await after(5000, refused);
+  await refused;
+  only("trustline");
+  const going = payable(net, who, token, () => {}, true);
+  await after(5000, going);
+  assert.equal(await going, 2n ** 63n - 1n - 990n);
+  assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });

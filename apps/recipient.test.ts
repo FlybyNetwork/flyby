@@ -80,6 +80,14 @@ test("an account that asks for a memo gets nothing, and neither does one that St
   for (const symbol of ["XLM", "TESTUSD"] as const) await assert.rejects(ask(symbol, TOKEN), /Stellar didn't answer.*Nothing was sent/);
 });
 
+test("while Stellar hangs, a check of an address gives up after ten seconds", async (t) => {
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", () => new Promise(() => {}));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refused = assert.rejects(ask("XLM", TOKEN), /Stellar didn't answer.*Nothing was sent/);
+  t.mock.timers.tick(10_000);
+  await refused;
+});
+
 test("a server that fails is not one that says there is no account, no trustline or no money", async (t) => {
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: `TESTUSD:${asset.getIssuer()}` }));
   let answers: (id: unknown) => { status: number; body: string };

@@ -3,10 +3,12 @@
 import { needsMemo, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Told } from "./money.ts";
-import { entryOf, isXlm, roomFor } from "./trust.ts";
+import { entryOf, inTime, isXlm, roomFor } from "./trust.ts";
 
 /** A payment of this much opens an account that is not there yet. */
 const OPENS = TOKEN;
+/** Without an answer nothing is sent there, so a slow connection gets longer than for their own account. */
+const WAIT_MS = 10_000;
 
 export interface Asked {
   net: StellarNetwork;
@@ -33,7 +35,7 @@ export function addressIn(text: string, { hub, tokens }: Asked["ours"]) {
 
 /** Sees to it that Stellar would pay this to an account now. Gives whether that opens the account. */
 export async function canReceive(to: string, { net, token, symbol, amount }: Asked) {
-  const [entry, memo, room] = await Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]).catch((e) => {
+  const [entry, memo, room] = await inTime(Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]), WAIT_MS).catch((e) => {
     throw new Told("Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment.", { cause: e });
   });
   if (memo) throw new Told("This account needs a note with each payment, and we can't add one. Use another address.");

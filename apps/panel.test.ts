@@ -27,7 +27,11 @@ const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room), payable: (...how: Parameters<typeof real.payable>) => (stellar.ready ? stellar.ready() : real.payable(...how)),
+  isXlm: real.isXlm, inTime: real.inTime, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  payable: async (...how: Parameters<typeof real.payable>) => {
+    await (stellar.ready ? stellar.ready() : real.payable(...how));
+    return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
+  },
   entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
