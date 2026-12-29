@@ -47,15 +47,14 @@ fn a_count_that_goes_down_is_refused() {
     counter.increment(&user);
     let id = counter.delegate(&user, &BytesN::from_array(&chain, &[5; 32]));
     let key = user.clone().to_xdr(&chain);
-    let commit = |number, state: &[u8], home| {
-        let state = Bytes::from_slice(&chain, state);
+    let commit = |number, state: Bytes, home| {
         let score = Some((number, state.clone()));
         hub.commit(&counter.address, &key, id, number, &state, home, score)
     };
-    assert!(commit(1, &7u64.to_be_bytes(), false));
+    assert!(commit(1, counted(&chain, 7), false));
     for home in [false, true] {
-        assert!(!commit(2, &6u64.to_be_bytes(), home));
-        assert!(!commit(2, &[0; 7], home));
+        assert!(!commit(2, counted(&chain, 6), home));
+        assert!(!commit(2, Bytes::from_array(&chain, &[0; 7]), home));
     }
     assert_eq!((counter.count(&user), counter.high_score()), (7, 7));
     // The user still gets the last good one back without the session.
