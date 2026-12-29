@@ -59,6 +59,8 @@ interface Saved {
   verdict?: Verdict;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
+  /** What was open as of that block, each with its own: the session may let go of the events that tell it. */
+  open?: { taps: { column: string; row: string; player: string; block: number }[]; columns: [number, number][] };
 }
 
 export interface KeeperOptions {
@@ -89,8 +91,12 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   /** `hit` once a price touched the tap's square. */
   const taps = new Map<string, OpenTap & { block: number; hit?: boolean }>();
+  for (const { column, row, player, block } of saved.open?.taps ?? []) {
+    const tap = { column: BigInt(column), row: BigInt(row), player: engineAddress(player), block };
+    taps.set(tapKey(tap), tap);
+  }
   /** Open columns, and the block each opened in. */
-  const columns = new Map<number, number>();
+  const columns = new Map<number, number>(saved.open?.columns);
   const busy = new Set<string>();
   let settling = 0;
   let resting = 0;
@@ -200,7 +206,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
    * kill, answers can come before the stream is back and all is read again. */
   let newest = 0;
   let heard = 0;
-  let next: { block: number; seen: number } | undefined;
+  let next: { block: number; seen: number; taps: (OpenTap & { block: number })[]; columns: [number, number][] } | undefined;
   const reached = (block: number | bigint) => (newest = Math.max(newest, Number(block)));
   let caughtUp = false;
   let streams = 0;
@@ -275,10 +281,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (caughtUp && heard) {
       if (next && heard > next.seen) {
         saved.block = next.block;
+        saved.open = {
+          taps: next.taps.map(({ column, row, player, block }) => ({ column: String(column), row: String(row), player: toBase58(player), block })),
+          columns: next.columns,
+        };
         next = undefined;
       }
       const open = [...[...taps.values()].map((t) => t.block), ...columns.values()];
-      next ??= { block: Math.min(heard, ...open), seen: newest };
+      next ??= { block: Math.min(heard, ...open), seen: newest, taps: [...taps.values()], columns: [...columns] };
     }
   }, ROUND_MS);
   const saver = setInterval(store, 5000);
