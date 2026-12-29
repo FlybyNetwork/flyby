@@ -1,26 +1,62 @@
-// Puts an app on Stellar and on a session: once per session, and again with --replace when its contracts change.
+// Puts an app on Stellar and on a session: once per session, and again when its contracts change.
 // Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
-// With --keep-stellar, only the contract on the session is new, also on another session of the same hub, and the one on Stellar goes on with it.
+//
+//   What it asks first      Who says so                                  What follows
+//   Whose is the app?       Stellar names the session. If it names       Another's: nothing changes here. Only --keep-stellar moves an app.
+//                           none, `moved` in the app's file              Nobody's: only a first setup and one that is told to lend the record
+//   Is it stopped?          `stopped` or `replacing` in the file         Its record comes home, and no new bets until --go-on or a new contract
+//   Did the code change?    Stellar's hash of the one there, and the     Both stay in use, unless a flag below says otherwise
+//                           file's of the one on the session
+//   Is money inside?        owes.ts, asked on the session                Neither is replaced or left behind, unless --leave-open says so
+//   Does the page fit?      `old` in the page's file: the contract on    start.ts builds the page again, unless it's `old`. Then the page that
+//                           the session is from before this code         is up stays, if it's for that contract
+//
+//   --replace        both contracts are new, or only the one on the session if --keep-stellar was used before, or if the record is lent and
+//                    only its page can bring it home. With --leave-open both are, also then
+//   --keep-stellar   the one on Stellar stays, and another session's app comes here
+//   --stop, --go-on  for apps with bets. Open bets still end and are paid
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, lasting, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
-import { type contract, Keypair, xdr } from "@stellar/stellar-sdk";
+import { setTimeout as sleep } from "node:timers/promises";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { type contract, Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { instanceOf, recordOf } from "./lent.ts";
+import { answersFor, bringHome, minutes } from "./recall.ts";
+import { leftIn, type Owing } from "./owed.ts";
 import { load, save, topUp } from "./saved.ts";
 import { isStale } from "./stale.ts";
 
 interface Saved {
   stellar: string;
   engine: string;
-  /** Of the contracts that are deployed. */
+  /** Of both contracts that are deployed, or of the one on the session if the other stayed and is an older one. */
   hash?: string;
+  /** Of the one on the session. Files from before have only `hash`. */
+  code?: string;
   funded?: boolean;
   home?: string;
   app?: string;
+  /** Which session this is, and where a setup last reached it. */
+  operator?: number;
+  gateway?: string;
+  /** Whether --keep-stellar kept the contract on Stellar. */
+  kept?: boolean;
+  /** Is to take no new bets, until it's told to go on. */
+  stopped?: boolean;
+  /** Nor while it waits to be replaced. */
+  replacing?: boolean;
+  /** Since when another session has the app. Stellar says who has it, and this counts only while it names nobody. */
+  moved?: number;
+  /** Whether its record was lent before, or is another session's to lend. A setup lends it again only when it's told to, as nobody can
+   * tell who had it last once it's home. Files from before have `joined`. */
+  lent?: boolean;
   joined?: boolean;
+  /** The contracts that were replaced, where someone may still have something. */
+  before?: { hash?: string; home?: string; app?: string }[];
 }
 
 /** What a contract on the session is told about where it runs. */
@@ -55,17 +91,43 @@ export type App<Home, More = unknown> = Maker<Home, More> & {
   stellar: string;
   engine: string;
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
-  /** The only record of its contract on Stellar, by its key, if `join` is what lends it out. Then that is done once, and again after it came home. */
-  record?: string;
+  /** What players have in it: owes.ts beside its deploy.ts. Without this it holds no money, and is replaced unasked. */
+  owes?: Owing;
+  /** Its two contracts work only as they were built together. */
+  isPair?: boolean;
   /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
   waysOut?: { entrypoint: Uint8Array }[];
   /** Other contracts in contracts/stellar whose code the page opens copies of. */
   also?: string[];
   /** Tells the contract on Stellar where its records go, unless it hears that with each record. */
   join?: (home: Home, session: { operator: number; engine_app: Buffer }) => Made;
+  /** The only record of its contract, which `join` lends to the session and `close` brings home. Without it the contract there takes no bets.
+   * `rollback` takes it back from a session that is gone.
+   * One without these is lent and brought home on its page. `hub` says where it is, for a contract that is told of a hub with each loan. */
+  lends?: { key: string; close: (home: Home) => Made; rollback: (home: Home) => Made }
+    | { key: string; close?: undefined; hub?: (network: StellarNetwork, home: string) => Promise<string | undefined> };
 };
 
 const seed = () => randomBytes(32).toString("hex");
+
+const hashOf = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest("hex");
+
+interface Session { operator: number; engine_app: Uint8Array }
+/** What Stellar has of a contract: the hash of its code, what it keeps for all of its records, and the session it was told of, if it keeps
+ * that as our contracts' `set_session` does. Nothing if it isn't there any more. */
+async function onStellar(network: StellarNetwork, home: string) {
+  const held = await instanceOf(network, home);
+  const session = held?.storage?.find(({ key }) => key.toXdr("base64") === SESSION)?.val;
+  const [operator, engine_app] = session ? (scValToNative(session) as [number, Uint8Array]) : [];
+  return held && {
+    wasm: held.executable.type === "contractExecutableWasm" ? xdr.encodeBytes(held.executable.wasmHash.toBytes(), "hex") : undefined,
+    keeps: held.storage?.map(({ val }) => val.toXdr("base64")) ?? [],
+    session: operator === undefined ? undefined : { operator, engine_app } as Session,
+  };
+}
+const SESSION = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Session")]).toXdr("base64");
+/** As our contracts' `set_session` keeps it. One that keeps it in another way is told at each start. */
+const sessionOf = (operator: number, app: ContractAddress) => xdr.ScVal.scvVec([xdr.ScVal.scvU32(operator), xdr.ScVal.scvBytes(app)]).toXdr("base64");
 
 const root = new URL("..", import.meta.url);
 function fail(why: string): never {
@@ -73,8 +135,44 @@ function fail(why: string): never {
   process.exit(1);
 }
 
+/** How long a session may take to let go of a record. */
+const RELEASE_MS = 120_000;
+/** In seconds, for a setup that waits for Stellar. */
+const HELD_S = 600;
+
+/** One setup at a time for each file, as the one that start.ts repeats would undo what an operator's does. The system lets go of it when
+ * the process ends. */
+async function hold(file: string) {
+  // It would print each time that this part of Node.js is new.
+  const { emitWarning } = process;
+  process.emitWarning = () => {};
+  const { DatabaseSync } = await import("node:sqlite").finally(() => { process.emitWarning = emitWarning; });
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const lock = new DatabaseSync(`${file}.lock`), BUSY = 5;
+  for (let tries = 0; ; tries++) {
+    try {
+      lock.exec("BEGIN EXCLUSIVE");
+      return () => lock.close();
+    } catch (e) {
+      const isBusy = (e as { errcode?: number }).errcode === BUSY;
+      if (!isBusy || tries === HELD_S) {
+        lock.close();
+        throw isBusy ? new Error("Another setup of this app still runs. Run this again once it's over") : e;
+      }
+      if (!tries) console.log("Another setup of this app runs. This one waits for it");
+      await sleep(1000);
+    }
+  }
+}
+
 export async function launch<Home, More>(given: App<Home, More>) {
-  const { stellar, engine, Home, initialize, record, waysOut, also = [], join: joinSession } = given;
+  const held: (() => void)[] = [];
+  await setUp(given, (free) => held.push(free)).finally(() => held.forEach((free) => free()));
+}
+
+async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void) => void) {
+  const { stellar, engine, Home, initialize, owes, waysOut, also = [], join: joinSession } = given;
+  const [lends, onPage] = given.lends?.close ? [given.lends, undefined] : [undefined, given.lends];
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -82,6 +180,9 @@ export async function launch<Home, More>(given: App<Home, More>) {
       out: { type: "string", default: "public/app.json" },
       replace: { type: "boolean", default: false },
       "keep-stellar": { type: "boolean", default: false },
+      "leave-open": { type: "boolean", default: false },
+      stop: { type: "boolean", default: false },
+      "go-on": { type: "boolean", default: false },
     },
   });
   const files = [`contracts/engine/${engine}`, `contracts/stellar/${stellar}.wasm`].map((path) => new URL(path, root));
@@ -97,36 +198,19 @@ export async function launch<Home, More>(given: App<Home, More>) {
   });
   const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
+  keep(await hold(file));
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
-  const keeps = values["keep-stellar"];
-  // An earlier setup only noted which contract to keep, and was refused then.
-  if (!keeps && !saved.hash) saved.home = undefined;
-  if (keeps && !saved.home) {
-    const before = existsSync(values.out) ? JSON.parse(readFileSync(values.out, "utf8")) : fail(`${values.out} says which contract to keep on Stellar, and isn't there`);
-    // Where a contract is joined, it was made for one hub.
-    if (joinSession && before.hub !== hub) fail(`${before.home} on Stellar goes by the hub ${before.hub}, and this session by ${hub}. Without --keep-stellar both contracts are new`);
-    const its = readdirSync(values.dir).filter((name) => /^app-\w+\.json$/.test(name)).map((name) => JSON.parse(readFileSync(join(values.dir, name), "utf8")) as Saved).find(({ home }) => home === before.home);
-    if (!its) fail(`No file in ${values.dir} has the key of ${before.home}`);
-    // Kept only once it is sure that nothing below refuses it.
-    Object.assign(saved, { stellar: its.stellar, home: its.home });
-  }
+  Object.assign(saved, { operator, gateway: flyby.url });
+  const store = () => save(file, saved);
+  const [takes, leaves] = [values["keep-stellar"], values["leave-open"]];
+  const keeps = takes || (values.replace && !!saved.kept && !leaves);
+  const [both, ofCode, ofWasm] = [hashOf(code, wasm), hashOf(code), hashOf(wasm)];
+  if (saved.hash === both) saved.code = ofCode;
+  if (values.stop && !(lends && saved.app)) fail(`${name} has no --stop: ${lends ? "nothing is deployed" : "it takes no bets"}`);
   if (ours && isStale(root, name)) {
     const why = `The contracts of ${name} were changed after they were built.`;
     if (values.replace || !saved.app) fail(`${why} ${build}`);
     console.log(`${why} The session goes on with the ones it has.`);
-  }
-  const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
-  const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
-
-  const hash = createHash("sha256").update(code).update(wasm).digest("hex");
-  const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
-  const stays = !!old && !values.replace && !keeps;
-  // Of the contract on Stellar that goes on, if one does.
-  const held = record && saved.home && (keeps || !old || stays) ? (await openHub(network, hub).record({ app: saved.home, key: Buffer.from(record) })).result : undefined;
-  const isOurs = held?.operator === operator && toBase58(new Uint8Array(held.engine_app) as ContractAddress) === saved.app;
-  if (held && (!isOurs || (old && !stays))) {
-    fail(`The record of ${saved.home} is still on ${isOurs ? "the session" : `the session of operator ${held.operator}`}, with ${toBase58(new Uint8Array(held.engine_app) as ContractAddress)}, so a new contract there would have none. Nothing was deployed. ` +
-      "Have the owner call close on Stellar, or rollback later if that session is gone, and run this again once the record is home. Without --keep-stellar both contracts are new");
   }
   const placeFor = (home: string) => ({
     port: engineAddress(port),
@@ -140,21 +224,218 @@ export async function launch<Home, More>(given: App<Home, More>) {
     },
     home: toEngine(home),
   });
-  // Only to hear now if the session has no such token, before anything is kept or deployed.
-  if (!stays && (saved.hash !== hash || !saved.app)) initialize(engineAddress(port), placeFor(hub));
-  if (stays) {
-    console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones, or --keep-stellar for a new one on the session only.`);
-  } else if (saved.hash !== hash) {
-    if (old) console.log(`Replacing ${keeps ? `${saved.app} on the session` : old}. What users left there stays there.`);
-    Object.assign(saved, { hash, home: keeps ? saved.home : undefined, app: undefined, joined: undefined });
-    save(file, saved);
+  // Only to hear now if the session has no such token, before anything is kept, asked back or deployed.
+  if (!saved.app || values.replace || takes) initialize(engineAddress(port), placeFor(hub));
+  const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
+  let owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+
+  /** Its record while the hub has it as lent. */
+  const lent = async () => (await openHub(network, hub, owner).record({ app: saved.home!, key: Buffer.from(lends!.key) })).result;
+  const contract = () => new Home({ ...clientOptions(network, owner), contractId: saved.home! });
+  /** The session and the contract on it that Stellar names. Nothing while its record is home, or if it was told of none. */
+  const named = async (): Promise<Session | null | undefined> => (lends ? lent() : joinSession && (await onStellar(network, saved.home!))?.session);
+  const theirs = `Another session has ${name} now, and this one leaves it there. To take it back, run deploy.ts here with --keep-stellar`;
+  /** Whether a session is gone, as nobody answers where it said that it runs. One that said nothing had the hour to let go. */
+  async function isGone(other: number) {
+    if (other === operator) return false;
+    for (let tries = 0; tries < 3; tries++) {
+      if ((await answersFor(openHub(network, hub), other)) === other) return false;
+      await sleep(2000);
+    }
+    return true;
   }
-  if (!saved.app) console.log(`Deploying ${name} to the session${keeps ? "" : " and Stellar"}, which takes about 20 seconds`);
+  /** Has its record brought home, also from another session if that is asked for. */
+  const goHome = () => bringHome(network, {
+    record: lent,
+    // This throws if Stellar took it and it then failed.
+    close: async (now) => {
+      if (now.operator !== operator && !takes) throw new Error(`Another session took ${name} meanwhile`);
+      return (await (await lends!.close(contract())).signAndSend()).result;
+    },
+    rollback: async () => (await (await lends!.rollback(contract())).signAndSend()).result,
+    isGone,
+  }, RELEASE_MS).catch((e: Error) => (console.error(e.message), 1));
+  /** Why its record isn't home, and what to do. */
+  async function away(left: number) {
+    const now = await lent();
+    return now && (await isGone(now.operator)) ? `The session that has its record doesn't answer. Run this again in ${minutes(left)} ${minutes(left) === 1 ? "minute" : "minutes"}, which takes it back`
+      : "The session that has its record hasn't let go of it yet. Run this again in a minute";
+  }
+  const told = (at: string) => (existsSync(at) ? JSON.parse(readFileSync(at, "utf8")) : {}) as { network?: StellarNetwork; hub?: string; operator?: number; home?: string; app?: string; stopped?: boolean };
+  const tell = (isOld: boolean, isShut: boolean) => {
+    mkdirSync(dirname(values.out), { recursive: true });
+    const served = join("../../dist", basename(process.cwd()), basename(values.out));
+    // A page that is up was built with this one's contracts, so it hears of no others before it's built again.
+    for (const at of [values.out, ...(told(served).app === saved.app ? [served] : [])]) writeFileSync(at, JSON.stringify({ network, hub, operator, tokens, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(isOld && { old: true }), ...(isShut && { stopped: true }) }));
+  };
+
+  /** What players still have in the contract on a session, which may be another one. */
+  async function leftOn(app: string, other?: number, gateway?: string) {
+    if (other === operator) return leftIn(flyby, owes!, app);
+    const said = other === undefined ? undefined : (await openHub(network, hub).url({ operator: other })).result;
+    for (const url of [said, gateway]) {
+      const there = url && (await openFlyby(url.replace(/\/+$/, ""), { background: true }).catch(() => undefined));
+      if (there && there.status.hub === hub && (other ?? there.status.operator) === there.status.operator) return leftIn(there, owes!, app);
+    }
+    return "Nobody can tell what players still have there: its session doesn't answer";
+  }
+  const anew = `To deploy both contracts anew and leave what is there, run this in apps/${name}: node deploy.ts --replace --leave-open`;
+  /** Whether the record that only its page brings home is lent, so that its contract stays. */
+  async function isLentOnPage() {
+    const page = told(values.out);
+    const its = saved.home ? { network, hub, home: saved.home } : page;
+    if (!onPage || !its.home || leaves) return false;
+    const lent = await (async () => {
+      const through = onPage.hub ? await onPage.hub(its.network!, its.home!) : its.hub;
+      return through && recordOf({ network: its.network!, hub: through }, its.home!, Buffer.from(onPage.key));
+    })().catch((e) => {
+      if (saved.home) throw e;
+      // The chain that an earlier session was on may be gone.
+      console.warn(`Nobody can tell whether the record of ${its.home} is still lent: ${e}`);
+    });
+    if (!lent) return false;
+    const said = `The record of ${its.home} is still on a session, so that contract stays. Bring the record home first, on its page, in the browser that lent it. ${anew}.`;
+    if (takes || page.home !== its.home) fail(`${said} The page: npm run dev -w @flyby/${name}`);
+    console.log(`${said} This is its page.`);
+    return true;
+  }
+  const anyway = () => `To leave it to them there, run this in apps/${name}: node deploy.ts ${[...process.argv.slice(2), "--leave-open"].join(" ")}`;
+
+  /** What other sessions' files say of the contract on Stellar. The one that has it, or had it last, comes first. */
+  const othersOf = (home = saved.home) => readdirSync(values.dir).filter((one) => /^app-\w+\.json$/.test(one)).map((one) => join(values.dir, one)).filter((one) => one !== file)
+    .map((at) => ({ at, saved: JSON.parse(readFileSync(at, "utf8")) as Saved })).filter((one) => one.saved.home === home)
+    .sort((a, b) => (b.saved.moved ?? Infinity) - (a.saved.moved ?? Infinity) || statSync(b.at).mtimeMs - statSync(a.at).mtimeMs);
+  async function tellOthers(what: (now: Saved, i: number) => Partial<Saved>) {
+    for (const [i, { at }] of othersOf().entries()) {
+      const letGo = await hold(at);
+      const now = JSON.parse(readFileSync(at, "utf8")) as Saved;
+      if (now.home === saved.home) save(at, { ...now, ...what(now, i) });
+      letGo();
+    }
+  }
+  /** Looks once more into the contract that a move left, as it can't be closed and somebody may have used it meanwhile. */
+  let lookBack: (() => Promise<string | undefined>) | undefined;
+  /** Moves the app here from the session that has it, with its contract on Stellar. If it's refused nothing is written here, and
+   * the other one lends its record again when it's told to go on. */
+  async function move(home: string) {
+    // The one that has it, or had it last, comes first.
+    const others = othersOf(home);
+    if (!saved.home) {
+      if (!others.length) fail(`No file in ${values.dir} has the key of ${home}`);
+      Object.assign(saved, { stellar: others[0]!.saved.stellar, home });
+      owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+    }
+    // Also waits for a setup there that may just be lending it.
+    await tellOthers(() => ({ lent: true }));
+    // Only now, as a setup there may just have lent it.
+    const [record, page] = [await named(), told(values.out)];
+    const by = (app?: string) => app && othersOf(home).find((one) => one.saved.app === app)?.saved;
+    const app = record ? toBase58(record.engine_app) : others.find((one) => one.saved.app)?.saved.app ?? (page.home === home ? page.app : undefined);
+    const last = by(app) || undefined;
+    // A stop goes along, whichever of them was told.
+    saved.stopped ||= othersOf(home).some((one) => one.saved.stopped);
+    await isLentOnPage();
+    const left = record && lends ? await goHome() : 0;
+    if (app && app !== saved.app) {
+      const look = async () => owes && leftOn(app, record?.operator ?? last?.operator ?? (page.app === app ? page.operator : undefined), last?.gateway);
+      const has = left ? `It may still take bets there. ${await away(left)}` : await look();
+      if (!lends) lookBack = async () => { const now = await look(); return now && now !== has ? `In ${app}, on the session before: ${now}` : undefined; };
+      if (has && !leaves) fail(`Not moving ${name} here from ${app} on another session. ${has}.${left ? "" : ` ${lends ? "It takes no new bets there now. " : ""}Run this again once nothing is left.`} ${anyway()}`);
+      if (has) console.log(`${has}.`);
+      console.log(`What users left in ${app} on the session before stays there.`);
+      (saved.before ??= []).push({ hash: last?.hash, home, app });
+    }
+    Object.assign(saved, { moved: undefined, lent: false, joined: undefined, kept: true });
+    store();
+    return true;
+  }
+  if (keeps && given.isPair) {
+    const home = saved.home ?? told(values.out).home;
+    if (home && (await onStellar(network, home))?.wasm !== ofWasm) fail(`The contract of ${name} on Stellar is from before this code, and works only with the one on the session that it came with. So both have to be replaced. ${anew}`);
+  }
+  let hasMoved = false;
+  if (takes) {
+    const page = told(values.out);
+    const home = saved.home ?? page.home ?? fail(`${values.out} says which contract to keep on Stellar, and isn't there`);
+    // Where a contract is joined, it was made for one hub.
+    if (!saved.home && joinSession && page.hub !== hub) fail(`${home} on Stellar goes by the hub ${page.hub}, and this session by ${hub}. Without --keep-stellar both contracts are new`);
+    const now = saved.home ? await named() : undefined;
+    // One that says nothing of a move may have had it last too.
+    if (now ? now.operator !== operator : !saved.home || saved.moved || othersOf().some((one) => one.saved.app && !one.saved.moved)) hasMoved = await move(home);
+    Object.assign(saved, { kept: true, lent: false, joined: undefined });
+    store();
+  }
+  if (values["go-on"] && saved.home) {
+    const now = await named();
+    if (now ? now.operator !== operator : saved.moved) fail(`Another session has ${name} now, so it doesn't go on here. To take it back, run deploy.ts here with --keep-stellar`);
+    await tellOthers(() => ({ lent: true }));
+    Object.assign(saved, { lent: false, joined: undefined });
+  }
+  if (values.stop || values["go-on"]) {
+    Object.assign(saved, { stopped: values.stop, replacing: undefined });
+    store();
+  }
+
+  const there = saved.home ? await onStellar(network, saved.home).catch((e) => {
+    if (!saved.app || values.stop || values["go-on"] || (saved.hash !== both && (values.replace || keeps))) throw e;
+    // Its page can start all the same.
+    console.warn(`Stellar doesn't say what it has of ${saved.home}, so it stays as it was: ${e}`);
+    return { wasm: saved.hash === both ? ofWasm : undefined, keeps: undefined, session: undefined };
+  }) : undefined;
+  const isSilent = !!there && !there.keeps;
+  /** The contract on Stellar goes on with a new one on the session. Also after a try that ended before there was one. */
+  const stays = keeps || (!!saved.home && !saved.app && !values.replace);
+  const isNew = saved.code === ofCode && (stays || there?.wasm === ofWasm);
+  const old = !isNew && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
+  const has = isSilent || !saved.home ? undefined : lends ? await lent() : there?.session;
+  if (has && !takes) saved.moved = has.operator === operator ? undefined : saved.moved ?? Date.now();
+  /** Whether another session has the contract on Stellar that this setup would go on with. */
+  const isElsewhere = !!joinSession && !takes && !isSilent && !!saved.moved && !(old && values.replace && !keeps);
+  if (isElsewhere) {
+    store();
+    console.log(theirs);
+    if (!saved.app) return;
+  }
+  const [oldApp, isLeft] = [saved.app, !!old && (isElsewhere || (!values.replace && !keeps))];
+  const isOld = isLeft || (stays && there?.wasm !== ofWasm);
+  if (isLeft && !isElsewhere) {
+    console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace${saved.kept ? " --leave-open" : ""} to deploy the new ones, or --keep-stellar for a new one on the session only.`);
+  } else if (!isNew && !isElsewhere) {
+    if (await isLentOnPage()) return;
+    if (old) {
+      let has: string | undefined, left = 0;
+      if (lends) {
+        // Written down, so that a setup meanwhile doesn't open it again.
+        saved.replacing = true;
+        const record = await lent(), isOurs = record?.operator === operator;
+        // Then the one that takes its place gets the record.
+        if (isOurs) Object.assign(saved, { lent: false, joined: undefined });
+        store();
+        // On another session it takes its bets with another contract.
+        if (record && (isOurs || takes)) left = await goHome();
+        if (left) has = `It may still take bets. ${await away(left)}`;
+      }
+      has ??= owes && (await leftIn(flyby, owes, oldApp!));
+      if (has && !leaves) {
+        tell(true, !!lends && !left);
+        const next = left ? "" : ` ${lends ? "It takes no new bets now. Run this again once those have ended, or with --go-on instead of --replace to let new ones in again" : "Wait until nothing is left"}.`;
+        fail(`Not replacing ${old}. ${has}.${next} ${anyway()}`);
+      }
+      if (has) console.log(`${has}.`);
+      console.log(`Replacing ${keeps ? `${saved.app} on the session` : old}. What users left there stays there.`);
+      (saved.before ??= []).push({ hash: saved.hash, home: saved.home, app: saved.app });
+      Object.assign(saved, { replacing: undefined, ...(!keeps && { stopped: values.stop, moved: undefined, lent: false, joined: undefined }) });
+    }
+    Object.assign(saved, { code: ofCode, hash: isOld ? ofCode : both, home: stays ? saved.home : undefined, app: undefined, kept: stays && saved.kept });
+    store();
+  }
+  if (!isLeft && (isOld || (stays && !isNew))) console.log(`${saved.home} stays on Stellar${isOld ? ", with its older code" : ""}. ${anew}`);
+  if (!saved.app) console.log(`Deploying ${name} to the session${saved.home ? "" : " and Stellar"}, which takes about 20 seconds`);
   if (!saved.funded) {
-    await flyby.faucet(wallet.account.address, keeps ? undefined : owner.publicKey());
+    await flyby.faucet(wallet.account.address, saved.home ? undefined : owner.publicKey());
     await lasting(flyby);
     saved.funded = true;
-    save(file, saved);
+    store();
   }
   // Each contract it deploys takes 10 of its tokens along.
   await topUp(flyby, wallet.account.address);
@@ -164,33 +445,74 @@ export async function launch<Home, More>(given: App<Home, More>) {
     const options = { ...clientOptions(network, owner), wasmHash };
     const made = await (given.deploy ? given.deploy(args, options) : given.Home.deploy({ ...args, ...((await given.made?.(network, owner)) as More) }, options));
     saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
-    save(file, saved);
+    store();
   }
   if (!saved.app) {
     const place = placeFor(saved.home);
     const app = await deploy(wallet, code, 10n * TOKEN, (at) => initialize(at, place));
     await lasting(flyby);
     saved.app = toBase58(app);
-    save(file, saved);
+    store();
   }
   // One caller can make a contract store about 300 tokens' worth in an hour.
   await topUp(flyby, engineAddress(saved.app), 400n * TOKEN);
-  const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
-  if (joinSession && !(record ? held : saved.joined)) {
-    const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
-    // This throws if Stellar took the transaction and it then failed.
-    void (await tx.signAndSend()).result;
-    saved.joined = true;
-    save(file, saved);
+  const session = { operator, engine_app: Buffer.from(engineAddress(saved.app)) };
+  const hand = async () => void (await (await joinSession!(contract(), session)).signAndSend()).result;
+  const isIts = (now?: Session | null) => now?.operator === operator && session.engine_app.equals(now.engine_app);
+  let isShut = isElsewhere && !!lends, trouble: string | undefined;
+  if (isSilent) {
+    const page = told(values.out);
+    isShut = page.app === saved.app && !!page.stopped;
+  } else if (isElsewhere) {
+    if (values.stop) saved.stopped = true;
+  } else if (lends) {
+    const record = await lent();
+    const isHere = isIts(record) && !record!.rollback_from;
+    if (saved.stopped || saved.replacing) {
+      const left = record ? await goHome() : 0;
+      isShut = !left;
+      if (left) trouble = `${name} was asked to stop, but bets may still be taken. ${await away(left)}`;
+      else console.log(`${name} takes no new bets, until deploy.ts is run with --go-on`);
+    } else if (!isHere && !flyby.status.closing && (saved.lent ?? saved.joined)) {
+      // One that was asked back takes bets until its session lets go of it.
+      isShut = !isIts(record);
+      console.log(`${name} takes no new bets, as its record is home or on its way there, and another session may have had it last. To take bets here, run deploy.ts with --go-on`);
+    } else if (!isHere) {
+      // It was asked back, or another contract on a session has it. Until it's home it can't be lent again.
+      const left = flyby.status.closing ? 1 : record ? await goHome() : 0;
+      if (!left) await hand();
+      else console.log(`${name} can't go on here: ${flyby.status.closing ? "this session is about to end" : `${await away(left)}`}`);
+      isShut = !!left && !isIts(record);
+      if (!left) saved.lent = true;
+    } else saved.lent = true;
+  } else if (joinSession && !there?.keeps?.includes(sessionOf(operator, session.engine_app as Uint8Array as ContractAddress))) {
+    // It may have been told of another one since.
+    const now = await named();
+    if (now && now.operator !== operator && !takes) console.log(theirs);
+    else await hand();
+  }
+  if (hasMoved) {
+    await tellOthers((now, i) => ({ moved: now.moved ?? Date.now() - i, lent: true, stopped: undefined }));
+    // A setup that was on its way there may have told it of that session after all.
+    if (joinSession && !lends) {
+      const now = await named();
+      if (now && !isIts(now)) await hand();
+    }
   }
 
-  for (const one of also) {
+  for (const one of isSilent || isElsewhere ? [] : also) {
     const wasm = readFileSync(new URL(`contracts/stellar/${one}.wasm`, root));
     const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: createHash("sha256").update(wasm).digest() }));
     if (!(await openRpc(network).getLedgerEntries(code)).entries.length) await uploadCode(network, owner, wasm);
   }
-
-  mkdirSync(dirname(values.out), { recursive: true });
-  writeFileSync(values.out, JSON.stringify({ network, hub, operator, tokens, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(stays && { old: true }) }));
+  store();
+  // Of a page that is another session's by now nothing is said here.
+  if (!isElsewhere || told(values.out).home !== saved.home || told(values.out).app === saved.app) tell(isLeft && saved.code !== ofCode, isShut);
+  // Those can't be closed, so somebody may have used the old one meanwhile.
+  const since = old && !isLeft && owes && !lends ? await leftIn(flyby, owes, oldApp!) : undefined;
+  if (since) console.log(`In ${oldApp}, which was just replaced: ${since}`);
+  const came = await lookBack?.();
+  if (came) console.log(came);
   console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
+  if (trouble) (values.stop ? fail : console.log)(trouble);
 }

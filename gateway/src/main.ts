@@ -224,7 +224,7 @@ const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_
 parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
-const { noticed, taken, going, stop: stopAlarm } = startAlarm(log, onError);
+const { noticed, taken, going, noPrice, stop: stopAlarm } = startAlarm(log, onError);
 parts.push(stopAlarm);
 /** In seconds. Cash-outs go one a ledger, so a minute or two is only a queue. */
 const SLOW = 300;
@@ -311,7 +311,7 @@ const post = (name: string, from: PriceSource, repeatMs?: number) => {
   taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     return value ? Number(value.at / 1_000_000n) : undefined;
-  });
+  }, () => off.includes(name));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
@@ -402,7 +402,7 @@ const stopServer = await startServer({
   joining: () => joining,
   pace,
   behindProxy: values["behind-proxy"],
-  room: () => room,
+  room: () => ({ ...room, ...(noPrice().length && { noPrice: noPrice() }) }),
   cashOuts: session.cashOuts,
   link: () => ({ ...session.link(), ...(lag.seconds() >= SLOW && { index: lag.seconds() }) }),
   isLow: () => !!short.low,

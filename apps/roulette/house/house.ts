@@ -7,8 +7,9 @@ import { engineAddress, type Flyby, gas, lasting, NoAnswer, run } from "@flyby/s
 import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
 import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 import { whole } from "../../../gateway/src/whole.ts";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
-import { fund as supply, STORAGE } from "../../storage.ts";
+import { fund as supply, isEnding, STORAGE } from "../../storage.ts";
 import { past } from "../../past.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette, roulette } from "../src/roulette.ts";
@@ -56,8 +57,8 @@ interface Saved {
   next?: number;
   /** And what players left on those before this one is cleared, except on the next two. */
   clear?: number;
-  /** Rounds from before each long stop: the first of them, and the one after the last. */
-  old?: [from: number, to: number][];
+  /** Rounds from before a long stop: the first of them, and the one after the last. */
+  old?: [from: number, to: number];
   /** Rounds that couldn't be cleared yet. */
   aside?: number[];
   /** What may still have to be collected, also at a table that this one replaced. */
@@ -75,7 +76,7 @@ export function choose() {
 }
 
 /** While `isAlone` its computers place no new bets, but every round with a bet is still looked after. */
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, isAlone = () => false) {
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, isAlone = () => false, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
@@ -116,14 +117,19 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
   }
 
+  const isHere = async () => !!(await table.view({ ...at, args: undefined })).value;
   /** Whether no bet is open, so that the bank has back all it set aside. */
   let isQuiet = false;
   async function fill() {
     const held = await banked();
     if (held >= LOW || (held && !isQuiet)) return;
+    if (await isEnding(flyby)) return;
     for (let short = POOL - held; short > 0n; ) {
       const amount = short < PART ? short : PART;
+      // Once the table went home, nobody could take it out again. It can go at any time, and the faucet can take minutes.
+      if (!(await isHere())) return;
       await draw(owner.account.address, amount);
+      if (!(await isHere())) return;
       await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
       await lasting(flyby);
       short -= amount;
@@ -143,7 +149,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       for (const { account } of players) await draw(account.address, PURSE);
       await approve();
       await fill();
+      signs.went("stock", true);
     } catch (e) {
+      signs.went("stock", false);
       failed("stock", e);
     }
     isStocking = false;
@@ -163,46 +171,60 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     return false;
   }
 
-  /** Looks after every round at this table, whoever bet on it. */
+  /** Looks after every round at this table, whoever bet on it. Like the next two it tells whether all went well. */
   async function watch() {
     const last = Math.floor((Date.now() - BETS_MS - LATE_MS) / ROUND_MS);
-    let stuck: number | undefined;
+    let stuck: number | undefined, isWell = true;
     for (let round = Math.max(saved.next ?? 0, last - LOOK_BACK); round <= last; round++) {
-      const over = await isOver(app, round).catch((e) => failed(`end ${round}`, e));
+      const over = await isOver(app, round).catch((e) => (failed(`end ${round}`, e), isWell = false));
       if (!over) stuck ??= round;
     }
     saved.next = stuck ?? last + 1;
     const { round, isOpen } = roundAt(Date.now());
     isQuiet = stuck === undefined && round === last && !isOpen;
+    return isWell;
   }
 
   /** When it last tried a round that is set aside. */
   const tried = new Map<number, number>();
+  /** Those that it couldn't clear the last time it tried, as something failed. */
+  const failing = new Set<number>();
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
     const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
     const from = saved.clear ?? recent;
-    const before = JSON.stringify([saved.clear, saved.old, saved.aside]);
-    const old = (saved.old ??= []), aside = () => saved.aside ?? [];
-    if (from < recent) old.push([from, recent]);
+    if (from < recent) saved.old = [saved.old?.[0] ?? from, recent];
     saved.clear = Math.max(from, recent);
-    /** Others write the file at any time, so what it is past and what it sets aside change together. */
-    async function attempt(round: number, past = () => {}) {
-      const done = await isOver(app, round).then((over) => over && clearUp(round).then(() => true)).catch((e) => failed(`clear ${round}`, e));
-      past();
-      // At the end, for those behind it to have their turn first.
-      saved.aside = [...aside().filter((other) => other !== round), ...(done ? [] : [round])];
-      if (done) tried.delete(round);
-      else tried.set(round, Date.now());
+    const aside = new Set(saved.aside);
+    const before = JSON.stringify([from, saved.old, saved.aside]);
+    async function attempt(round: number) {
+      failing.delete(round);
+      const done = await isOver(app, round).then((over) => over && clearUp(round).then(() => true)).catch((e) => {
+        failed(`clear ${round}`, e);
+        failing.add(round);
+      });
+      if (done) {
+        aside.delete(round);
+        tried.delete(round);
+      } else {
+        aside.add(round);
+        tried.set(round, Date.now());
+      }
     }
-    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt(saved.clear, () => saved.clear!++);
-    const due = aside().filter((round) => Date.now() - (tried.get(round) ?? 0) >= AGAIN_MS);
+    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) {
+      await attempt(saved.clear);
+      saved.clear++;
+    }
+    const due = [...aside].filter((round) => Date.now() - (tried.get(round) ?? 0) >= AGAIN_MS);
     for (const round of due.slice(0, A_TURN)) if (!stopped) await attempt(round);
-    for (let i = 0; i < A_TURN && old[0] && aside().length < MOST_ASIDE && !stopped; i++) {
-      const range = old[0];
-      await attempt(range[0], () => ++range[0] < range[1] || old.shift());
+    for (let i = 0; i < A_TURN && saved.old && aside.size < MOST_ASIDE && !stopped; i++) {
+      const [round, to] = saved.old;
+      await attempt(round);
+      saved.old = round + 1 < to ? [round + 1, to] : undefined;
     }
+    saved.aside = [...aside];
     if (JSON.stringify([saved.clear, saved.old, saved.aside]) !== before) store();
+    return !failing.size;
   }
 
   async function clearUp(round: number) {
@@ -223,6 +245,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   async function gather() {
+    let isWell = true;
     for (const one of [...saved.bets]) {
       // The page tells the computers' chips from other people's by their bets, for as long as it shows the round.
       if (Date.now() < (one.round + 1) * ROUND_MS + LATE_MS) continue;
@@ -243,8 +266,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         store();
       } catch (e) {
         failed(`collect ${one.round}`, e);
+        isWell = false;
       }
     }
+    return isWell;
   }
 
   async function sit(player: number, round: number) {
@@ -270,9 +295,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** One sits down at once and the others later. So a round's first bet comes by itself: of several in one block, each of
    * which would open the round, only one gets through at once. */
   async function play(round: number) {
-    const { value } = await table.view({ ...at, args: undefined });
-    // The table went home.
-    if (!value) return;
+    if (!(await isHere())) return;
     players.forEach((_, i) => i && setTimeout(() => void sit(i, round), i * 3000 - 1500 + randomInt(2500)).unref());
     await sit(0, round);
   }
@@ -282,32 +305,35 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (busy) return;
     busy = true;
     const before = failures;
-    await watch();
-    await gather();
-    await tidy();
+    for (const [job, work] of Object.entries({ watch, gather, tidy })) signs.went(job, await work());
     if (isQuiet) void stock();
+    signs.alive();
     if (failures > before) await sleep(2000);
     busy = false;
   }
 
   const hasBank = async () => saved.app === app && !!(await banked().catch(() => 0n));
+  /** After so many looks, a minute, there is no hurry. */
+  const SOON = 300;
   let isOpen = false;
   /** A table without a bank takes no bets, so there is nothing to play before. */
   const opened = (async () => {
     // Not until the bank is full: the first part of it is enough. One that fails is tried again after 5 s.
     for (let i = 0; !stopped && !(await hasBank()); i++) {
-      if (i % 25 === 0) {
+      if (i % 25 === 0 || i > SOON) {
         stocked = 0;
         void stock();
       }
-      await sleep(200);
+      // A table can stay closed for days.
+      await sleep(i > SOON ? 5000 : 200);
     }
     isOpen = true;
   })();
   let played = 0;
   const tick = setInterval(() => {
-    if (!isOpen) return;
+    // Also at a closed table, as there can be bets from before.
     void act();
+    if (!isOpen) return;
     const { round, into } = roundAt(Date.now());
     // Of a round that is half over, it leaves the rest to others.
     if (round === played || into > BETS_MS / 2 || isAlone()) return;

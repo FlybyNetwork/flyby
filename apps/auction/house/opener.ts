@@ -5,6 +5,7 @@ import { bytes32, engineAddress, type Flyby, gas, oldestKept, run } from "@flyby
 import type { ContractAddress } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
 import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS, sinceBack } from "../src/bidder.ts";
@@ -82,7 +83,7 @@ const ASKED = 30;
 
 /** `wallet` is who deployed the contract, which lets nobody else open all at once. While `isAlone` nobody has to be
  * told that it is there. */
-export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false) {
+export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false, signs: Signs = silent) {
   const { client } = flyby;
   const inTurn = few(ASKED);
   const soon = <T>(ask: () => Promise<T>) => inTurn(() => inTime(ask()));
@@ -231,9 +232,12 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   }
 
   async function look(auction: bigint, lot: Lot) {
-    const wait = await tend(auction, lot).catch((e) => (failed(`lot ${auction}`, e), RETRY_MS));
-    if (wait === undefined) lots.delete(auction);
-    else Object.assign(lot, { job: undefined, at: performance.now() + wait });
+    const job = `lot ${auction}`;
+    const wait = await tend(auction, lot).then((then) => (signs.went(job, true), then), (e) => (signs.went(job, false), failed(job, e), RETRY_MS));
+    if (wait === undefined) {
+      lots.delete(auction);
+      signs.over(job);
+    } else Object.assign(lot, { job: undefined, at: performance.now() + wait });
   }
   /** Bidders seal for its key, and are told whether it is there. */
   const sign = (here: boolean) => run(wallet, readWith.invocation(at.address, gas(), { key: bytes32(key.publicKey), here }), readWith, CALL_MS);
@@ -252,17 +256,20 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const jobs = due.slice(0, Math.max(0, LOTS - busy)).map(([auction, lot]) => (lot.job = look(auction, lot)));
     // Of a lot with bids somebody may still watch the page, however long nobody touched it.
     const isNeeded = !hasSigned || !isAlone() || lots.size > 0;
+    if (!isNeeded) signs.over("sign");
     if (isNeeded && now >= signAt && now - heardAt < FRESH_MS) {
       signAt = now + SIGN_MS;
-      signing = sign(true).then(() => { hasSigned = true; }, (e) => { failed("sign", e); signAt = performance.now() + LOOK_MS; });
+      signing = sign(true).then(() => { hasSigned = true; signs.went("sign", true); }, (e) => { signs.went("sign", false); failed("sign", e); signAt = performance.now() + LOOK_MS; });
       jobs.push(signing);
     }
     if ((isAsked || isNeeded) && now >= hearAt && !isHearing) {
       [hearAt, isAsked, isHearing] = [now + HEAR_MS, false, true];
-      jobs.push(hear().then(() => { heardAt = now; }, (e) => { failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
+      jobs.push(hear().then(() => { heardAt = now; signs.went("hear", true); }, (e) => { signs.went("hear", false); failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
     }
-    if (!jobs.length) return;
+    // Before it heard of the bids once it can't tell whether there is something to do.
+    if (!jobs.length) return heardAt < 0 ? undefined : signs.alive();
     await Promise.all(jobs);
+    signs.alive();
     // A restart reads on from here.
     const first = [...lots.values()].reduce((least, { block }) => (block < least ? block : least), heard);
     if (String(first) !== saved.since) save(file, Object.assign(saved, { since: String(first) }));

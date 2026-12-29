@@ -1,6 +1,7 @@
-import { engineAddress, openFlyby } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { able, whyNot } from "../../buttons.ts";
 import { GATEWAY } from "../../gateway.ts";
+import { keysFor } from "../../lent.ts";
 import { Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -8,14 +9,15 @@ const say = (text: string) => { $("notice").textContent = text; };
 
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(GATEWAY, { expect: contracts })
-  .catch((e) => {
-    say("Can't reach the session. Start it, then reload the page.");
-    throw e;
-  });
-const trip = new Trip(flyby, contracts);
+const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
+const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
+  say(whyNot(e));
+  throw e;
+});
+// What the page does without a session needs only to know where Stellar is.
+const trip = new Trip(flyby ?? ({ status: contracts, wallet() {} } as unknown as Flyby), contracts, owner, player);
 // Its events reach the page this way. It also says which block is the newest, so a call after a pause needs no trip to ask.
-flyby.follow({ contracts: [engineAddress(contracts.app)], take() {} });
+flyby?.follow({ contracts: [engineAddress(contracts.app)], take() {} });
 
 /** One button at a time. `next` are the ones that make sense once this one is done. */
 function on(id: string, doing: string, work: () => Promise<unknown>, next: string[]) {
@@ -30,7 +32,8 @@ function on(id: string, doing: string, work: () => Promise<unknown>, next: strin
       enable(next);
     } catch (e) {
       say(whyNot(e));
-      enable(before);
+      // It may have been lent all the same.
+      enable(id === "over" ? ["over", "home"] : before);
     }
   });
 }
@@ -55,7 +58,25 @@ on("commit", "Committing to Stellar", async () => {
 on("home", "Coming home", async () => {
   $("there").textContent = String(await trip.bringHome());
   $("here").textContent = "–";
-}, ["over"]);
+}, flyby ? ["over"] : []);
 
-say("A counter kept on Stellar. Hand it over to change it fast.");
-enable(["over"]);
+say("Looking for your counter");
+try {
+  const { away: isLent, asked } = await trip.loan();
+  // An account that is new has none.
+  await trip.there().then((count) => { $("there").textContent = String(count); }, console.warn);
+  if (flyby && isLent && !asked && await trip.resume().catch(console.warn)) {
+    await show();
+    say("");
+    enable(away);
+  } else if (isLent) {
+    say(`${flyby ? "The session doesn't have your counter ready" : "Can't reach the session"}. Bring your counter home, which takes about an hour if the session doesn't answer.`);
+    enable(["home"]);
+  } else if (flyby) {
+    say("A counter kept on Stellar. Hand it over to change it fast.");
+    enable(["over"]);
+  } else say("Can't reach the session. Start it, then reload the page.");
+} catch (e) {
+  say(whyNot(e));
+  enable(["home"]);
+}

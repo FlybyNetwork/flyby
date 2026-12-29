@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { moves } from "./moves.ts";
+import { lives, moves } from "./moves.ts";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
 const apps = ["OUTGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "COINFLIP", "HOLDFAST"].map((name) => {
@@ -137,11 +137,14 @@ const refused = async (app: string) => {
   const flyby = await openFlyby(VITE_GATEWAY!, { background: true });
   return (await isRefused(flyby, engineAddress(app))) ? "Stellar refused this board's latest totals, so it opens no squares until later ones are accepted" : undefined;
 };
+// Those that players' money waits for.
+for (const name of ["AUCTION", "BUDGET", "COINFLIP", "OUTGROW", "PREDICT", "ROULETTE"]) await lives(`The program of ${name}`, process.env[`VITE_${name}`]!, name === "BUDGET" ? "shop.json" : undefined);
 await moves(VITE_GATEWAY!, "Tapline's keeper", VITE_TAPLINE!, undefined, undefined, refused);
 // A session that is older than this board goes on without it.
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
 else await moves(VITE_GATEWAY!, "Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json", undefined, refused);
 await moves(VITE_GATEWAY!, "the exchange's market maker", process.env.VITE_EXCHANGE!);
 // Those of this code may not play at a table that was kept from before it.
-if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");
+const table = (await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean; stopped?: boolean };
+if (table.old || table.stopped) console.log("no", `computer players at Roulette's ${table.old ? "older" : "closed"} table`);
 else await moves(VITE_GATEWAY!, "Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");

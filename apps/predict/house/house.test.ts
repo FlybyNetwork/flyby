@@ -17,6 +17,9 @@ interface World {
   /** None in a market with the contract from before. */
   banked?: bigint;
   held: bigint;
+  isOpen?: boolean;
+  /** What its gateway says of the session. */
+  says?: { closing?: boolean; full?: boolean };
   /** What it has on rounds of the market before, and which of those are over. */
   stakes?: Record<string, readonly [bigint, bigint]>;
   over?: string[];
@@ -91,7 +94,10 @@ async function house(t: TestContext, left: object, world: World) {
     return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null, oldestIndexedBlockHeight: oldest };
   };
   const getBlockByHeight = async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: (BigInt(START) + blockHeight * 1000n) * 1_000_000n });
+  t.mock.method(Predict.v0_1.look, "view", async () => ({ value: { is_open: world.isOpen ?? true } }));
+  t.mock.method(globalThis, "fetch", async () => Response.json(world.says ?? {}));
   const flyby = {
+    url: "http://session",
     client: { getEvents, getBlockByHeight, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
     status: { tokens: [{ stellar: XLM, engine: toBase58(address(8)) }], network: NET },
     // What it sends is seen above.
@@ -114,8 +120,11 @@ async function house(t: TestContext, left: object, world: World) {
     },
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
   const reports: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]));
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]), signs);
   t.after(stop);
   const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
   await (world.isStuck ? turns() : stop.opened);
@@ -127,13 +136,35 @@ async function house(t: TestContext, left: object, world: World) {
     }
   };
   const kept = () => JSON.parse(readFileSync(file, "utf8"));
-  return { calls, reports, looks, stop, pages: () => pages, kept, saved: kept() };
+  return { calls, reports, looks, stop, wrong, pages: () => pages, kept, saved: kept() };
 }
 const START = Date.now();
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
   assert.deepEqual((await house(t, {}, { banked: LOW - 1n, held: PURSE })).calls, ["fund 1000"]);
   assert.deepEqual((await house(t, {}, { banked: LOW, held: PURSE })).calls, []);
+});
+
+test("a bank that is low, or a bet that can't be settled, is a job that goes wrong for as long as it lasts", async (t) => {
+  clock(t);
+  const full = await house(t, {}, { banked: LOW, held: PURSE });
+  assert.deepEqual([...full.wrong], []);
+  // Neither is tried again at each look.
+  const dry = await house(t, {}, { banked: 0n, held: 0n, isDry: true });
+  for (let i = 0; i < 15; i++, await dry.looks(1)) assert.deepEqual([...dry.wrong], ["bank"]);
+  const refuses: Record<string, string> = { 1: "NoPrice" };
+  const stuck = await house(t, {}, { banked: LOW, held: PURSE, events: [{ block: 1n, bet: [1n, 60_000] }], refuses });
+  for (let i = 0; i < 15; i++, await stuck.looks(1)) assert.deepEqual([...stuck.wrong], ["settle"]);
+  delete refuses["1"];
+  await stuck.looks(13);
+  assert.deepEqual([...stuck.wrong], []);
+});
+
+test("a market that went home, or a session that is about to end or has no room, gets nothing for its bank, and that's no trouble", async (t) => {
+  for (const world of [{ isOpen: false }, { says: { closing: true } }, { says: { full: true } }]) {
+    const { calls, wrong, saved } = await house(t, {}, { banked: 0n, held: PURSE, ...world });
+    assert.deepEqual([calls, [...wrong], saved.fills], [[], [], undefined]);
+  }
 });
 
 test("it fills the bank ten times an hour at most, also when it is started again, and says once that it holds back", async (t) => {

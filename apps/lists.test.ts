@@ -45,8 +45,19 @@ test("every list of the apps has all of them", () => {
   assert.deepEqual(apps.filter((name) => !copied.includes(name)), [], "Dockerfile");
   const checked = text("live/check.ts");
   assert.deepEqual(apps.filter((name) => !checked.includes(name.toUpperCase())), [], "live/check.ts");
+  // Holdfast has no money in it, and the events of the other two tell that their programs run.
+  const programs = apps.filter((name) => ["house", "host", "shop", "keeper", "maker"].some((kind) => existsSync(new URL(`${name}/${kind}/main.ts`, import.meta.url))) && !["holdfast", "tapline", "exchange"].includes(name));
+  assert.deepEqual(programs.filter((name) => !checked.match(/for \(const name of \[(.*?)\]\) await lives/)?.[1]!.includes(`"${name.toUpperCase()}"`)), [], "live/check.ts, a sign of life");
   const local = text("site/docs/local/index.html");
   assert.deepEqual([...ports.keys()].filter((name) => !local.includes(`<code>${name}</code>`)), [], "docs/local");
+});
+
+test("an app whose money live/owed.ts counts says so where it's set up, or --replace wouldn't ask", () => {
+  const setUp = readdirSync(new URL("./", import.meta.url)).filter((name) => existsSync(new URL(`${name}/deploy.ts`, import.meta.url)) && text(`apps/${name}/deploy.ts`).includes("await launch({"));
+  const counted = found("live/owed.ts", /^import \{ owes as \w+ \} from "\.\.\/apps\/(\w+)\/owes\.ts";$/gm);
+  assert.deepEqual(setUp.filter((name) => /^ {2}owes,$/m.test(text(`apps/${name}/deploy.ts`))).sort(), sorted(counted));
+  // The others take no tokens.
+  assert.deepEqual(setUp.filter((name) => !counted.includes(name)).sort(), ["dice", "offer", "starter"]);
 });
 
 test("every list of the ports has all of them", () => {

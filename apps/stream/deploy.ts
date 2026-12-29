@@ -4,12 +4,14 @@
 import { gas } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import { launch } from "../launch.ts";
+import { owes } from "./owes.ts";
 import { Streams } from "./src/stream.ts";
 
 await launch({
   stellar: "flyby_stream",
   engine: "stream.rv32a",
   Home,
+  owes,
   initialize: (at, { port, home, tasks, xlm }) =>
     Streams.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
   // A pause too, or a full session would have the payer go on paying.

@@ -1293,6 +1293,11 @@
             "type": "boolean",
             "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"
           },
+          "noPrice": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Price contracts without a price from the last minute, by name. Left out if there are none, and by older gateways"
+          },
           "cashOuts": {
             "type": "object",
             "required": [

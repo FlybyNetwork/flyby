@@ -47,7 +47,8 @@ const bindings = join(root, "sdk/src/bindings");
 const names = [
   "@flyby/sdk",
   ...readdirSync(bindings).filter((file) => file.endsWith(".ts")).map((file) => `@flyby/sdk/bindings/${file}`),
-  ...readdirSync(join(bindings, "stellar")).map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
+  // `offer` is for a reader of /docs/from-soroban/ to make.
+  ...readdirSync(join(bindings, "stellar")).filter((name) => name !== "offer").map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
 ];
 
 test("the packed SDK exports what the repository's does", async () => {

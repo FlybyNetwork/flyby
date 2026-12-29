@@ -152,8 +152,8 @@ as the key. Pass what the session needs, such as how long it runs, in `data`. `a
 the timer that ends it. If you need no bids or money, start from the counter and copy how that does it.
 
 For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
-after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unless it's locked already (`joined`).
-`apps/outgrow` is a whole game on one, with money in it.
+after each release. `apps/predict` does: its `deploy.ts` locks it with `join`, and `lends` says how it comes home, which
+`--stop` and `--replace` need. `apps/outgrow` is a whole game on one, with money in it.
 
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 

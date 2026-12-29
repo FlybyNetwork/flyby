@@ -93,6 +93,8 @@ export interface Status {
   memory?: number;
   /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
   full?: boolean;
+  /** Price contracts without a price from the last minute, by name. Left out if there are none, and by older gateways. */
+  noPrice?: string[];
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, `tooLittle` would open one with less than 1 XLM, and `fullOrFrozen` go to one that takes no more of the token.

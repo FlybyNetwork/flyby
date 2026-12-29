@@ -4,7 +4,7 @@ import { addressOf, type Flyby, clientOptions, engineAddress, friendbot, gas, op
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
-import { bringHome, stillThere } from "../../lent.ts";
+import { bringHome, recordOf, standing, stillThere } from "../../lent.ts";
 import { send } from "../../send.ts";
 import { fund } from "../../storage.ts";
 
@@ -67,7 +67,7 @@ export class Trip {
     const { network } = this.flyby.status;
     const making = openRpc(network).getAccount(this.#user).then(() => true, () => friendbot(network, this.#user).then(() => false));
     const [exists] = await Promise.all([making, this.fund()]);
-    // Left on the session by an earlier visit, whose key is gone.
+    // Left on the session by an earlier visit.
     if (exists) await this.bringHome();
   }
 
@@ -81,7 +81,7 @@ export class Trip {
 
   /** Goes on with a counter that is still on the session. False once it is home. */
   async resume() {
-    const there = await stillThere(this.flyby, () => this.#record());
+    const there = await stillThere(this.flyby, this.contracts.app, () => this.#record());
     if (there !== undefined) this.delegation = there;
     return there !== undefined;
   }
@@ -119,9 +119,18 @@ export class Trip {
     return Boolean(await this.#record());
   }
 
+  /** How it stands with the loan. */
+  async loan() {
+    return standing(this.flyby.status.network, await this.#record());
+  }
+
+  /** Needs nothing of the session. */
   async bringHome() {
     const ask = async () => send(await this.#home.request_undelegation({ user: this.#user }));
-    await bringHome(() => this.isAway(), this.delegation !== undefined, ask);
+    await bringHome(() => this.isAway(), this.delegation !== undefined, ask, {
+      loan: () => this.loan(),
+      takeBack: async () => (await send(await this.#home.rollback({ user: this.#user }))).unwrap(),
+    });
     return this.there();
   }
 
@@ -135,7 +144,7 @@ export class Trip {
   }
 
   #record() {
-    return this.flyby.record(this.contracts.home, new Address(this.#user).toScVal().toXdr());
+    return recordOf(this.flyby.status, this.contracts.home, new Address(this.#user).toScVal().toXdr());
   }
 
   get #which() {
