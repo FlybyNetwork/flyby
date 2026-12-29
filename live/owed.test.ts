@@ -18,7 +18,7 @@ test("what a budget and a stream owe is counted in XLM, and a contract that can'
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) => {
       if (toBase58(filters[0]!.addresses[0]!) === old) throw Object.assign(new Error("expected 3 topics, got 2"), { code: "contractDecodeFailed" });
       const isOurs = [budgets, streams].includes(toBase58(filters[0]!.addresses[0]!));
-      return { events: isOurs ? [{ event: {}, blockHeight: 1n }] : [], nextCursor: null };
+      return { events: isOurs ? [{ event: {}, blockHeight: 1n }] : [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n };
     },
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress } }[] }) => ({ results: calls.map(({ request: { address } }) => ({ kind: "return", value: values[toBase58(address)] })) }),
   });
@@ -56,7 +56,7 @@ test("what Roulette says that it owes players has to be what its rounds that are
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) =>
-      ({ events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null }),
+      ({ events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n }),
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
       const its = bets.findIndex(({ round }) => String(request.calldata) === String((ball.viewRequest({ address: address(1), args: { round } })).request.calldata)
         || String(request.calldata) === String(betsOf.viewRequest({ address: address(1), args: { round, player: address(2) } }).request.calldata));
@@ -102,7 +102,7 @@ test("what Up or down owes is twice every open bet, and what the contract before
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[]; kind?: string }[] }) => ({
-      events: (({ bet: [...bets, ...bets], settle: bets.slice(0, 1), stake: stakes } as Record<string, object[]>)[filters[0]!.kind ?? ""] ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null,
+      events: (({ bet: [...bets, ...bets], settle: bets.slice(0, 1), stake: stakes } as Record<string, object[]>)[filters[0]!.kind ?? ""] ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null, latestIndexedBlockHeight: 10n ** 12n,
     }),
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
       const isRound = (n: number) => String(request.calldata) === String(stakeOf.viewRequest({ address: before, args: stakes[n]! }).request.calldata)

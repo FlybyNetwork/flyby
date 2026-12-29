@@ -348,20 +348,21 @@ async function build(name: string, cwd: string) {
   rmSync(old, { recursive: true, force: true });
   // What an app wrote down meanwhile went to the pages that were up until now.
   const from = join(root, cwd, "public");
-  for (const file of readdirSync(from)) if (file.endsWith(".json")) tell(served, join(from, file));
+  for (const file of readdirSync(from)) if (file.endsWith(".json")) tell(served, join(from, file), true);
 }
-/** A page is made for the contracts in this code. While older ones are in use, the page that is up stays. */
+/** A page is made for the contracts in this code. While an older one is in use on the session, the page that is up stays. */
 async function page(name: string, cwd: string, port: string, old: boolean) {
-  const stays = old && live && existsSync(join(root, "dist", basename(cwd)));
+  const served = join(root, "dist", basename(cwd)), file = join(root, cwd, "public/app.json");
+  const stays = old && live && existsSync(served);
+  if (stays && existsSync(file) && !tell(served, file)) {
+    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run deploy.ts in ${cwd} with --replace, or with --keep-stellar, and start again.`);
+  }
   if (old) {
     say(`${name}: its contracts are from before the ones in this code, and stay in use. ${
       stays ? "So the page that is up stays too, and is not made again" : "The page is made for the new ones, so it may not work"
     }.`);
   }
-  if (stays) {
-    const file = join(root, cwd, "public/app.json");
-    return existsSync(file) ? tell(join(root, "dist", basename(cwd)), file) : undefined;
-  }
+  if (stays) return;
   if (live) return build(`${name} page`, cwd);
   await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 }
