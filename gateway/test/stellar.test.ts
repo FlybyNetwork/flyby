@@ -235,13 +235,21 @@ test("an account that runs low is filled up, and only then", async () => {
   assert(await held() > full - 1_000_000n);
 });
 
-test("a bundle of any size too large for Stellar is refused, so that it is made smaller", async () => {
-  const app = probe.options.contractId;
-  // The network's limit is met first, then the server's own limits on a request.
-  for (const records of [13, 48, 100]) {
-    const commits = Array.from({ length: records }, (_, i) => commit(i, BigInt(i + 1), Buffer.alloc(4096), false));
-    await assert.rejects(calls.commit({ app, commits, actions: [] }), Refused, `${records} records`);
-  }
+test("a bundle too large for Stellar is refused, so that it is made smaller, and the same records in less land", async () => {
+  const app = probe.options.contractId, { hub, operator } = calls;
+  const [first, count] = [4, 20];
+  await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first, count, state: Buffer.alloc(8) })).signAndSend();
+  const send = (from: number, records: number, bytes: number, number: bigint) => {
+    const commits = Array.from({ length: records }, (_, i) => ({ ...commit(from + i, BigInt(from + i + 1), randomBytes(bytes), false), after: number - 1n, number }));
+    return calls.commit({ app, commits, actions: [] });
+  };
+  const refuses = (why: RegExp) => (e: Error) => e instanceof Refused && why.test(e.message);
+  // Five at a time: their first large state costs so much rent that more would be refused for the fee.
+  for (let i = 0; i < count; i += 5) await send(first + i, 5, 4096, 1n);
+  // The network's limit is met first, then ours, before a server has to answer a request that large.
+  await assert.rejects(send(first, count, 4096, 2n), refuses(/txSorobanInvalid/));
+  for (const records of [48, 100]) await assert.rejects(send(first, records, 4096, 2n), refuses(/^It is too large$/));
+  await send(first, count, 8, 2n);
 });
 
 test("the hub's rent is paid before a commit or a cash-out would have to, and only then", async () => {
