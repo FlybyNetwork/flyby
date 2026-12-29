@@ -443,10 +443,8 @@ export async function startSession(options: SessionOptions) {
         return Math.min(Number(progress.block), Number(owed.block));
       },
       copied: node.copied,
-      pack: async (from, to, signal) => {
-        await books?.countBefore(to, signal);
-        await packs.add(from, to, (at, count, call) => journal.blocks(at, count, call, signal));
-      },
+      count: async (height) => (books ? Number(await books.count(BigInt(height))) : height),
+      pack: (from, to, signal) => packs.add(from, to, (at, count, call) => journal.blocks(at, count, call, signal)),
       forget: (from, to, signal) => journal.forget(from, to, signal),
       onError: options.onError,
     });

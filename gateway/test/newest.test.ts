@@ -15,7 +15,7 @@ function session(t: TestContext, own: Partial<NewestOptions> = {}) {
   const world = { tip: 0, unread: Infinity, copied: Infinity as number | undefined, forgotten: [] as [number, number][], packed: [] as [number, number][], errors: [] as unknown[] };
   const options: NewestOptions = {
     dir, hours: HOURS, tip: async () => (world.tip += 10), unread: () => world.unread, copied: () => world.copied,
-    pack: async (from, to) => void world.packed.push([from, to]),
+    count: async (height) => height, pack: async (from, to) => void world.packed.push([from, to]),
     forget: async (from, to) => {
       assert.equal(world.packed.at(-1)?.[1], to, "it was packed first");
       world.forgotten.push([from, to]);
@@ -50,6 +50,27 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   const off = start({ hours: 0 });
   assert.equal(off.oldest(), newest.oldest());
   assert.deepEqual(world.errors, []);
+});
+
+test("what players won is counted to the end before anything goes", async (t) => {
+  const { world, start, keepFrom } = session(t);
+  let counted = 0, isStuck = false;
+  const newest = start({
+    // It comes 7 blocks further each time.
+    count: async (height) => (await sleep(1), (counted = isStuck ? counted : Math.min(height, counted + 7))),
+    pack: async (from, to) => {
+      assert.equal(counted, to - 1);
+      world.packed.push([from, to]);
+    },
+  });
+  await until(() => keepFrom() > 50, "nothing went");
+  isStuck = true;
+  await sleep(50);
+  const gone = keepFrom();
+  await sleep(200);
+  assert.deepEqual([keepFrom(), world.packed.at(-1)![1]], [gone, gone], "nothing more goes while the count stands still");
+  await newest.stop();
+  assert.deepEqual([newest.oldest(), world.errors], [gone, []]);
 });
 
 test("one that lost its notes still knows which blocks are gone", async (t) => {

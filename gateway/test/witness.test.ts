@@ -284,6 +284,12 @@ test("a state that was signed on Stellar has to be the one that the blocks lead 
   await assert.rejects(run([await signs(6, 7)]), differs(/Transaction a took the hash 0+7 of the state after block 6 to Stellar.*Our engine has another one, with the hash 0+6$/));
   // A council whose members can't compare states signs results without one.
   assert.deepEqual(await run([{ hash: "b", at, signs: 7 }, await signs(6)]), { ...fine, last: "a", signed: { block: 6, hash: "a" } });
+  // Signed results are no commit and no cash-out, so a witness that found nothing else says so.
+  for (const [landed, isEmpty] of [[[await signs(6)], true], [[await signs(6), { hash: "x", at, out: 20n }], false]] as const) {
+    const on = reader(shows([...landed], { size: 9 }));
+    await compare(on, seen, at - 1).catch(() => {});
+    assert.equal(on.isEmpty, isEmpty);
+  }
   // The engine has not come to it, or it never will.
   const far = { hash: "a", at, signs: 2000, state: "ab".repeat(32) };
   assert.deepEqual((await run([far], at + MINUTE)).open, ["a"]);

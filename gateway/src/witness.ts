@@ -101,6 +101,7 @@ export class OnStellar {
   readonly #failed: { at: number; text: string }[] = [];
   #open: Landed[] = [];
   #count = 0;
+  #hasSent = false;
   /** It was read from where the operator was registered, before which it can't have sent anything. */
   #isWhole = false;
   readonly #isRecent: boolean;
@@ -148,9 +149,9 @@ export class OnStellar {
     return this.#open.some(({ at }) => at <= time);
   }
 
-  /** Whether nothing of the operator's was found so far, compared or not. */
+  /** Whether no commit and no cash-out was found so far, compared or not. */
   get isEmpty() {
-    return !this.#count;
+    return !this.#hasSent;
   }
 
   /** Reads one more page if it's needed, and compares what landed up to `limit`. The engine has run every block
@@ -329,6 +330,7 @@ export class OnStellar {
     for (const f of found) {
       if (unread && f.order >= unread.order) break;
       const claim = claims.get(f.order)!;
+      this.#hasSent ||= !("signed" in claim);
       this.#open.push({ ...f, claim });
       for (const { delegation, number } of "bundle" in claim ? claim.bundle.commits : []) {
         this.#commits.set(delegation, [...(this.#commits.get(delegation) ?? []), { order: f.order, number }]);

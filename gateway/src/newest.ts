@@ -37,6 +37,8 @@ export interface NewestOptions {
   unread: () => number;
   /** A block that the older copy of the engine's index has. Its repair needs all after it. */
   copied: () => number | undefined;
+  /** Counts what players won up to this block, for a while, and returns the block it has come to: it can't be counted once they are gone. */
+  count: (height: number) => Promise<number>;
   /** Puts the blocks from `from` up to and without `to` elsewhere, for whoever checks the session. */
   pack: (from: number, to: number, signal: AbortSignal) => Promise<void>;
   /** Drops the signatures of the blocks from `from` up to and without `to`. */
@@ -64,7 +66,10 @@ export function startNewest(o: NewestOptions) {
     kept.marks.push(await o.tip());
     while (kept.marks.length > PARTS) kept.due = Math.max(kept.due, kept.marks.shift()!);
     const oldest = Math.max(kept.oldest, Math.min(kept.due, o.unread(), o.copied() ?? 0));
-    if (oldest > kept.oldest) await o.pack(kept.oldest, oldest, signal);
+    if (oldest > kept.oldest) {
+      while ((await o.count(oldest - 1)) < oldest - 1) signal.throwIfAborted();
+      await o.pack(kept.oldest, oldest, signal);
+    }
     kept.oldest = oldest;
     await replaceAside(file, toText(kept));
     // Only now, as from here on they are read from where they were put.

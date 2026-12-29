@@ -433,7 +433,8 @@ export async function startMember(options: MemberOptions) {
       unread: () => seen.height,
       copied: node!.copied,
       // It can have the blocks from the session again. By now they are too old to be asked about, so counting them takes nothing away.
-      pack: async (_, to, signal) => void (seen.from === 1 && await following!.books.countBefore(to, signal)),
+      count: async (height) => (seen.from === 1 ? Number(await following!.books.count(BigInt(height))) : height),
+      pack: async () => {},
       forget: async () => {},
       onError: (e) => options.report({ kind: "error", why: String(e) }),
     });

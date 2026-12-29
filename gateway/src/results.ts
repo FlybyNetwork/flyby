@@ -458,10 +458,6 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
   return {
     /** Goes on for up to half a second, and returns the block it has come to. That can be a later one, if it was there before. */
     count,
-    /** Until the blocks before this one are counted, so that they can go. */
-    countBefore: async (block: number, signal: AbortSignal) => {
-      while (await count(BigInt(block - 1)) < BigInt(block - 1)) signal.throwIfAborted();
-    },
     /** As of the block it has come to, which goes with them: another question may have moved it on. */
     next: (how: Next) => ask<{ changes: Change[]; due: number; block: bigint }>({ what: "next", how }),
     told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
