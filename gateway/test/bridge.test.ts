@@ -14,7 +14,7 @@ import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type BridgeEvent, type BridgeOptions, type Progress, remembered, startBridge } from "../src/bridge.ts";
+import { type BridgeEvent, type BridgeOptions, type Progress, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -684,6 +684,49 @@ test("while the hub does not say who was paid nobody is cleared", async () => {
   await b.clearPaid();
   assert.deepEqual(waiting(file), ["a", "b"]);
   assert(b.events.some((e) => e.kind === "retrying" && e.what === "asking who was paid"));
+  await b.stop();
+});
+
+test("the hub is left alone twice as long after each failure in a row, up to a minute, and as before after an answer", () => {
+  let rest = 0;
+  const after = [true, true, true, true, true, true, false, true].map((hasFailed) => (rest = restAfter(rest, hasFailed)));
+  assert.deepEqual(after, [5000, 10_000, 20_000, 40_000, 60_000, 60_000, 100, 5000]);
+});
+
+test("those who come while all are asked about wait for the next time, so that it ends", (t) => {
+  const payments = new Payments(owing(Array.from({ length: 5 }, (_, i) => cashOut(`${i}`, 5n))));
+  t.after(() => payments.close());
+  const all = () => {
+    const seen: string[] = [];
+    for (const outs of payments.all(2)) {
+      assert(seen.length < 20, "it never ends");
+      seen.push(...outs.map(({ to }) => to));
+      payments.owe([cashOut(`new ${seen.length}`, 5n), cashOut(`newer ${seen.length}`, 5n)]);
+    }
+    return seen;
+  };
+  assert.deepEqual(all(), ["0", "1", "2", "3", "4"]);
+  assert.deepEqual(all().slice(0, 7), ["0", "1", "2", "3", "4", "new 2", "newer 2"]);
+});
+
+test("a hub that does not say who was paid is left alone for a while, and then asked about all the others", async () => {
+  const hub = new PretendHub();
+  const all = Array.from({ length: 25 }, (_, i) => `${i}`);
+  for (const to of all) hub.paid.set(to, 5n);
+  const { paid } = hub.calls.hub;
+  let asked = 0;
+  hub.calls.hub.paid = (async (of: never) => {
+    if (++asked === 1) throw new Error("too many questions");
+    return paid(of);
+  }) as never;
+  const file = owing(all.map((to) => cashOut(to, 5n)));
+  const b = open(hub, {}, undefined, {}, file, () => true);
+  await until("the first questions", () => waiting(file).length === 16);
+  await sleep(1000);
+  assert.equal(asked, 10);
+  assert.deepEqual(b.events.map((e) => e.kind), ["retrying"]);
+  await until("the others", () => waiting(file).length === 1);
+  assert.equal(asked, 25);
   await b.stop();
 });
 

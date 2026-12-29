@@ -49,10 +49,13 @@ const ASKING = 32;
 const OFFERING = 64;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
-/** How many cash-outs the hub is asked about at once, how long it may take to answer, and how long it rests after that. */
+/** How many cash-outs the hub is asked about at once, how long it may take to answer, and how long it rests after that. Commits and
+ * payouts need the same server, so it rests longer after a question that failed, up to the last of these. */
 const ASKED_AT_ONCE = 10;
 const PAID_MS = 5000;
 const REST_MS = 100;
+const REST_FAILED_MS = [5000, 60_000] as const;
+export const restAfter = (rest: number, hasFailed: boolean) => (hasFailed ? Math.min(Math.max(rest * 2, REST_FAILED_MS[0]), REST_FAILED_MS[1]) : REST_MS);
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -774,20 +777,25 @@ class Bridge {
   async clearPaid() {
     const { payments, calls: { hub, operator }, report } = this.o;
     const { signal } = this.stop;
-    let why: unknown;
+    let rest = 0;
+    let isTold = false;
     for (const outs of payments.all(ASKED_AT_ONCE)) {
+      await sleep(rest, undefined, { signal }).catch(() => {});
+      if (signal.aborted) return;
+      let why: unknown;
       await Promise.all(outs.map(async (out) => {
         try {
-          const { result } = await answered(hub.paid({ operator, token: out.token, player: out.player, to: out.to }), PAID_MS);
+          // Without an account it is one question to the server, not two.
+          const { result } = await answered(hub.paid({ operator, token: out.token, player: out.player, to: out.to }, { publicKey: undefined }), PAID_MS);
           if (!signal.aborted) payments.settle(out, result);
         } catch (e) {
           why = e;
         }
       }));
-      await sleep(REST_MS, undefined, { signal }).catch(() => {});
-      if (signal.aborted) return;
+      rest = restAfter(rest, !!why);
+      if (why && !isTold && !signal.aborted) report({ kind: "retrying", what: "asking who was paid", why: message(why) });
+      isTold ||= !!why;
     }
-    if (why) report({ kind: "retrying", what: "asking who was paid", why: message(why) });
   }
 
   private async pay(out: CashOut) {

@@ -180,6 +180,8 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
     <ul>
       <li>You pay Stellar's fees, from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
       <li>Once a minute the gateway checks that Stellar holds what the session owes. If it's short twice in a row, the log says so and cash-outs wait until it isn't.</li>
+      <li>One that was paid already but is still on the gateway's list can cause that too. The gateway asks Stellar about everyone on the list, ten at a time, and takes those off. At 0.2 seconds an answer that takes a minute and a half with 3,000 waiting and two and a half hours with 300,000, and all cash-outs can wait that long.</li>
+      <li>A cash-out to an account whose trustline is full or frozen counts as refused for an unknown reason. Ten of those turn the status page's line red, though the session is fine. The log warns of the first, and not again while one of them is left.</li>
     </ul>
   </section>
   <section id="close">
