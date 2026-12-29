@@ -6,23 +6,60 @@ entries that others put in within the same block. The engine records what the
 answer was, but that record is not in the block's list of transactions, so
 whoever ran a block again from it could come out elsewhere.
 
-On the devnode a transaction whose try did not get its locks is now left for
-a later block, as with any other conflict, and entries of a block are seen
-from the next one on. A try that never can get its locks, as one that would
-overdraw, therefore never lands. For other nodes nothing changes.
+On the devnode a transaction is now left for a later block, as with any other
+conflict, if a try in it did not get its locks, or got them and was undone
+with the call around it. What a try had locked stays locked until the end of
+the block, also if the transaction ends up changing less. Entries of a block
+are seen from the next one on.
 
+A try that never can get its locks, as one that would overdraw, or that is
+undone each time, therefore never lands. For other nodes nothing changes.
+
+diff --git a/hogd/base/repeatable_blocks.h b/hogd/base/repeatable_blocks.h
+new file mode 100644
+index 000000000..60c298afc
+--- /dev/null
++++ b/hogd/base/repeatable_blocks.h
+@@ -0,0 +1,27 @@
++#pragma once
++
++#include <atomic>
++
++namespace hogd {
++
++inline std::atomic<bool> g_repeatable_blocks{false};
++
++// For a chain whose blocks others run again from the transactions alone: no
++// block then holds a transaction that depends on others of its block. One whose
++// try_invoke doesn't get its locks, or gets them and is undone with a frame
++// around it, is left for a later block, and never lands if that happens in
++// each. What a try locked stays locked until the end of the block, and queue
++// entries are seen from the next block on. For the whole process.
++inline void
++set_repeatable_blocks(bool is_on)
++{
++  g_repeatable_blocks.store(is_on, std::memory_order_relaxed);
++}
++
++inline bool
++repeatable_blocks()
++{
++  return g_repeatable_blocks.load(std::memory_order_relaxed);
++}
++
++} // namespace hogd
 diff --git a/hogd/devnode/hog_devnode.cc b/hogd/devnode/hog_devnode.cc
-index b216002b9..7d3d66dce 100644
+index b216002b9..651e6f2eb 100644
 --- a/hogd/devnode/hog_devnode.cc
 +++ b/hogd/devnode/hog_devnode.cc
-@@ -37,6 +37,7 @@
+@@ -32,6 +32,7 @@
+ #include "hogd/base/io.h"
+ #include "hogd/base/log.h"
+ #include "hogd/base/network.h"
++#include "hogd/base/repeatable_blocks.h"
+ #include "hogd/devnode/bootstrap_accounts.h"
+ #include "hogd/devnode/bootstrap_manifest.h"
  #include "hogd/devnode/hog_devnode_node.h"
- #include "hogd/devnode/hog_devnode_tmp_dir.h"
- #include "hogd/devnode/runtime_manifest.h"
-+#include "hogd/hog_exec/components/execution_mode.h"
- #include "hogd/hog_exec/shared.h"
- #include "hogd/init.h"
- #include "types.hh"
 @@ -166,6 +167,8 @@ hog_devnode_init(std::string listen_host,
  
    std::chrono::steady_clock::time_point teardown_started;
@@ -32,47 +69,63 @@ index b216002b9..7d3d66dce 100644
      HogDevnodeNode node(std::move(listen_host), requested_scheduler_port,
                          std::move(*directories), bootstrap_config, data_dir,
                          runtime_network_hash, ramdb_bytes);
-diff --git a/hogd/hog_exec/components/execution_mode.cc b/hogd/hog_exec/components/execution_mode.cc
-index eaff98e09..9c94197bc 100644
---- a/hogd/hog_exec/components/execution_mode.cc
-+++ b/hogd/hog_exec/components/execution_mode.cc
-@@ -1,5 +1,6 @@
- #include "hogd/hog_exec/components/execution_mode.h"
+diff --git a/hogd/hog_db/item_lock.cc b/hogd/hog_db/item_lock.cc
+index 6fc74034d..808ddb7f8 100644
+--- a/hogd/hog_db/item_lock.cc
++++ b/hogd/hog_db/item_lock.cc
+@@ -14,6 +14,7 @@
+ #include "hogd/base/cleanup.h"
+ #include "hogd/base/compiler.h"
+ #include "hogd/base/log.h"
++#include "hogd/base/repeatable_blocks.h"
+ #include "hogd/base/types.h"
+ #include "hogd/hog_db/item_change.h"
+ #include "hogd/hog_db/item_lock/balance_lock.h"
+@@ -169,7 +170,9 @@ try {
  
-+#include <atomic>
- #include <cassert>
- #include <optional>
- #include <utility>
-@@ -14,6 +15,8 @@
- namespace hogd {
+   if (lock.owns_lock()) {
+     CHECK(change.is_exclusive() || change.is_permanent_exclusive());
+-    auto target_state = change.is_permanent_exclusive()
++    // An earlier push of its transaction needed the item alone. With repeatable
++    // blocks no other gets it after that, as none could have had it before.
++    auto target_state = change.is_permanent_exclusive() || repeatable_blocks()
+                             ? kFinalizedPermamentExclusiveLock
+                             : kFinalized;
+     auto old_state =
+diff --git a/hogd/hog_db/item_lock/retrocausal_queue_lock.cc b/hogd/hog_db/item_lock/retrocausal_queue_lock.cc
+index 4f81361d4..97af64afb 100644
+--- a/hogd/hog_db/item_lock/retrocausal_queue_lock.cc
++++ b/hogd/hog_db/item_lock/retrocausal_queue_lock.cc
+@@ -15,6 +15,7 @@
  
- namespace {
-+std::atomic<bool> g_repeatable_blocks{false};
-+
- uint8_t
- offset_bit(uint32_t idx)
- {
-@@ -21,6 +24,18 @@ offset_bit(uint32_t idx)
- }
- } // namespace
+ #include "db_conflict.hh"
+ #include "hogd/base/log.h"
++#include "hogd/base/repeatable_blocks.h"
+ #include "hogd/base/types.h"
+ #include "hogd/hog_db/change_set.h"
+ #include "hogd/hog_db/hog_db_dao.h"
+@@ -438,14 +439,16 @@ RetrocausalQueueLock::commit_change(bool /*did_finalize*/,
+   const size_t current_consumed_count =
+       has_consume ? delta.consume->current_block_consumed.size() : 0;
  
-+void
-+set_repeatable_blocks(bool is_on)
-+{
-+  g_repeatable_blocks.store(is_on, std::memory_order_relaxed);
-+}
-+
-+bool
-+repeatable_blocks()
-+{
-+  return g_repeatable_blocks.load(std::memory_order_relaxed);
-+}
-+
- void
- ProposalModeData::log_nondeterministic_bit(Nondeterministic<bool> bit)
- {
+-  // Release excess reservation from self-consume high-water mark.
++  // Release excess reservation from self-consume high-water mark. Not with
++  // repeatable blocks: a later transaction that takes it could not have come
++  // first.
+   size_t excess_reserved = change.max_insert_count() - elements_added;
+-  if (excess_reserved > 0) {
++  if (excess_reserved > 0 && !repeatable_blocks()) {
+     reserved_entry_count_.fetch_sub(excess_reserved, std::memory_order_relaxed);
+   }
+ 
+   // Likewise release a consumer slot kept only for rollback.
+-  if (change.holds_consumer_slot() && !has_consume) {
++  if (change.holds_consumer_slot() && !has_consume && !repeatable_blocks()) {
+     consumed_.store(false, std::memory_order_relaxed);
+   }
+ 
 diff --git a/hogd/hog_exec/components/execution_mode.h b/hogd/hog_exec/components/execution_mode.h
-index 6281b1b8c..cf9e6d898 100644
+index 6281b1b8c..b6f85882a 100644
 --- a/hogd/hog_exec/components/execution_mode.h
 +++ b/hogd/hog_exec/components/execution_mode.h
 @@ -7,6 +7,7 @@
@@ -83,22 +136,7 @@ index 6281b1b8c..cf9e6d898 100644
  #include "hogd/base/log.h"
  #include "hogd/base/types.h"
  #include "retrocausal_queue.hh"
-@@ -45,6 +46,14 @@ struct ViewingModeCtor {
-   NondeterministicProposalData proposal_data_segment_;
- };
- 
-+// For a chain whose blocks others run again from the transactions alone: no
-+// block then holds a transaction that depends on others of its block. One whose
-+// try_invoke doesn't get its locks, or gets them and is undone with a frame
-+// around it, is left for a later block, and queue entries are seen from the
-+// next block on. For the whole process.
-+void set_repeatable_blocks(bool is_on);
-+bool repeatable_blocks();
-+
- // Data structure for proposal mode execution that collects nondeterministic
- // choices made during transaction execution
- class ProposalModeData {
-@@ -96,6 +105,26 @@ public:
+@@ -96,6 +97,26 @@ public:
      return empty;
    }
  
@@ -125,7 +163,7 @@ index 6281b1b8c..cf9e6d898 100644
    // Set once a concurrent observation would exceed kMaxConcurrentRcqReadsPerTx.
    // The RCQ read syscall then returns InvalidSyscallInput instead of
    // overflowing the bounded observed_queue_entry_sequence (#2894).
-@@ -106,6 +135,8 @@ private:
+@@ -106,6 +127,8 @@ private:
    NondeterministicProposalData proposal_data_{};
    std::map<AddressAndKey, std::vector<QueueEntry>> queue_entry_observations_;
    bool observation_cap_exceeded_ = false;
@@ -164,10 +202,18 @@ index 10eba15dd..702ed9882 100644
      if (!st.has_value()) {
        frame_stack_.pop_back();
 diff --git a/hogd/hog_exec/runtime/item/item_view.cc b/hogd/hog_exec/runtime/item/item_view.cc
-index 4b3b77c00..13cf95255 100644
+index 4b3b77c00..36555e2d1 100644
 --- a/hogd/hog_exec/runtime/item/item_view.cc
 +++ b/hogd/hog_exec/runtime/item/item_view.cc
-@@ -502,6 +502,10 @@ x23::Async<SystemStatus<const QueueEntry *>>
+@@ -12,6 +12,7 @@
+ #include "ffi_enums.hh"
+ #include "hogd/base/compiler.h"
+ #include "hogd/base/log.h"
++#include "hogd/base/repeatable_blocks.h"
+ #include "hogd/base/types.h"
+ #include "hogd/base/xdr_util.h"
+ #include "hogd/hog_exec/common/status.h"
+@@ -502,6 +503,10 @@ x23::Async<SystemStatus<const QueueEntry *>>
  RetrocausalQueueItem::get_next_concurrent_entry_proposing(
      uint32_t index, ProposalModeData &proposal_data) const
  {
@@ -179,22 +225,19 @@ index 4b3b77c00..13cf95255 100644
    auto out = co_await base_item_->get_concurrent_rcq_entry(index);
    if (!out.has_value()) {
 diff --git a/hogd/hog_exec/runtime/propose_validate_agreement_test.cc b/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
-index c6a7d3590..cc37da526 100644
+index c6a7d3590..594e7c9cd 100644
 --- a/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
 +++ b/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
-@@ -11,10 +11,12 @@
+@@ -11,7 +11,9 @@
  
  #include "exec_result.hh"
  #include "ffi_enums.hh"
 +#include "hogd/base/cleanup.h"
  #include "hogd/base/network_config_params.h"
++#include "hogd/base/repeatable_blocks.h"
  #include "hogd/base/types.h"
  #include "hogd/hog_exec/common/status.h"
  #include "hogd/hog_exec/components/contract_trait.h"
-+#include "hogd/hog_exec/components/execution_mode.h"
- #include "hogd/hog_exec/runtime/native_contract_test_framework.h"
- #include "hogd/hog_exec/runtime/native_runtime.h"
- #include "hogd/hog_exec/runtime/native_syscall_context.h"
 @@ -302,12 +304,14 @@ protected:
    void expect_validators_agree(std::vector<Transaction> const &txs)
    {
@@ -210,7 +253,30 @@ index c6a7d3590..cc37da526 100644
        const ExecResult result = handler.try_commit_transaction()();
        proposed_.push_back(result);
        if (result == ExecResult::ExecResultTxNonDeterministicError) {
-@@ -339,6 +343,7 @@ protected:
+@@ -335,10 +339,30 @@ protected:
+         << "the validator reached a different state than the proposer";
+   }
+ 
++  ExecResult propose(Transaction const &tx)
++  {
++    auto handler = make_new_system_call_handler(tx, *context_);
++    handler.root_invoke()();
++    return handler.try_commit_transaction()();
++  }
++
++  // Whichever of the two comes first is the only one of its block.
++  void expect_never_together(Transaction const &one, Transaction const &other)
++  {
++    for (auto const &[first, second] :
++         {std::pair{&one, &other}, std::pair{&other, &one}}) {
++      EXPECT_EQ(propose(*first), ExecResult::ExecResultOK);
++      EXPECT_EQ(propose(*second),
++                ExecResult::ExecResultTxNonDeterministicError);
++      discard_block();
++    }
++  }
++
+   std::unique_ptr<RuntimeContext> context_;
    // What the proposer of the last expect_validators_agree returned for each
    // transaction.
    std::vector<ExecResult> proposed_;
@@ -218,7 +284,7 @@ index c6a7d3590..cc37da526 100644
  };
  
  //
-@@ -449,6 +454,52 @@ TEST_F(ProposeValidateAgreementTest,
+@@ -449,6 +473,68 @@ TEST_F(ProposeValidateAgreementTest,
                             make_script_tx({{kTryMayFail, kConsume}})});
  }
  
@@ -255,27 +321,51 @@ index c6a7d3590..cc37da526 100644
 +  const auto undone =
 +      make_script_tx({{kTryMayFail, kInsert}, {kPlain, kInsertAndConsume}});
 +  const auto exclusive = make_script_tx({{kPlain, kExclusiveInsert}});
-+  const auto outcome = [&](Transaction const &tx) {
-+    auto handler = make_new_system_call_handler(tx, *context_);
-+    handler.root_invoke()();
-+    return handler.try_commit_transaction()();
-+  };
-+  EXPECT_EQ(outcome(undone), ExecResult::ExecResultTxNonDeterministicError);
-+  EXPECT_EQ(outcome(exclusive), ExecResult::ExecResultOK);
++  EXPECT_EQ(propose(undone), ExecResult::ExecResultTxNonDeterministicError);
++  EXPECT_EQ(propose(exclusive), ExecResult::ExecResultOK);
 +  discard_block();
-+  EXPECT_EQ(outcome(exclusive), ExecResult::ExecResultOK);
-+  EXPECT_EQ(outcome(undone), ExecResult::ExecResultTxNonDeterministicError);
++  EXPECT_EQ(propose(exclusive), ExecResult::ExecResultOK);
++  EXPECT_EQ(propose(undone), ExecResult::ExecResultTxNonDeterministicError);
 +  discard_block();
++}
++
++// Neither does one that commits less than its try had locked: whoever takes
++// the rest after it could not have come before it.
++TEST_F(ProposeValidateAgreementTest, RepeatableBlocksKeepAConsumerSlotOfATry)
++{
++  set_repeatable_blocks(true);
++  const Defer reset([] { set_repeatable_blocks(false); });
++  seed(1'000'000'000, /*with_item=*/false);
++  expect_never_together(make_script_tx({{kTry, kInsertAndConsume},
++                                        {kPlain, kDeleteAndInsert}}),
++                        make_script_tx({{kPlain, kInsertAndConsume}}));
++}
++
++TEST_F(ProposeValidateAgreementTest, RepeatableBlocksKeepAnExclusiveLockOfATry)
++{
++  set_repeatable_blocks(true);
++  const Defer reset([] { set_repeatable_blocks(false); });
++  seed(1'000'000'000);
++  expect_never_together(make_script_tx({{kTry, kDelete}, {kPlain, kInsert}}),
++                        make_script_tx({{kPlain, kDeleteAndInsert}}));
 +}
 +
  // Control: without the flag the observation shares the queue's lock.
  TEST_F(ProposeValidateAgreementTest, PeekAtEntryInsertedWithoutExclusiveLock)
  {
 diff --git a/hogd/hog_exec/runtime/syscall_handler.cc b/hogd/hog_exec/runtime/syscall_handler.cc
-index 52b70aa53..fdccbffe5 100644
+index 52b70aa53..46c4cc3cc 100644
 --- a/hogd/hog_exec/runtime/syscall_handler.cc
 +++ b/hogd/hog_exec/runtime/syscall_handler.cc
-@@ -573,7 +573,7 @@ SystemCallHandler::abort_after_commit_failure(ExecResult failure_result,
+@@ -27,6 +27,7 @@
+ #include "hogd/base/compiler.h"
+ #include "hogd/base/log.h"
+ #include "hogd/base/network_config_params.h"
++#include "hogd/base/repeatable_blocks.h"
+ #include "hogd/base/types.h"
+ #include "hogd/base/xdr_util.h"
+ #include "hogd/crypto/crypto.h"
+@@ -573,7 +574,7 @@ SystemCallHandler::abort_after_commit_failure(ExecResult failure_result,
  {
    two_phase_commit_failed_ = true;
    if (report_diagnostic) {
@@ -284,7 +374,7 @@ index 52b70aa53..fdccbffe5 100644
    }
    // abort_transaction() marks tx_failed and sets
    // transaction_committed_or_aborted_. A failed abort (e.g. an unreadable db)
-@@ -590,6 +590,23 @@ SystemCallHandler::try_commit_transaction()
+@@ -590,6 +591,23 @@ SystemCallHandler::try_commit_transaction()
  {
    assert(!transaction_committed_or_aborted_);
  
@@ -308,7 +398,7 @@ index 52b70aa53..fdccbffe5 100644
    if (!root_invoke_result_.is_root_success()) {
      auto error_code = root_invoke_result_.result_.error().code();
      if (error_code == InvokeErrorCode::Unrecoverable) {
-@@ -1286,9 +1303,9 @@ SystemCallHandler::record_rv32_stack_usage(Rv32StackUsageRecord record)
+@@ -1286,9 +1304,9 @@ SystemCallHandler::record_rv32_stack_usage(Rv32StackUsageRecord record)
  #endif
  
  void

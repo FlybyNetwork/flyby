@@ -47,7 +47,7 @@ index ca10eb153..a6ebd850f 100644
  ## Block pagination
  
 diff --git a/hogd/devnode/hog_devnode_node.cc b/hogd/devnode/hog_devnode_node.cc
-index 948f082d7..b8520629d 100644
+index 948f082d7..f44e3423d 100644
 --- a/hogd/devnode/hog_devnode_node.cc
 +++ b/hogd/devnode/hog_devnode_node.cc
 @@ -2,6 +2,7 @@
@@ -82,7 +82,25 @@ index 948f082d7..b8520629d 100644
  #include "hogd/hog_db/status.h"
  #include "hogd/hog_exec/interface/rpc_from_view_gateway.h"
  #include "hogd/hog_indexer/db.h"
-@@ -628,13 +633,14 @@ HogDevnodeNode::HogDevnodeNode(
+@@ -414,6 +419,7 @@ preflight_data_dir_metadata(
+     }
+     // Directory setup runs before this preflight. Empty subsystem directories
+     // are a fresh skeleton; any persisted file requires compatible metadata.
++    // What its owner wants kept can be there before the first start.
+     for (const auto *name : {"ramdb", "events", "indexer"}) {
+       const auto subsystem = *data_dir / name;
+       if (!std::filesystem::exists(subsystem, ec)) {
+@@ -426,7 +432,8 @@ preflight_data_dir_metadata(
+       }
+       for (const auto &entry :
+            std::filesystem::recursive_directory_iterator(subsystem)) {
+-        if (!entry.is_directory()) {
++        if (!entry.is_directory() &&
++            entry.path() != *data_dir / "events" / "keep-from") {
+           throw std::runtime_error(
+               "hog-devnode data directory has persisted state but no bootstrap "
+               "metadata; "
+@@ -628,13 +635,14 @@ HogDevnodeNode::HogDevnodeNode(
          throw std::runtime_error(
              "failed to inspect recovered event outbox epoch origin");
        }
@@ -98,7 +116,7 @@ index 948f082d7..b8520629d 100644
      }
      reconcile_indexer_with_recovered_tip();
      start_indexer_servers();
-@@ -665,6 +671,10 @@ HogDevnodeNode::HogDevnodeNode(
+@@ -665,6 +673,10 @@ HogDevnodeNode::HogDevnodeNode(
        write_data_dir_metadata();
        materialize_bootstrap_accounts(bootstrap_config_)();
      }
@@ -109,7 +127,7 @@ index 948f082d7..b8520629d 100644
    } catch (...) {
      prepare_for_failed_construction();
      throw;
-@@ -674,6 +684,8 @@ HogDevnodeNode::HogDevnodeNode(
+@@ -674,6 +686,8 @@ HogDevnodeNode::HogDevnodeNode(
  HogDevnodeNode::~HogDevnodeNode()
  {
    try {
@@ -118,7 +136,7 @@ index 948f082d7..b8520629d 100644
      // The controller borrows the event endpoint, failure cache, and IndexDB.
      indexer_pull_controller_.reset();
      // Shutdown is intentionally loud while this topology is still mirroring the
-@@ -771,6 +783,97 @@ HogDevnodeNode::init_indexer_backend()
+@@ -771,6 +785,97 @@ HogDevnodeNode::init_indexer_backend()
    }
    IndexDB &db = db_status.value();
    indexer_db_ = std::make_unique<IndexDB>(std::move(db));
@@ -216,7 +234,7 @@ index 948f082d7..b8520629d 100644
  }
  
  void
-@@ -784,6 +887,49 @@ HogDevnodeNode::start_indexer_servers()
+@@ -784,6 +889,49 @@ HogDevnodeNode::start_indexer_servers()
        make_bind_host_port(bind_host_, /*port=*/0));
  }
  
@@ -266,7 +284,7 @@ index 948f082d7..b8520629d 100644
  void
  HogDevnodeNode::reconcile_event_outbox_with_recovered_tip()
  {
-@@ -818,14 +964,21 @@ HogDevnodeNode::validate_event_outbox_against_recovered_tip() const
+@@ -818,14 +966,21 @@ HogDevnodeNode::validate_event_outbox_against_recovered_tip() const
          (*latest)->block_height, tip_height));
    }
  
@@ -337,10 +355,10 @@ index dc475ed6d..b5319b99f 100644
  
  } // namespace hogd
 diff --git a/hogd/devnode/hog_devnode_test.cc b/hogd/devnode/hog_devnode_test.cc
-index a40adc2dd..b35cf30c6 100644
+index a40adc2dd..e0cf1262c 100644
 --- a/hogd/devnode/hog_devnode_test.cc
 +++ b/hogd/devnode/hog_devnode_test.cc
-@@ -4566,6 +4566,170 @@ TEST(HogDevnode, DataDirServesIdenticalCommittedStateAfterCleanRestart)
+@@ -4566,6 +4566,173 @@ TEST(HogDevnode, DataDirServesIdenticalCommittedStateAfterCleanRestart)
    }
  }
  
@@ -370,6 +388,9 @@ index a40adc2dd..b35cf30c6 100644
 +  };
 +  constexpr BlockHeight kKept = 2048;
 +  BlockHeight tip = 0;
++  // Its owner may write it before the first start.
++  std::filesystem::create_directories(data_dir / "events");
++  write_file(data_dir / "events" / "keep-from", "1");
 +  // The first are more than the node lets go in one round.
 +  for (const BlockHeight first : {300, 330}) {
 +    HogDevnodeProcess process = HogDevnodeProcess::start(args);
