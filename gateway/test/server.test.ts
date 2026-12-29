@@ -1546,6 +1546,8 @@ test("no few addresses together get tokens for all the memory that is free, and 
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const first = await all("4.3.0.2");
   assert(first > left / 4 && first < left / 2.5, `${first} of ${left}`);
+  const refused = await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.2" }, body: JSON.stringify({ engine }) });
+  assert.match(await refused.text(), /Try again in ([1-5]?\d|60) minutes$/);
   let sum = first;
   for (let i = 0; i < 6; i++) sum += await all(`4.3.1.${i}`);
   assert(sum < left, `${sum} of ${left}`);

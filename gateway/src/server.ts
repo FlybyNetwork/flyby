@@ -493,7 +493,8 @@ export async function startServer(options: ServerOptions) {
         // Half of what is left, so that a few addresses neither fill the engine's memory nor leave nothing for the next.
         const part = isOurs(who) ? 1 : Math.min(1, leftToGive() / 2 / (GIFT * limits.faucet));
         if (!gifts(range, size, false, part)) {
-          const minutes = Math.ceil(gifts.secondsTo(range, size, part) / 60);
+          // What others took is forgotten sooner than its own share comes back.
+          const minutes = Math.min(60, Math.ceil(gifts.secondsTo(range, size, part) / 60));
           throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
         }
         if (!isOurs(who)) given += tokens ?? GIFT;
