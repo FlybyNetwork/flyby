@@ -9,9 +9,9 @@ import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
-import { DOLLAR, columnAt, LEAD, PAIRS, WAIT } from "../src/market.ts";
+import { COLUMN, columnAt, DOLLAR, LEAD, PAIRS, WAIT } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
-import { startKeeper } from "./keeper.ts";
+import { MOST_LANDED, startKeeper } from "./keeper.ts";
 import { verdictOf } from "../src/verdict.ts";
 import { onStellar } from "./stellar.ts";
 
@@ -263,17 +263,16 @@ for (const pair of [PAIRS.btc, PAIRS.xlm]) {
   });
 }
 
-test("taps are decided together once their price came, and one that this fails for holds up no other", async (t) => {
+/** A keeper of a market whose calls to decide taps go to `land`, each with the players that it names. */
+async function landing(t: TestContext, land: (players: number[], tell: (kind: "TapEvent" | "LandEvent", player: number) => void) => unknown) {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");
   t.after(() => rmSync(dir, { recursive: true }));
   const app = toBase58(address(1)), far = BigInt(columnAt(Date.now()) + 1000);
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
-  const { land, settle } = Tapline.v0_1;
-  const calls: { players: number[]; at: number }[] = [];
   const settled: number[] = [];
   let stream!: { connected: () => void; take: (events: unknown[]) => void };
-  const tell = (kind: "TapEvent" | "LandEvent", player: number) => stream.take([{ contract: app, ...event(kind, player, far).event, block: 8 }]);
+  const tell = (kind: "TapEvent" | "LandEvent", player: number, column = far) => stream.take([{ contract: app, ...event(kind, player, column).event, block: 8 }]);
   const price = () => {
     const data = new CxsWriter();
     data.writeUint64(5n);
@@ -286,13 +285,9 @@ test("taps are decided together once their price came, and one that this fails f
       account: { address: address(7) },
       executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array; calldata: Uint8Array } }) => {
         const name = toBase58(invocation.entrypoint);
-        if (name === toBase58(settle.entrypoint)) settled.push(invocation.calldata.at(-1)!);
-        if (name !== toBase58(land.entrypoint)) throw new Error("LosingFast");
-        const players = [1, 2, 3, 4].filter((n) => Buffer.from(invocation.calldata).includes(address(n)));
-        calls.push({ players, at: Date.now() });
-        if (players.includes(2)) throw new Error("no");
-        // The news of one of them gets lost.
-        for (const player of players) if (player !== 4) tell("LandEvent", player);
+        if (name === toBase58(Tapline.v0_1.settle.entrypoint)) settled.push(invocation.calldata.at(-1)!);
+        if (name !== toBase58(Tapline.v0_1.land.entrypoint)) throw new Error("LosingFast");
+        await land(Array.from({ length: 255 }, (_, i) => i + 1).filter((n) => Buffer.from(invocation.calldata).includes(address(n))), tell);
         return { receipt: { blockHeight: 9n } };
       },
     }),
@@ -302,6 +297,50 @@ test("taps are decided together once their price came, and one that this fails f
   const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
   t.after(keeper.stop);
   stream.connected();
+  return { tell, price, settled };
+}
+
+for (const many of [MOST_LANDED + 1, 230]) {
+  test(`${many} taps that wait at once are each decided once, at most ${MOST_LANDED} in a call`, async (t) => {
+    const calls: number[][] = [];
+    let [underWay, most] = [0, 0];
+    const { tell, price } = await landing(t, async (players, tell) => {
+      calls.push(players);
+      most = Math.max(most, ++underWay);
+      await new Promise((done) => setTimeout(done, 20));
+      underWay--;
+      for (const player of players) tell("LandEvent", player);
+    });
+    const all = Array.from({ length: many }, (_, i) => i + 1);
+    for (const player of all) tell("TapEvent", player);
+    await new Promise((done) => setTimeout(done, WAIT + 10));
+    price();
+    await new Promise((done) => setTimeout(done, 900));
+    assert.deepEqual(calls.flat().sort((a, b) => a - b), all);
+    assert(calls.every(({ length }) => length <= MOST_LANDED) && most <= 8, `${calls.map(({ length }) => length)}, ${most} at once`);
+  });
+}
+
+test("a tap from the last second of sales goes back as soon as its second is over, though its column runs", async (t) => {
+  const calls: number[] = [];
+  const { tell, settled } = await landing(t, (players) => calls.push(...players));
+  const left = () => (columnAt(Date.now()) + 1) * COLUMN * 1000 - Date.now();
+  if (left() < 2000) await new Promise((done) => setTimeout(done, left() + 10));
+  tell("TapEvent", 5, BigInt(columnAt(Date.now())));
+  await new Promise((done) => setTimeout(done, 900));
+  assert.equal(calls.length, 0);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.deepEqual([calls.includes(5), settled], [true, []]);
+});
+
+test("taps are decided together once their price came, and one that this fails for holds up no other", async (t) => {
+  const calls: { players: number[]; at: number }[] = [];
+  const { tell, price, settled } = await landing(t, (players, tell) => {
+    calls.push({ players, at: Date.now() });
+    if (players.includes(2)) throw new Error("no");
+    // The news of one of them gets lost.
+    for (const player of players) if (player !== 4) tell("LandEvent", player);
+  });
   const from = Date.now();
   for (const player of [1, 2, 3]) tell("TapEvent", player);
   price();

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { decodeTap } from "./taps.ts";
 import { missedWins } from "./wins.ts";
 
+type Settled = Parameters<ReturnType<typeof missedWins>["shown"]>[1];
 const end = (column: number, paid: bigint) =>
-  ({ name: "SettleEvent", fields: { column: BigInt(column), row: 1n, stake: 1n, paid } }) as NonNullable<ReturnType<typeof decodeTap>>;
+  ({ name: "SettleEvent", fields: { column: BigInt(column), row: 1n, stake: 1n, paid, counted: true }, block: 1n }) as Settled;
+/** A tap that didn't count. */
+const back = (column: number, paid: bigint, block: bigint) => {
+  const { fields, ...event } = end(column, paid);
+  return { ...event, fields: { ...fields, counted: false }, block };
+};
 
 /** A browser whose pages share what was told. */
 function browser() {
@@ -72,4 +77,29 @@ test("what one page told or showed no other tells again, and what it did not the
   const next = page();
   next.add("xlm", [end(1, 8n), end(2, 5n)]);
   assert.deepEqual(next.page.said(), ["1: 5"]);
+});
+
+test("a stake that came back takes no word away from the win on its square, nor from the next that comes back", () => {
+  const { page, pass } = browser();
+  const wins = page();
+  wins.add("btc", [back(1, 5n, 3n), back(1, 2n, 3n)]);
+  assert.deepEqual(wins.page.said(), ["1: 7"]);
+  pass(10_000);
+  wins.add("btc", [back(1, 5n, 4n)]);
+  assert.deepEqual(wins.page.said(), ["1: 5"]);
+  pass(10_000);
+  const all = [end(1, 40n), back(1, 5n, 4n), back(1, 2n, 3n), back(1, 5n, 3n)];
+  wins.add("btc", all);
+  assert.deepEqual(wins.page.said(), ["1: 40"]);
+  pass(10_000);
+  wins.add("btc", all);
+  assert.deepEqual(wins.page.said(), []);
+});
+
+test("a stake that its player saw come back is not told on the other board", () => {
+  const { page } = browser();
+  const [first, next] = [page(), page()];
+  first.shown("btc", back(1, 5n, 3n));
+  next.add("btc", [back(1, 5n, 3n)]);
+  assert.deepEqual(next.page.said(), []);
 });

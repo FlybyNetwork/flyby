@@ -6,9 +6,8 @@ import type { Mark, Other, Tap } from "./chart.ts";
 import { Book } from "./feed.ts";
 import { COLUMN, DOLLAR, type Heights, inUnits, outcome, touches } from "./market.ts";
 import { colourOf } from "./people.ts";
-import type { decodeTap, Square } from "./taps.ts";
+import type { Event, Square } from "./taps.ts";
 
-type Event = NonNullable<ReturnType<typeof decodeTap>>;
 type Placed = Extract<Event, { name: "TapEvent" }>;
 type Landed = Extract<Event, { name: "LandEvent" }>;
 type Settled = Extract<Event, { name: "SettleEvent" }>;
@@ -40,6 +39,9 @@ export class Bets {
   /** Of each column's rows, for its price range. */
   private heights: Heights;
   private settled = new Set<string>();
+  /** By square, the block in which a tap on it last came back, and that of the last tap in what was read. */
+  private returned = new Map<string, bigint>();
+  private read = new Map<string, bigint>();
   /** Taps of others that are not decided yet. */
   private waiting = new Map<string, Placed>();
   private clock: () => number;
@@ -79,6 +81,18 @@ export class Bets {
     } else mark.dropped = this.clock();
   }
 
+  /** The session answered that it has a tap. */
+  taken(tap: Tap) {
+    tap.taken = this.clock();
+  }
+
+  /** The stakes of those that the session is not known to have. */
+  get sending() {
+    let sum = 0n;
+    for (const { waits, dropped } of this.mine.values()) if (!dropped) for (const { came, taken, stake } of waits) if (!came && !taken) sum += inUnits(stake);
+    return sum;
+  }
+
   /** Whether the player's tap is on a square. */
   has(column: number, row: number) {
     const mark = this.mine.get(keyOf(column, row));
@@ -90,10 +104,11 @@ export class Bets {
     return [...this.mine.values()].filter(({ state, dropped }) => !dropped && (state === "sending" || state === "open" || state === "hit")).sort((a, b) => a.column - b.column || b.row - a.row);
   }
 
-  /** The session has a tap of this player's, and decides in a moment whether it counts. Undefined if the square is over. */
-  open({ fields: { column, row, stake } }: Placed) {
+  /** The session has a tap of this player's, and decides in a moment whether it counts. Undefined if the square is over,
+   * or if this was read already. */
+  open({ block, fields: { column, row, stake } }: Placed) {
     const key = keyOf(column, row);
-    if (this.settled.has(key)) return;
+    if (this.settled.has(key) || block <= (this.read.get(key) ?? -1n)) return;
     const before = this.mine.get(key);
     const amount = units(stake);
     // One from another page of theirs is not on its way here.
@@ -139,24 +154,28 @@ export class Bets {
   }
 
   /** What waited on a square of this player's does not count. What did before stays; if nothing did, the square can be tapped
-   * again at once. Undefined if this page shows none. Else what it would have paid by the odds that were seen. */
-  refuse({ fields: { column, row, stake } }: Settled) {
+   * again at once. Undefined if this page shows none. Else what it would have paid by the odds that were
+   * seen, and `since` when the session was heard to have it. */
+  refuse({ block, fields: { column, row, stake } }: Settled) {
+    this.returned.set(keyOf(column, row), block);
     const mark = this.mine.get(keyOf(column, row));
     if (!mark?.came || mark.dropped) return;
-    const before = mark.payout;
+    const [before, since] = [mark.payout, mark.waits.find(({ came }) => came)?.came ?? mark.came];
     this.take(mark, units(stake));
     sum(mark);
     if (!mark.stake) this.mine.delete(keyOf(column, row));
-    return { mark, stake: units(stake), payout: before - mark.payout };
+    return { mark, stake: units(stake), payout: before - mark.payout, since };
   }
 
   /** What the session has of this player's open squares, for whoever may have missed something: more or less than is shown.
-   * What was tapped since `asked` may not be in it yet. Returns whether something is gone. */
+   * What was tapped since `asked` may not be in it yet. Returns what is gone. */
   restore(squares: Square[], asked: number, isWhole: boolean) {
     const newest = Math.max(...squares.map(({ column }) => column));
     const known = new Map(squares.map((square) => [keyOf(square.column, square.row), square]));
-    for (const [key, { column, row, stake, payout, waiting }] of known) {
-      if (this.settled.has(key)) continue;
+    this.read = new Map(squares.map(({ column, row, tapped }) => [keyOf(column, row), tapped]));
+    for (const [key, { column, row, stake, payout, waiting, back }] of known) {
+      // This was read before a tap there came back, so it may still have that one.
+      if (this.settled.has(key) || (this.returned.get(key) ?? 0n) > back) continue;
       let mark = this.mine.get(key);
       const isNew = !mark || mark.dropped;
       if (!mark || mark.dropped) {
@@ -173,17 +192,19 @@ export class Bets {
         this.count(mark, { stake, payout });
       }
       // What was heard twice, or undone since, is not there.
-      let spare = mark.waits.reduce((all, { came, stake }) => all + (came && came < asked - 2000 ? stake : 0), -waiting);
-      mark.waits = mark.waits.filter(({ came, stake }) => !(came && came < asked - 2000 && spare >= stake - NEXT_TO_NOTHING && ((spare -= stake), true)));
+      const isOld = ({ came, taken }: Tap) => (came ?? taken ?? asked) < asked - 2000;
+      let spare = mark.waits.reduce((all, tap) => all + (isOld(tap) ? tap.stake : 0), -waiting);
+      mark.waits = mark.waits.filter((tap) => !(isOld(tap) && spare >= tap.stake - NEXT_TO_NOTHING && ((spare -= tap.stake), true)));
       if (!mark.waits.some(({ came }) => came)) mark.came = undefined;
       sum(mark);
     }
-    let gone = false;
+    const gone: Mark[] = [];
     if (isWhole) for (const [key, mark] of this.mine) {
-      const { state, counts, came, opened, column } = mark;
+      const { state, waits, opened, column } = mark;
+      const since = opened ?? mark.came ?? waits.find(({ taken }) => taken)?.taken;
+      const isOpen = !mark.dropped && (state === "sending" || state === "open" || state === "hit");
       // One long past is not asked for.
-      const isCovered = !mark.dropped && (state === "open" || state === "hit" || !!came) && (opened ?? came!) < asked - 2000 && !(column < newest - 24);
-      if (isCovered && !known.has(key) && (counts.stake || came)) (gone = true), this.drop(mark);
+      if (isOpen && since && since < asked - 2000 && !(column < newest - 24) && !known.has(key)) gone.push(mark), this.drop(mark);
     }
     return gone;
   }

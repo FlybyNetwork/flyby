@@ -136,7 +136,7 @@ function play(file: string): Result {
     const now = (column: number, row: number, height: number) => (isOver ? 0 : multiplier(market, column, column * LONG - at, row, { ...pair, row: BigInt(height) }));
     // As the contract's `landing`: beyond what is sold as well, for no more than was sold at its tap.
     const landed = ({ at: since, column, row, height }: Square) => {
-      if (isOver || market.then[0] === undefined || market.then[1] === undefined || Math.abs(row - Math.floor(market.price / height)) > ROWS) return 0;
+      if (isOver || market.then[0] === undefined || market.then[1] === undefined) return 0;
       const { pays } = price(market, column, column * LONG - at, row, { ...pair, row: BigInt(height) });
       return pays > 100 ? Math.min(pays, mostAt(column * LONG - since, pair.most)) : 0;
     };

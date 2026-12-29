@@ -24,8 +24,8 @@ const quote = async () => (await FlybyFeed.v0_1.quote.view({ client, address: fe
 
 const made = { taps: 0, hits: 0, misses: 0, refunds: 0, staked: 0n, paid: 0n };
 const mine = new Set<string>();
-/** Taps not settled yet, and when a price first touched each. */
-const open = new Map<string, OpenTap & { height: bigint; touched?: number }>();
+/** Squares not settled yet, how many taps each has, and when a price first touched it. */
+const open = new Map<string, OpenTap & { height: bigint; taps: number; touched?: number }>();
 /** Milliseconds from the price that touched a square to its payment, both as this program hears of them. */
 const waits: number[] = [];
 let last = 0n;
@@ -46,22 +46,26 @@ const unfollow = flyby.follow({
         for (const tap of open.values()) if (tap.column === column && high >= tap.row * tap.height && low < (tap.row + 1n) * tap.height) tap.touched ??= performance.now();
         continue;
       }
-      const event = decodeTap(e);
+      const event = decodeTap(e, e.block);
       if (!event || !mine.has(event.topics.player.join())) continue;
       if (event.name === "LandEvent") continue;
       const tap = { ...event.fields, player: event.topics.player };
       if (event.name === "TapEvent") {
-        open.set(tapKey(tap), tap);
+        open.set(tapKey(tap), { ...tap, taps: (open.get(tapKey(tap))?.taps ?? 0) + 1 });
         made.taps++;
         made.staked += event.fields.stake;
       } else {
-        const { touched } = open.get(tapKey(tap)) ?? {};
-        if (touched && event.fields.paid) waits.push(performance.now() - touched);
-        open.delete(tapKey(tap));
-        made.paid += event.fields.paid;
-        if (event.fields.paid === 0n) made.misses++;
-        else if (event.fields.paid === event.fields.stake) made.refunds++;
-        else made.hits++;
+        const square = open.get(tapKey(tap));
+        const { counted, paid, stake } = event.fields;
+        // One that didn't count comes back by itself, and the others on its square go on.
+        const taps = counted ? (square?.taps ?? 1) : 1;
+        if (square && square.taps > taps) square.taps -= taps;
+        else open.delete(tapKey(tap));
+        if (counted && square?.touched && paid) waits.push(performance.now() - square.touched);
+        made.paid += paid;
+        if (paid === 0n) made.misses += taps;
+        else if (paid === stake) made.refunds += taps;
+        else made.hits += taps;
       }
     }
   },

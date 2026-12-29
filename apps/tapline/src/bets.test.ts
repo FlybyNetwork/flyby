@@ -13,15 +13,17 @@ type Placed = Parameters<Bets["open"]>[0];
 type Landed = Parameters<Bets["land"]>[0];
 type Settled = Parameters<Bets["settle"]>[0];
 
-const placed = (row = SQUARE, player = me, column = C) =>
-  ({ name: "TapEvent", topics: { player }, fields: { column: BigInt(column), row: BigInt(row), stake: DOLLAR } }) as unknown as Placed;
+const placed = (row = SQUARE, player = me, column = C, block = 5n) =>
+  ({ name: "TapEvent", topics: { player }, fields: { column: BigInt(column), row: BigInt(row), stake: DOLLAR }, block }) as unknown as Placed;
 /** `stake` and `payout` are of all that counts there. */
 const landed = (row = SQUARE, player = me, payout = 3n * DOLLAR, stake = DOLLAR) =>
   ({ name: "LandEvent", topics: { player }, fields: { column: BigInt(C), row: BigInt(row), stake, payout } }) as unknown as Landed;
 /** A tap that counts. */
 const open = (bets: Bets, tap = placed()) => (bets.open(tap), bets.land(landed(Number(tap.fields.row))));
-const settled = (paid: bigint, stake = DOLLAR) =>
-  ({ name: "SettleEvent", topics: { player: me }, fields: { column: BigInt(C), row: BigInt(SQUARE), stake, paid } }) as unknown as Settled;
+const settled = (paid: bigint, stake = DOLLAR, block = 9n) =>
+  ({ name: "SettleEvent", topics: { player: me }, fields: { column: BigInt(C), row: BigInt(SQUARE), stake, paid }, block }) as unknown as Settled;
+/** What was read of a square, by default before all that is heard here. */
+const has = (stake: number, payout: number, waiting: number, { column = C, row = SQUARE, tapped = 1n, back = 0n } = {}) => ({ column, row, stake, payout, waiting, tapped, back });
 /** Milliseconds, that many seconds into the column. */
 const into = (seconds: number) => (C * COLUMN + seconds) * 1000;
 
@@ -243,7 +245,6 @@ test("more taps on a square add up, and one that does not count or never came le
 
 test("what the session has of a square is what it shows, whatever was missed or heard twice", () => {
   const { bets, wait } = page();
-  const has = (stake: number, payout: number, waiting: number) => ({ column: C, row: SQUARE, stake, payout, waiting });
   const shows = () => { const { stake, payout, counts, waits } = bets.mine.get(`${C}/${SQUARE}`)!; return [stake, payout, counts.stake, waits.length]; };
   bets.restore([has(1, 3, 0.1)], 1000, true);
   assert.deepEqual(shows(), [1.1, 3.1, 1, 1], "a page that knew nothing");
@@ -254,21 +255,21 @@ test("what the session has of a square is what it shows, whatever was missed or 
   bets.restore([has(2.1, 7, 0)], 1000, true);
   assert.equal(shows()[3], 1, "the history may not have it yet");
   wait(5000);
-  assert.equal(bets.restore([has(2.1, 7, 0)], 6000, true), false);
+  assert.deepEqual(bets.restore([has(2.1, 7, 0)], 6000, true), []);
   assert.deepEqual(shows(), [2.1, 7, 2.1, 0], "it was the news of an old one");
 
-  assert.equal(bets.restore([], 6000, false), false, "others' taps may hide it");
-  assert.equal(bets.restore([], 6000, true), true, "a restart undid it");
+  assert.equal(bets.restore([], 6000, false).length, 0, "others' taps may hide it");
+  assert.equal(bets.restore([], 6000, true).length, 1, "a restart undid it");
   assert.equal(bets.has(C, SQUARE), false);
 });
 
 test("a square that the session does not have goes only if the session had it, and not too long ago", () => {
   const { bets, wait } = page();
   bets.send(C, 1, 1, 3);
-  bets.restore([{ column: C - 60, row: 2, stake: 1, payout: 3, waiting: 0 }], 1000, true);
+  bets.restore([has(1, 3, 0, { column: C - 60, row: 2 })], 1000, true);
   bets.open(placed(3));
   wait(5000);
-  assert.equal(bets.restore([{ column: C, row: 4, stake: 1, payout: 3, waiting: 0 }], 6000, true), true);
+  assert.deepEqual(bets.restore([has(1, 3, 0, { row: 4 })], 6000, true).map(({ row }) => row), [3]);
   assert.deepEqual([1, 3, 4].map((row) => bets.has(C, row)), [true, false, true]);
   assert(bets.has(C - 60, 2), "further back than the history goes");
 });
@@ -279,4 +280,54 @@ test("what is on its way is counted in whole units", () => {
   bets.land(landed(SQUARE, me, inUnits(0.246)));
   bets.price(LOW, into(0));
   assert.equal(bets.coming, 2_460_000n);
+});
+
+test("a square whose stake came back is not opened again by what was read before", () => {
+  const { bets, wait } = page();
+  bets.open(placed());
+  bets.refuse(settled(DOLLAR));
+  bets.restore([has(0, 0, 1, { tapped: 5n })], 1000, true);
+  wait(60_000);
+  assert.deepEqual([bets.running, bets.overdue(into(0))], [[], []]);
+  // A tap after that is another one.
+  bets.restore([has(0, 0, 1, { tapped: 12n, back: 9n })], 61_000, true);
+  assert.equal(bets.running.length, 1);
+});
+
+test("a tap that was read before it is heard is one tap", () => {
+  const { bets } = page();
+  bets.restore([has(0, 0, 1, { tapped: 5n })], 1000, true);
+  assert.equal(bets.open(placed()), undefined);
+  assert.equal(bets.mine.get(`${C}/${SQUARE}`)!.stake, 1);
+  bets.open(placed(SQUARE, me, C, 6n));
+  assert.equal(bets.mine.get(`${C}/${SQUARE}`)!.stake, 2, "the next is one more");
+});
+
+test("the balance leaves out each tap that is on its way, also the second on a square", () => {
+  const { bets } = page();
+  const [first, second] = [bets.send(C, SQUARE, 5, 15), bets.send(C, SQUARE, 5, 15)];
+  assert.equal(bets.sending, 10n * DOLLAR);
+  bets.taken(first.tap);
+  assert.equal(bets.sending, 5n * DOLLAR);
+  bets.drop(second.mark, second.tap);
+  assert.equal(bets.sending, 0n);
+});
+
+test("a tap that the session took goes once it was decided unheard, alone or on top of others", () => {
+  for (const counts of [0, 1]) {
+    const { bets, wait } = page();
+    if (counts) open(bets);
+    bets.taken(bets.send(C, SQUARE, 2, 6).tap);
+    wait(5000);
+    const gone = bets.restore(counts ? [has(1, 3, 0)] : [], 6000, true);
+    assert.equal(gone.length, counts ? 0 : 1);
+    assert.equal(bets.running.reduce((sum, { stake }) => sum + stake, 0), counts);
+  }
+});
+
+test("a tap that came back says since when the session had it", () => {
+  const { bets, wait } = page();
+  bets.open(placed());
+  wait(1000);
+  assert.equal(bets.refuse(settled(DOLLAR))!.since, 1000);
 });

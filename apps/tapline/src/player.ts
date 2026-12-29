@@ -6,7 +6,7 @@ import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
 import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
-import { decodeTap, squaresOf } from "./taps.ts";
+import { decodeTap, type Event, squaresOf } from "./taps.ts";
 
 const LEAST = inUnits(Math.min(...STAKES));
 const MOST = inUnits(Math.max(...STAKES));
@@ -131,30 +131,25 @@ export class Player extends Account {
   async history() {
     const { TapEvent, LandEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
-    type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
     let isWhole = true;
-    const read = (kind: typeof TapEvent | typeof LandEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
-      past<Seen>(
+    const read = (kind: typeof TapEvent | typeof LandEvent | typeof SettleEvent, enough: (oldest: Event, newest: Event) => boolean) =>
+      past(
         client,
         [kind.filter({ addresses: [this.app], topics: { player: this.address } })],
-        (e, block) => {
-          const event = decodeTap(e);
-          return event ? { event, block } : undefined;
-        },
+        (e, block) => decodeTap(e, block) ?? undefined,
         (seen) => enough(seen.at(-1)!, seen[0]!),
         20,
         () => void (isWhole = false),
       );
     // Two minutes back from the newest one, which may be for a column well ahead.
-    const since = (newest: Seen) => newest.event.fields.column - 24n;
-    const taps = await read(TapEvent, ({ event }, newest) => event.fields.column < since(newest) - BigInt(COLUMNS));
-    const recent = taps.filter(({ event }) => event.fields.column >= since(taps[0]!)).reverse();
+    const since = (newest: Event) => newest.fields.column - 24n;
+    const taps = await read(TapEvent, ({ fields }, newest) => fields.column < since(newest) - BigInt(COLUMNS));
+    const recent = taps.filter(({ fields }) => fields.column >= since(taps[0]!)).reverse();
     // Read after the taps, so one settled meanwhile counts as settled.
-    const isBefore = ({ block }: Seen) => block < recent[0]!.block;
+    const isBefore = ({ block }: Event) => block < recent[0]!.block;
     const settled = recent.length ? await read(SettleEvent, isBefore) : [];
     const landed = recent.length ? await read(LandEvent, isBefore) : [];
-    const events = [recent, landed.reverse(), settled].map((seen) => seen.map(({ event }) => event));
-    return { squares: squaresOf(events.flat()), taps: events[0]!, settlements: events[2]!, isWhole };
+    return { squares: squaresOf([...recent, ...landed.reverse(), ...settled]), taps: recent, settlements: settled, isWhole };
   }
 
   /** Both are the keeper's to do, and anyone may. This has the contract decide a tap. */

@@ -2,6 +2,7 @@ use flyby_engine::*;
 use flyby_token::ERC20Client;
 use tapline::odds::{Market, Share, height, landing, multiplier};
 use tapline::*;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 #[path = "../../../../engine/testapp/pairs.rs"]
@@ -87,10 +88,25 @@ impl Game {
 
     fn limited(more: u64, lead: u64, most_payout: i128, [wild, cut, wildest]: [u64; 3]) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        tapline::register_mock_contract(&env).deploy_contract_to(&who("tapline"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_token", "token"),
+                ("flyby_feed", "feed"),
+                ("flyby_port", "port"),
+                ("tapline", "tapline"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
+        } else {
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            tapline::register_mock_contract(&env).deploy_contract_to(&who("tapline"));
+        }
         let now = env
             .transact(|tx| tx.call(&who("owner")).run(get_block_timepoint))
             .assert_return_as::<TimePoint>();
@@ -1360,6 +1376,66 @@ fn one_player_cannot_use_up_a_column() {
     }
 }
 
+/// Also with taps that come in one block, where none sees the other. They hold up nobody else's.
+#[test]
+fn one_player_cannot_win_more_with_taps_in_one_block() {
+    let g = Game::new();
+    g.open(2);
+    let (limit, pays) = (g.room(2).unwrap() / 4, g.board(2));
+    let tap = |name, at: usize| {
+        let stake = limit * 40 / (pays[at] as i128 - 100);
+        g.tap(name, 2, ROW_NOW - 6 + at as u64, stake, 0)
+    };
+    for name in PLAYERS {
+        tap(name, 8).assert_success();
+        assert!(!tap(name, 9).is_success(), "{name}");
+        // Below the price the limit is another one.
+        tap(name, 4).assert_success();
+    }
+    g.next_block();
+    // Sent again it is in, as there is room for both.
+    tap("alice", 9).assert_success();
+    g.next_block();
+    tap("alice", 7).fails(TaplineError::StakeTooLarge);
+}
+
+/// Also when both of a player's taps are decided in one block at odds that rose. The second is decided in the next one.
+#[test]
+fn one_player_cannot_win_more_with_taps_that_are_decided_in_one_block() {
+    let g = Game::new();
+    g.open(2);
+    let (limit, pays) = (g.room(2).unwrap() / 4, g.board(2));
+    let boxes = [("alice", 8), ("alice", 9), ("bob", 8)];
+    for (name, at) in boxes {
+        let stake = limit * 35 / (pays[at] as i128 - 100);
+        g.tap(name, 2, ROW_NOW - 6 + at as u64, stake, 0)
+            .assert_success();
+        g.next_block_alone();
+    }
+    g.wait(g.now.get() + WAIT);
+    g.push(PRICE - ROW);
+    g.wait(g.now.get() + 1);
+    let limit = g.room(2).unwrap() / 4;
+    let [first, second, other] =
+        boxes.map(|(name, at)| place(&g, name, 2, ROW_NOW - 6 + at as u64));
+    g.land(vec![first]).assert_success();
+    assert!(!g.land(vec![second.clone()]).is_success());
+    g.land(vec![other]).assert_success();
+    g.next_block_alone();
+    g.land(vec![second]).assert_success();
+    g.next_block_alone();
+    g.waiting.take();
+    let wins: Vec<_> = [8, 9]
+        .iter()
+        .map(|at| g.tap_of("alice", 2, ROW_NOW - 6 + at).unwrap())
+        .map(|tap| tap.payout - tap.stake)
+        .collect();
+    assert!(
+        wins[0] > 0 && wins.iter().sum::<i128>() <= limit,
+        "{wins:?} {limit}"
+    );
+}
+
 /// All players' wins may take a quarter each of what is left, so there is always some left.
 #[test]
 fn big_wins_leave_room_for_small_ones() {
@@ -1446,19 +1522,38 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
 /// Whatever is tapped on the column that takes over, not one unit less is late.
 #[test]
 fn a_late_tap_counts_as_late_after_its_place_is_taken_over() {
+    late_after_its_place_is_taken_over(false);
+}
+
+#[test]
+fn a_tap_that_is_decided_after_its_place_is_taken_over_counts_as_late() {
+    late_after_its_place_is_taken_over(true);
+}
+
+fn late_after_its_place_is_taken_over(is_decided_then: bool) {
     let g = Game::new();
     g.open(2);
     let limit = g.room(2).unwrap() / 4;
     let pays = g.board(2)[8] as i128;
     g.tap("alice", 2, ROW_NOW + 2, limit * 95 / (pays - 100), 0)
         .assert_success();
+    if is_decided_then {
+        g.waiting.take();
+        g.wait(g.now.get() + WAIT);
+        g.push(PRICE);
+    }
     g.next_block();
-    let tap = g.tap_of("alice", 2, ROW_NOW + 2).unwrap();
-    let won = tap.payout - tap.stake;
     for second in 7..64 * COLUMN {
         g.price(second as i64 * 1000 + 100, PRICE + second % 2 * WOBBLE);
     }
     g.open(2 + 64);
+    if is_decided_then {
+        let landed = g.land(vec![place(&g, "alice", 2, ROW_NOW + 2)]);
+        assert_eq!(events(&landed).0.len(), 1);
+        g.next_block();
+    }
+    let tap = g.tap_of("alice", 2, ROW_NOW + 2).unwrap();
+    let won = tap.payout - tap.stake;
     // This one is not late, and changes nothing.
     g.tap("bob", 2 + 64, ROW_NOW + 2, 100, 0).assert_success();
     g.next_block();
@@ -2574,17 +2669,21 @@ fn a_box_has_an_end_of_taps_that_wait() {
 fn a_box_with_a_dash_never_brings_more_than_the_most_that_is_sold() {
     let g = Game::new();
     g.open(2);
+    // Less than ten seconds ahead a box brings 50 times the stake at most, and until then twice that.
+    g.wait(g.now.get() + MS);
     let line = g.line(g.column + 2, PRICE, 28);
     let (mut dashes, mut capped) = (0, 0);
     for (i, pays) in line.pays.iter().enumerate() {
         let row = line.row + i as u64;
-        let done = g.tap("alice", 2, row, 10, 0);
+        // All of them are more than one player may win.
+        let name = PLAYERS[i % 3];
+        let done = g.tap(name, 2, row, 10, 0);
         if *pays > 0 {
             done.assert_success();
+            g.next_block_alone();
         } else if done.is_success() {
             g.next_block_alone();
-            // Less than ten seconds ahead it is 50 times the stake.
-            assert_eq!(waiting(&g.tap_of("alice", 2, row).unwrap()), [10, 500]);
+            assert_eq!(waiting(&g.tap_of(name, 2, row).unwrap()), [10, 500]);
             capped += 1;
         } else {
             done.fails(TaplineError::NotOnSale);
@@ -2592,6 +2691,38 @@ fn a_box_with_a_dash_never_brings_more_than_the_most_that_is_sold() {
         }
     }
     assert!(dashes > 0 && capped > 0, "{dashes} {capped}");
+}
+
+/// The outermost row that is sold is one too far once the price moves away. It has only become less likely.
+#[test]
+fn a_tap_on_the_outermost_row_counts_when_the_price_moves_away() {
+    let (row, starts) = (10 * UNIT, 12 * 3600 + 1345);
+    let low = (6000 + 12) * row;
+    let then = market(15 * UNIT);
+    let price = then.price - row;
+    let now = Market {
+        price,
+        low: price,
+        high: price,
+        then: [Some(price); 6],
+        ..then
+    };
+    let sold = multiplier(&then, starts, 35_000, low, row, FITTED).unwrap();
+    assert_eq!(multiplier(&now, starts, 34_950, low, row, FITTED), None);
+    let lands = landing(&now, starts, 34_950, 35_000, low, row, FITTED).unwrap();
+    assert!(lands >= sold && lands <= 10_000, "{sold} {lands}");
+
+    let g = Game::new();
+    g.open(2);
+    let outermost = ROW_NOW + 12;
+    g.tap("alice", 2, outermost, 10, 10_000).assert_success();
+    g.wait(g.now.get() + WAIT);
+    g.push(PRICE - ROW);
+    g.wait(g.now.get() + 1);
+    g.tap("bob", 2, outermost, 10, 0)
+        .fails(TaplineError::NotOnSale);
+    let (landed, back) = events(&g.land(vec![place(&g, "alice", 2, outermost)]));
+    assert_eq!((landed, back), (vec![1000], vec![]));
 }
 
 /// The board sells on while the markets are apart, for less. A tap counts with the mark of its own price, whatever comes after.
@@ -2625,7 +2756,7 @@ fn odds_are_cut_while_the_markets_are_apart() {
         g.push(PRICE);
         g.wait(g.now.get() + 1);
         let had = g.tap_of("alice", 2, row).map_or(0, |tap| tap.payout);
-        g.tap("alice", 2, row, 200, 0).assert_success();
+        g.tap("alice", 2, row, 50, 0).assert_success();
         g.wait(g.now.get() + WAIT);
         if is_apart {
             apart(PRICE)
@@ -2911,4 +3042,84 @@ fn the_margin_is_where_the_danger_is() {
     assert!((0.10..0.132).contains(&saturday), "{saturday}");
     // The nearer to certain, the less.
     assert!(cost(&rested, weekday, 1, 80) < still);
+}
+
+/// The most that a call may take here. The gateway gives it 25 million, `CALL_GAS` in `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
+/// As many boxes as the keeper has one call decide, `MOST_LANDED` in `keeper/keeper.ts`.
+const MOST_LANDED: usize = 25;
+
+fn gas_for<R>(call: impl FnOnce() -> R) -> u64 {
+    let before = gas_remaining();
+    call();
+    before - gas_remaining()
+}
+
+/// `BUILT=1 cargo test -p tapline fits_into_its_gas -- --nocapture` measures what was built last.
+#[test]
+fn each_of_the_largest_calls_fits_into_its_gas() {
+    let g = Game::new();
+    // As many taps as may wait on each box, each to count at a price of its own.
+    let mut places = vec![];
+    for ahead in 2..=5 {
+        g.open(ahead);
+        for (row, pays) in (ROW_NOW - 6..).zip(g.board(ahead)) {
+            if (110..2500).contains(&pays) && places.len() < MOST_LANDED {
+                places.push((ahead, row));
+            }
+        }
+    }
+    assert_eq!(places.len(), MOST_LANDED);
+    let start = g.now.get();
+    for n in 0..WAITS as u64 {
+        g.wait(start + n * MS);
+        for (i, (ahead, row)) in places.iter().enumerate() {
+            g.tap(PLAYERS[i % 3], *ahead, *row, 10, 0).assert_success();
+            g.next_block_alone();
+        }
+    }
+    for n in 0..WAITS as u64 {
+        g.wait(start + WAIT + n * MS);
+        g.push(PRICE + n);
+    }
+    // Their prices are nearly the oldest that the feed still has.
+    for _ in 0..62 {
+        let post = || (0..65).for_each(|n| feed().push(PRICE + n % 2, 0, u64::MAX));
+        g.wait(g.now.get() + MS);
+        g.run("owner", post).assert_success();
+    }
+    g.wait(g.now.get() + MS);
+    let gas = |call: TransactResult| call.assert_return_as::<u64>();
+
+    let at = start + WAIT;
+    let first = gas(g.run("anyone", move || {
+        gas_for(|| FlybyMomentsClient::new(&who("feed")).first(at))
+    }));
+    let column = g.column;
+    let board = gas(g.run("anyone", move || {
+        gas_for(|| app().board(column + 1, COLUMNS as u32, PRICE, 28))
+    }));
+    let all = places.iter().enumerate();
+    let all = all.map(|(i, (ahead, row))| place(&g, PLAYERS[i % 3], *ahead, *row));
+    let all: Vec<_> = all.collect();
+    let landed = g.run("anyone", move || gas_for(|| app().land(all)));
+    let ends = events(&landed);
+    assert_eq!(ends.0.len() + ends.1.len(), MOST_LANDED * WAITS);
+    let land = gas(landed);
+    g.waiting.take();
+
+    let (ahead, row) = places[0];
+    g.hold(ahead, row * ROW);
+    let paid = g.run("anyone", move || {
+        gas_for(|| app().settle(column + ahead, row, &who(PLAYERS[0])))
+    });
+    assert_eq!(events(&paid).1.len(), 1);
+    let settle = gas(paid);
+    let close = gas(g.run("anyone", move || gas_for(|| app().close(column + ahead))));
+    println!(
+        "gas: {first} for a price, {board} for a board, {land} to decide, {settle} to pay, {close} to close"
+    );
+    for gas in [first, board, land, settle, close] {
+        assert!(gas < MOST_GAS, "{gas}");
+    }
 }

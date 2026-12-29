@@ -31,7 +31,7 @@ await page.waitForFunction(() => {
   [...document.querySelectorAll("dialog[open] button")].find(({ textContent }) => textContent.startsWith("Keep "))?.click();
   return !document.querySelector("dialog[open]");
 }, undefined, { timeout: 30_000 });
-// None are sold just after an hour or a half hour, and for a moment after a rest.
+// None are sold for a moment after a rest.
 await page.waitForFunction(() => !document.getElementById("closed").textContent, undefined, { timeout: 150_000 });
 await page.evaluate(() => {
   window.said = [];
