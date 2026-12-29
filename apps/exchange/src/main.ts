@@ -718,7 +718,7 @@ async function look() {
 }
 
 const showMine = keeping(async () => {
-  await trader?.turn();
+  if (signIn.who) await trader?.turn();
   await look();
 });
 /** The block the last price came in, and how many of them there were in a second. */
