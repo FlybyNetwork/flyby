@@ -27,7 +27,7 @@ const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, inTime: real.inTime, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  isXlm: real.isXlm, inTime: real.inTime, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
   payable: async (...how: Parameters<typeof real.payable>) => {
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
@@ -592,6 +592,18 @@ test("what was said of one without an end gives way to its end, also if another 
   tell("storage");
   assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
   assert.deepEqual(page.said, []);
+});
+
+test("nothing goes to an account that is refused after it was looked up, and before the money leaves", async () => {
+  const mine = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+  const page = await open({ who: { address: mine, how: "passkey", signer: async () => {}, takesPayment: async () => {} } });
+  const { payOut } = page.player;
+  page.player.payOut = (...how) => (refuse(mine), payOut(...how));
+  page.type("money-amount", "5");
+  await go(page);
+  localStorage.removeItem("flyby-refused");
+  assert.deepEqual(page.went, []);
+  assert.match(page.status(), /^Somebody else may be able to spend from your passkey's account/);
 });
 
 test("closing the panel stops a withdrawal also while an earlier one is looked up", async (t) => {

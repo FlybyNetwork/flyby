@@ -5,6 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
+import { notRefused } from "./passkey.ts";
 import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
@@ -288,8 +289,13 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     stillOpen();
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
-    stillOpen();
-    const out = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
+    const still = () => {
+      stillOpen();
+      // It may have been refused while this one waited for others.
+      if (isOwn) notRefused(to);
+    };
+    still();
+    const out = await purse.withdraw(coin, to, sum, tell, still).catch((e) => {
       if (e instanceof NoWord) going = whyNot(e);
       if (e instanceof Before) own = { id: e.out.id, text: whyNot(e) };
       throw e;
