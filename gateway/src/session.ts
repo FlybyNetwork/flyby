@@ -44,6 +44,7 @@ import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
+import { Memos } from "./memos.ts";
 import { assetContract, hubCalls, isThere, land, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
@@ -288,6 +289,7 @@ export async function startSession(options: SessionOptions) {
       key: await prover.key,
       prove: prover.prove,
       stellar,
+      memos: new Memos(stellar, net.passphrase, keys.owner.publicKey()),
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,
