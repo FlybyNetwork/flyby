@@ -203,7 +203,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 The [security page](https://flyby.network/security/) has the rest, and each app's pages have its own limits.
 
 - **What the operator can do.** It orders the calls, sets the clock and posts the prices, and there are no fraud proofs. A bad one could commit
-  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. You can
+  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. An app's contract on Stellar can
+  [refuse what breaks its rules](https://flyby.network/docs/stellar/#check), such as a budget over its limit. You can
   [be one yourself](https://flyby.network/docs/operator/).
 - **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). But if it signs alone, whoever steals its
   key can take every deposit. If the key or the session's disk is lost, deposits stay in the hub.

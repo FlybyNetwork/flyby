@@ -104,6 +104,12 @@ export declare const Error: {
     35: {
         message: string;
     };
+    /**
+     * The app's `flyby_check` did not allow a commit.
+     */
+    40: {
+        message: string;
+    };
 };
 /**
  * Most of a token that an operator pays out in a day.

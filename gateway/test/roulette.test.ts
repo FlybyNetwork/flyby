@@ -9,18 +9,16 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { Ed25519Signer } from "@thruputchain/client";
-import { clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { clientOptions, deploy, type Flyby, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
-import { besideKept, check, digestOf, hex } from "../../apps/roulette/src/proof.ts";
+import { besideKept, hex, openProofs } from "../../apps/roulette/src/proof.ts";
 import { Roulette } from "../../apps/roulette/src/roulette.ts";
 import { closes, DOLLAR, due, roundAt, total } from "../../apps/roulette/src/table.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
-import { allOf, readEvents } from "../src/tail.ts";
 import { whole } from "../src/whole.ts";
 import { shows } from "./shows.ts";
 
@@ -45,7 +43,7 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
   }
 }
 
-test("a round lands where it had to before any chip, pays, and is on Stellar", async () => {
+test("a round lands where the first ledger after its bets has it, pays, and is on Stellar", async () => {
   const { client } = session;
   const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
   const owner = Keypair.random();
@@ -95,15 +93,11 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   assert.equal((await whole(() => bank.view({ ...at, args: undefined }))).value, BANK + staked - won);
   assert.equal(staked, 6n * DOLLAR);
 
-  const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
-  const [asked, answered] = await until("the proof's events", async () => {
-    const { events } = await readEvents(client, allOf([session.random]), 1n);
-    const [asked] = events.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
-    const [answered] = events.flatMap((e) => RandomEvent.decode(e.event) ?? []);
-    return asked && answered && ([asked, answered] as const);
-  });
-  const key = (await whole(() => FlybyRandom.v0_1.key.view({ client, address: session.random }))).value;
-  assert.equal(await check(round, number, app, asked, answered, key), "only");
+  const status = { random: toBase58(session.random), port: toBase58(session.port), network: net, hub: session.hub.options.contractId, operator: session.operator };
+  const { prove } = openProofs({ client, status } as unknown as Flyby, toBase58(app));
+  const proven = (await until("the proof's events", () => prove(round, number)))!;
+  assert.equal(proven.is, "only");
+  assert.ok(proven.ledger.after > proven.answered.after && proven.landed.after > proven.ledger.after, "bets, then the operator's part, then the ledger");
 
   await until("the number on Stellar", async () => { const last = (await home.last()).result.unwrap(); return last && Number(last.round) === round && last.numbers[0] === number; });
   // As of that ball, when nobody had collected yet.
@@ -117,5 +111,5 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   // The hash made here of the session's events is the one that the table sent.
   const kept = (await home.last()).result.unwrap()!;
   const there = { round: Number(kept.round), digest: hex(new Uint8Array(kept.digest)) };
-  assert.equal(besideKept({ round, digest: await digestOf(asked, answered), is: "only" }, there), "same");
+  assert.equal(besideKept(proven, there), "same");
 });
