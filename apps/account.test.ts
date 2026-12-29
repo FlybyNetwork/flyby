@@ -295,6 +295,32 @@ const page = () => import(`./account.ts?page=${++pages}`) as Promise<typeof impo
 const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const stored = (place: string) => localStorage.getItem(place);
 
+test("what keys that were put aside still have comes to those in use, and only theirs or a guest's", async () => {
+  const { Account: Signed, claim, keys } = await page();
+  claim("app", first);
+  const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
+  const mine = keys("app-test-keys").engine[0]!;
+  const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]);
+  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken" };
+  Object.assign(localStorage, older);
+  const sent: [from: number, amount: bigint, to: string][] = [];
+  flyby.status.tokens.pop();
+  flyby.balance = async (_token, of) => held.get(of[0]!) ?? 0n;
+  flyby.wallet = ((engine: Uint8Array) => ({
+    account: { address: address(engine[0]!) },
+    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => (sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]), { receipt: { blockHeight: 1n } }),
+  })) as never;
+  mock.method(ERC20.v0_1.transfer, "invocation", (_token: unknown, _gas: unknown, args: object) => args);
+  const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  await new Promise((done) => setTimeout(done, 20));
+  mock.restoreAll();
+  assert.deepEqual(sent.sort(([a], [b]) => a - b), [[101, 7n, toBase58(player.address)], [104, 11n, toBase58(player.address)]]);
+  for (const place in older) {
+    assert(localStorage.getItem(place), "kept all the same");
+    localStorage.removeItem(place);
+  }
+});
+
 test("the first account that signs in takes over the keys nobody had, and the page goes on with them", async () => {
   const { claim, playerKeys } = await page();
   const text = playerKeys("app-test-keys", () => "one");

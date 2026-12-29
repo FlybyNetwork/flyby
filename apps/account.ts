@@ -94,7 +94,6 @@ export class Account {
   private chosenAt: string;
   private askedAt: string;
   private queue: Promise<unknown> = Promise.resolve();
-  /** The tokens that the app is being let take more or less of. */
   /** From when on what the app may take of a token can be brought back again. */
   private renewAt = new Map<string, number>();
   /** The tokens that this page has seen the app allowed to take. */
@@ -117,6 +116,27 @@ export class Account {
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
     playAs(flyby, this.wallet);
+    void this.gather();
+  }
+
+  /** Brings here what keys that were put aside in this browser still have, as nobody plays with them any more. They are kept all the same: a
+   * bet of theirs may still pay. */
+  private async gather() {
+    const whose = [owner() ?? "guest", "guest"].map((one) => `${this.options.name}-older-${one}-`);
+    for (const [place, text] of Object.entries(localStorage)) {
+      if (!whose.some((start) => place.startsWith(start))) continue;
+      try {
+        const wallet = this.flyby.wallet(Uint8Array.from(JSON.parse(text).engine)), older = wallet.account.address;
+        for (const { engine } of this.flyby.status.tokens) {
+          const token = engineAddress(engine), amount = await this.flyby.balance(token, older);
+          if (!amount || older === this.address) continue;
+          const { receipt } = await run(wallet, ERC20.v0_1.transfer.invocation(token, gas(), { receiver: this.address, amount }));
+          this.changed(receipt.blockHeight);
+        }
+      } catch (e) {
+        console.warn("What older keys have stays with them for now:", e);
+      }
+    }
   }
 
   /** The wallet's account, if the player chose one. */
