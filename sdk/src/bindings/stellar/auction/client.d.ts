@@ -27,14 +27,14 @@ export interface Client {
         from: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Array<Lot>, Error>>>;
     /**
-     * Calls the auction off. Nobody buys, and bidders get everything back.
+     * Calls the auction off. Nobody buys, and bidders get their money back, but for what false bids cost.
      */
     cancel(args: {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
      * Gives a lot back to its seller once its operator is closed and the hub's wait after `cancel` is over.
-     * Bidders take their money out at the hub. A seller who may have been paid gets nothing back here.
+     * Bidders take their money out at the hub. A seller who may have been paid for it gets nothing back here.
      */
     rollback(args: {
         id: bigint;

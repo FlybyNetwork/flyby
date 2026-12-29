@@ -675,6 +675,7 @@ test("an app that never lets its number in keeps neither its own secrets out nor
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
   let ends = () => {};
+  t.after(() => ends());
   // As a call that expires, only longer.
   const calls = answered(() => hash, (name, tag) => (name === "open" && tag < 100n ? new Promise<void>((_, no) => { ends = () => no(new Error("It expired")); }) : undefined));
   const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
