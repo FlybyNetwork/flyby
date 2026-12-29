@@ -170,7 +170,7 @@ function pageOf(t: TestContext, calls: Sent[][]) {
   return async (id: bigint, to: string, paid: bigint) => {
     [asked, indexed] = [id, 8n];
     let left: bigint | undefined;
-    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
+    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { player: Uint8Array; to: string }) => (assert.deepEqual([of.player, of.to], [standIn(to), to]), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
     return [left, waitsFor];
   };
 }

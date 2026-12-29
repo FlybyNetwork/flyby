@@ -34,13 +34,13 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has", 
     const { output } = (await build({
       root: join(root, at), configFile, logLevel: "silent", build: { write: false, minify: false, rolldownOptions: input },
       // Only where a file has nothing of its own by that name.
-      define: Object.fromEntries(NODES.map((name) => [name, `NODES_${name}`])),
+      define: Object.fromEntries(NODES.flatMap((name) => [name, `globalThis.${name}`].map((it) => [it, `NODES_${name}`]))),
     })) as Rolldown.RolldownOutput;
     // A worker comes as one piece.
     for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
       // Packages look whether it's there first.
       if (id.includes("/node_modules/")) continue;
-      for (const [name] of code?.matchAll(/NODES_\w+|__vite-browser-external\S*/g) ?? []) found.push(`${at}: ${id.replace(root, "")} ${name}`);
+      for (const [name] of code?.matchAll(/NODES_\w+|__vite[-_]browser[-_]external\S*/g) ?? []) found.push(`${at}: ${id.replace(root, "")} ${name}`);
     }
   }
   assert.deepEqual(found, []);
