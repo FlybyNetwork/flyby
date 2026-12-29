@@ -75,6 +75,9 @@ export class NoWord extends Told {}
 /** Said while another tab is at it, and only until there is news. */
 export class Elsewhere extends Told {}
 
+/** For what failed before anything was signed: only then can a page that is offline say for sure that nothing left. */
+const unsent = (e: unknown) => navigator.onLine === false && !(e instanceof Told) ? new Told("You're offline, so nothing was sent. Connect and try again.", { cause: e }) : e;
+
 type Player = Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
 
 export class Purse {
@@ -216,7 +219,7 @@ export class Purse {
         await this.fund();
         return send();
       }).catch((e) => {
-        if (!out) throw e;
+        if (!out) throw unsent(e);
         // What the page itself says came before the call was sent, and none before it ran.
         if (isSure(e) || e instanceof Told) {
           this.note(out, { isBack: true, isUntold: false });
@@ -384,12 +387,14 @@ export class Purse {
   async bring(who: SignedIn, coin: Coin, amount?: bigint, steps: Steps = {}, fill = refill) {
     const { network } = this.flyby.status;
     const deposit = this.deposit(coin);
-    /** What was signed for this one and is not known to have come or failed. */
-    let signed = deposit.get();
+    /** What this one signed, or went on with once no other tab was at it, and is not known to have come or failed. A record that was only
+     * seen before may have had its end in another tab. */
+    let signed: string | undefined, isOurs = false;
     const { set } = deposit;
     deposit.set = (xdr) => {
       set(xdr);
       signed = xdr;
+      isOurs = true;
       if (xdr) steps.signed?.();
     };
     const waits = () => {
@@ -401,7 +406,10 @@ export class Purse {
       const isHere = await bringMore({
         flyby: this.flyby, me: this.me, who, token: coin.stellar, deposit,
         sum: async (signer, isNew) => {
-          if (!isNew) return (deposit.sum = this.coming(coin));
+          if (!isNew) {
+            [signed, isOurs] = [deposit.get(), true];
+            return (deposit.sum = this.coming(coin));
+          }
           waits();
           const { free } = await this.there(coin).catch((e) => {
             console.warn("Could not read the account on Stellar:", e);
@@ -429,6 +437,11 @@ export class Purse {
         }
         throw new NoWord(`No answer yet for your ${amountOf(deposit.sum, coin.symbol)}. This page goes on asking, also if you open it again later.`, { cause: e });
       }
+      if (!isOurs) {
+        // Another tab's may be on its way.
+        if (amount !== undefined) waits();
+        throw unsent(e);
+      }
       if (!this.coming(coin)) this.told[coin.symbol] = (this.told[coin.symbol] ?? 0) + 1;
       throw e;
     } finally {
@@ -448,14 +461,16 @@ export class Purse {
       const { symbol } = coin;
       if (this.bringing.has(symbol)) return;
       this.bringing.add(symbol);
-      const before = this.coming(coin), told = this.told[symbol], { account } = this.me;
+      const { account } = this.me;
+      let before = 0n, told: number | undefined;
       while (this.coming(coin)) {
+        [before, told] = [this.coming(coin), this.told[symbol]];
         try {
           const sum = await this.bring(who, coin);
           if (sum) came(`${amountOf(sum, symbol)} from Stellar is here.`);
         } catch (e) {
           console.warn("A deposit from before has no end yet:", e);
-          if (!this.coming(coin)) came(whyNot(e));
+          if (!this.coming(coin) && told !== this.told[symbol]) came(whyNot(e));
         }
         if (this.coming(coin)) await pause(AGAIN_MS);
       }

@@ -8,7 +8,7 @@ import { plain, Told, typed, xlm } from "./money.ts";
 import { amountOf, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { payable } from "./trust.ts";
+import { isXlm, payable, roomFor } from "./trust.ts";
 import { brief } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
@@ -155,6 +155,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     form.hidden = !!confirmed;
     confirm.hidden = !confirmed;
     const isOut = way === "Withdraw", isEmpty = isOut && here.get(coin) === 0n;
+    // An app with two coins trades one for the other, and gives neither.
+    const isGiven = coins.length === 1 && coin.symbol === coins[0];
     unit.textContent = UNITS[coin.symbol] ?? coin.symbol;
     where.replaceChildren(isOut ? "To your account " : "From your account ", accountText());
     where.hidden = isOut && isElsewhere;
@@ -164,7 +166,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     for (const one of [about, how, go, terms]) one.hidden = !!confirmed;
     elsewhere.textContent = isElsewhere ? "Send to my own account" : "Send to another address";
     // What is said takes its place.
-    terms.textContent = isEmpty ? `Nothing to withdraw right now.${inPlay() ? "" : " The app gives you new test money when you go on."}` : isOut ? "No fee. It usually takes about 5 seconds, and longer the first time or while many withdraw."
+    terms.textContent = isEmpty ? `Nothing to withdraw right now.${inPlay() || !isGiven ? "" : " The app gives you new test money when you go on."}` : isOut ? "No fee. It usually takes about 5 seconds, and longer the first time or while many withdraw."
       : `${who.how === "passkey" ? "No fee." : "Stellar's fee is about 0.001 XLM."} It usually takes about 5 seconds once you approve it.${coin.symbol === "XLM" && who.how === "wallet" ? " About 2 XLM stays there, for the account itself and the fee." : ""}`;
     go.textContent = `${isOut ? isElsewhere ? "Check the address" : "Withdraw" : "Add"}${isEmpty || (isOut && isElsewhere) ? "" : wanted()}`;
     for (const one of [go, last, back, all, elsewhere, ...ways.children, ...which.children]) able(one as HTMLButtonElement, !isBusy && !(one === go && isEmpty));
@@ -267,7 +269,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
 
   async function withdraw({ coin, amount: sum, to }: Confirmed) {
     const isOwn = to === me.account;
-    if (isOwn) await payable(network, await signIn.need(), coin.stellar, tell);
+    if (isOwn) {
+      await payable(network, await signIn.need(), coin.stellar, tell);
+      // Without an answer it goes on: what Stellar can't pay now waits.
+      const room = isXlm(network, coin.stellar) || !to.startsWith("G") ? undefined : await roomFor(network, to, coin.stellar).catch((e) => void console.warn("Stellar does not say how much the account can take:", e));
+      if (room !== undefined && room < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(room, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);
+    }
     stillOpen();
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
@@ -311,6 +318,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const bringing = coin, sum = asked(there.get(coin)?.free, "Your account on Stellar can send");
     const what = amountOf(sum, bringing.symbol);
     const who = await signIn.need();
+    // The one that comes can be another tab's, also with the same amount.
+    let isSigned = false;
     tell("Getting your account on Stellar ready");
     try {
       const isHere = await purse.bring(who, bringing, sum, {
@@ -318,11 +327,14 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
           stillOpen();
           tell(`Approve ${what} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}`);
         },
-        signed: () => tell(`${what} is on its way here`),
+        signed: () => {
+          isSigned = true;
+          tell(`${what} is on its way here`);
+        },
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
         sent: () => tell(`Stellar has it. ${what} is on its way here`),
       });
-      if (isHere && isHere !== sum) return `${amountOf(isHere, bringing.symbol)} from before is here. Your ${what} wasn't sent, so press again to add that too.`;
+      if (isHere && !isSigned) return `${amountOf(isHere, bringing.symbol)} from before is here. Your ${what} wasn't sent, so press again to add that too.`;
       amount.value = "";
       if (!isHere) return "Your other tab is done, so nothing was sent from this one. Your balance shows what came.";
       return dialog.open ? `${what} is here.` : `${what} from Stellar is here.`;
@@ -336,7 +348,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Another tab may just have added it, and the next press would be a second one.
     if (way === "Add money" && !isBusy) amount.value = "";
     draw();
-    report(text);
+    if (isBusy) late += ` ${text}`;
+    else report(text);
   };
 
   // The one that has the keyboard isn't really off.
@@ -344,7 +357,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (way === "Add money") return add();
     const sum = asked(here.get(coin), "To withdraw, you have");
     if (!isElsewhere) return withdraw({ coin, amount: sum, to: (await signIn.need()).address });
-    const ours = { hub, tokens }, to = addressIn(address.value, ours);
+    // A passkey's own account is a contract, which nobody else's address may be.
+    const ours = { hub, tokens }, to = address.value.trim() === me.account ? me.account : addressIn(address.value, ours);
     if (to === me.account) return withdraw({ coin, amount: sum, to });
     tell("Looking up that address");
     const it = { coin, amount: sum, to }, shows = await canReceive(to, { net: network, ours, token: coin.stellar, symbol: coin.symbol, amount: sum });

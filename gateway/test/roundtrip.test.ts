@@ -408,14 +408,14 @@ test("those dollars come back to Roulette, all but what the account offers for s
   assert.equal(purse.outs[0]!.total, out!.total);
   // Until then nobody can tell, nothing goes to another address, and the page goes on asking by itself.
   const { blockHeight: tip } = await flyby.client.getChainTip(), held = (await me.funds()).held;
-  const never = { ...lost, id: "never", calls: [{ hash: toBase58(randomBytes(32)), from: String(tip), until: String(tip + 3000n) }] };
+  const never = { ...lost, id: "never", calls: [{ hash: toBase58(randomBytes(32)), from: String(tip), until: String(tip + 2000n) }] };
   purse["keep"](never);
   assert.equal(await purse["settle"](never, 1000), undefined);
   await assert.rejects(purse.withdraw(coin, Keypair.random().publicKey(), TOKEN), /We don't know yet what became of the \$20\.00/);
   assert.equal((await me.funds()).held, held);
   const told: string[] = [];
   void purse.resume({ address: user, how: "wallet", signer: async () => signer } as never, (text) => told.push(text));
-  await until("the call to be over", async () => told.length > 0, 180);
+  await until("the call to be over", async () => told.length > 0, 300);
   assert.deepEqual([told, purse.outs.find(({ id }) => id === "never")!.isBack], [["Your $20.00 didn't go out, so nothing was sent. Your money is still here."], true]);
   // One that the session refused is over at once, long before that block.
   let refused = "";

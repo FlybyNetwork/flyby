@@ -993,6 +993,18 @@ test("a deposit that was approved and can't be sent any more asks nobody anew", 
   assert.deepEqual(next.sent, [`signed-1-for-${TOKEN}`]);
 });
 
+test("whoever is offline before anything is signed hears that nothing was sent, both ways", async (t) => {
+  const it = playing(), purse = it.open(), [xlm, dollar] = purse.coins, { seen, fill } = bringing(it);
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => Reflect.deleteProperty(navigator, "onLine"));
+  const no = async () => { throw new TypeError("fetch failed"); };
+  it.flyby.client.getChainTip = no;
+  const says = (e: Error) => e instanceof Told && e.message === "You're offline, so nothing was sent. Connect and try again.";
+  await assert.rejects(purse.withdraw(xlm!, me, TOKEN), says);
+  await assert.rejects(purse.bring({ ...who, signer: no }, dollar!, FIFTY, {}, fill), says);
+  assert.deepEqual([purse.outs, purse.coming(dollar!), seen.sent], [[], 0n, []]);
+});
+
 test("a wallet that says no leaves everything as it was", async () => {
   const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
   const no = { ...who, signer: async () => ({ ...signer(me), signTransaction: async () => { throw new WalletError("The wallet did not approve it"); } }) };
@@ -1031,6 +1043,46 @@ test("a tab that waited for another, and then finishes that one's deposit, says 
   assert.deepEqual([await second, seen.sent], [FIFTY, [`signed-1-for-${FIFTY}`]]);
 });
 
+test("a tab that takes another one's deposit over and then gets no answer never says that nothing was sent", async () => {
+  const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it), { deposit } = it.flyby;
+  let approve = () => {}, turns = 0;
+  it.flyby.deposit = async (...how) => {
+    const hash = await deposit(...how);
+    if (!turns++) throw new NoAnswer("Stellar does not say what became of the transaction");
+    return hash;
+  };
+  const first = assert.rejects(one.bring(who, dollar!, FIFTY, { prepare: () => new Promise((done) => (approve = done)) }, fill), NoWord);
+  await new Promise((done) => setTimeout(done, 20));
+  const steps: string[] = [];
+  const second = assert.rejects(other.bring(who, dollar!, 5n * TOKEN, {
+    waits: () => steps.push("waits"),
+    sent: () => { steps.push("sent"); throw new TypeError("Failed to fetch"); },
+  }, fill), (e: Error) => e instanceof NoWord && e.message.startsWith("No answer yet for your $50.00."));
+  await new Promise((done) => setTimeout(done, 20));
+  approve();
+  await Promise.all([first, second]);
+  assert.deepEqual([steps, seen.sent.length, other.coming(dollar!)], [["waits", "sent"], 1, FIFTY]);
+});
+
+test("a tab that fails before its turn says so of the one on its way, if there is one", async () => {
+  const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it);
+  let approve = () => {}, fails = false;
+  seen.isSilent = true;
+  const first = assert.rejects(one.bring(who, dollar!, FIFTY, { prepare: () => new Promise((done) => (approve = done)) }, fill), NoWord);
+  await new Promise((done) => setTimeout(done, 20));
+  const signs = async () => {
+    if (!fails) return signer(me);
+    await first;
+    throw new Error("Too many requests");
+  };
+  const second = other.bring({ ...who, signer: signs }, dollar!, FIFTY, { waits: () => (fails = true) }, fill);
+  const says = assert.rejects(second, /Your \$50\.00 from before is still on its way/);
+  await new Promise((done) => setTimeout(done, 20));
+  approve();
+  await says;
+  assert.equal(seen.sent.length, 1);
+});
+
 test("a tab whose deposit another one sees through says so once, and its own is told as before", async () => {
   const it = playing(), [here, there] = twoTabs(it), [, dollar] = here.purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
@@ -1054,6 +1106,29 @@ test("a tab whose deposit another one sees through says so once, and its own is 
   assert.equal(await mine, FIFTY);
   await new Promise((done) => setTimeout(done, 40));
   assert.equal(here.said.length, 1);
+});
+
+for (const isDeclined of [false, true]) test(`a tab that only follows never brings back a deposit that ${isDeclined ? "failed" : "came"} in another one`, async () => {
+  const it = playing(), [here, there] = twoTabs(it), [, dollar] = here.purse.coins, { seen, fill } = bringing(it), { deposit } = it.flyby;
+  let [ends, fails] = [() => {}, () => {}];
+  it.flyby.deposit = async (...how) => {
+    const [from, , , sum, kept] = how;
+    await (from as sdk.StellarSigner).signTransaction("", {} as never);
+    kept!.set(`signed-0-for-${sum}`);
+    await new Promise<void>((done) => (ends = done));
+    if (!isDeclined) return deposit(...how);
+    kept!.set();
+    throw new Error("The balance is too low");
+  };
+  const mine = here.purse.bring(who, dollar!, FIFTY, {}, fill).catch((e: Error) => e.message);
+  await settled(() => !!here.purse.coming(dollar!));
+  void there.purse.resume({ ...who, signer: () => new Promise((_, no) => (fails = () => no(new Error("Too many requests")))) }, (text) => there.said.push(text));
+  ends();
+  assert.equal(await mine, isDeclined ? "The balance is too low" : FIFTY);
+  fails();
+  await settled(() => there.said.length > 0 || !!there.purse.coming(dollar!));
+  assert.deepEqual([there.purse.coming(dollar!), seen.sent.length], [0n, isDeclined ? 0 : 1]);
+  assert.deepEqual(there.said, ["Your other tab is done with your $50.00 from Stellar. Your balance shows what came."]);
 });
 
 test("a deposit that Roulette or Tapline kept before they had this is seen through, once", async () => {

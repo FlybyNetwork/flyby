@@ -168,6 +168,16 @@ test("their own address in that field is their own account", async () => {
   assert.match(page.status(), /to your account/);
 });
 
+test("so is a passkey's, which is a contract's address", async () => {
+  const mine = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+  const page = await open({ who: { address: mine, how: "passkey", signer: async () => ({}) } });
+  await press("Send to another address");
+  page.type("money-amount", "5");
+  page.type("money-address", ` ${mine} `);
+  await go(page);
+  assert.deepEqual(page.went, [{ to: mine, amount: 5n * TOKEN, symbol: "XLM" }]);
+});
+
 test("Enter moves nothing", async () => {
   const page = await open();
   page.type("money-amount", "5");
@@ -300,7 +310,10 @@ test("what the app owes them is collected as it opens, and what can't leave yet 
 });
 
 test("money that comes is told step by step, and what went wrong with it too", async (t) => {
-  const page = await open(), bring = t.mock.method(Purse.prototype, "bring", async () => 20n * TOKEN);
+  const page = await open(), bring = t.mock.method(Purse.prototype, "bring", async (...[, , , steps]: Parameters<InstanceType<typeof Purse>["bring"]>) => {
+    steps!.signed!();
+    return 20n * TOKEN;
+  });
   t.mock.method(Purse.prototype, "resume", async () => {});
   await press("← Add to this app");
   await turns();
@@ -315,6 +328,10 @@ test("money that comes is told step by step, and what went wrong with it too", a
   page.type("money-amount", "20");
   await go(page);
   assert.equal(page.status(), "50 XLM from before is here. Your 20 XLM wasn't sent, so press again to add that too.");
+  assert.equal(page.field("money-amount").value, "20");
+  bring.mock.mockImplementation(async () => 20n * TOKEN);
+  await go(page);
+  assert.equal(page.status(), "20 XLM from before is here. Your 20 XLM wasn't sent, so press again to add that too.", "another tab's, of the same amount");
   assert.equal(page.field("money-amount").value, "20");
   bring.mock.mockImplementation(async () => 0n);
   await go(page);
@@ -621,6 +638,38 @@ test("with nothing left to withdraw the button is off, and the panel says where 
   assert.deepEqual([page.status(), says(/^Nothing to withdraw right now\. The app gives you new test money when you go on\.$/)], ["", true]);
 });
 
+test("an app that gives no new test money doesn't promise any", async () => {
+  const page = await open({ coins: ["XLM", "TESTUSD"] });
+  await press("Test dollars");
+  dialog()!.close();
+  await page.money.open();
+  await until(() => page.go().ariaDisabled === "true");
+  assert.deepEqual([says(/^Nothing to withdraw right now\.$/), says(/new test money/)], [true, false]);
+});
+
+test("one's own account is asked for room too, and without an answer the money can leave", async () => {
+  const page = await open({ coins: ["TESTUSD"] });
+  page.held.TESTUSD = 100n * TOKEN;
+  dialog()!.close();
+  await page.money.open();
+  await until(() => page.go().ariaDisabled !== "true");
+  stellar.ready = async () => {};
+  stellar.room = 10n * TOKEN;
+  page.type("money-amount", "50");
+  await go(page);
+  assert.equal(page.status(), "Your account on Stellar has a limit for this coin, with room for $10.00 more. Withdraw less, or raise the limit in your wallet.");
+  assert.deepEqual(page.went, []);
+  page.type("money-amount", "10");
+  await go(page);
+  stellar.room = undefined;
+  page.type("money-amount", "20");
+  await go(page);
+  stellar.isDown = true;
+  page.type("money-amount", "30");
+  await go(page);
+  assert.deepEqual(page.went.map(({ amount }) => amount), [10n * TOKEN, 20n * TOKEN, 30n * TOKEN]);
+});
+
 test("what the panel says of a withdrawal is not said again in the list, and is once something else is typed", async () => {
   const page = await open({ coins: ["TESTUSD"] });
   page.held.TESTUSD = 1000n * TOKEN;
@@ -688,6 +737,22 @@ test("what another tab leaves behind is gone on with, from the moment it is note
   dialog()!.close();
   await page.money.open();
   assert.equal(resume.mock.callCount(), 2);
+});
+
+test("the end of an earlier deposit is said behind what a press meanwhile came to, on the page too once the panel is closed", async (t) => {
+  let came = (_: string) => {}, ready = () => {};
+  t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
+  const page = await open(), late = "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again.";
+  for (const isClosed of [false, true]) {
+    stellar.ready = () => new Promise((done) => (ready = done));
+    page.type("money-amount", "5");
+    await go(page);
+    came(late);
+    if (isClosed) dialog()!.close();
+    ready();
+    await until(() => [page.status(), ...page.said].some((text) => text.includes(late)));
+    assert.equal(isClosed ? page.said.join() : page.status(), `${isClosed ? "Nothing was sent, as you closed this before it was ready." : "5 XLM is on its way to your account."} ${late}`);
+  }
 });
 
 test("one that arrives is said behind why a later one was refused", async () => {
