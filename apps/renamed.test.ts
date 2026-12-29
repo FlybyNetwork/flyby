@@ -17,6 +17,7 @@ test("a new app imports its own bindings, in whatever order the template lists t
   }
   assert.equal(payday('const { Streams, stream } = await import("./stream.ts");'), 'const { Streams, payday } = await import("./payday.ts");');
   assert.equal(payday("const { CollectEvent } = stream.v0_1;"), "const { CollectEvent } = payday.v0_1;");
+  assert.equal(payday("use flyby_stream::{Error, record};\nuse ::stream::Config;"), "use flyby_payday::{Error, record};\nuse ::payday::Config;");
   // Words of its own code.
   for (const other of ['import { stream } from "node:stream";', "const { stream: read, fund } = Streams.v0_1;", "topics: { stream: id }"]) assert.equal(payday(other), other);
 });

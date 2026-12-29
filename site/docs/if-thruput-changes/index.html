@@ -19,12 +19,14 @@
 <thead><tr><th></th><th>While the session runs</th><th>If it has stopped</th></tr></thead>
 <tbody>
 <tr><td>Records</td><td>Your contract asks for its release, and the record is back a few ledgers later with its latest state</td><td>Your contract asks too, and after 720 ledgers, about an hour, takes it back at its last committed state</td></tr>
-<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>No way out yet without the operator's signature</td></tr>
-<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>No way out yet</td></tr>
+<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>Anyone asks the hub to close the session. If the operator gives no sign of life for 17,280 ledgers, about a day, users take out what the hub counts for them, with the session key that your page keeps</td></tr>
+<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>The same way, if the contract says whose they are with <a href="/docs/tokens/#in-your-contract"><code>hold_for</code></a>. The rest stays in the hub</td></tr>
 </tbody>
 </table></div>
 <ul>
-<li>Those calls are the hub's <code>request_undelegation</code> and <code>rollback</code>, and need only Stellar. Give your contract functions for both, as <a href="/docs/stellar/#if-the-operator-goes-quiet">the counter</a> does.</li>
+<li>For records those are the hub's <code>request_undelegation</code> and <code>rollback</code>, which need only Stellar. Give your contract functions for both, as <a href="/docs/stellar/#if-the-operator-goes-quiet">the counter</a> does.</li>
+<li>For tokens they are <code>request_closing</code>, <code>close</code> and <code>leave</code>, and need only Stellar too. The page <a href="/leave/">/leave/</a> and <code>npm run leave</code> make them. <a href="/docs/tokens/#way-out">Give your users a file</a> with their session key for that.</li>
+<li>What somebody won or lost since the operator's last results isn't in it. A deposit counts at once. <a href="/security/#money">More on that</a>.</li>
 <li>An operator who ends a session on purpose <a href="/docs/operator/#close">stops deposits first</a> and leaves time to withdraw.</li>
 </ul>
 </section>
@@ -33,7 +35,8 @@
 <p>A project keeps the engine, SDK and crates it was made with. Contracts run only on the engine they were built for, so a session that moves to a new one starts empty, and you build and deploy your session contract again. The <a href="/docs/changelog/">changelog</a> says when our public session does that, and whether your code has to change.</p>
 <p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. Then, on another session of the same hub, or with a new build of your session contract:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --keep-stellar</code></pre>
-<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it.</p>
+<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it. For an app whose <code>deploy.ts</code> has <code>joined</code>, such as Roulette with its one table, it refuses while the record is away.</p>
+<p>If the record itself has changed, the contract on Stellar has to be new as well. Use <code>--replace</code> then, which deploys both.</p>
 </section>
 <section id="another-engine">
 <h2>Another engine</h2>
@@ -43,10 +46,10 @@
 <tbody>
 <tr><td><b>Stays</b>: contract on Stellar</td><td>173</td><td>302</td></tr>
 <tr><td><b>Stays</b>: the record and its rules</td><td>17</td><td>12</td></tr>
-<tr><td><b>Stays</b>: tests on Stellar</td><td>77</td><td>366</td></tr>
+<tr><td><b>Stays</b>: tests on Stellar</td><td>76</td><td>366</td></tr>
 <tr><td><b>Written again</b>: contract on the session</td><td>177</td><td>117</td></tr>
 <tr><td><b>Written again</b>: its tests</td><td>482</td><td>157</td></tr>
-<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 215</td><td>14 of 215</td></tr>
+<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 215</td><td>14 of 330</td></tr>
 </tbody>
 </table></div>
 <p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again.</p>

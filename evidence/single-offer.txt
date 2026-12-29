@@ -16,13 +16,14 @@ Lines, with comments and empty ones. "New" are those that differ from the origin
   stellar/tests/lent.rs      193               all
   contract/src/lib.rs        117               38 new
   contract/tests/session.rs  157               69 new
-  src/trip.ts                101               43 new
-  src/main.ts                100               59 new
-  index.html                  28               7 new
+  src/trip.ts                191               147 new
+  src/main.ts                125               103 new
+  index.html                  31               10 new
   deploy.ts                   14               5 new
 
 The seconds above and the trip below are from before the contract on Stellar kept a lowest price and an error for trades without a valid one,
-which is in the lines. gateway/test/offer.test.ts makes the trip with both, and trades, on a private Stellar network.
+and before the page could buy, and take the prices back from a silent session. The lines are with all of that. gateway/test/offer.test.ts makes
+the trip with the lowest price, and buys, on a private Stellar network.
 
 $ node evidence/single-offer.ts
 Deploy both contracts              32.96 s

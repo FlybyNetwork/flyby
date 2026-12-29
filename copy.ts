@@ -1,7 +1,7 @@
 // A copy of the repository for a check to change.
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { snippets } from "./site/src/snippets.ts";
 
@@ -39,11 +39,11 @@ export function followTutorial(copy: string) {
   for (const sample of snippets(readFileSync(join(root, "site/docs/first-app/index.html"), "utf8"))) if (sample.src) put(copy, sample);
 }
 
-/** Puts one sample where its page says: after or instead of what's there, or at the end of the file, which can be a new one. */
-export function put(copy: string, { src, after, instead, code }: ReturnType<typeof snippets>[number]) {
+/** Puts one sample where its page says: after or instead of what's there, or at the end of the file, which is there unless the sample says that it's new. */
+export function put(copy: string, { src, after, instead, file, code }: ReturnType<typeof snippets>[number]) {
   const path = join(copy, src!);
   const place = after ?? instead;
-  const text = place || existsSync(path) ? readFileSync(path, "utf8") : "";
+  const text = file === "new" ? "" : readFileSync(path, "utf8");
   if (place && text.split(place).length !== 2) throw new Error(`${src} does not have this once: ${place}`);
   const put = after ? `${after}\n${code}` : code;
   writeFileSync(path, place ? text.replace(place, () => put) : `${text}${code}\n`);

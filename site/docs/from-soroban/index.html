@@ -12,25 +12,27 @@
 <tr><td>Contract on Stellar</td><td>166 before, 302 after</td><td>137 added, 1 taken out</td></tr>
 <tr><td>The record, for both contracts</td><td>12</td><td>All</td></tr>
 <tr><td>Contract on the session</td><td>117</td><td>38, and the rest is from the counter that <code>npm run new</code> makes</td></tr>
-<tr><td>Page and <code>deploy.ts</code></td><td>243</td><td>114, the rest is the counter's too</td></tr>
+<tr><td>Page and <code>deploy.ts</code></td><td>361</td><td>265, as it also buys and has the ways home. The rest is the counter's too</td></tr>
 <tr><td>New tests</td><td>193 on Stellar, 157 on the session</td><td>262</td></tr>
 </tbody>
 </table></div>
-<p>The example's own test passes unchanged. Building both contracts took 44 seconds on a busy laptop, and deploying them to testnet 33. On our testnet session, lending took 8 seconds, 50 price changes one after the other 26, a commit 7 and bringing the prices home 8 (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.txt">each step</a>).</p>
+<p>The example's own test passes unchanged. Building both contracts took 44 seconds on a busy laptop, and deploying them to testnet 33. On our testnet session, lending took 8 seconds, 50 price changes one after the other 26, a commit 7 and bringing the prices home 8 (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.txt">each step</a>). We measured that before the contract kept a lowest price and had an error for trades without a valid one. The lines are with both.</p>
 </section>
 <section id="choose">
 <h2>1. Choose the record</h2>
 <p>Take the part that changes often, and nothing else. The offer's record on Stellar also has the seller and both token addresses. Only the two prices go to the session.</p>
 <p id="floor">The operator can commit any state, and so can whoever has the player's key. With the price they could buy all of the seller's tokens for almost nothing, so the contract keeps a lowest price on Stellar, and no trade goes under it. Set such a limit wherever money follows your record. The hub can also <a href="/docs/stellar/#check">refuse such a commit</a>. Then a price that the seller sets too low by mistake would keep the record from coming home.</p>
 <pre data-name="In your project"><code>npm run new -- offer</code></pre>
-<p>In a copy of our repository, pick another name, as <code>apps/offer</code> is there already. Put the contract and its test in place of the counter's, and leave <code>Cargo.toml</code> there. For a contract of your own, add its dependencies to that file. It has to build with <code>soroban-sdk</code> 30.0.0.</p>
+<p>In a copy of our repository, <code>apps/offer</code> is there already. Pick another name there, such as <code>sale</code>, and put it for <code>offer</code> in every command and path on this page. The files you take from us have the name in them too, so run this each time you have taken some:</p>
+<pre data-name="In a copy of our repository, with your name"><code>node apps/renamed.ts offer sale</code></pre>
+<p>Put the contract and its test in place of the counter's, and leave <code>Cargo.toml</code> there. For a contract of your own, add its dependencies to that file. It has to build with <code>soroban-sdk</code> 30.0.0.</p>
 <pre data-name="In your project"><code>rm apps/offer/stellar/src/*
 curl -fsSL -o apps/offer/stellar/src/lib.rs https://raw.githubusercontent.com/stellar/soroban-examples/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer/src/lib.rs
 curl -fsSL -o apps/offer/stellar/src/test.rs https://raw.githubusercontent.com/stellar/soroban-examples/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer/src/test.rs</code></pre>
 <p>Run its tests before you change it:</p>
 <pre data-name="In the folder stellar"><code>cargo test -p flyby-offer</code></pre>
 <p>Then <a href="/docs/stellar/#record">define the record</a>, with the rules that both contracts need, in a new file <code>apps/offer/stellar/src/record.rs</code>:</p>
-<pre data-src="apps/offer/stellar/src/record.rs"><code>super::record! {
+<pre data-src="apps/offer/stellar/src/record.rs" data-file="new"><code>super::record! {
     pub struct Prices {
         pub sell_price: u32,
         pub buy_price: u32,
@@ -235,7 +237,7 @@ fn take_back(e: &amp;Env, lent: &amp;Lent, state: &amp;Bytes) {
   initialize: (at, { port, home }) => Offer.v0_1.initialize.invocation(at, gas(), { config: { port, home } }),
 });</code></pre>
 <p>If yours has one, put its arguments first: <code>Home.deploy({ admin }, options)</code>.</p>
-<p>The page is <a data-file="apps/offer/index.html" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/index.html"><code>index.html</code></a>, <a data-file="apps/offer/src/main.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/main.ts"><code>src/main.ts</code></a> and <a data-file="apps/offer/src/style.css" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/style.css"><code>src/style.css</code></a>. Every call it makes is in <a data-file="apps/offer/src/trip.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/trip.ts"><code>src/trip.ts</code></a>. If you have a project of your own without our repository, keep the session's address that your <code>main.ts</code> has.</p>
+<p>The page is <a data-file="apps/offer/index.html" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/index.html"><code>index.html</code></a>, <a data-file="apps/offer/src/main.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/main.ts"><code>src/main.ts</code></a> and <a data-file="apps/offer/src/style.css" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/style.css"><code>src/style.css</code></a>. Every call it makes is in <a data-file="apps/offer/src/trip.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/trip.ts"><code>src/trip.ts</code></a>. The browser that opens the page first is the seller, and gives the offer 1,000 test XLM to sell. Every browser can buy. If you have a project of your own without our repository, keep the session's address that your <code>main.ts</code> has.</p>
 <pre data-name="With npm start running, or in a project of your own"><code>npm run contracts -- offer
 npm run dev -w @flyby/offer</code></pre>
 <p>Test at least these, as <code>stellar/tests/lent.rs</code> and <code>contract/tests/session.rs</code> do:</p>
