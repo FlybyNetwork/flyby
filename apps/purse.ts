@@ -219,8 +219,7 @@ export class Purse {
           throw new NoWord(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
         }
       }
-      // Whoever never had any can't pay for the call. All others are asked by the session itself. One that has too little for what the call
-      // stores, though enough for the call, is not told apart from no answer, and gets none by pressing again.
+      // Whoever never had any can't pay for the call. All others are asked by the session itself, or in `send`.
       await this.fund(1n);
       // Until it has its end no other tab looks for one, also while the faucet is asked before it is signed again.
       return inTurn(`${this.place}-${id}`, () => this.send(id, coin, to, amount, step, still));
@@ -262,6 +261,8 @@ export class Purse {
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, { isUntold: went !== false });
       if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
+      // With enough for the call and too little for what it stores the session doesn't say why it ended, and the next press would end the same.
+      if (!went) await this.fund(ENOUGH);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;

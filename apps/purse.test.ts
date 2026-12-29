@@ -682,6 +682,22 @@ test("one that the player removes while it is looked up stays away", async () =>
   assert.deepEqual([await look, purse.outs], [true, []]);
 });
 
+test("whoever has enough for the call but not for what it stores gets that once it came to nothing, and the next press goes through", async () => {
+  const { open, flyby, exits, world, calls } = playing(), purse = open(), [xlm] = purse.coins, { send } = calls;
+  let has = 2n * TOKEN;
+  flyby.client.getBalance = (async () => ({ rawBalance: has })) as never;
+  const asks = mock.method(flyby, "faucet", async () => void (has = 6n * TOKEN));
+  // The session runs the call and undoes it, and doesn't say why.
+  calls.send = async (it) => {
+    if (has >= ENOUGH) return send(it);
+    world.refused.add(it.hash!);
+    throw new NoAnswer("no answer");
+  };
+  await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /nothing was sent/);
+  await purse.withdraw(xlm!, friend, FIFTY);
+  assert.deepEqual([exits.length, asks.mock.callCount()], [1, 1]);
+});
+
 test("while the faucet is asked before a call is signed again, no other tab ends the withdrawal", async () => {
   const it = playing(), { world, calls, exits, flyby } = it, [here, there] = twoTabs(it), [xlm] = here.purse.coins, { send } = calls;
   let give = () => {}, tries = 0;
