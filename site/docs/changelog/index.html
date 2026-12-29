@@ -25,6 +25,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>The price feed answers <a href="/docs/reference/services/#moments"><code>first</code></a>: the first price from a time on, with its averages. It keeps the last 4,096. A session that was opened before has the old feed, so open a new one to use it.</li>
 <li><a href="/docs/stellar/#record"><code>record!</code></a> defines a record once, for both contracts and the page. A new app has its fields in <code>stellar/src/record.rs</code>. Apps you made before go on as they are.</li>
 <li>The counter's contracts have <code>record</code>, which returns all of its fields. On the session a counter is now <a href="/docs/session/#one-block"><code>Sums&lt;Count></code></a> instead of a <code>Balance</code>. Calls that add still fit in one block.</li>
 <li>A <code>deploy.ts</code> can say how its contract on Stellar is made, for a constructor of its own or none, and leave out <code>join</code>. With <a href="/docs/if-thruput-changes/#new-version"><code>--keep-stellar</code></a> it deploys only the contract on the session.</li>
