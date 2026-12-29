@@ -44,10 +44,9 @@ export class Breaks {
   }
 }
 
-export const NO_PRICE = "No live price right now. A column that gets too few prices gives untouched stakes back.";
+export const NO_PRICE = "No live price right now. Its sources are too far apart, or too few can be heard. A column that gets too few prices gives untouched stakes back.";
 export const LATE = "Short break: the price is late. Your squares stay.";
 export const TOO_WILD = "Too wild right now. Squares are back when it calms down. Yours play on.";
-export const APART = "No sure price right now: the exchanges don't agree, or too few answer. A column that gets too few prices gives untouched stakes back.";
 /** While squares are sold, but pay less. */
 export const WILD = "Wild prices, lower odds for now";
 export const UNSURE = "The price is a little unsure, lower odds for now";

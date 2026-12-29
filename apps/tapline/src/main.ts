@@ -9,7 +9,7 @@ import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, stateNow, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
-import { APART, Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
+import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
@@ -759,7 +759,7 @@ async function open() {
   const refusal = new Refusal(async (last) => (await import("./totals.ts")).answerTo(flyby, app, last));
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
-    const { resting, feeds } = await stateNow(GATEWAY);
+    const { resting } = await stateNow(GATEWAY);
     if (resting) {
       noneSince = undefined;
       return ASLEEP;
@@ -767,8 +767,7 @@ async function open() {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (refusal.is) refusal.look();
     const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: pair.wildest });
-    const isApart = feeds?.some(({ name, unsettled }) => name === pair.feed && unsettled);
-    if (paused) return isApart && (paused === LATE || paused === NO_PRICE) ? APART : paused;
+    if (paused) return paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
     // With nobody there the keeper opens none, and does within a moment of the first who comes.
