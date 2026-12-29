@@ -47,6 +47,8 @@ export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, 
 const MOST_XLM = 1000n * TOKEN;
 /** So many times what a player starts with an app may take, before it is let take more. */
 export const TIMES = 10n;
+/** So long after that failed it is not tried again. */
+const RENEW_AGAIN_MS = 60_000;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -91,7 +93,8 @@ export class Account {
   private askedAt: string;
   private queue: Promise<unknown> = Promise.resolve();
   /** The tokens that the app is being let take more or less of. */
-  private renewing = new Set<string>();
+  /** From when on what the app may take of a token can be brought back again. */
+  private renewAt = new Map<string, number>();
   protected since = 0n;
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
@@ -211,10 +214,12 @@ export class Account {
     const [most, name] = [start * TIMES > held ? start * TIMES : held, toBase58(token)];
     // Before the first time, `start` does it.
     const isOff = may > 0n && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
-    if (isOff && !this.renewing.has(name)) {
-      this.renewing.add(name);
-      void this.inTurn(() => this.flyby.approve(this.wallet, token, this.app, most - may))
-        .catch((e) => console.warn("What the app may take stays as it is:", e)).finally(() => this.renewing.delete(name));
+    if (isOff && Date.now() > (this.renewAt.get(name) ?? 0)) {
+      this.renewAt.set(name, Number.POSITIVE_INFINITY);
+      void this.inTurn(() => this.flyby.approve(this.wallet, token, this.app, most - may)).then(() => this.renewAt.delete(name), (e) => {
+        console.warn("What the app may take stays as it is:", e);
+        this.renewAt.set(name, Date.now() + RENEW_AGAIN_MS);
+      });
     }
     return may;
   }

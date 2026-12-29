@@ -214,6 +214,8 @@ export interface Kept {
   set(xdr?: string): void;
   /** False if what is kept was never sent, so that Stellar's refusal of it is final. */
   sent?: boolean;
+  /** Called before `deposit` has another one signed, as Stellar can't take the one that was kept any more. If it throws, none is. */
+  anew?(): void;
 }
 
 /** Seconds that the clock here is behind the ledgers', a day at most. A transaction gets its end from this clock, and

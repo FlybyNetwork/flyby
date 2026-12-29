@@ -33,7 +33,7 @@ mock.module("./trust.ts", { namedExports: {
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
   isTrusting: (_net: unknown, _to: string, token: string, sum: bigint) => answer(() => (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
-  entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
+  entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
 const { startMoney } = await import("./panel.ts");
@@ -635,6 +635,10 @@ test("a passkey's account is made ready again while they type how much to add, o
   await turns();
   page.type("money-amount", "125");
   assert.equal(asked, 2);
+  done();
+  await turns();
+  (page.go() as unknown as HTMLElement).onpointerenter!({} as never);
+  assert.equal(asked, 3, "also right before they press");
   done();
 });
 

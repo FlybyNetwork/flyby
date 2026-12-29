@@ -502,6 +502,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     edited();
     makeReady();
   };
+  go.onpointerenter = go.onfocus = () => makeReady();
   onlyCloses(amount, address);
   const mark = choices(ways, Object.keys(WAYS) as Way[], way, (one) => WAYS[one], turn);
   function turn(to: Way) {

@@ -40,7 +40,6 @@ export const loadWallets = () => loaded({});
 export interface Wallet {
   id: string;
   name: string;
-  icon: string;
   /** Whether it can be used right away. If not, its page has it. */
   isHere: boolean;
   url: string;
@@ -51,9 +50,9 @@ export interface Wallet {
 /** The wallets for Stellar, those that are here first. Takes a second at most. */
 export async function listWallets(): Promise<Wallet[]> {
   const { kit: all } = await loaded({});
-  const wallets = (await all.refreshSupportedWallets()).map(({ id, name, icon, url, isAvailable, isPlatformWrapper }) => ({
+  const wallets = (await all.refreshSupportedWallets()).map(({ id, name, url, isAvailable, isPlatformWrapper }) => ({
     // People know it by the name it had.
-    id, name: id === "varial" ? "Varial (Freighter)" : name, icon, url, isHere: isAvailable, isAround: isPlatformWrapper,
+    id, name: id === "varial" ? "Varial (Freighter)" : name, url, isHere: isAvailable, isAround: isPlatformWrapper,
   }));
   return wallets.sort((a, b) => Number(b.isHere) - Number(a.isHere));
 }

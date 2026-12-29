@@ -232,6 +232,25 @@ test("an app may take ten times what a player starts with, or all they hold, and
   }
 });
 
+test("what an app may take is not asked for again at every read while the session refuses it", async () => {
+  const { flyby, balances } = session();
+  let [asked, may] = [0, 0n];
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => { may += amount; return {} as never; };
+  const player = new Player(flyby);
+  await player.start(none, none);
+  flyby.approve = async () => { asked++; throw new Error("no"); };
+  [may, balances[toBase58(address(8))]] = [100_000n * TOKEN, 100n * TOKEN];
+  const read = async () => { await player.allowed(); await new Promise((done) => setTimeout(done)); };
+  for (let i = 0; i < 3; i++) await read();
+  assert.equal(asked, 1);
+  const now = Date.now();
+  mock.method(Date, "now", () => now + 61_000);
+  await read();
+  mock.restoreAll();
+  assert.equal(asked, 2);
+});
+
 test("what an app kept for its only player is never dropped unread", () => {
   const player = new Player(session().flyby);
   const mine = (both?: (a: string, b: string) => string) => localStorage.getItem(player["mine"]("app-lots", both));

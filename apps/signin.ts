@@ -8,10 +8,11 @@ import { type Arrival, type Onlooker, type Places, scene, small } from "./arriva
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenOnce, takesPayment } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { inTime } from "./trust.ts";
+import { brief, isKnown, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
   address: string;
@@ -20,8 +21,8 @@ export interface SignedIn {
   signer(): Promise<StellarSigner | ContractSigner>;
   /** Of a passkey's account: sees to it that what they take out can go there, for which nothing has to be signed. */
   takesPayment?(): Promise<void>;
-  /** Of a passkey's account: rejects if it isn't theirs alone. Stellar is asked only if this app never did. */
-  seenOnce?(): Promise<void>;
+  /** Of a passkey's account: rejects if it isn't theirs alone. Stellar is asked only if it wasn't lately. */
+  seenLately?(): Promise<void>;
 }
 
 export interface SignIn {
@@ -294,7 +295,7 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
   }
 
   function rowOf(wallet: Wallet) {
-    const inside = [el("img", { src: wallet.icon, alt: "", width: "24", height: "24" } as Attributes), el("b", {}, wallet.name)];
+    const inside = [el("i", { ariaHidden: "true" }, wallet.name[0]!), el("b", {}, wallet.name)];
     const row = wallet.isHere
       ? el("button", { type: "button", className: "sign-wallet", onclick: () => pick(wallet) }, ...inside)
       : el("a", { className: "sign-wallet", href: wallet.url, target: "_blank", rel: "noopener" }, ...inside, el("small", {}, "Get it"));
@@ -308,7 +309,13 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     if (!StrKey.isValidEd25519PublicKey(address)) throw new WalletError(`${id} gave no account`);
     const on = await reach(until);
     fine.textContent = "Looking up your account.";
-    if (await needsMemo(on, address)) throw new NeedsMemo(address);
+    // Without an answer whoever was here before gets in, as their money may be here. It is asked again before that goes to them.
+    const isOld = hasKeys(options.app, address) || isKnown(options.app, address), asked = needsMemo(on, address);
+    const hasMemo = await (isOld ? inTime(asked) : asked).catch((e) => {
+      if (!isOld) throw new Told("Stellar isn't answering, so we couldn't look up your account. Try again in a moment.", { cause: e });
+      console.warn("Stellar does not say whether the account needs a memo:", e);
+    });
+    if (hasMemo) throw new NeedsMemo(address);
     return { address, how: "wallet", id };
   });
 
@@ -468,7 +475,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
     if (how === "passkey") {
       who.takesPayment = async () => takesPayment(await network(), name, kept);
-      who.seenOnce = async () => seenOnce(await network(), kept);
+      who.seenLately = async () => seenLately(await network(), name, kept);
     }
     openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();

@@ -494,8 +494,9 @@ export class Purse {
     const { network } = this.flyby.status, { account } = this.me;
     const all = await heldThere(network, account, stellar);
     if (account.startsWith("C") || !isXlm(network, stellar)) return { all, free: all };
-    const kept = staysOn(await entryOf(network, account));
-    return { all, free: all > kept ? all - kept : 0n };
+    // `all` is already without what it offers for sale.
+    const entry = await entryOf(network, account), free = (entry?.balance ?? 0n) - staysOn(entry);
+    return { all, free: free > 0n ? free : 0n };
   }
 
   /** The deposit on its way, with the sum it is of: whoever finishes it has to ask for the same. */

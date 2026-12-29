@@ -49,7 +49,7 @@ export interface Status {
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, and `tooLittle` would open one with less than 1 XLM. Those `spaced` are of holders who have had their share of today.
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
-   * and about how long it stays so. */
+   * and about how long it stays so. That time isn't in `seconds`. */
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many records
    * Stellar refuses, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
@@ -321,6 +321,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       // A person has to read and approve it.
       const seconds = "address" in from ? 300 : 60;
       const sign = async () => {
+        if (earlier) kept!.anew?.();
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new NotTaken("Another session runs here now. Open it before you deposit");

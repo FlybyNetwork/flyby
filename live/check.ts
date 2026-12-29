@@ -26,7 +26,9 @@ const pages = [
 ];
 for (const page of pages) {
   const answer = await get(page);
-  assert.match(answer.headers.get("content-security-policy") ?? "", /script-src 'self'.*frame-ancestors 'none'/, page);
+  const rules = answer.headers.get("content-security-policy") ?? "";
+  assert.match(rules, /^default-src 'self'; script-src 'self'.*; connect-src 'self' .*; img-src 'self' data:( blob:)?; .*frame-ancestors 'none'$/, page);
+  assert.doesNotMatch(rules, / (\*|https?:|wss?:)(?=[ ;])/, `${page} may load from anywhere`);
   const text = await answer.text();
   const own = /docs|skill/.test(page) || !/(localhost|127\.0\.0\.1):(51[78]\d|8787)/.test(text);
   assert(own, `${page} names a development address`);

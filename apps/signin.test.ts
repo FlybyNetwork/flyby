@@ -13,7 +13,8 @@ const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZI
 const wallet = (of: string): Who => ({ address: of, how: "wallet", id: "xbull" });
 let makes: (until?: AbortSignal) => Promise<Who>;
 let picks: () => Promise<string>;
-let asksMemo: boolean;
+/** Without it Stellar doesn't say. */
+let asksMemo: boolean | undefined;
 let prompts: number;
 let behind: string[];
 const paid: string[] = [];
@@ -25,9 +26,9 @@ const modules = new (mock.constructor as new () => typeof mock)();
 const pressBeside = mock.fn();
 modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
-modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
+modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo ?? new Promise(() => {}) } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenOnce: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenLately: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -240,6 +241,21 @@ test("an address that needs a memo cannot sign in, as nothing could be paid out 
   assert(says(/need a memo/));
   assert.equal(localStorage.getItem("flyby-signed-in"), null);
   await press("Close");
+});
+
+test("a wallet that was here before gets in while Stellar says nothing, and another one hears why not", async () => {
+  const { signIn } = await open();
+  signIn.need().catch(() => {});
+  asksMemo = undefined;
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  await press("Connect Wallet");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  await press("xBull");
+  mock.timers.tick(5000);
+  await turns();
+  mock.timers.reset();
+  assert.equal(page.reloads, 1, "it goes on with those keys");
+  assert(localStorage.getItem("flyby-signed-in")?.includes(address));
 });
 
 test("a private network has a test account in place of passkeys, and is not called Stellar's test network", async () => {

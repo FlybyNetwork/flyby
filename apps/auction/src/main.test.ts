@@ -247,7 +247,7 @@ test("nobody bids with a refused account, as what they win would go there", asyn
 test("nobody bids with a passkey's account that this app never looked up and that isn't theirs", async () => {
   await choose("Lot 1");
   part("#amount").value = "10";
-  [bids.length, signIn.who] = [0, { address: "CNEW", seenOnce: async () => { throw new Told("Somebody else may be able to spend from it."); } }];
+  [bids.length, signIn.who] = [0, { address: "CNEW", seenLately: async () => { throw new Told("Somebody else may be able to spend from it."); } }];
   await press(part("#bid"));
   signIn.who = {};
   assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
