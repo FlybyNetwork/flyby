@@ -81,7 +81,7 @@ session contract, the Stellar contract, and all of it on a local Stellar.
 ```sh
 npm start -- --apps site,exchange
 npm test -w @flyby/exchange
-cd engine && cargo test -p exchange
-cd stellar && cargo test -p flyby-exchange
+(cd engine && cargo test -p exchange)
+(cd stellar && cargo test -p flyby-exchange)
 node --test gateway/test/exchange.test.ts
 ```

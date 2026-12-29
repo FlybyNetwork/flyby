@@ -64,7 +64,7 @@ of it on a local Stellar.
 ```sh
 npm start -- --apps site,roulette
 npm test -w @flyby/roulette
-cd engine && cargo test -p roulette
-cd stellar && cargo test -p flyby-roulette
+(cd engine && cargo test -p roulette)
+(cd stellar && cargo test -p flyby-roulette)
 node --test gateway/test/roulette.test.ts
 ```

@@ -41,8 +41,8 @@ test("no command to paste has a comment, which the Mac's shell takes for words o
     .flatMap(({ path, html }) => snippets(html).map(({ code }) => ({ path, code })));
   const readmes = ["apps", "contracts"].flatMap((at) => [at, ...readdirSync(join(root, at)).map((name) => `${at}/${name}`)]).map((at) => `${at}/README.md`).filter((path) => existsSync(join(root, path)));
   assert(readmes.length >= 5);
-  for (const path of ["README.md", "AGENTS.md", "evidence/README.md", ...readmes]) for (const [, code] of readFileSync(join(root, path), "utf8").matchAll(/```sh\n(.*?)```/gs)) blocks.push({ path, code: code! });
-  const commands = blocks.flatMap(({ path, code }) => code.split("\n").filter((line) => /^\(?([A-Z_]+=\S+ |cd |np[mx] |cargo |curl |node |cp |git |docker |brew |rustup )/.test(line)).map((line) => `${path} ${line}`));
+  for (const path of ["README.md", "AGENTS.md", "evidence/README.md", "site/public/skill.md", ...readmes]) for (const [, code] of readFileSync(join(root, path), "utf8").matchAll(/```sh\n(.*?)```/gs)) blocks.push({ path, code: code! });
+  const commands = blocks.flatMap(({ path, code }) => code.split("\n").filter((line) => /^\(?(# |[A-Z_]+=\S+ |cd |np[mx] |cargo |curl |node |cp |git |docker |brew |rustup )/.test(line)).map((line) => `${path} ${line}`));
   assert(commands.length > 50);
   assert.deepEqual(commands.filter((line) => /\s#/.test(line)), []);
 });

@@ -94,7 +94,7 @@ the Stellar contract, and all of it on a local Stellar.
 ```sh
 npm start -- --apps site,predict
 npm test -w @flyby/predict
-cd engine && cargo test -p predict
-cd stellar && cargo test -p flyby-predict
+(cd engine && cargo test -p predict)
+(cd stellar && cargo test -p flyby-predict)
 node --test gateway/test/predict.test.ts
 ```
