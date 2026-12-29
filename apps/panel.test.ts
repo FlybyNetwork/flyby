@@ -1375,3 +1375,29 @@ test("the list has what an earlier session left, to be removed by hand, and an a
     assert.equal(rows().length, left);
   }
 });
+
+test("a tab that nobody looks at says an arrival once they are back, and what one account missed is not said to the next", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money, arrival = "5 XLM has arrived at your account.";
+  page.type("money-amount", "5");
+  await go(page);
+  dialog()!.close();
+  document.hidden = true;
+  purse["note"](purse.outs[0]!, { isPaid: true });
+  assert.deepEqual(page.said, []);
+  document.hidden = false;
+  for (let looks = 2; looks--; ) tell("visibilitychange");
+  assert.deepEqual(page.said, [arrival]);
+  await page.money.open();
+  let ready = () => {};
+  stellar.ready = () => new Promise((done) => (ready = done));
+  page.type("money-amount", "1");
+  await go(page);
+  dialog()!.close();
+  ready();
+  await turns();
+  assert.match(page.said.at(-1)!, /as you closed this before it was ready/);
+  page.swap({ address: other, how: "wallet" });
+  await page.money.open();
+  assert.equal(page.status(), "");
+});
