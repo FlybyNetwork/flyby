@@ -226,8 +226,8 @@ test("prices come quickly from the moment it wakes, though the engine takes its 
   const [price, seen, until] = [BigInt(last.price) * 100_000_000n, BigInt(last.at) * 1_000_000n, BigInt(last.at + 500) * 1_000_000n];
   assert.deepEqual(sent.at(-1), FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen, until }).calldata);
   await woken;
-  await sleep(200);
-  assert(posts.length >= 5 && posts[4]! - from < 300, `prices after ${posts.map((at) => Math.round(at - from))} ms`);
+  await sleep(500);
+  assert(posts.length >= 4 && posts[3]! - from < 500, `prices after ${posts.map((at) => Math.round(at - from))} ms`);
 });
 
 test("when nobody can tell whether a payout waits, it stays up and asks again", async (t) => {

@@ -11,7 +11,8 @@ import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
-import { binance, postPrices } from "../src/prices.ts";
+import { exchanges } from "../src/exchanges.ts";
+import { postPrices } from "../src/prices.ts";
 import { allOf, tail } from "../src/tail.ts";
 
 const blockMs = Number(process.argv[2] ?? 10);
@@ -20,7 +21,8 @@ const seconds = Number(process.argv[3] ?? 20);
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
 const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9614, blockMs });
-const source = binance("btcusdt");
+const markets = exchanges(["BTC"]);
+const source = markets.of("BTC");
 try {
   const client = await connect(node.url);
   const wallet = openWallet(client, key);
@@ -76,7 +78,7 @@ try {
   console.log(`sent to seen as an event: median ${at(0.5)} ms, p95 ${at(0.95)} ms, worst ${at(1)} ms`);
   if (errors.length) console.log(`${errors.length} errors, first:`, errors[0]);
 } finally {
-  source.stop();
+  markets.stop();
   await node.stop();
   rmSync(dir, { recursive: true, force: true });
 }

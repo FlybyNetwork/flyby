@@ -64,7 +64,7 @@
 <li>On testnet, a session with a <a href="/docs/council/">council</a> and each of its members start only with <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer.</li>
 <li>A gateway from before this day can't start a session again whose members were named by their keys.</li>
 <li>An operator can <a href="/docs/council/#change">add a member or take one off</a> while the session runs, with a day's notice. If the owner's key isn't on the server, <a href="/docs/operator/#owner-key"><code>gather --key</code></a> announces it from elsewhere.</li>
-<li>A price added with <code>--feed</code> now stops while <a href="/docs/prices/#more">Reflector has none to compare it with</a>. If you had one that isn't in dollars, or that Reflector doesn't know, add <code>,alone</code> to it.</li>
+<li>Every price is now made from <a href="/docs/prices/#sources">eleven exchanges</a>, and none follows one exchange alone. Change <code>--feed ETH/USD=ethusdt</code> to <code>--feed ETH/USD</code>, and drop <code>,alone</code>. Prices that aren't in dollars can't be added any more. An added price now goes on while <a href="/docs/prices/#more">Reflector has none to compare it with</a>.</li>
 <li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
 <li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
 <li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>

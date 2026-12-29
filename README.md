@@ -97,7 +97,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - An operator sends one transaction of commits a ledger, for one app at a time.
-- Tapline's odds [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first.
+- Tapline's odds [can be beaten](https://tapline.trade/odds/) by someone who sees the exchanges' prices first.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
 

@@ -92,15 +92,9 @@ export function vouches(source: PriceSource) {
   return !!now && !now.isDoubted;
 }
 
-/** The price only while at least one of the others stands by one too, so that a single exchange
+/** The price only while at least one of the others stands by one too, so that our own
  * is never believed alone. They are stopped by whoever compares them. */
 export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSource => ({
   latest: () => (others.some(vouches) ? source.latest() : undefined),
   stop: source.stop,
 });
-
-/** One exchange's price, only while the second source has one that agrees. With `isAlone` also while the second is away. */
-export function seconded(first: PriceSource, second: PriceSource, most: number, isAlone: boolean): PriceSource {
-  const near = checked(first, second, most);
-  return isAlone ? near : backed(near, second);
-}

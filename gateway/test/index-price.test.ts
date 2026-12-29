@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { backed, checked, seconded, stellarIndex } from "../src/index-price.ts";
+import { backed, checked, stellarIndex } from "../src/index-price.ts";
 import type { PriceSource } from "../src/prices.ts";
 import { reflector } from "../src/reflector.ts";
 
@@ -120,17 +120,11 @@ test("a price is held back when the second opinion is too far off, not when ther
   assert.equal(seen(undefined, 100), undefined);
 });
 
-test("one exchange alone is not believed", () => {
+test("our own price alone is not believed", () => {
   const seen = (...others: (number | undefined)[]) => backed(says(100), ...others.map(says)).latest()?.price;
   assert.equal(seen(undefined, undefined), undefined);
   assert.equal(seen(99, undefined), 100);
   assert.equal(seen(undefined, 99), 100);
-});
-
-test("a pair that an operator adds needs a second source, unless the operator lets it go alone", () => {
-  const seen = (isAlone: boolean, second?: number) => seconded(says(100), says(second), 0.1, isAlone).latest()?.price;
-  assert.deepEqual([seen(false, 95), seen(false, 80), seen(false)], [100, undefined, undefined]);
-  assert.deepEqual([seen(true, 95), seen(true, 80), seen(true)], [100, undefined, 100]);
 });
 
 test("Reflector's last answer holds through a failure, until it is too old", async (t) => {

@@ -31,29 +31,35 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <section id="sources">
 <h2>Sources</h2>
 <dl class="terms">
-<div><dt>BTC/USD</dt><dd>Binance's BTC/USDT mid price, posted up to every block. It stops half a second after Binance goes quiet.</dd></div>
-<div><dt>XLM/USD</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, posted 1 to 10 times a second. It stops half a second after fewer than two are heard.</dd></div>
+<div><dt>BTC/USD</dt><dd>One price from eleven exchanges, posted up to 10 times a second.</dd></div>
+<div><dt>XLM/USD</dt><dd>Made the same way.</dd></div>
 </dl>
 <ul>
 <li>Both also stop while they're over 1% from Stellar Index or 10% from Reflector. If Stellar Index is silent or withholds its price, only the 10% check is left. If both are silent, the feed stops. A price that Stellar Index itself warns of can still stop ours, but doesn't count as a second source.</li>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
-<li>One USDT counts as one dollar. If it loses its peg, prices are off until a check stops them.</li>
-<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. One is left out if it's silent for a second, unchanged for a minute, or over 0.3% from the middle one (or either of the middle two).</li>
+<li>We read Binance, OKX, Bybit, Bitget and Gate, each with two markets: spot and futures. Kraken, Bitstamp and Coinbase count with spot, and Hyperliquid, Lighter and Aster with futures. That makes 16 markets.</li>
+<li>Each counts with the price halfway between its best two offers, however large those are. We correct it for that market's usual distance from the others, which is an average of about ten minutes. The level is that of the eight that trade the coin itself, not futures.</li>
+<li>Most of these prices are in USDT. We turn them into dollars by what USDT costs at Kraken, Bitstamp and Coinbase. One of them alone isn't believed.</li>
+<li>The two highest and the two lowest are left out, and the price is the average of the rest. So a push on one exchange alone can't take it past what others say, however long it lasts.</li>
+<li>Someone who pushes many exchanges at once can still move it. For XLM that's cheap: about $14 usually moves it by $0.00003 (0.027%) for a moment. Moving Bitcoin by $15 (0.03%) takes about $13,500. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/push.txt">How we counted</a></li>
+<li>A market is left out if it's silent for half a second or unchanged for a minute. With fewer than five, or if the rest are over 0.3% apart, there's no price.</li>
+<li>In <code>/status</code>, a feed has <code>unsettled: true</code> while there is no price, or the rest are over 0.07% apart, and for five seconds after. Prices go on, but whoever watches the exchanges knows more then, so what an app sells on them should pay less.</li>
+<li>After a start the first price waits until the exchanges are within 0.2% of each other. What it has learned of their distances is kept for a day.</li>
+<li>If USDT suddenly loses 2% of its worth, the price stops or is up to 0.5% off for about four minutes.</li>
 </ul>
 </section>
 <section id="more">
 <h2>Add a feed</h2>
-<p>An operator starts the gateway with the feed's name and the Binance pair it follows:</p>
+<p>An operator starts the gateway with the feed's name:</p>
 <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
-  --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
+  --feed ETH/USD --feed SOL/USD</code></pre>
 <p>A page finds it by name:</p>
 <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
 <ul>
-<li>It's posted up to 10 times a second, and stops half a second after Binance goes quiet.</li>
-<li>It's only posted while Reflector has a price from the last 15 minutes that's within 10% of it. If Reflector doesn't know the coin, it's never posted.</li>
-<li>Reflector has prices in dollars only. For ETH/BTC, or a coin Reflector doesn't know, the operator writes <code>--feed ETH/BTC=ethbtc,alone</code>. Then one exchange is believed alone while Reflector has no price. Contracts can't see that, so ask your operator before money depends on it.</li>
-<li>If Binance has nothing new, its last price is posted again with a new time, for a minute at most.</li>
+<li>It's made from the same exchanges as Bitcoin's, as far as they trade the coin. Lighter counts only for BTC, XLM, ETH and SOL. It needs five markets.</li>
+<li>It stops while it's over 10% from Reflector's price. If Reflector has none from the last 15 minutes, or doesn't know the coin, nothing else checks it. Contracts can't see that, so ask your operator before money depends on it.</li>
+<li>Only prices in dollars can be added.</li>
 </ul>
 </section>
 <section id="from-a-contract-on-stellar">
