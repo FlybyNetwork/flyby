@@ -18,5 +18,9 @@ export const Error = {
     14: { message: "TooEarly" },
     15: { message: "BadToken" },
     16: { message: "TooLarge" },
-    17: { message: "TooLate" }
+    17: { message: "TooLate" },
+    20: { message: "Paused" },
+    21: { message: "BadPause" },
+    22: { message: "OverLimit" },
+    23: { message: "TooMany" }
 };

@@ -74,7 +74,42 @@ export declare const Error: {
     17: {
         message: string;
     };
+    20: {
+        message: string;
+    };
+    21: {
+        message: string;
+    };
+    22: {
+        message: string;
+    };
+    23: {
+        message: string;
+    };
 };
+/**
+ * Most of a token that an operator pays out in a day.
+ */
+export interface Limit {
+    /**
+     * The first ledger of the day that is counted, and all that was paid before it.
+     */
+    day: number;
+    most: bigint;
+    /**
+     * What takes its place, and from which ledger.
+     */
+    next: bigint;
+    next_from: number;
+    paid_before: bigint;
+}
+/**
+ * No deposits and no payouts from one ledger until before another.
+ */
+export interface Pause {
+    from: number;
+    until: number;
+}
 /**
  * Struct: Commit
  */
@@ -98,6 +133,24 @@ export interface Commit {
     state: Uint8Array;
 }
 /**
+ * What an arrival brought. Stellar's servers forget its event after about a week.
+ */
+export type Arrival = 
+/**
+ * Token, player and amount.
+ */
+{
+    tag: "Deposit";
+    values: readonly [string, Uint8Array, bigint];
+} | 
+/**
+ * App, key, engine app, the SHA-256 of the state, and data. The record itself has the state.
+ */
+{
+    tag: "Record";
+    values: readonly [string, Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+};
+/**
  * Struct: Operator
  */
 export interface Operator {
@@ -112,6 +165,21 @@ export interface Operator {
      */
     signers: Array<Uint8Array>;
     threshold: number;
+}
+/**
+ * Event: LimitSet
+ */
+export interface LimitSetEvent {
+    name: "LimitSet";
+    data: {
+        operator: number;
+        token: string;
+        most?: bigint;
+        /**
+         * The ledger from which it counts.
+         */
+        from?: number;
+    };
 }
 /**
  * Struct: Signature
@@ -146,7 +214,13 @@ export interface CashedOutEvent {
         token: string;
         player?: Uint8Array;
         to?: string;
+        /**
+         * What was paid now, which a limit can make less than what is due.
+         */
         amount?: bigint;
+        /**
+         * What the operator signed.
+         */
         total?: bigint;
     };
 }
@@ -233,6 +307,46 @@ export interface SignerChange {
     threshold: number;
 }
 /**
+ * Event: OwnerChanged
+ */
+export interface OwnerChangedEvent {
+    name: "OwnerChanged";
+    data: {
+        operator: number;
+        owner?: string;
+    };
+}
+/**
+ * Event: OwnerOffered
+ */
+export interface OwnerOfferedEvent {
+    name: "OwnerOffered";
+    data: {
+        operator: number;
+        to?: string;
+    };
+}
+/**
+ * Event: PayoutsPaused
+ */
+export interface PayoutsPausedEvent {
+    name: "PayoutsPaused";
+    data: {
+        operator: number;
+        until?: number;
+    };
+}
+/**
+ * Event: SenderChanged
+ */
+export interface SenderChangedEvent {
+    name: "SenderChanged";
+    data: {
+        operator: number;
+        sender?: string;
+    };
+}
+/**
  * Event: SignersChanged
  */
 export interface SignersChangedEvent {
@@ -305,4 +419,4 @@ export interface Record {
      */
     state: Uint8Array;
 }
-export type ContractEvent = ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | SignersChangedEvent | SignersChangingEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;
+export type ContractEvent = LimitSetEvent | ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | OwnerChangedEvent | OwnerOfferedEvent | PayoutsPausedEvent | SenderChangedEvent | SignersChangedEvent | SignersChangingEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;

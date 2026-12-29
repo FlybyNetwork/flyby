@@ -4,11 +4,16 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_counter::{Counter, CounterClient};
 use soroban_sdk::{
-    testutils::{storage::{Instance as _, Persistent as _}, Address as _, Events as _, Ledger as _},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, Events as _, Ledger as _,
+    },
     token::StellarAssetClient,
     vec,
     xdr::{ContractEventBody, ScVal},
 };
+
+mod operator;
 
 struct World {
     env: Env,
@@ -414,7 +419,9 @@ fn a_record_that_is_away_cannot_be_handed_over_again() {
     let before = w.hub.record(&app, &key);
     let empty = Bytes::new(&w.env);
     for op in [op, other] {
-        let again = w.hub.try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
+        let again = w
+            .hub
+            .try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
         assert_eq!(again, Err(Ok(Error::AlreadyDelegated)));
     }
     assert_eq!(w.hub.record(&app, &key), before);
@@ -776,7 +783,13 @@ fn new_signers_take_over_after_a_day_with_the_same_money_and_records() {
     assert_eq!(w.accept(&m, &[1]), Ok(()));
 
     let signers = w.list(&[1]);
-    assert_eq!(w.hub.operator(&op), Operator { signers, ..operator });
+    assert_eq!(
+        w.hub.operator(&op),
+        Operator {
+            signers,
+            ..operator
+        }
+    );
     assert_eq!(w.hub.pool(&op, &w.token), pool);
     assert_eq!(w.balance(&w.hub.address), 400);
     // What the old key signed is worth nothing now. Signed again it pays, once.
