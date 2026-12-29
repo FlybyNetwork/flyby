@@ -6,7 +6,9 @@ import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
 
 test("money that contracts kept for a Stellar address is shown and paid to it, with a key that has nothing", async (t) => {
   const elements: Record<string, any> = {};
-  Object.assign(globalThis, { document: { getElementById: (id: string) => (elements[id] ??= { textContent: "", value: "" }) } });
+  let noted: string | null = null;
+  const localStorage = { getItem: (key: string) => (key === "flyby-refused" ? noted : null) };
+  Object.assign(globalThis, { localStorage, location: { hostname: "localhost" }, document: { getElementById: (id: string) => (elements[id] ??= { textContent: "", value: "" }) } });
   const xlm = Asset.native().contractId(sdk.NETWORKS.testnet.passphrase);
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
   const [person, contract] = [Keypair.random().publicKey(), StrKey.encodeContract(Buffer.alloc(32, 2))];
@@ -61,6 +63,19 @@ test("money that contracts kept for a Stellar address is shown and paid to it, w
     assert(go.disabled);
   }
   assert.deepEqual(left, [person, contract].map((to) => ({ to, rpc: sdk.NETWORKS.testnet.rpcUrl })));
+
+  // One that an app refused, by this browser's list or by the one in the player's own file.
+  const own = { network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) };
+  kept[contract] = 1n;
+  for (const [list, refused] of [[contract, undefined], [null, [contract]]] as const) {
+    noted = list;
+    await choose(JSON.stringify({ ...own, refused }));
+    assert(!go.disabled);
+    await press();
+    assert.match(says.textContent, /^Somebody else may be able to spend from this passkey account, so nothing is sent to it\./);
+  }
+  assert.equal(left.length, 2);
+  await choose(JSON.stringify(own));
 
   // What an error says is for the console.
   t.mock.method(console, "warn", () => {});

@@ -16,7 +16,8 @@ if (!file || !values.to) {
   console.error("Call it like this: npm run leave -- <file> --to G… (or C…)");
   process.exit(1);
 }
-const { key, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string };
+const { key, refused, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string; refused?: string[] };
+if (refused?.includes(values.to)) throw new Error("Somebody else may be able to spend from this passkey account, so nothing is sent to it. Name another account of yours");
 const seed = key === undefined ? undefined : Uint8Array.from(Buffer.from(key, "hex"));
 if (seed && seed.length !== 32) throw new Error(`The key in ${file} is not 32 bytes in hex`);
 const isTest = [NETWORKS.local, NETWORKS.testnet].some(({ passphrase }) => passphrase === session.network.passphrase);

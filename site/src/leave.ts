@@ -3,6 +3,7 @@
 import { dueTo, friendbot, leave, type Left, NETWORKS, openHub } from "@flyby/sdk";
 import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Told } from "../../apps/money.ts";
+import { isRefused } from "../../apps/who.ts";
 import { whyNot } from "../../apps/why.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,7 +11,7 @@ const [file, to, go] = [$<HTMLInputElement>("file"), $<HTMLInputElement>("to"), 
 const says = (text: string) => void ($("says").textContent = text);
 const why = (e: unknown) => whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
 
-let mine: { session: Left; seed: Uint8Array } | undefined;
+let mine: { session: Left; seed: Uint8Array; refused: string[] } | undefined;
 
 function read(text: string) {
   const wrong = new Told("This isn't a file that one of our apps saved.");
@@ -20,12 +21,12 @@ function read(text: string) {
   } catch {
     throw wrong;
   }
-  const { network, hub, operator, tokens, key } = file ?? {};
+  const { network, hub, operator, tokens, key, refused } = file ?? {};
   // Not by the server named in it, which may have been the operator's own.
   const known = Object.values(NETWORKS).find(({ passphrase }) => passphrase === network?.passphrase);
   const good = known && StrKey.isValidContract(hub) && Number.isSafeInteger(operator) && Array.isArray(tokens) && tokens.every((t) => StrKey.isValidContract(t)) && /^[0-9a-f]{64}$/.test(key);
   if (!good) throw wrong;
-  return { session: { network: known, hub, operator, tokens } as Left, seed: Uint8Array.from(key.match(/../g), (byte: string) => parseInt(byte, 16)) };
+  return { session: { network: known, hub, operator, tokens } as Left, seed: Uint8Array.from(key.match(/../g), (byte: string) => parseInt(byte, 16)), refused: Array.isArray(refused) ? refused : [] };
 }
 
 const nameOf = (token: string) => (token === Asset.native().contractId(mine!.session.network.passphrase) ? "XLM" : `of ${token.slice(0, 4)}…${token.slice(-4)}`);
@@ -77,6 +78,7 @@ $("leave").onsubmit = async (event) => {
   if (!mine || go.disabled) return;
   const account = to.value.trim();
   if (!isAddress(account) || account === mine.session.hub) return says("Enter the address of your account on Stellar. It starts with G or C and has 56 letters and numbers.");
+  if (isRefused(account) || mine.refused.includes(account)) return says("Somebody else may be able to spend from this passkey account, so nothing is sent to it. Enter another account of yours.");
   go.disabled = true;
   says("Asking Stellar");
   try {
