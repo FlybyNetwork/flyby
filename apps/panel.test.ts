@@ -16,7 +16,7 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false, lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false, lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
@@ -29,10 +29,11 @@ const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
   isXlm: real.isXlm, inTime: real.inTime, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
   payable: async (...how: Parameters<typeof real.payable>) => {
+    stellar.asked.push(how[2]);
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
-  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => to !== stellar.lacks && (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
+  isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
   entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
@@ -1713,6 +1714,46 @@ test("two that end while nobody looks are said in one notice, and stand in the p
   const { length } = said;
   purse.tellEnds();
   assert.equal(said.length, length, "once");
+});
+
+test("test dollars from an earlier session wait only for a trustline to that session's, and without a note of which they were for none", async (t) => {
+  const first = await open({ coins: ["TESTUSD"] }), { flyby } = first.money.purse as unknown as { flyby: sdk.Flyby }, { status } = flyby, now = status.operator;
+  dialog()!.close();
+  status.operator = 1000 + now;
+  const { purse: then } = first.tab(), one = { symbol: "TESTUSD", to: me, total: "1", isUntold: false };
+  keep(then, lost({ ...one, id: "noted", token: "OLD" }));
+  keep(then, lost({ ...one, id: "bare", amount: String(7n * TOKEN) }));
+  status.operator = now;
+  status.tokens[1]!.stellar = "NEW";
+  leave();
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  Object.assign(stellar, { room: undefined, asked: [] });
+  const panel = first.tab(), box = dialogs().at(-1)!, rows = () => box.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent).join("\n");
+  await panel.open();
+  await until(() => rows().includes("$5.00 is waiting, as your account on Stellar can't take it yet."));
+  assert.match(rows(), /\$7\.00 left for your account\. We haven't seen it arrive yet\./);
+  stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
+  const buttons = box.all.filter(({ textContent, tag }) => tag === "button" && textContent === "Let my account take it");
+  assert.equal(buttons.length, 1);
+  buttons[0]!.press();
+  await until(() => box.all.some(({ textContent }) => textContent === "Your account can take it now. It arrives if that earlier session still pays out."));
+  assert.deepEqual([...new Set(stellar.asked)], ["OLD"]);
+});
+
+test("news of a withdrawal leaves the question whether the account is theirs as it is", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open({ isNew: true }), { purse } = page.money;
+  dialog()!.close();
+  let is = "";
+  void page.money.sure("What the auction pays you goes there.").then(() => { is = "sure"; }, (e: Error) => { is = e.message; });
+  await turns();
+  keep(purse, lost({ total: "1" }));
+  tell("storage");
+  await turns();
+  assert.deepEqual([is, page.status()], ["", `The 5 XLM from before is on its way to ${friend.slice(0, 4)}…${friend.slice(-4)}.`]);
+  await press("Yes, it's my account");
+  await turns();
+  assert.equal(is, "sure");
 });
 
 test("an app hears that the account is theirs once they have seen all of it and said so, and until then nothing", async () => {

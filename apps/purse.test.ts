@@ -22,9 +22,10 @@ const { NoAnswer, NotTaken, TOKEN } = sdk;
 const called = (n = 99) => [{ hash: toBase58(address(n)), from: "1", until: "301" }];
 const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeContract(Buffer.alloc(32, 9));
 /** What Stellar has: how much of each player's cash-outs it has paid, and what the account holds. */
-const stellar = { paid: 0n, offered: 0n, asked: [] as number[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator }: { operator: number }) => {
+const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as string[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
   stellar.asked.push(operator);
+  stellar.tokens.push(token);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
 } }) } });
@@ -1539,11 +1540,42 @@ test("what an earlier session left open is shown and followed, stops nothing new
   assert.equal(all().length, 1);
   assert.equal(isUnknown(here.purse.all.find(({ id }) => id === "asked")!), true, "nobody can tell any more");
   here.purse.dismiss("asked");
-  here.purse.before[0]!.forget(dollar!);
+  here.purse.forget(here.purse.lost[0]!.place);
   assert.deepEqual([it.open().all.some(({ id }) => id === "asked"), it.open().before.map((old) => old.coming(dollar!))], [false, [0n]]);
   // Another account's or another player's are none of theirs.
   localStorage.setItem(`app-outs-${status.hub}-7-${toBase58(address(3))}-x`, JSON.stringify({ ...one, id: "x", at: 1 }));
   assert.ok(!ids(it.open()).includes("x"));
+});
+
+test("test dollars from an earlier session are looked up as that session's, and without a note of which they were, not at all", async () => {
+  const it = playing(), { status } = it.flyby, now = status.operator, [, dollar] = it.open().coins;
+  status.operator = 1000 + now;
+  const then = it.open(), sent = await then.withdraw(dollar!, me, FIFTY);
+  const { token: _, ...bare } = sent;
+  keep(then, { ...bare, id: "bare" });
+  keep(then, { ...bare, id: "coin", symbol: "XLM" });
+  status.operator = now;
+  // A new session makes its own.
+  const NEW = StrKey.encodeContract(Buffer.alloc(32, 10));
+  status.tokens[1]!.stellar = NEW;
+  const purse = it.open(), of = (id: string) => purse.all.find((out) => out.id === id)!;
+  assert.deepEqual([sent.id, "bare", "coin"].map((id) => purse.tokenOf(of(id))), [DOLLARS, undefined, XLM]);
+  stellar.tokens = [];
+  stellar.paid = 200n * TOKEN;
+  void purse.resume(who);
+  await settled(() => !!of(sent.id).isPaid && !!of("coin").isPaid);
+  assert.deepEqual([stellar.tokens.includes(NEW), of("bare").isPaid], [false, undefined]);
+});
+
+test("a deposit that Exchange's own button made in an earlier session is listed with the others, until it is removed", () => {
+  const it = playing(), { hub, operator } = it.flyby.status, player = toBase58(it.account.address);
+  localStorage.setItem(`app-more-1000-${hub}-${operator}-${player}-${me}`, "this one's");
+  localStorage.setItem(`app-more-1000-${hub}-${9000 + operator}-${player}-${me}`, "signed");
+  localStorage.setItem(`app-more-1000-${hub}-${9000 + operator}-${player}-${friend}`, "another account's");
+  const purse = it.open(), ours = () => purse.lost.filter(({ place }) => place.includes(`-${9000 + operator}-`));
+  assert.deepEqual(ours().map(({ symbol, sum }) => [symbol, sum]), [["XLM", 1000n * TOKEN]]);
+  purse.forget(ours()[0]!.place);
+  assert.deepEqual(ours(), []);
 });
 
 test("of one that is paid in parts it is known how much of it has arrived, and it has arrived only once all has", async () => {

@@ -84,7 +84,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** Whether a deposit was on its way when this was drawn last. */
   let isComing = false;
   /** What is on its way to an account that can't take it yet, by coin and account. */
-  const waiting = new Set<string>(), keyOf = ({ symbol, to }: Out) => `${symbol} ${to}`;
+  const waiting = new Set<string>(), keyOf = (out: Out) => `${purse.tokenOf(out)} ${out.to}`;
   /** What the session said of itself last. */
   let session: Parameters<typeof whyLate>[0] = {};
   /** The newest read of Stellar counts, whichever answer comes last. */
@@ -260,8 +260,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
     const all = purse.all.filter((out) => !purse.from(out) || !hasEnd(out)), said = all.find((out) => status.textContent === endOf(out));
-    const lost = purse.before.flatMap((old) => old.coins.map((one) => ({ old, one, sum: old.coming(one) }))).filter(({ sum }) => sum);
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out)])), said?.id, ...lost.map(({ one, sum }) => `${sum} ${one.symbol} lost`)].join();
+    const { lost } = purse;
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out)])), said?.id, ...lost.map(({ place }) => place)].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
@@ -271,16 +271,16 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       const look: Node[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));
       if (isWaiting(out) && out.to === me.account) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
-        await payable(network, await signIn.need(), coinOf(out.symbol).stellar, tell);
+        await payable(network, await signIn.need(), purse.tokenOf(out)!, tell);
         await readWaiting();
         if (waiting.has(keyOf(out))) return { text: "Stellar doesn't show yet that your account can take it. If that stays so, whoever issues this coin has to allow your account first." };
-        return { text: `Your account can take it now. ${late(out.symbol)?.text ?? "What waits arrives within ten minutes."}` };
+        return { text: `Your account can take it now. ${purse.from(out) ? "It arrives if that earlier session still pays out." : late(out.symbol)?.text ?? "What waits arrives within ten minutes."}` };
       }) }, "Let my account take it"));
       if (purse.isLost(out) || purse.from(out)) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, ...look.flatMap((one) => [one, " "]));
-    }), ...lost.map(({ old, one, sum }) => el("li", {}, `You approved ${amountOf(sum, one.symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account, and remove this once you know. `,
-      remove(`${amountOf(sum, one.symbol)} from Stellar`, () => old.forget(one)))));
+    }), ...lost.map(({ symbol, sum, place }) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account, and remove this once you know. `,
+      remove(`${amountOf(sum, symbol)} from Stellar`, () => purse.forget(place)))));
   }
 
   /** Reads what they have here. */
@@ -306,16 +306,17 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const waits = (out: Out) => out.to === me.account ? WAITS : `is waiting for ${toOf(out)}, as that account can't take it yet.`;
   /** The hub pays everything of a coin at once, so all of it has to have room. */
   async function readWaiting() {
-    const owed = new Map<string, { out: Out; sum: bigint }>();
+    const owed = new Map<string, { to: string; token: string; sum: bigint }>();
     for (const out of purse.all) {
-      if (!out.total || out.isPaid) continue;
+      const token = purse.tokenOf(out);
+      if (!out.total || out.isPaid || !token) continue;
       // What has arrived of it takes no more room.
       const left = BigInt(out.amount) - ((purse.from(out) ?? purse).arrived.get(out.id) ?? 0n);
-      owed.set(keyOf(out), { out, sum: (owed.get(keyOf(out))?.sum ?? 0n) + left });
+      owed.set(keyOf(out), { to: out.to, token, sum: (owed.get(keyOf(out))?.sum ?? 0n) + left });
     }
     for (const key of waiting) if (!owed.has(key)) waiting.delete(key);
-    await Promise.all([...owed].map(async ([key, { out, sum }]) => {
-      if (await isTrusting(network, out.to, coinOf(out.symbol).stellar, sum)) waiting.delete(key);
+    await Promise.all([...owed].map(async ([key, { to, token, sum }]) => {
+      if (await isTrusting(network, to, token, sum)) waiting.delete(key);
       else waiting.add(key);
     })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
     draws();

@@ -1,6 +1,6 @@
 // Both ways between the session and Stellar, for one player. Each press moves money once, whatever becomes of the page.
 
-import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, openHub, openRpc, refill, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, openHub, openRpc, refill, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
@@ -40,6 +40,8 @@ export interface Coin {
 export interface Out {
   id: string;
   symbol: string;
+  /** Its contract on Stellar. Missing from before it was kept. */
+  token?: string;
   to: string;
   amount: string;
   at: number;
@@ -133,6 +135,7 @@ export class Purse {
   /** The player's sessions before this one, as far as there is something of them. What is open there is shown and followed, and has no say in
    * anything new. */
   readonly before: Purse[];
+  private isBefore: boolean;
 
   constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => unknown = () => {}, isBefore = false) {
     this.flyby = flyby;
@@ -140,6 +143,7 @@ export class Purse {
     this.me = me;
     this.changed = changed;
     this.over = over;
+    this.isBefore = isBefore;
     const { hub, operator, tokens } = flyby.status;
     const whose = `${hub}-${operator}-${toBase58(me.address)}`;
     this.coins = tokens.map(({ symbol, engine, stellar }) => ({ symbol, engine: engineAddress(engine), stellar }));
@@ -147,7 +151,7 @@ export class Purse {
     this.comes = `${name}-in-${whose}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
     const sessions = Object.keys(localStorage).flatMap((key) => {
-      const [, hub, operator, whose] = key.startsWith(`${name}-`) ? /^(?:outs|in)-(\w+)-(\d+)-(\w+)-/.exec(key.slice(name.length + 1)) ?? [] : [];
+      const [, hub, operator, whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+)-(\w+)-(\d+)-(\w+)-/.exec(key.slice(name.length + 1)) ?? [] : [];
       return whose === toBase58(me.address) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
@@ -158,6 +162,13 @@ export class Purse {
 
   private coinOf(symbol: string) {
     return this.coins.find((coin) => coin.symbol === symbol)!;
+  }
+  /** The contract on Stellar of what one is of. Each session has test dollars of its own, so without a note only XLM's is known of an earlier one. */
+  tokenOf(out: Out): string | undefined {
+    const old = this.from(out);
+    if (out.token || old) return out.token ?? old?.tokenOf(out);
+    const { stellar } = this.coinOf(out.symbol);
+    return !this.isBefore || isXlm(this.flyby.status.network, stellar) ? stellar : undefined;
   }
 
   /** The last ones that left, the newest first. Each is kept by itself: a tab may not have another one's newest yet, and would write a list back
@@ -305,7 +316,7 @@ export class Purse {
     let out: Out | undefined;
     const send = () => this.me.payOut(to, coin.engine, amount, async (sum, call) => {
       still();
-      const next = { id, symbol: coin.symbol, to, amount: String(sum), at: Date.now(), calls: [...(out?.calls ?? []), call], isUntold: true };
+      const next = { id, symbol: coin.symbol, token: coin.stellar, to, amount: String(sum), at: Date.now(), calls: [...(out?.calls ?? []), call], isUntold: true };
       this.keep(next, to !== this.me.account);
       out = next;
       // Only now, so that every tab has heard the end of those. One that is still open is never pushed out by newer ones.
@@ -426,9 +437,9 @@ export class Purse {
 
   /** Waits until Stellar has paid it, for as long as the page is open. */
   private async follow(out: Out) {
-    if (!out.total || this.following.has(out.id)) return;
+    const { network, hub, operator } = this.flyby.status, token = this.tokenOf(out);
+    if (!out.total || !token || this.following.has(out.id)) return;
     this.following.add(out.id);
-    const { network, hub, operator } = this.flyby.status, token = this.coinOf(out.symbol).stellar;
     for (let tries = 0, isPaid = false; !isPaid && !this.now(out).isPaid; tries++) {
       try {
         // Both count everything this player ever sent there.
@@ -452,10 +463,11 @@ export class Purse {
 
   /** Looks once more in each page for the transaction of a paid one, as far back as they are searched. */
   private async link(out: Out) {
-    if (out.tx || Date.now() - out.at > LEDGERS * LEDGER_MS || this.following.has(out.id)) return;
+    const token = this.tokenOf(out);
+    if (out.tx || !token || Date.now() - out.at > LEDGERS * LEDGER_MS || this.following.has(out.id)) return;
     this.following.add(out.id);
     try {
-      const tx = await this.paidIn(out, this.coinOf(out.symbol).stellar);
+      const tx = await this.paidIn(out, token);
       if (tx) this.note(out, { tx });
     } catch (e) {
       console.warn("Stellar does not show the transaction:", e);
@@ -515,9 +527,19 @@ export class Purse {
     return deposit;
   }
 
-  /** The player looked for themselves what became of one that an earlier session never saw. */
-  forget(coin: Coin) {
-    this.deposit(coin).set();
+  /** What was approved to come to the sessions before, and was never seen there. */
+  get lost(): { symbol: string; sum: bigint; place: string }[] {
+    return this.before.flatMap((old) => {
+      const { hub, operator } = old.flyby.status, start = `${this.name}-more-`, end = `-${hub}-${operator}-${toBase58(this.me.address)}-${this.me.account}`;
+      // Of Exchange's own button, with the sum in the name.
+      const more = Object.keys(localStorage).filter((key) => key.startsWith(start) && key.endsWith(end))
+        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place }));
+      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place })), ...more];
+    }).filter(({ sum }) => sum);
+  }
+  /** The player looked for themselves what became of one of these. */
+  forget(place: string) {
+    localStorage.removeItem(place);
     this.changed();
   }
 
