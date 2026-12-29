@@ -1,6 +1,8 @@
 Commit de9d53f7, on a PC under WSL2 with all 16 threads, beside two witnesses of our public sessions at low priority.
 Our engine, and none of the five engines waited for the disk. FLYBY_ENGINE named a folder with a script called thruput in it:
 exec eatmydata <the folder with our engine>/thruput "$@". The members' own programs ran without that, so what they had signed was on the disk.
+Recorded before eight accounts of their own sent the commits. Since then a running gateway notices that somebody used its operator's
+account only when it uses that account itself, so the script now starts it again to show the refusal.
 
 $ node evidence/council.ts 9881 10
 2026-12-29T01:20:04.289Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members

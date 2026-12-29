@@ -22,6 +22,7 @@ export class Posting {
   readonly #books: OpenBooks;
   readonly #calls: ResultCalls;
   readonly #everyMs: number;
+  readonly #now: () => number;
   /** The last block whose events have been read. All that is paid out was asked for by then. */
   readonly #block: () => bigint;
   readonly #stateAfter: (block: bigint) => Promise<Uint8Array>;
@@ -42,12 +43,14 @@ export class Posting {
   #overpaid = new Set<string>();
   /** Accounts in one transaction. Fewer after one that was refused, as that can be for its size or its price. */
   #most = MOST;
-  #news = { left: MOST_NEW, from: Date.now() };
+  #news: { left: number; from: number };
   /** By the results since the last round. */
   #cost = 0;
   #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
 
-  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS) {
+  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS, now = () => Date.now()) {
+    this.#now = now;
+    this.#news = { left: MOST_NEW, from: now() };
     this.#books = books;
     this.#calls = calls;
     this.#block = block;
@@ -63,8 +66,8 @@ export class Posting {
   /** Answers whoever asked for a sign of life, with nobody's results. It needs neither the books nor a round, so that nothing that is wrong
    * with those, or slow, closes an operator that is there. */
   async answer(signal: AbortSignal) {
-    if (this.#state.closed || Date.now() < this.#answerAt) return;
-    this.#answerAt = Date.now() + Math.min(AFTER_FAILURE_MS, this.#everyMs);
+    if (this.#state.closed || this.#now() < this.#answerAt) return;
+    this.#answerAt = this.#now() + Math.min(AFTER_FAILURE_MS, this.#everyMs);
     const { number, close_from } = await this.#standing();
     if (close_from != null) {
       // Without the state: a member whose engine has another one signs this all the same.
@@ -72,12 +75,12 @@ export class Posting {
       this.#answers.push(number + 1n);
       this.#state.closeFrom = undefined;
     }
-    this.#answerAt = Date.now() + this.#everyMs;
+    this.#answerAt = this.#now() + this.#everyMs;
   }
 
   /** Posts one transaction if a round is due or under way. Returns whether it did. */
   async step(signal: AbortSignal) {
-    if (this.#state.closed || Date.now() < this.#nextAt) return false;
+    if (this.#state.closed || this.#now() < this.#nextAt) return false;
     try {
       if (!this.#round) {
         this.#since ??= this.#block();
@@ -89,12 +92,12 @@ export class Posting {
         if (this.#state.closed) return false;
       } else if (!this.#isKnown) await this.#look();
       const round = this.#round;
-      if (Date.now() - this.#news.from >= this.#everyMs) this.#news = { left: MOST_NEW, from: Date.now() };
+      if (this.#now() - this.#news.from >= this.#everyMs) this.#news = { left: MOST_NEW, from: this.#now() };
       const { changes, due, block } = await this.#books.next({ mostNew: this.#news.left, without: this.#overpaid, most: this.#most });
       round.due ??= due;
       if (!changes.length || round.due <= 0) {
         this.#round = undefined;
-        this.#nextAt = Date.now() + Math.max(this.#everyMs, (this.#cost / MOST_A_DAY) * DAY_MS);
+        this.#nextAt = this.#now() + Math.max(this.#everyMs, (this.#cost / MOST_A_DAY) * DAY_MS);
         this.#cost = 0;
         this.#state.failing = undefined;
         return false;
@@ -105,8 +108,8 @@ export class Posting {
       return true;
     } catch (e) {
       this.#round = undefined;
-      this.#nextAt = Date.now() + AFTER_FAILURE_MS;
-      this.#state.failing ??= Date.now();
+      this.#nextAt = this.#now() + AFTER_FAILURE_MS;
+      this.#state.failing ??= this.#now();
       throw e;
     }
   }
@@ -131,7 +134,7 @@ export class Posting {
 
   health() {
     const { posted, closeFrom, closed, failing } = this.#state;
-    const ago = (at: number) => Math.round((Date.now() - at) / 1000);
+    const ago = (at: number) => Math.round((this.#now() - at) / 1000);
     return { ...(posted !== undefined && { seconds: ago(posted) }), ...(failing !== undefined && { failing: ago(failing) }), ...(closeFrom !== undefined && { closeFrom }), ...(closed && { closed }) };
   }
 
@@ -201,6 +204,6 @@ export class Posting {
     }
     await this.#books.told(number, changes);
     this.#most = Math.min(MOST, this.#most * 2);
-    this.#state = { posted: Date.now() };
+    this.#state = { posted: this.#now() };
   }
 }

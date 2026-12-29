@@ -39,6 +39,7 @@
 <li><a href="/docs/random/sealed/">Sealed random numbers</a>, which not even the operator knows early: <code>request_sealed</code> takes the hashes of players' secrets, and <code>request_ledger</code> waits for the one Stellar ledger that closes from one to six seconds after the operator's part. <code>request</code> works as before. Roulette, Coin flip and Dice use the sealed ones.</li>
 <li>The operator's key for random values is on its Stellar account, and <a href="/docs/reference/typescript/#randomKeyOf"><code>randomKeyOf</code></a> reads it there.</li>
 <li><a href="/docs/council/">Council members</a> and witnesses notice a sealed number that ended without a secret which was on Stellar in time. A witness stops there, and a member signs nothing more of that contract.</li>
+<li>An operator <a href="/docs/commits/">commits for up to eight apps</a> in each ledger of Stellar, where it was one. With many busy apps yours no longer waits for each of the others, and the one that has waited longest goes next. A session that runs already gets the accounts for it at its next start.</li>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
 <li>The <a href="/docs/templates/auction/#limits">auction</a>'s contract on Stellar has <code>rollback</code>: once an operator is closed, a seller gets an unsold lot back.</li>
 </ul>
@@ -59,6 +60,8 @@
 <li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>
 <li>A session or council member that was <a href="/docs/operator/#long-off">off for more than seven days</a> starts again.</li>
 <li>A session whose operator <a href="/docs/operator/#closed">was closed on Stellar</a> is over, and doesn't start again.</li>
+<li>Before you go back to an earlier version, <a href="/docs/operator/#going-back">run a command</a>, as what waits for Stellar is kept elsewhere now.</li>
+<li><code>/status</code> and the gateway's log say when <a href="/docs/operator/#new-keys">other keys were announced</a> to sign for you. In <code>link</code>, <code>read</code> is how many seconds ago the gateway read what the session sends to Stellar.</li>
 </ul>
 </section>
 <section id="28-december-2026">

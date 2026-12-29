@@ -15,24 +15,26 @@ export interface SaverOptions {
 export function startSaver({ height, write, onError }: SaverOptions) {
   const stop = new AbortController();
   const { signal } = stop;
-  let latest: string | undefined;
-  let held: { text: string; seen: bigint } | undefined;
+  let latest: { text: string; beside?: () => () => void } | undefined;
+  let held: { text: string; beside?: () => () => void; seen: bigint } | undefined;
 
   async function step() {
     if (!held) {
       if (latest === undefined) return;
-      const text = latest;
+      const next = latest;
       latest = undefined;
       try {
-        held = { text, seen: (await height()) + 1n };
+        held = { ...next, seen: (await height()) + 1n };
       } catch (e) {
-        latest ??= text;
+        latest ??= next;
         throw e;
       }
     }
     if ((await height()) <= held.seen || signal.aborted) return;
+    const written = held.beside?.();
     await write(held.text);
     held = undefined;
+    written?.();
   }
 
   const running = (async () => {
@@ -47,7 +49,8 @@ export function startSaver({ height, write, onError }: SaverOptions) {
   })();
 
   return {
-    save: (text: string) => void (latest = text),
+    /** Calls `beside` just before it writes the text, again if that fails, and what it returns once the text is on disk. */
+    save: (text: string, beside?: () => () => void) => void (latest = { text, beside }),
     stop: async () => {
       stop.abort();
       await running;
