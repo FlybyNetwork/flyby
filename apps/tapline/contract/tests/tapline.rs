@@ -291,7 +291,7 @@ fn port() -> FlybyPortClient {
 fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 136);
+        assert_eq!(state.len(), 152);
         std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
@@ -513,7 +513,7 @@ fn proof(result: &TransactResult) -> (u64, u64, [u8; 32]) {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let state = sent[0].payload().state.as_slice().to_vec();
     let second = |at: usize| u64::from_be_bytes(state[at..at + 8].try_into().unwrap());
-    (second(88), second(96), state[104..].try_into().unwrap())
+    (second(88), second(96), state[104..136].try_into().unwrap())
 }
 
 impl Game {
@@ -528,6 +528,13 @@ impl Game {
         self.run("anyone", move || *crypto::sha256(&bytes))
             .assert_return_as()
     }
+}
+
+/// The lowest and the highest price that a report names.
+fn ends(result: &TransactResult) -> [u64; 2] {
+    let sent = result.filter_events::<CommitEvent>(&who("port"));
+    let state = sent[0].payload().state.as_slice().to_vec();
+    [136, 144].map(|at| u64::from_be_bytes(state[at..at + 8].try_into().unwrap()))
 }
 
 #[test]
@@ -547,9 +554,11 @@ fn each_report_has_a_hash_of_the_prices_since_the_last() {
     g.price(11_100, PRICE);
     g.settle("alice", 2, hit).assert_success();
     g.next_block();
-    let (from, until, hash) = proof(&g.report());
+    let second = g.report();
+    let (from, until, hash) = proof(&second);
     assert_eq!((from, until), (start, start + 11));
     assert_eq!(hash, g.hash(from, until));
+    assert_eq!(ends(&second), [PRICE, PRICE + 2 * ROW]);
     // Another price in the second that touched her square gives another hash.
     assert_ne!(hash, g.hash(from, until - 1));
 

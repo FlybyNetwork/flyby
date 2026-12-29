@@ -73,15 +73,16 @@
         <dl id="kept" hidden>
           <div><dt>Bets that ended</dt><dd></dd></div>
           <div><dt>Held / set aside for open bets</dt><dd></dd></div>
+          <div><dt>Compared with other oracles</dt><dd></dd></div>
         </dl>
         <ol id="rounds" reversed aria-label="The last bets"></ol>
         <p id="saved">Reading from Stellar</p>
-        <p>Stellar keeps the last ten bets, without who made them. The operator signs them, and Stellar doesn't check them. To read them yourself:</p>
+        <p>Stellar keeps the last ten bets, without who made them. The operator signs them. The contract there asks <a href="http://localhost:5172/docs/prices/#guard">a price guard</a> what Bitcoin costs, and refuses bets with a price more than 5% off. That finds a broken feed, but not a price that is a few cents off. If the guard has no price, or a bet ended over 5 minutes before, it isn't compared. To read them yourself:</p>
         <pre tabindex="0"><code id="ask">stellar contract invoke</code></pre>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session: it brings the price, <a href="http://localhost:5172/docs/prices/">Binance's BTC/USDT</a>, orders the calls, holds your money and signs your withdrawal. Stellar doesn't check its work. If it goes silent or the session is cleared, your money is stuck.</p>
+        <p>One operator runs the session: it brings the price, <a href="http://localhost:5172/docs/prices/">Binance's BTC/USDT</a>, orders the calls, holds your money and signs your withdrawal. Of all this, Stellar checks only that the price isn't far off. If it goes silent or the session is cleared, your money is stuck.</p>
         <p>The bank is the operator's too, so it wins when you lose. With real money, that would be a conflict of interest: many bets are decided by a few cents, and the operator brings the price.</p>
         <p>The operator can take the market off the session at any time. Open bets still end and are paid, but no new ones are taken.</p>
         <p>The price here is a fraction of a second behind the exchange. A program that watches the exchange directly would win about 6 of 10 bets.</p>

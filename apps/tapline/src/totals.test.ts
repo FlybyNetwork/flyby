@@ -9,7 +9,7 @@ import { homeOf, look, rowsOf } from "./totals.ts";
 
 /** Stellar's time, which this computer's is far from. */
 const NOW = 1_798_100_000;
-const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32) };
+const PROOF = { from: 1n, until: 2n, prices: Buffer.alloc(32), low: 3n, high: 4n, compared: 1_798_000_060n };
 
 /** What a market says once it has settled a tap. */
 const SETTLED = (() => {
@@ -106,4 +106,6 @@ test("the totals are shown in dollars, with what came back of every hundred", ()
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 123_400_000n, since: 1_798_000_000n, ...PROOF };
   assert.deepEqual(rowsOf(totals).slice(0, 6), ["1,234", "$9.00", "$5.57", "61.88", "$2,003.43", "$12.34"]);
   assert.equal(rowsOf({ ...totals, taps: 0n, staked: 0n, paid: 0n })[3], "–");
+  assert.match(rowsOf(totals)[8]!, /2026/);
+  assert.equal(rowsOf({ ...totals, compared: 0n })[8], "–", "no guard had a price yet");
 });
