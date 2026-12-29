@@ -237,13 +237,17 @@ for (const copied of ["index-before", "index-old", ""])
   await sleep(1000);
   await node!.stop();
 
-  // One block's events without its state, as the kill leaves them.
-  const orphan = records(first)[records(killed).length]!;
+  // One block's events without its state, as a kill leaves them. The stop above may have left such a block already, and there is never more than one.
   const events = "chain/events";
-  cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", orphan));
-  cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", `${orphan}.tmp..1.0`));
-  for (const file of readdirSync(join(first, events)).filter((f) => f.endsWith(".events"))) {
-    if (!existsSync(join(killed, events, file))) cpSync(join(first, events, file), join(killed, events, file));
+  const left = readdirSync(first).find((f) => /^orphan-committed-\d+\.outbox$/.test(f))?.slice("orphan-".length);
+  const orphan = left ?? records(first)[records(killed).length]!;
+  if (left) assert.equal(records(killed).at(-1), left);
+  else {
+    cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", orphan));
+    cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", `${orphan}.tmp..1.0`));
+    for (const file of readdirSync(join(first, events)).filter((f) => f.endsWith(".events"))) {
+      if (!existsSync(join(killed, events, file))) cpSync(join(first, events, file), join(killed, events, file));
+    }
   }
 
   const index = "chain/indexer";
