@@ -814,6 +814,10 @@
             "type": "number",
             "description": "The share of the engine's memory in use, from 0 to 1. Left out where the gateway cannot tell"
           },
+          "folder": {
+            "type": "number",
+            "description": "The share of the blocks its folder can hold that are made, from 0 to 1. Left out where the disk sets no such limit"
+          },
           "full": {
             "type": "boolean",
             "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"
@@ -876,6 +880,10 @@
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              },
+              "index": {
+                "type": "integer",
+                "description": "For how many seconds the engine's index of events has been behind, from five minutes on. Nobody hears of new commits and cash-outs meanwhile. Otherwise left out"
               }
             }
           }

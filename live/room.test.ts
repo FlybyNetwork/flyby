@@ -47,6 +47,15 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(29, [[12, 29]]), /^now: 29 GB free/);
   assert.match(await says(8, [[12, 20]]), /^now: 8 GB free, 0\.0 days/);
   assert.match(await says(100, [], 0.3), /^ok: /);
+  more = { folder: 0.7, link: { waiting: 0, seconds: 0, refused: 0, heard: 1 } };
+  assert.match(await says(100, []), /^ok: .*in use$/);
+  more = { folder: 0.71 };
+  assert.match(await says(100, []), /^soon: .*, 71% of the blocks that fit into its folder$/);
+  more = { folder: 0.86 };
+  assert.match(await says(100, []), /^now: /);
+  more = { link: { waiting: 0, seconds: 0, refused: 0, heard: 1, index: 300 } };
+  assert.match(await says(100, []), /^now: .*, the engine's index of events is five minutes behind$/);
+  more = {};
   assert.match(await says(100, [], 0.5), /^soon: /);
   assert.match(await says(100, [], 0.31), /^soon: /);
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);

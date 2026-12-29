@@ -30,6 +30,9 @@ export interface PriceSource {
   stop(): void;
 }
 
+/** A source that says nothing for as long as it is `off`. */
+export const unless = (off: () => boolean, source: PriceSource): PriceSource => ({ latest: () => (off() ? undefined : source.latest()), stop: source.stop });
+
 function offers(data: unknown) {
   try {
     const { s, b, a } = JSON.parse(String(data));

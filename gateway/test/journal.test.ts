@@ -94,6 +94,49 @@ test("the client hears from the engine through the journal what it would by itse
   assert.equal(await ask(`${url}/silent`, journal.fetch, left()), await ask(`${url}/silent`, undefined, left()));
 });
 
+test("a read of our own that a new block breaks off is asked again, and a call is not", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  const refused = { error: { code: -32602, message: "simulation refused: kSyscallErrorCodeInvalidSyscallInput" } };
+  let asked = 0;
+  const engine = createServer(async (request, answer) => {
+    const { id } = JSON.parse(await text(request));
+    answer.end(JSON.stringify({ jsonrpc: "2.0", id, ...(++asked % 4 ? refused : { result: "read" }) }));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const journal = new Journal(join(dir, "journal.db"), url);
+  t.after(async () => {
+    engine.close();
+    engine.closeAllConnections();
+    await journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const ask = (method: string) => new HttpTransport(url, { fetch: journal.fetch }).request(method, {}).catch((e) => e.message);
+  assert.equal(await ask("simulateInvocation"), "read");
+  assert.equal(asked, 4);
+  assert.match(await ask("getChainTip") as string, /simulation refused/);
+  assert.equal(asked, 5);
+});
+
+test("whoever keeps the signatures is told once that nothing can keep them any more, and not at a stop", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const told: unknown[] = [];
+  const open = (name: string) => new Journal(join(dir, name), "http://127.0.0.1:1", (why) => told.push(why));
+  await open("sound.db").close();
+  assert.deepEqual(told, []);
+  const broken = open("broken.db");
+  // Before its thread gets to it, which then ends.
+  const other = new DatabaseSync(join(dir, "broken.db"));
+  other.exec("DROP TABLE signature");
+  other.close();
+  for (let i = 0; i < 500 && !told.length; i++) await sleep(10);
+  await sleep(100);
+  assert.equal(told.length, 1);
+  assert.match(String(told[0]), /no such table/);
+  await broken.close();
+});
+
 // The engine takes 1000 requests at once, and answers with 10 MB at most.
 for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30, 400_000]] as const)
   test(`a block with ${what} than fit one request can be read and run again`, async (t) => {

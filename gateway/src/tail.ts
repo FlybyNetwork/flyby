@@ -22,6 +22,25 @@ export type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
 export const allOf = (contracts: ContractAddress[]): Filter[] =>
   groups(contracts, PER_FILTER).map((addresses) => ({ addresses }));
 
+/** For how many seconds the engine's index of events hasn't got to where the chain was. Without it nobody hears of a cash-out,
+ * so nothing else says that one waits. */
+export function indexLag(client: Pick<Client, "getEvents" | "getChainTip">) {
+  let [height, since] = [0n, performance.now()];
+  let isBehind = false;
+  return {
+    async look() {
+      const filters = allOf([new Uint8Array(32) as ContractAddress]);
+      const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+      // One that gives no answer is behind too.
+      isBehind = true;
+      const { latestIndexedBlockHeight: at } = await client.getEvents({ filters, start, limit: 1 });
+      isBehind = at < height;
+      if (!isBehind) [height, since] = [(await client.getChainTip()).blockHeight, performance.now()];
+    },
+    seconds: () => (isBehind ? Math.floor((performance.now() - since) / 1000) : 0),
+  };
+}
+
 /** Every event that fits a filter, in whole blocks from `from` up to and including `upTo`,
  * which is before the newest one, `tip`, if there are very many. */
 export async function readEvents(client: Client, wanted: Filter[], from: bigint) {

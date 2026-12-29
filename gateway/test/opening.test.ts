@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -25,7 +25,7 @@ const CLOCK = `data:text/javascript,${encodeURIComponent(`
 function open(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-opening-"));
   const gateway = spawn("node", ["--import", CLOCK, join(import.meta.dirname, "../src/main.ts"), "--dir", dir, "--port", "9644"], { stdio: ["ignore", "pipe", "ignore"] });
-  const it = { gateway, said: "", ended: new Promise<number | null>((done) => gateway.once("exit", done)) };
+  const it = { gateway, dir, said: "", ended: new Promise<number | null>((done) => gateway.once("exit", done)) };
   gateway.stdout.on("data", (some) => (it.said += some));
   t.after(async () => {
     gateway.kill("SIGINT");
@@ -50,10 +50,12 @@ test("a session that said nothing for half an hour before it was ready ends", { 
 
 test("one that is ready may be silent for as long as it likes", { timeout: 240_000 }, async (t) => {
   const it = open(t);
+  writeFileSync(join(it.dir, "stopped-feeds.json"), '["BTC/USD"]');
   while (!it.said.includes('"ready"')) {
     assert.equal(it.gateway.exitCode, null, it.said);
     await sleep(100);
   }
+  assert.match(it.said, /Stopped by stopped-feeds\.json: BTC\/USD/);
   it.gateway.kill("SIGUSR2");
   await sleep(1000);
   assert.equal((await fetch("http://127.0.0.1:9644/status")).status, 200);
