@@ -86,7 +86,7 @@ export async function keepReady(net: StellarNetwork, payer: Keypair, at: string,
   const { entries: [entry], latestLedger } = await server.getLedgerEntries(key);
   const { closeTime } = await server.getLatestLedger();
   const seconds = Number(ends) - Number(closeTime);
-  if (!entry) return;
+  if (!entry) throw new Error("Stellar's server doesn't have the budget's money yet");
   // A ledger takes about five seconds, and counts as four to be sure.
   const least = Math.ceil(seconds / 4) + 29 * DAY_LEDGERS;
   if (entry.liveUntilLedgerSeq! - latestLedger >= least) return;
