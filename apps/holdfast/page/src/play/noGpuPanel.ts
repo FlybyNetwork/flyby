@@ -39,8 +39,8 @@ export function noGpuPanel(no: NoGpu, isAtDoor = false): HTMLElement {
   const browsers = document.createElement("p");
   browsers.textContent = RUNS_IN;
   box.append(title, step, ...(no.why === "missing" ? [browsers] : []), ...(again ? [again] : []), about, code);
-  if (isAtDoor) return box;
-  // Whatever keeps the game away, they see what it is.
+  // Whatever keeps the game away, they see what it is. The door has the film already where shapes stand in.
+  if (isAtDoor && standIns) return box;
   void import("./film.ts").then(({ gameFilm }) => box.append(gameFilm()), (e: unknown) => console.warn(e));
   return box;
 }

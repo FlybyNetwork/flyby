@@ -50,6 +50,7 @@ const CSS = `
 .hf-door .hf-load p{margin:0}
 .hf-door .hf-load [role=alert]{color:var(--loss)}
 .hf-door .hf-failed{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.hf-door form video{display:block;width:100%;aspect-ratio:16/9;margin-top:12px}
 .hf-door .hf-nogpu{display:grid;justify-items:start;gap:10px;color:var(--text)}
 .hf-door .hf-nogpu :is(h2,p){margin:0;color:inherit}
 .hf-door .hf-nogpu h2{font:500 18px/1.3 var(--sans);color:var(--ink)}
@@ -130,7 +131,7 @@ export const noAnswerFrom = (title: string) => `${title} isn't answering. Pick a
 
 /** On a page built without the bought files. */
 const STAND_INS =
-  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place.";
+  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place. This is how it looks with them:";
 
 /** Whether a session answered: its status, not a static host's page or error for an unknown path. */
 export async function offered(url: string, net = fetch): Promise<boolean> {
@@ -376,7 +377,7 @@ export function frontDoor(
         ]
       : []),
     ...(regions ? [regions.el] : []),
-    ...(handheld ? [] : [play, named, load, ...(standIns ? [el("p", {}, STAND_INS)] : [])]),
+    ...(handheld ? [] : [play, named, load, ...(standIns ? [el("p", {}, STAND_INS), gameFilm()] : [])]),
     voice,
   );
   form.addEventListener("submit", (e) => {

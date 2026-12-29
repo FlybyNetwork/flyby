@@ -34,12 +34,23 @@ it("shows the reason, a reload where that can help, and the game as a film", asy
   await vi.waitFor(() => expect(tags(insecure)).toEqual(["h1", "p", "p", "p", "video"]));
 });
 
-it("names the browsers it runs in to one without WebGPU, and shows no film beside the recorded match", () => {
+const copy = vi.hoisted(() => ({ standIns: false }));
+vi.mock("virtual:packs", () => ({ default: "", packs: [], get standIns() { return copy.standIns; } }));
+
+it("names the browsers it runs in to one without WebGPU, and shows the film unless the door has it already", async () => {
   vi.stubGlobal("document", { readyState: "complete", createElement: (tag: string) => new El(tag) });
   vi.stubGlobal("navigator", { userAgent: "", platform: "" });
-  const kids = (noGpuPanel({ why: "missing", detail: "" }, true) as unknown as El).kids as El[];
-  expect(kids.map((kid) => kid.tag)).toEqual(["h2", "p", "p", "button", "p", "p"]);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const atDoor = () => (noGpuPanel({ why: "missing", detail: "" }, true) as unknown as El).kids as El[],
+    words = ["h2", "p", "p", "button", "p", "p"];
+  const kids = atDoor();
+  await vi.waitFor(() => expect(kids.map((kid) => kid.tag)).toEqual([...words, "video"]));
   expect(kids[2].textContent).toMatch(/Chrome and Edge.*Safari.*Firefox/);
+  copy.standIns = true;
+  const inCopy = atDoor();
+  await vi.dynamicImportSettled();
+  copy.standIns = false;
+  expect(inCopy.map((kid) => kid.tag)).toEqual(words);
 });
 
 it("stands at the door while the recorded match plays there, and takes the page once Play was pressed", async () => {

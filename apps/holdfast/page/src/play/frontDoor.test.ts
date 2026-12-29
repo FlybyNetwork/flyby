@@ -17,6 +17,9 @@ import { playsFor } from "../../../../who.ts";
 import { wonRound } from "../link/firstWin.ts";
 import type { Visit } from "./visit.ts";
 
+const copy = vi.hoisted(() => ({ standIns: false }));
+vi.mock("virtual:packs", () => ({ default: "", packs: [], get standIns() { return copy.standIns; } }));
+
 // The settings page itself needs a real page: here it only notes the store it was opened on.
 const menuStores = vi.hoisted(() => [] as unknown[]);
 vi.mock("./settingsMenu.ts", () => ({
@@ -702,8 +705,11 @@ describe("the film of the game", () => {
     await settle();
     return (document.body as unknown as Node_).all("video").length;
   };
-  it("is there on a phone, and not where the game itself can be played", async () => {
+  it("is there on a phone or where shapes stand in, and not where the game itself can be played", async () => {
     expect(await films()).toBe(0);
+    copy.standIns = true;
+    expect(await films()).toBe(1);
+    copy.standIns = false;
     pointer.fine = false;
     expect(await films()).toBe(1);
   });
