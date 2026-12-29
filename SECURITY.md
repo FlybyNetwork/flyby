@@ -25,3 +25,5 @@ enough, as `package-lock.json` keeps the empty package. The warnings come back w
 
 - **WalletConnect and Reown:** take out both lines, then `npm update @reown/appkit @walletconnect/sign-client`
 - **HOT Wallet:** take out its line, then `npm update @hot-wallet/sdk`
+
+Either one also brings the other wallet packages back, though their lines are still in `overrides`: npm 11.5.1 did so when we tried.
