@@ -5,9 +5,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, contract as contracts, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { asOf, connect, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { asOf, connect, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, openWallet, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Reach } from "../../sdk/src/reach.ts";
@@ -606,6 +606,36 @@ test("a call whose answer was lost as another session came may have run, and onl
   await assert.rejects(send(), (e) => e instanceof NotTaken && /Another session runs here now/.test(e.message));
 });
 
+test("a client goes on as before once its own session is back in the place of another", async () => {
+  let [hash, isLost, ran] = ["1".repeat(32), false, 0];
+  const answers: Record<string, unknown> = {
+    getTransactionStatus: { status: "unknown" }, getTransactionReceipt: null, getChainTip: { blockHeight: "5", blockHash: hash },
+    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+    getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
+  };
+  const client = await connect("http://replaced.test", { fetch: async (_, init) => {
+    const { id, method, params } = JSON.parse(String(init!.body));
+    const says = (result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
+    if (method === "getNetworkInfo") return says({ networkHash: hash });
+    if (method !== "sendTransaction") return says(answers[method]);
+    if (isLost) throw new TypeError("Failed to fetch");
+    if (hash !== "1".repeat(32)) return Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "No", data: { kind: "invalidParams" } } });
+    ran++;
+    const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
+    return says({ transactionHash, admission: "accepted", receipt: { transactionHash, blockHeight: "5", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" } });
+  } });
+  const wallet = openWallet(client, Ed25519Signer.fromSeed(new Uint8Array(32).fill(3)));
+  const send = () => run(wallet, pay);
+  await send();
+  isLost = true;
+  setTimeout(() => ([hash, isLost] = [toBase58(contract), false]), 500);
+  await assert.rejects(send(), (e) => e instanceof NoAnswer && /Another session runs here now/.test(e.message));
+  await assert.rejects(send(), NotTaken);
+  hash = "1".repeat(32);
+  await send();
+  assert.equal(ran, 2);
+});
+
 test("a page that was refused a stream gets one soon after the session was away", async (t) => {
   const { url } = await gateway(t, () => {});
   const flyby = await openFlyby(url);
@@ -663,7 +693,16 @@ test("while a session takes questions and never answers, few of them are open at
   const reach = new Reach("http://hangs.test");
   reach.lost();
   for (let i = 0; i < 6; i++) await reach.turn().catch(() => {});
-  assert.ok(asked > 6 && most <= 3, `${most} of ${asked}`);
+  assert.ok(asked > 1 && most <= 3, `${most} of ${asked}`);
+});
+
+test("a session that takes five seconds to answer is found again", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_: string, { signal }: RequestInit) => (await sleep(5000, undefined, { signal: signal! }), new Response("{}")));
+  const reach = new Reach("http://slow.test");
+  reach.lost();
+  const from = performance.now();
+  while (reach.isGone && performance.now() - from < 12_000) await reach.turn().catch(() => {});
+  assert.ok(!reach.isGone && performance.now() - from < 6500, `${performance.now() - from} ms`);
 });
 
 test("one kind of question that always fails holds up no others", async (t) => {

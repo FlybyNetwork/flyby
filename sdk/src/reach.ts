@@ -6,7 +6,7 @@ const LONG_MS = 100;
 export const ANSWER_MS = 10_000;
 
 /** Whether a session answers, for the loops of a page. Every question goes out at once and tells here how it went. While the session doesn't
- * answer, the loops wait, and one question for all of them goes out ever more seldom, down to about once a second. */
+ * answer, the loops wait, and one question for all of them goes out ever more seldom, down to about once a second, or less while others are still out. */
 export class Reach {
   /** How often the session came back after it was gone for a while. */
   returns = 0;
@@ -17,12 +17,15 @@ export class Reach {
   #timer?: ReturnType<typeof setTimeout>;
   readonly #waiting = new Set<() => void>();
   readonly #resting = new Set<() => void>();
-  readonly #looks: AbortController[] = [];
+  /** How many of its questions are out, and when the last one went. */
+  #looks = 0;
+  #looked = -Infinity;
 
   constructor(url: string) {
     this.#url = url;
     globalThis.addEventListener?.("online", () => {
       this.#next = 0;
+      this.#looked = -Infinity;
       this.#plan();
     });
   }
@@ -89,7 +92,8 @@ export class Reach {
 
   #plan() {
     clearTimeout(this.#timer);
-    const wait = this.#next - performance.now();
+    // A browser may open only six lines to a gateway, and a press needs one too. So three are out at most, each for as long as an answer may take.
+    const wait = Math.max(this.#next, this.#looks ? this.#looked + ANSWER_MS / 3 : 0) - performance.now();
     if (!this.#waiting.size) return;
     if (wait > 0) this.#timer = setTimeout(() => this.#look(), wait);
     else this.#look();
@@ -100,11 +104,13 @@ export class Reach {
     this.#pause = Math.min(MOST_MS, 2 * this.#pause);
     // Pages lose a session together, and must not all ask it at the same moment.
     this.#next = performance.now() + this.#pause * (0.5 + Math.random());
-    const look = new AbortController();
-    // A browser may open only six lines to a gateway, and a press needs one too.
-    if (this.#looks.push(look) > 3) this.#looks.shift()!.abort();
-    const signal = AbortSignal.any([look.signal, AbortSignal.timeout(ANSWER_MS)]);
-    this.ask(() => fetch(`${this.#url}/status`, { signal }), signal).catch(() => {});
+    this.#looks++;
+    this.#looked = performance.now();
+    const signal = AbortSignal.timeout(ANSWER_MS);
+    this.ask(() => fetch(`${this.#url}/status`, { signal }), signal).catch(() => {}).finally(() => {
+      this.#looks--;
+      this.#plan();
+    });
     this.#plan();
   }
 }

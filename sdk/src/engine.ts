@@ -122,8 +122,10 @@ class Transport extends HttpTransport {
       throw method === "sendTransaction" && isThruputError(e, "rpcError") && isRefused(e.context.data) && (await this.#isReplaced()) ? new NotTaken(REPLACED, { cause: e }) : e;
     });
     if (method === "getNetworkInfo") {
-      this.#network = { answer, at: performance.now() };
-      this.#own ??= (answer as { networkHash?: string }).networkHash;
+      const { networkHash } = answer as { networkHash?: string };
+      this.#own ??= networkHash;
+      // Another session may be here for a short time only.
+      this.#network = networkHash === this.#own ? { answer, at: performance.now() } : undefined;
     }
     // A call that takes long may wait for a session that is gone, so the next look asks who is there.
     if (method === "getTransactionReceipt" && !answer && this.#network && performance.now() > this.#network.at + UNKNOWN_MS) this.#network = undefined;

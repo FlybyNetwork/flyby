@@ -143,6 +143,7 @@ test("a call signed for one session is refused by another, and a page that is st
 
   // Started again without being told, it still has its own.
   await nodes.pop()!.stop();
+  writeFileSync(join(root, "second/session.json"), "{}");
   nodes.push(await startNode({ dir: join(root, "second"), operator: toBase58(key.publicKey.ed25519), port: 9662, blockMs: 10, networkHash: hash }));
   assert.equal(toBase58((await connect(second)).network.networkHash), other);
 });
@@ -331,6 +332,34 @@ test("a first start that was cut short is made again, but never one that a sessi
   rmSync(join(dir, "session.json"));
   node = await start();
   assert(existsSync(last));
+});
+
+test("a chain whose first start was cut short before it had its hash gets one of its own", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-half-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  for (const killedAfterMs of [undefined, 0, 5, 20]) {
+    const dir = join(root, String(killedAfterMs)), chain = join(dir, "chain");
+    mkdirSync(dir);
+    if (killedAfterMs === undefined) mkdirSync(chain);
+    else {
+      const stop = new AbortController();
+      const first = startNode({ dir, operator, port: 9651, blockMs: 50, networkHash: toBase58(randomBytes(32)), signal: stop.signal });
+      const ended = assert.rejects(first);
+      while (!existsSync(chain)) await sleep(1);
+      await sleep(killedAfterMs);
+      for (const pid of execFileSync("pgrep", ["-f", "--", `--data-dir ${chain}( |$)`], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(pid), "SIGKILL");
+      stop.abort();
+      await ended;
+    }
+    const networkHash = toBase58(randomBytes(32));
+    const node = await startNode({ dir, operator, port: 9651, blockMs: 50, networkHash });
+    try {
+      assert.equal(toBase58((await connect(node.url)).network.networkHash), networkHash, `killed after ${killedAfterMs} ms`);
+    } finally {
+      await node.stop();
+    }
+  }
 });
 
 test("an engine that hangs is over too, and another version is not started", async (t) => {

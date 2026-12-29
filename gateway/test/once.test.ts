@@ -289,6 +289,20 @@ test("one that was never sent, as the session went silent, says that and not tha
     state.late += 60;
     throw new Error("The session doesn't answer");
   };
-  await assert.rejects(sendSurely(net, sign, kept, server, 60, silent), (e: Error) => e instanceof NotTaken && e.message === "The session doesn't answer");
+  const why = (e: Error) => e instanceof NotTaken && e.message === "The session doesn't answer";
+  await assert.rejects(sendSurely(net, sign, kept, server, 60, silent), why);
   assert.deepEqual([kept.get(), state.landed], [undefined, 0]);
+
+  // Also if Stellar didn't answer either, right after.
+  const both = ledger();
+  let looks = 0;
+  const picky: typeof both.server = { ...both.server, getTransaction: async (hash) => {
+    if (++looks === 2) throw new Error("fetch failed");
+    return both.server.getTransaction(hash);
+  } };
+  await assert.rejects(sendSurely(net, both.sign, both.kept, picky, 60, async () => {
+    both.state.late += 60;
+    throw new Error("The session doesn't answer");
+  }), why);
+  assert.deepEqual([both.kept.get(), both.state.landed], [undefined, 0]);
 });

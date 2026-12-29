@@ -112,7 +112,7 @@ function play(work: () => Promise<unknown>, done: (ms: number) => void) {
   const start = performance.now();
   return notice.tap(() => work().then(() => done(performance.now() - start)), (e) => {
     console.error(e);
-    return e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
+    return e instanceof NotTaken || /Another session/.test(String(e)) ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
   });
 }
 

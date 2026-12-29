@@ -656,6 +656,7 @@ function sayEarly(what: keyof typeof early) {
 
 function why(e: unknown): [head: string, text: string] {
   if (e instanceof NotTaken) return ["Not sent", whyNot(e)];
+  if (!refusal(e) && /Another session/.test(String(e))) return ["New session", whyNot(e)];
   if (!refusal(e)) return ["No answer", "It may still have gone through. If so, it shows here."];
   const text = e instanceof Error ? e.message : "";
   if (text.includes("TooManyOrders")) return ["Refused", "You have 16 offers open. Cancel one first."];

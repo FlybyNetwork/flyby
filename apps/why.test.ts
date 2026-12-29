@@ -57,7 +57,8 @@ test("one who is offline hears that, and whether anything was sent", (t) => {
 test("only what may have gone through is said to have, and nothing that was not sent is", () => {
   assert.match(whyNot(new NoAnswer("Stellar may have taken the call")), /may still have gone through/);
   const other = "Another session runs here now, and it takes no call that was signed for the one before";
-  for (const e of [new NotTaken(other), new NoAnswer(`No answer to the call: ${other}`)]) assert.equal(whyNot(e), "A new session has started. Reload the page to join it.");
+  assert.equal(whyNot(new NotTaken(other)), "A new session has started. Reload the page to join it.");
+  assert.match(whyNot(new NoAnswer(`No answer to the call: ${other}`)), /^A new session has started\. Your last press may still have counted in the one before\. Reload/);
   assert.match(whyNot(new NoTokens("This account has no session tokens")), /Look before you try again/);
   for (const text of ["Nothing was sent: x", "Too many calls", "You did not confirm it, so nothing was signed"]) {
     assert.match(whyNot(new NotTaken(text)), /[Nn]othing was sent/);

@@ -286,12 +286,13 @@ export async function sendOnce(
     const now = (await server.getAccount(tx.source)).sequenceNumber();
     kept.set();
     if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
-    if (!earlier && whyNot) throw new NotTaken(whyNot instanceof Error ? whyNot.message : String(whyNot), { cause: whyNot });
+    if (!earlier && whyNot) throw notTaken(whyNot);
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
   }
 }
 
 class Declined extends Error {}
+const notTaken = (why: unknown) => new NotTaken(why instanceof Error ? why.message : String(why), { cause: why });
 
 /** `sendOnce` for a caller that is there for one answer: while Stellar does not answer it asks on, as a
  * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
@@ -318,13 +319,22 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   const signOnce = async () => {
     if (isDone) throw new Error("The transaction did not land, and is not wanted any more");
     // Nobody is asked twice for one answer.
-    if (signed) throw new Error("The transaction did not land in time");
+    if (signed) throw against ? notTaken(against) : new Error("The transaction did not land in time");
     signed = true;
     return sign();
   };
+  /** What spoke against sending it when that was last asked. */
+  let against: unknown;
+  const asked = async () => {
+    against = undefined;
+    await mayGo!().catch((e) => {
+      against = e;
+      throw e;
+    });
+  };
   for (;;) {
     try {
-      return await sendOnce(net, signOnce, held, server, mayGo);
+      return await sendOnce(net, signOnce, held, server, mayGo && asked);
     } catch (e) {
       if (!ours || e instanceof Declined || e instanceof NoAnswer) throw e;
       if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });

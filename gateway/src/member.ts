@@ -474,8 +474,6 @@ export async function startMember(options: MemberOptions) {
     }
     seen.spoiled = false;
     const client = await connect(node.url);
-    // It would refuse every call of the session.
-    if (networkHash && toBase58(client.network.networkHash) !== networkHash) throw new Unfit(`The chain in ${own} is another session's`);
     return { client, tip: Number((await client.getChainTip()).blockHeight) };
   }
 
