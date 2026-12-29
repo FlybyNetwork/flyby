@@ -22,7 +22,7 @@
       <section id="operator">
         <h2>One operator</h2>
         <p>
-          It orders the calls and signs the commits. Stellar doesn't check its work, and there are no fraud proofs.
+          It orders the calls and signs the commits. Stellar doesn't check its work, only the rules that an app wrote down, and there are no fraud proofs.
         </p>
         <p>
           A session is one node, with no other validators. It runs <code>thruput node</code>, which its own help calls
@@ -32,7 +32,7 @@
         <table class="plain reach">
           <thead><tr><th>Could a bad operator</th><th><span class="unseen">Answer</span></th><th>Why</th></tr></thead>
           <tbody>
-            <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not your rules</td></tr>
+            <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes, within the app's rules</b></td><td>The hub checks who signed, and asks the app's contract <a href="#rules">if it has rules</a>. A wrong state that breaks none is taken</td></tr>
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. If you move to another operator, the old one still can until all your records are back. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it. The operator sets a cap. For test XLM there is none here</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible. In Coin flip it also runs the bot you flip against, and could stay silent when that bot would lose. You then get your stake back</td></tr>
@@ -47,6 +47,26 @@
           </tbody>
         </table>
         </div>
+      </section>
+
+      <section id="rules">
+        <h2>What Stellar checks</h2>
+        <p>
+          An app's contract on Stellar can <a href="/docs/stellar/#check">refuse a commit</a> that breaks its rules, even if the operator and
+          its council signed it. Then nothing of it counts, and the record can still be taken back. These apps have rules:
+        </p>
+        <ul>
+          <li><b>The counter</b> and what <code>npm run new</code> makes: a count never goes down. A higher one that nobody tapped passes, and so does a wrong high score, as an action isn't checked.</li>
+          <li><b>Budget</b>: no more than the owner signed for, and only from the program and to the address they named. That each payment was made is the operator's word.</li>
+          <li><b>Stream</b>: no more than the rate allows by then. The record doesn't say who was paid, so Stellar can't check that.</li>
+          <li><b>Auction</b>: a price above zero and at most the seller's top price, and a buyer. It can't tell if a higher bid was left out, if bidding was cut short, or if somebody did bid when it says nobody bought.</li>
+          <li><b>Exchange</b>: the market never owes more than it holds, or holds more than the hub has of that token for everyone. Its trades and its time don't go back, and it's at most two minutes ahead of Stellar's clock. Prices and volume are the operator's word.</li>
+        </ul>
+        <p>
+          The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches cash-outs,
+          as the hub pays them from the operator's deposits and not from a record. And an operator can always leave a commit out.
+        </p>
+        <p>We <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/rules.txt">tried it on testnet</a>, with false commits that the operator's own key signed.</p>
       </section>
 
       <section id="council">
@@ -103,12 +123,12 @@
         </ul>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
-          <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
-          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
+          <li>The counter, Budget, Stream, the auction and Exchange don't take such a commit, so what they had before stays.</li>
+          <li>Dice, Roulette, Coin flip, Tapline and Up or down keep what they had before.</li>
           <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
-        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip, Roulette, Up or down and Exchange, read as empty. The oracle gives no price, and the counter can't be read. After any other commit they can't read, calls to all of these but the oracle fail.</p>
+        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip, Roulette and Up or down, read as empty. The oracle gives no price. After any other commit they can't read, calls to all of these but the oracle fail.</p>
       </section>
 
       <section id="unfinished">
