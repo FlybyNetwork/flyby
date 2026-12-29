@@ -16,13 +16,14 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, due: 0n, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => { if (stellar.isDown === true) throw new Error("429"); return stellar.memo; }, openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => { if (stellar.isDown === true) throw new Error("429"); return stellar.memo; }, openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })),
+  account: answer(() => ({ result: { deposited: stellar.due, result: 0n, paid: 0n } })) }) } });
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
@@ -998,6 +999,28 @@ test("a deposit on its way is among what stays behind at a log-out, and so is a 
   assert.equal(page.stays(), "50 XLM on its way", "Stellar pays that whoever is logged in");
   localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount, isOver: true }));
   assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that isn't paid yet");
+});
+
+test("what the hub still counts from an earlier session has a line with that session's file, and is named at a log-out", async () => {
+  const first = await open(), { status } = (first.money.purse as unknown as { flyby: sdk.Flyby }).flyby, now = status.operator;
+  dialog()!.close();
+  // That page noted its tokens. Nothing of it is on its way.
+  status.operator = 1000 + now;
+  leave();
+  Object.assign(stellar, { canLeave: true, due: 50n * TOKEN });
+  const page = first.tab(), panel = dialogs().at(-1)!, rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
+  await page.open();
+  await until(() => rows().length === 1);
+  assert.match(rows()[0]!, /^The hub still counts 50 XLM and \$50\.00 for you from an earlier session, as of its last results\. You can take it out with that session's file\./);
+  assert.equal(panel.all.filter(({ textContent }) => textContent === "Save that session's file").length, 1);
+  assert.equal(first.stays(), "50 XLM and $50.00 left in an earlier session");
+  leave();
+  stellar.due = 0n;
+  const again = first.tab(), last = dialogs().at(-1)!;
+  await again.open();
+  await until(() => again.purse.before[0]!.canLeave === true);
+  await turns();
+  assert.deepEqual([last.all.filter(({ tag }) => tag === "li").length, first.stays()], [0, undefined]);
 });
 
 test("so is what an earlier session still owes, until it's paid or taken off the list", async (t) => {

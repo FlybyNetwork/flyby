@@ -24,13 +24,16 @@ const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeC
 /** What Stellar has: how much of each player's cash-outs it has paid, and what the account holds. */
 const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as string[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined,
   /** Whether the operator is closed for good, and what the hub still counts for the player. */
-  closed: false, due: 0n };
+  closed: false, due: 0n,
+  /** Whether its hub can be left, and how often an account there was looked at. */
+  canLeave: false, looks: 0 };
 mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
   stellar.asked.push(operator);
   stellar.tokens.push(token);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
-}, standing: async () => ({ result: { closed: stellar.closed } }), account: async () => ({ result: { deposited: 90n * TOKEN + stellar.due, result: -80n * TOKEN, paid: 10n * TOKEN } }) }) } });
+}, standing: async () => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: stellar.closed } }),
+account: async () => (stellar.looks++, { result: { deposited: 90n * TOKEN + stellar.due, result: -80n * TOKEN, paid: 10n * TOKEN } }) }) } });
 const { inTime, tied } = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
   inTime, tied,
@@ -114,7 +117,7 @@ const settled = async (is: () => boolean) => {
 };
 
 beforeEach(() => {
-  Object.assign(stellar, { paid: 0n, isDown: false, there: 990n * TOKEN, more: undefined });
+  Object.assign(stellar, { paid: 0n, isDown: false, there: 990n * TOKEN, more: undefined, canLeave: false, looks: 0, due: 0n });
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: "SUCCESS", returnValue: nativeToScVal(5n, { type: "u64" }) }));
   mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 1, latestLedger: 1000 }));
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [] }));
@@ -1657,6 +1660,33 @@ test("what ended in an earlier session goes after a week once it was said, and n
   keep(then, { ...one, id: "asked" });
   status.operator = now;
   assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
+});
+
+test("money left in a session that was replaced is found by the note of its tokens, and asked about once", async () => {
+  const { open, flyby } = playing(), { hub, operator } = flyby.status, note = (n: number) => localStorage.setItem(`app-tokens-${hub}-${n + operator}`, `${XLM} ${DOLLARS}`);
+  // One whose hub can't be left has no count either.
+  for (const n of [0, 1000]) note(n);
+  const old = open();
+  void old.resume(who);
+  await settled(() => old.before[0]!.canLeave === false);
+  assert.deepEqual([old.before.length, old.left, stellar.looks], [1, [], 0]);
+  Object.assign(stellar, { canLeave: true, due: 7n });
+  const purse = open();
+  void purse.resume(who);
+  await settled(() => purse.left.length === 1);
+  const [then] = purse.left;
+  assert.deepEqual([then!.session.status.operator, then!.due], [1000 + operator, [{ symbol: "XLM", sum: 7n }, { symbol: "TESTUSD", sum: 7n }]]);
+  // What is open there has a line of its own, with the file.
+  keep(then!, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });
+  assert.deepEqual(purse.left, []);
+  purse.dismiss("a");
+  assert.equal(purse.left.length, 1);
+  Object.assign(stellar, { due: 0n, looks: 0 });
+  const next = open();
+  void next.resume(who);
+  await settled(() => stellar.looks === 2);
+  await rest(60);
+  assert.deepEqual([next.left, stellar.looks], [[], 2]);
 });
 
 test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
