@@ -19,16 +19,29 @@
         <p class="lede">Flyby suits apps that change many times a second and still settle on Stellar.</p>
       </div>
 
-      <section id="choose" class="choose">
-        <div><h2>Stellar directly</h2><p>For payments, savings, votes and most trading of real assets. There's nobody extra to trust, and it's ready for real money.</p></div>
-        <div><h2>Your own server</h2><p>Your users already trust you, and Stellar only needs the result. You build the settlement, and people take your word for the rules.</p></div>
-        <div><h2>A Flyby session</h2><p>Your app changes many times a second, and its rules should be public. You write two contracts, and your users trust an operator. Testnet only.</p></div>
+      <section id="worked">
+        <h2>One case, counted: quoting on an exchange</h2>
+        <p>Say you make a market in XLM. You keep an offer to buy and one to sell in an order book, close to the price. When the price moves, both have to move with it, or somebody trades on the old ones. XLM's average price on five exchanges changed 1.1 million times in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/README.md">47 recorded hours</a>, about 6.5 times a second. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/maker/maker.ts">Our own market maker</a> looks at it up to four times a second, so say you move your offers four times a second.</p>
+        <div class="wide" tabindex="0" role="region" aria-label="A day of quoting, counted">
+        <table class="plain reach day">
+          <thead><tr><th>In a day</th><th>On Stellar directly</th><th>In a session</th></tr></thead>
+          <tbody>
+            <tr><td>Moves you want to make</td><td data-in="Stellar">4 a second × 86,400 seconds = 345,600</td><td data-in="Session">The same 345,600</td></tr>
+            <tr><td>New states of the order book</td><td data-in="Stellar">One a ledger, about every 5 seconds: 86,400 / 5 = 17,280</td><td data-in="Session">One a block, <a href="/status/">about every 10 ms</a></td></tr>
+            <tr><td>Moves that can take effect before your next one</td><td data-in="Stellar">17,280 at most, 1 in 20</td><td data-in="Session">All of them. You move every 250 ms</td></tr>
+            <tr><td>Until an offer is in the book, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">from a home</a></td><td data-in="Stellar">3.2 seconds at the median</td><td data-in="Session">65 ms at the median</td></tr>
+            <tr><td>What Stellar gets</td><td data-in="Stellar">Every move and every trade</td><td data-in="Session">Your deposits and cash-outs, and the market's record once a minute, so 1,440 times at most</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p>You can try this on <a data-app="exchange">Exchange</a>. Its contract moves all your offers in one call without a fee, and matches the orders by public rules, so other market makers can quote beside you. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/README.md#join-the-book">Connect yours</a>. One call in a block can change the book, so at about 100 blocks a second there's room for about 25 who quote like this.</p>
+        <p>In return, one operator orders the calls and holds the money until you cash out. So far that's test money.</p>
       </section>
 
       <section id="markets" class="case">
         <div>
           <h2>Trading and price markets</h2>
-          <p>In high-frequency trading an order has to land while the price still holds. A program can place and cancel orders many times a second here, and the contract matches each in one block. A session has live BTC and XLM prices.</p>
+          <p>A program can place and cancel orders many times a second here, and the contract matches each in one block. A session has live BTC and XLM prices.</p>
           <p class="see">Try <a data-app="exchange">Exchange</a> or <a data-app="tapline">Tapline</a>. Start from <a href="/docs/templates/predict/">up or down</a></p>
         </div>
         <dl class="legs">
@@ -103,17 +116,18 @@
         </dl>
       </section>
 
-      <section id="not" class="could">
+      <section id="choose" class="could">
         <div>
-          <h2>Poor fits</h2>
-          <p>Most Stellar apps should call Stellar directly.</p>
+          <h2>Where Stellar by itself is better</h2>
+          <p>Payments, savings, votes and most trading of real assets. Validators check every call, and it's ready for real money.</p>
+          <p>If your users already trust you and Stellar only needs the result, your own server is enough.</p>
         </div>
-        <ul>
-          <li>One call has to use several Stellar contracts. A session reaches them only with a commit.</li>
-          <li>Real money. This is an unaudited prototype on testnet.</li>
-          <li>Secrets. Anyone can read every record and call.</li>
-          <li>One record is over 4&nbsp;KB. Split it, or commit a summary.</li>
-          <li>Milliseconds decide between people on different continents. A session runs in one place, and distance adds to every tap. You can run one <a href="/docs/client/#regions">in each region</a>, but their users don't meet.</li>
+        <ul id="not">
+          <li>Flyby doesn't fit real money yet. It's an unaudited prototype on testnet.</li>
+          <li>Nor does it fit if one call has to use several Stellar contracts. A session reaches them only with a commit.</li>
+          <li>It keeps no secrets. Anyone can read every record and call.</li>
+          <li>A record has 4&nbsp;KB at most. Split a larger one, or commit a summary.</li>
+          <li>A session runs in one place, so people on other continents wait longer. You can run one <a href="/docs/client/#regions">in each region</a>, but their users don't meet.</li>
         </ul>
       </section>
 

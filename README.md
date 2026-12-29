@@ -2,34 +2,20 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby gives a Stellar contract a new block every 10 ms ([measured](evidence/pace.txt)), for a live market, a program that pays many
-times a second, or a game. Your contract locks a record for a *session*, a fast chain, and gets it back when it's released. Stellar
-holds the money and settles it.
+Changes on Stellar take effect with a ledger, about every five seconds. Flyby lets a Stellar contract change many times a second, for a live
+market, a program that pays all day, or a game. Stellar holds the money and settles it.
 
-- Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app.
-  [Exchange](https://exchange.flyby.network) is an order book for XLM, [Tapline](https://tapline.trade) pays if Bitcoin's price touches the
-  square you tapped, and [Holdfast](https://holdfast.flyby.network) is a shooter where a contract decides every step and every shot.
-- If whoever runs the session goes silent, your contract can take its record back about an hour after asking. We
-  [killed one to check](#when-the-operator-cheats-or-disappears). Deposited tokens can't get out that way.
-- It's a testnet prototype that nobody has audited, and [you trust that operator](#trust). You can
-  [be one yourself](https://flyby.network/docs/operator/).
-- For payments, votes and most trading of real assets, [Stellar alone is enough](https://flyby.network/use/#choose).
-- Similar projects: [Related work](#related-work).
+1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
+2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
+   While people use it, it makes a new block about every 10 ms, and every 12 to 14 ms under load ([measured](#speed)).
+3. **Commit.** The session's operator signs the record's new state and saves it on Stellar, as often as you need.
+4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
-## Project Thruput
-
-A session runs the engine of [Project Thruput](https://www.thruput.network/). The Stellar Development Foundation, which supports Stellar,
-[introduced it](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026. Transactions
-in one block can run side by side, even when they change the same data, and have no fee. The foundation asks developers to "show us what you'd
-build if compute stopped being a limit". Flyby is our answer. Thruput has only a development network so far, and how it will relate to
-Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
-
-- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank
-  them for it.
-- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine: short
-  blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release. In our setup, one user on the
-  same server, a change came back in 12 ms with 27 of them and in 20 ms with the release ([measured](evidence/engines.txt)).
-  [Run or build it with the patches](https://flyby.network/docs/operator/#our-engine)
+- **Try it:** [send a counter](https://flyby.network/fly/) to our public session and back, or open [an app](#who-its-for).
+- **Run it:** `npm start` in a clone, [as below](#how-to-run).
+- **Whom you trust:** the operator of the session. Stellar checks its signature, not its work. If it goes silent, your contract can take
+  its record back about an hour after asking, but deposited tokens can't get out that way. [More on trust](#trust)
+- **State:** a testnet prototype that nobody has audited. It runs the engine of [Project Thruput](#project-thruput), a technology preview.
 
 ## How to run
 
@@ -85,26 +71,29 @@ It starts as a counter, which [Your first app](https://flyby.network/docs/first-
 
 ## Who it's for
 
-Teams with a contract on Stellar, or a plan for one, whose app changes many times a second. In a session people act without a fee or a
-wallet prompt:
+Teams on Stellar whose app changes many times a second. For example, somebody who quotes on an exchange and moves their offers four times a
+second makes 4 × 86,400 = 345,600 moves a day. A ledger about every five seconds makes 86,400 / 5 = 17,280 a day, so at most 1 move in 20 could
+take effect before the next. In a session each has 250 ms, about 25 blocks. Deposits, cash-outs and the market's record stay on Stellar.
+[The whole count](https://flyby.network/use/#worked)
 
 | App | What it is | What the session adds |
 |---|---|---|
-| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
-| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A tap lands in a fraction of a second, so a square stays open until one second before its time starts |
-| [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
-| [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
+| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place, without a fee |
+| [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block |
+| [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits |
+| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | Bidders get no wallet prompt, and a program opens the bids |
-| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press. For longer bets Stellar alone is enough, and the contract can hold the stakes |
+| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone twenty times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once, in a round that takes bets for 11 seconds |
 | Coin flip | Double or nothing | The random value comes a few blocks after the stake |
 | Dice | Bank your pot before you roll a one | A roll takes a few blocks and no wallet prompt |
 
-[Which template fits, and when not to use it](https://flyby.network/docs/templates/#fit). [What it costs](https://flyby.network/docs/project/#costs): on testnet
-[0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays. The first lock with new
-contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's.
+[Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes, steady pay, longer bets and most trading of real assets.
+
+[Which template fits](https://flyby.network/docs/templates/#fit), and [what it costs](https://flyby.network/docs/project/#costs): on testnet
+[0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays.
 
 ## How it works
 
@@ -122,6 +111,19 @@ contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's
   record, a deposit or an action.
 - **Regions.** A session runs in one place, and distance adds to every call. We run two, each with a hub of its own: every app is in Europe, and
   Holdfast is in the US too. Its page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.
+
+## Project Thruput
+
+A session runs the engine of [Project Thruput](https://www.thruput.network/). The Stellar Development Foundation, which supports Stellar,
+[introduced it](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026. Transactions
+in one block can run side by side, even when they change the same data, and have no fee. Thruput has only a development network so far, and how
+it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
+
+- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank
+  them for it.
+- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine: short
+  blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release ([both measured](evidence/engines.txt)).
+  [Run or build it with the patches](https://flyby.network/docs/operator/#our-engine)
 
 ## What's real, what's a stand-in
 
@@ -172,11 +174,11 @@ if the operator signed it.
 
 ### Speed
 
-- Our public session made 104 blocks a second over ten minutes on 28 December ([the count](evidence/pace.txt)). Count them:
-  `node evidence/pace.mjs https://session.flyby.network 1`
+- While people use it, our public session makes a new block about every 10 ms: every [9.6 ms](evidence/pace.txt) over ten minutes, and every
+  [12 ms](evidence/pace-match.txt) in a Holdfast match with seven players, all ours and four of them bots. With 200 users at once, a fresh session took
+  [12 to 14 ms](evidence/README.md#speed) for a block and 134 ms for a call. Count it now: `node evidence/pace.mjs https://session.flyby.network 1`
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
-- With 200 users on the same server a call took 134 ms, and a fresh session made 73 to 81 blocks a second, on our server with the
-  [engine patches](engine-patches) we publish. [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
+- [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 
 ## Related work
 

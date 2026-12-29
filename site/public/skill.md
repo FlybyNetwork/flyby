@@ -1,6 +1,6 @@
 ---
 name: flyby
-description: Build a Stellar contract whose state runs in a Flyby session, which makes a block every 10 ms while in use, and settles back on Stellar. Use for trading, payments by the second, agents that spend, auctions, games or anything on Stellar that changes many times a second.
+description: Build a Stellar contract whose state runs in a Flyby session, which makes a block about every 10 ms while in use, and settles back on Stellar. Use for trading, payments by the second, agents that spend, auctions, games or anything on Stellar that changes many times a second.
 ---
 
 # Build on Flyby
@@ -10,7 +10,7 @@ Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
-makes a block every 10 ms while people use it, on a server like ours. With many users at once a block takes longer:
+makes a block about every 10 ms while people use it, on a server like ours. With many users at once a block takes longer:
 `evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 

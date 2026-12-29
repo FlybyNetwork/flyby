@@ -5,7 +5,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { lately } from "../../engine/apps/lately.ts";
 import { line, SPAN } from "./motion.ts";
 import { Passage } from "./passage.ts";
-import { GATEWAY } from "./pulse.ts";
+import { GATEWAY, onSession, paceNow } from "./pulse.ts";
 import { still } from "./still.ts";
 
 // The way to the page that this one held before.
@@ -29,6 +29,11 @@ pause.onclick = () => {
   pause.textContent = still.isPaused ? "Play" : "Pause";
   pause.className = still.isPaused ? "paused" : "";
 };
+
+const pace = document.getElementById("pace")!;
+onSession((s) => {
+  if (!still.isPaused) pace.textContent = paceNow(s);
+});
 
 const price = document.getElementById("price")!;
 
