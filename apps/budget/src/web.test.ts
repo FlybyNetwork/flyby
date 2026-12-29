@@ -50,7 +50,8 @@ mock.module("../web/budgets.ts", { namedExports: {
   },
   close: async (_: object, signer: unknown, at: string) => {
     sent.push(["close", signer, at]);
-    there[at] = standing(0n);
+    // Ending it early ends its time too.
+    there[at] = standing(0n, 1n);
     return 3n * TOKEN;
   },
 } });
@@ -103,7 +104,7 @@ test("an owner opens a budget with what the fields say, and sees it with its com
 });
 
 test("all their budgets are found from their address, and each can be ended", async () => {
-  there = { C0: standing(0n), C1: standing(3n * TOKEN), C2: standing(TOKEN, 1n) };
+  there = { C0: standing(0n, 1n), C1: standing(3n * TOKEN), C2: standing(TOKEN, 1n) };
   const web = await page();
   assert.equal(web.rows().length, 2);
   assert.match(web.text(1).join(), /its time is up,Take back what's left$/);
@@ -111,6 +112,17 @@ test("all their budgets are found from their address, and each can be ended", as
   assert.deepEqual(sent, [["close", "signer", "C1"]]);
   assert.match(web.says(), /3 XLM is back/);
   assert.equal(web.rows().length, 1);
+});
+
+test("a budget that is all spent stays on the page until its time is up, with nothing to end or to buy", async () => {
+  there = { C0: standing(TOKEN) };
+  const web = await page();
+  there.C0 = standing(0n);
+  await web.later();
+  assert.deepEqual(web.text(0).slice(1), ["0 XLM left, 5 of 5 spent, ends in 1157 days"]);
+  there.C0 = standing(0n, 1n);
+  await web.later();
+  assert.equal(web.rows().length, 0);
 });
 
 test("a device is asked for a passkey only right after a press", async () => {

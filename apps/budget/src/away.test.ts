@@ -57,15 +57,16 @@ mock.module("../../signin.ts", { namedExports: {
 } });
 mock.module("../../trust.ts", { namedExports: { ...(await import("../../trust.ts")), payable: async (_: object, __: object, token: string) => void tokens.push(token), heldThere: async () => 0n } });
 mock.module("../../passkey.ts", { namedExports: { ...(await import("../../passkey.ts")), fundedPayer: async () => "payer" } });
-let left = 3n * TOKEN;
+let [left, ends] = [3n * TOKEN, 4_000_000_000n];
 const closed: unknown[] = [];
 mock.module("../web/budgets.ts", { namedExports: {
   MOST_SHOPS: 20, keepReady: async () => {}, open: async () => "",
   budgetsOf: async (on: object, by: string) => ({ all: on === net && by === owner ? ["C0"] : [], next: 1 }),
-  look: async () => ({ left, total: 5n * TOKEN, spent: 2n * TOKEN, ends: 4_000_000_000n, agent: "G" }),
+  look: async () => ({ left, total: 5n * TOKEN, spent: 2n * TOKEN, ends, agent: "G" }),
   close: async (on: object, signer: string, at: string) => {
     closed.push([on === net, signer, at]);
-    left = 0n;
+    // Ending it early ends its time too.
+    [left, ends] = [0n, 1n];
     return 3n * TOKEN;
   },
 } });

@@ -146,14 +146,14 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     });
     const command = document.createElement("code");
     command.textContent = `node apps/budget/web/buy.ts ${at} <web address>`;
-    row.append(name, state, end, ...(seconds > 0 ? [command] : []));
+    row.append(name, state, ...(left ? [end] : []), ...(left && seconds > 0 ? [command] : []));
     row.title = `For the program ${agent}`;
     return row;
   }
 
   let drawn = "";
   function draw() {
-    const open = mine?.all.filter((one) => !("left" in one) || one.left > 0n) ?? [];
+    const open = mine?.all.filter((one) => !("left" in one) || one.left > 0n || Number(one.ends) * 1000 > now()) ?? [];
     const stand = [isUnknown, ...open.map((one) => ("left" in one ? [one.at, one.left, one.spent, timeLeft(Number(one.ends) - now() / 1000)] : one.at))].join();
     // The buttons stay as they are while nothing changes, or a press or the keyboard's place in the page could get lost.
     if (stand !== drawn) {
