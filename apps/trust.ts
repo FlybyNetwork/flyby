@@ -126,10 +126,12 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 const ANSWER_MS = 5000;
 /** For an answer without which nothing is sent, so a slow connection gets longer. */
 export const NEEDED_MS = 10_000;
-/** Whether the player's own account is locked. Without an answer nothing may go there. */
-export const isStuckAt = (net: StellarNetwork, address: string) => inTime(isLocked(net, address), NEEDED_MS).catch((e) => {
+/** The answer to what has to be known of an account before anything goes there. */
+const needed = <T>(question: Promise<T>) => inTime(question, NEEDED_MS).catch((e): never => {
   throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
 });
+/** Whether the player's own account is locked. */
+export const isStuckAt = (net: StellarNetwork, address: string) => needed(isLocked(net, address));
 export const THEIRS_LOCKED = "Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent.";
 /** Friendbot needs a ledger to make an account, and may be busy. */
 const FRIENDBOT_MS = 15_000;
@@ -144,8 +146,7 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 export const CONFIRM = "Confirm it with your passkey. Each app now asks for that once, also if you've used it before, so it only pays the account that is really yours";
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * without Stellar's answer about a memo, which was looked up when they first signed in too, and about what the account can't take yet, which waits
- * at the hub. Nothing goes to a wallet's account that may be locked, or to a passkey's that may not be theirs alone, so that waits for the
+ * without Stellar's answer about what the account can't take yet, which waits at the hub. Nothing goes to a wallet's account that may be locked or need a memo, or to a passkey's that may not be theirs alone, so that waits for the
  * answer. A passkey's account doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
  * take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
@@ -158,10 +159,7 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
   const isCoin = !isXlm(net, token), ask = <T>(question: Promise<T>) => (isWithdrawal ? inTime(question) : question);
   const unsaid = (what: string) => (e: unknown) => void console.warn(`Stellar does not say ${what}:`, e);
   const [hasMemo, isMissing, line, isStuck] = await Promise.all([
-    ask(needsMemo(net, who.address)).catch((e) => {
-      if (!isWithdrawal) throw e;
-      unsaid("whether the account needs a memo")(e);
-    }),
+    isWithdrawal ? needed(needsMemo(net, who.address)) : needsMemo(net, who.address),
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
     isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,

@@ -31,15 +31,16 @@ test("a browser, which has no Buffer, can look up what is due to an address", as
 test("what a key may send anywhere goes to no account that can't send it on, and what the hub holds for that address alone still does", async (t) => {
   const [hub, token, wallet] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string], locked = Keypair.random().publicKey();
   const session = { network: NETWORKS.testnet, hub, operator: 1, tokens: [token] }, seed = new Uint8Array(32).fill(7), payer = Keypair.random();
-  let [own, held, later, isThere, opens] = [0n, 0n, 0n, true, 0n];
+  let [own, held, later, isThere, opens, closes] = [0n, 0n, 0n, true, 0n, 0];
   let isNew = "";
   let [looks, storage, isDown]: [number, { key: xdr.ScVal; val: xdr.ScVal }[], boolean] = [0, [], false];
   const sent: string[] = [];
+  t.mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ sequence: 10 }));
   t.mock.method(contract.AssembledTransaction, "build", async ({ method, args }: { method: string; args: { toXdr(): Uint8Array }[] }) => {
     const isHeld = [wallet, locked, ...(isNew ? [isNew] : [])].some((to) => Buffer.from(args[2]?.toXdr() ?? []).includes(Buffer.from(standIn(to))));
     if (method === "standing") {
       own += later;
-      return { result: { closed: true } };
+      return { simulation: {}, result: closes ? { closed: false, close_from: closes } : { closed: true } };
     }
     if (method === "account") return { result: { deposited: isHeld ? held : own, result: 0n, paid: 0n } };
     const amount = method === "leave" ? own : held;
@@ -72,6 +73,13 @@ test("what a key may send anywhere goes to no account that can't send it on, and
     [own, held, later] = [0n, 30n, 20n];
     assert.deepEqual([(await leave(session, { seed, to, payer })).failed.length, sent.splice(0)], [1, ["leave_to"]]);
     later = 0n;
+    // They hear it with the first answer, not only once the operator's time is over.
+    [own, held, closes] = [50n, 30n, 20];
+    const first = await leave(session, { seed, to, payer });
+    assert.deepEqual([first.waitFor, first.paid, first.failed.map(({ token }) => token), sent.splice(0)], [{ ledger: 20, seconds: 50 }, [], [token], []]);
+    assert.match(first.failed[0]!.why, why);
+    assert.deepEqual((await leave(session, { to, payer })).failed, []);
+    [own, held, closes] = [0n, 0n, 0];
   }
   await assert.rejects(leave(session, { seed, to: wallet, payer }), NotOnePasskeys);
   // While Stellar can't say whose it is, the player's own stays, and what is held for the address goes there all the same.

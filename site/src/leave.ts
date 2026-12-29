@@ -148,6 +148,7 @@ $("leave").onsubmit = async (event) => {
     await friendbot(session.network, payer.publicKey());
     if (sendsOwn) onlyTheirs(account);
     const { waitFor, paid, failed } = await leave(session, { seed: sendsOwn ? seed : undefined, to: account, payer });
+    if (waitFor && failed[0]) rest = whyRest(new Error(failed[0].why));
     const at = new Date(Date.now() + (waitFor?.seconds ?? 0) * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     says([
       waitFor ? `The operator has until about ${at} to answer. Come back then with the same file.`

@@ -7,7 +7,7 @@ import { after, beforeEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
+import { Contract, Keypair, nativeToScVal, rpc, Account as Source, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { address, type Exits, exiting, localStorage, replaced, session, signer, Store } from "./pretend.ts";
 import type { Call } from "./account.ts";
@@ -1552,6 +1552,32 @@ test("one that Roulette or Tapline kept so in an earlier session is listed with 
   }
 });
 
+test("the file of an earlier session names the token of a deposit that was never seen there, as the kept call has it", async (t) => {
+  const it = playing(), { hub, operator, network } = it.flyby.status, theirs = StrKey.encodeContract(Buffer.alloc(32, 77));
+  const call = new Contract(StrKey.encodeContract(Buffer.alloc(32, 1))).call("deposit",
+    nativeToScVal(me, { type: "address" }), nativeToScVal(9000, { type: "u32" }), nativeToScVal(theirs, { type: "address" }), nativeToScVal(Buffer.alloc(32, 2)), nativeToScVal(FIFTY, { type: "i128" }));
+  const xdr = new TransactionBuilder(new Source(me, "1"), { fee: "100", networkPassphrase: network.passphrase }).addOperation(call).setTimeout(60).build().toXdr();
+  t.mock.method(console, "warn", () => {});
+  const place = `app-in-${hub}-${9000 + operator}-${toBase58(it.account.address)}-${me}-TESTUSD`;
+  for (const [kept, isNamed] of [[xdr, true], ["unreadable", false]] as const) {
+    localStorage.setItem(place, `${FIFTY} ${kept}`);
+    const [lost] = it.open().lost;
+    assert.deepEqual([lost!.sum, lost!.isNamed, lost!.old.isWhole, lost!.old.session.status.tokens.map(({ stellar }) => stellar)], [FIFTY, isNamed, isNamed, [XLM, ...(isNamed ? [theirs] : [])]]);
+  }
+  localStorage.removeItem(place);
+});
+
+test("a withdrawal that came in parts has no transaction, and one that came whole before another has its own", async () => {
+  const { flyby, account } = playing(), page = () => new Purse(flyby, "app", account);
+  const paid = (tx: string, amount: bigint, total: bigint) => ({ txHash: tx, value: nativeToScVal({ player: Buffer.from(address(2)), to: me, amount: amount * TOKEN, total: total * TOKEN }) });
+  const out = { symbol: "XLM", to: me, calls: called(), isPaid: true, isSaid: true };
+  for (const [events, first, second] of [[[paid("a", 7n, 10n), paid("b", 3n, 10n)], undefined, undefined], [[paid("a", 4n, 4n), paid("b", 6n, 10n)], "a", "b"], [[paid("a", 10n, 10n)], "a", "a"]] as const) {
+    mock.method(rpc.Server.prototype, "getEvents", async () => ({ events }));
+    const purse = page();
+    for (const [id, amount, total] of [["1", 4n, 4n], ["2", 6n, 10n]] as const) assert.equal(await purse["paidIn"]({ ...out, id, at: Date.now(), amount: String(amount * TOKEN), total: String(total * TOKEN) }, XLM), id === "1" ? first : second);
+  }
+});
+
 test("one that is kept is seen through without the account, which may take long to open or not open at all", async () => {
   for (const how of ["wallet", "passkey"] as const) {
     const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
@@ -1694,6 +1720,17 @@ test("what ended in an earlier session goes after a week once it was said, and n
   keep(then, { ...one, id: "asked" });
   status.operator = now;
   assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
+});
+
+test("newer ones push out what has ended, but not what only the file gets out", async () => {
+  const { open } = playing(), before = open(), one = { symbol: "XLM", to: me, amount: String(FIFTY), total: "1", calls: called(), isSaid: true, isUntold: false };
+  keep(before, { ...one, id: "over", at: 1, isOver: true });
+  keep(before, { ...one, id: "paid", at: 2, isPaid: true });
+  for (let i = 0; i < 5; i++) keep(before, { ...one, id: `${i}`, at: 3 + i, isPaid: true });
+  const purse = open();
+  await purse.withdraw(purse.coins[0]!, me, FIFTY);
+  const ids = purse.outs.map(({ id }) => id);
+  assert.deepEqual([ids.includes("over"), ids.includes("paid")], [true, false]);
 });
 
 test("test dollars from an earlier session are looked up as that session's, and without a note of which they were, not at all", async () => {

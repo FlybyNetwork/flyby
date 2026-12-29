@@ -60,7 +60,7 @@ export interface LeaveOptions {
   /** Where on Stellar the money goes. It needs a trustline for each token but XLM. The player's own money goes to a contract only if it's the account
    * of one passkey alone, as Flyby's apps make them, and to no account that is locked. What the hub holds for this address itself is paid all the same,
    * as it can go nowhere else. A contract's address gets it also before the contract is there. One that starts with G has to be open, or due 1 XLM
-   * or more, which opens it: less waits in the hub until then. One that needs a memo gets neither, as an exchange could not tell whose it is: what
+   * or more in one part, which opens it: less waits in the hub until then. One that needs a memo gets neither, as an exchange could not tell whose it is: what
    * the hub holds for it waits until its owner takes the entry `config.memo_required` away. Whose passkey it is can't be told here. */
   to: string;
   /** Pays Stellar's fees. */
@@ -71,7 +71,7 @@ export interface Leaving {
   /** Nothing can be had before this ledger of Stellar, and seconds until then: call again then. */
   waitFor?: { ledger: number; seconds: number };
   paid: { token: string; amount: bigint }[];
-  /** What could not be paid, and why. The rest was paid all the same, and calling again tries these once more. */
+  /** What could not be paid, and why. The rest was paid all the same, and calling again tries these once more. With `waitFor` it's what won't be. */
   failed: { token: string; why: string }[];
 }
 
@@ -111,7 +111,11 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
       ledger = (await asking.signAndSend()).result.unwrap();
     }
     const { sequence } = await openRpc(network).getLatestLedger();
-    if (sequence < ledger) return { waitFor: { ledger, seconds: (ledger - sequence) * LEDGER_SECONDS }, paid: [], failed: [] };
+    if (sequence < ledger) {
+      // They hear it now, and not only after the wait.
+      const stays = refused && seed ? (await dueTo(session, { seed })).filter(({ amount }) => amount > 0n) : [];
+      return { waitFor: { ledger, seconds: (ledger - sequence) * LEDGER_SECONDS }, paid: [], failed: stays.map(({ token }) => ({ token, why: refused!.message })) };
+    }
     const closing = await hub.close({ operator });
     checkHub(closing);
     (await closing.signAndSend()).result.unwrap();
