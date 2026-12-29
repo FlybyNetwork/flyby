@@ -102,7 +102,7 @@ test("an owner stops one program from another device than the budget was opened 
       keys.push([app, ...(scValToNative(xdr.ScVal.fromXdr(key as never)) as unknown[])]);
       return { result: before && { delegation: before } };
     },
-  }) as unknown as Parameters<Owner["stop"]>[4];
+  }) as unknown as Parameters<Owner["stop"]>[5];
   await assert.rejects(me.stop(who, me.place!, address(5), undefined, undefined, hub()), /far enough/);
   const [{ source, args: [by, id, agent] }] = asked as [{ source: string; args: [string, bigint, Uint8Array] }];
   assert.deepEqual([source, by, id, Uint8Array.from(agent)], [payer.publicKey(), passkey, 3n, address(5)]);
@@ -124,7 +124,7 @@ test("on a slow link a stop or an end is ready for the second press, and nobody 
   let [prompts, looks, now] = [0, 0, Date.now()];
   t.mock.method(Date, "now", () => now);
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: Keypair.random(), approve: async () => { prompts++; throw new Error("asked"); } }) } as unknown as SignedIn;
-  const hub = { record: async () => (looks++, { result: undefined }) } as unknown as Parameters<Owner["stop"]>[4];
+  const hub = { record: async () => (looks++, { result: undefined }) } as unknown as Parameters<Owner["stop"]>[5];
   const stop = (isLate: boolean, agent = address(5)) => me.stop(who, me.place!, agent, () => isLate, undefined, hub);
   for (const press of [(isLate: boolean) => me.end(who, undefined, () => isLate), stop]) {
     [prompts, asked.length] = [0, 0];
