@@ -26,7 +26,7 @@ const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
 
 export interface PriceSource {
   /** `at` is when the source said it, by this clock. */
-  latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean } | undefined;
+  latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean; /** What it is made from is unusually far apart. */ isUnsettled?: boolean } | undefined;
   stop(): void;
 }
 
@@ -44,6 +44,20 @@ export function careful(source: PriceSource, onError: (error: unknown) => void):
         if (!isBroken) onError(error);
         isBroken = true;
       }
+    },
+  };
+}
+
+const CALM_MS = 5000;
+/** A price is also unsettled at a start, and for five seconds after it was or there was none, whatever the cause. */
+export function calm(source: PriceSource): PriceSource {
+  let stirred = Date.now();
+  return {
+    ...source,
+    latest: () => {
+      const now = source.latest();
+      if (!now || now.isUnsettled) stirred = Date.now();
+      return now && { ...now, isUnsettled: Math.abs(Date.now() - stirred) < CALM_MS };
     },
   };
 }

@@ -4,7 +4,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { startAlarm } from "../src/alarm.ts";
-import { EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
+import { calm, EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
 
 test("a price says until when it is worth taking", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
@@ -28,6 +28,28 @@ test("a price says until when it is worth taking", (t) => {
   const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
   postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
   assert.deepEqual(sent.pop(), push(1_000_100, 996_100, 1_000_450));
+});
+
+test("a price is unsettled at a start and for five seconds after it was or there was none, also if its source calls it settled", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  let now: { price: number; at: number; isUnsettled?: boolean } | undefined = { price: 1, at: 0 };
+  const source = calm({ latest: () => now, stop: () => {} });
+  const settles = (why: string) => {
+    assert.equal(source.latest()?.isUnsettled, true, why);
+    t.mock.timers.tick(4999);
+    assert.equal(source.latest()?.isUnsettled, true, why);
+    t.mock.timers.tick(1);
+    assert.equal(source.latest()?.isUnsettled, false, why);
+  };
+  settles("at a start");
+  now = undefined;
+  assert.equal(source.latest(), undefined);
+  now = { price: 1, at: 0 };
+  settles("after there was none");
+  now = { price: 1, at: 0, isUnsettled: true };
+  assert.equal(source.latest()?.isUnsettled, true);
+  now = { price: 1, at: 0 };
+  settles("after its source said so");
 });
 
 test("a source that throws costs its own posts only, and is told of once", (t) => {

@@ -769,6 +769,10 @@
                 },
                 "engine": {
                   "type": "string"
+                },
+                "unsettled": {
+                  "type": "boolean",
+                  "description": "There is no price, or what it is made from is too little or unusually far apart, or was within the last five seconds"
                 }
               }
             }

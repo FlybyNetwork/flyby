@@ -3,7 +3,7 @@
 //   node evidence/push.ts FILE
 import { appendFileSync, createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { MARKETS, middle } from "../gateway/src/exchanges.ts";
+import { FAR, LONG, MARKETS, together } from "../gateway/src/exchanges.ts";
 
 const EVERY_MS = 5000;
 /** How far the price is pushed, in dollars. Rows on Tapline's board are $0.00001 of XLM, and $5 of Bitcoin, or $2 at the least. */
@@ -12,6 +12,8 @@ const PUSHES: Record<string, number[]> = { BTC: [2, 5, 15, 25], XLM: [0.00001, 0
 const NEAR = 0.005;
 /** What a stranger without a discount pays for buying and selling again. */
 const FEES = 0.002, FUTURES_FEES = 0.001;
+/** What USDT is worth follows Bitcoin's price at two of the three exchanges that trade it in dollars, if it is held away there for so long. */
+const HELD_S = [60, 300];
 /** A market's usual distance from the others is that of so long before and after. */
 const USUAL_MS = 300_000;
 const ON_LIGHTER: Record<string, number> = { BTC: 1, XLM: 119 };
@@ -58,8 +60,11 @@ async function record(to: string) {
   }
 }
 
-/** The price that the gateway makes of these. */
-const made = (all: number[]) => middle(all.map((price) => ({ price, at: 0 })))?.price;
+/** The price that the gateway makes of what these markets say. */
+const made = (names: string[], all: number[]) => {
+  const of = (isFuture: boolean) => all.flatMap((price, i) => (!!MARKETS[names[i]!]!.isFuture === isFuture ? { price, at: 0 } : []));
+  return together(of(false), of(true))?.price;
+};
 const mean = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
 const quantile = (all: number[], part: number) => all.toSorted((a, b) => a - b)[Math.floor((all.length - 1) * part)] ?? NaN;
 const mid = ([bids, asks]: [Level[], Level[]]) => (bids[0]![0] + asks[0]![0]) / 2;
@@ -88,13 +93,13 @@ async function count(from: string) {
     byName.get(name)!.push({ at, book: [bids, asks] });
   }
   for (const [coin, byName] of byCoin) {
-    const names = [...byName.keys()], pushes = PUSHES[coin]!, found = pushes.map(() => ({ lost: [] as number[], money: [] as number[], markets: [] as number[] }));
+    const names = [...byName.keys()], pushes = PUSHES[coin]!, found = pushes.map(() => ({ lost: [] as number[], money: [] as number[], markets: [] as number[], held: HELD_S.map(() => [] as number[]) }));
     const prices: number[] = [];
     for (const { at } of byName.get(names[0]!)!) {
       const now = names.map((name) => byName.get(name)!.findLast((one) => Math.abs(one.at - at) < EVERY_MS)?.book);
       if (now.some((book) => !book)) continue;
       const usual = names.map((name) => mean(byName.get(name)!.filter((one) => Math.abs(one.at - at) < USUAL_MS).map(({ book }) => mid(book))));
-      const own = now.map((book, i) => mid(book!) / usual[i]!), before = made(own);
+      const own = now.map((book, i) => mid(book!) / usual[i]!), before = made(names, own);
       if (!before) continue;
       const price = quantile(usual, 0.5);
       prices.push(price);
@@ -113,18 +118,31 @@ async function count(from: string) {
           for (const [n, push] of ways.entries()) {
             after[push.i] = push.to;
             [lost, money] = [lost + push.lost, money + push.money];
-            const moved = sign * ((made(after) ?? before) / before - 1) * price;
+            const moved = sign * ((made(names, after) ?? before) / before - 1) * price;
             pushes.forEach((far, i) => { if (moved >= far && lost < best[i]!.lost) best[i] = { lost, money, markets: n + 1 }; });
           }
         }
+      }
+      if (coin === "BTC") for (const [i, far] of pushes.entries()) for (const [j, seconds] of HELD_S.entries()) {
+        const share = far / price / (1 - Math.exp(-seconds / LONG));
+        const ways = [true, false].map((isUp) => {
+          const lost = now.flatMap((book, k) => {
+            const way = MARKETS[names[k]!]!.inDollars && steps(book!, isUp).find(({ to }) => Math.abs(to / mid(book!) - 1) >= share);
+            return way ? [way.lost + FEES * way.money] : [];
+          }).sort((a, b) => a - b);
+          return lost.length > 1 && share <= FAR ? lost[0]! + lost[1]! : Infinity;
+        });
+        found[i]!.held[j]!.push(Math.min(...ways));
       }
       best.forEach((one, i) => { for (const key of ["lost", "money", "markets"] as const) found[i]![key].push(one[key]); });
     }
     const dollars = (sum: number) => (sum < 10 ? `$${sum.toFixed(2)}` : `$${Math.round(sum).toLocaleString("en")}`);
     console.log(`\n${coin}, ${names.length} markets, ${prices.length} looks from ${new Date(byName.get(names[0]!)![0]!.at).toISOString()} to ${new Date(byName.get(names[0]!)!.at(-1)!.at).toISOString()}`);
     pushes.forEach((far, i) => {
-      const { lost, money, markets } = found[i]!;
+      const { lost, money, markets, held } = found[i]!;
       console.log(`Pushed by $${far >= 1 ? far : far.toFixed(5)}, ${((100 * far) / quantile(prices, 0.5)).toFixed(3)}%: ${dollars(quantile(lost, 0.5))} lost in the middle, ${dollars(quantile(lost, 0.05))} in the cheapest 5 of 100 moments, with ${dollars(quantile(money, 0.5))} at hand, at ${quantile(markets, 0.5)} markets`);
+      const long = HELD_S.flatMap((seconds, j) => { const sum = quantile(held[j]!, 0.5); return Number.isFinite(sum) ? `${dollars(sum)} in ${seconds} seconds` : []; });
+      if (long.length) console.log(`  or, with every other coin's price, by holding Bitcoin away at two of the three that trade it in dollars: ${long.join(", ")}`);
     });
   }
 }

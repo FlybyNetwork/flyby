@@ -2,18 +2,25 @@
 
 What someone loses who pushes our price by so much for a moment, up or down, whichever is cheaper. They buy or sell what stands in the way at the
 markets where that costs least, and afterwards do the opposite at the price from before. That loses the way there and fees: 0.2% for both on
-an exchange, 0.1% on its futures, none on Lighter. "At hand" is the money for the first half. It's a model: nobody pushed anything, nobody comes to
-sell to them meanwhile, and the price isn't held.
+an exchange, 0.1% on its futures, none on Lighter. "At hand" is the money for the first half. It's a model: nobody pushed anything, and nobody comes to
+sell to them meanwhile.
+
+What a dollar is comes from Bitcoin at the three exchanges that trade it in dollars, as an average of ten minutes. So whoever holds it away at two of
+them moves every coin slowly. That line has what the two pushes lose, without what it takes to keep them up against everybody else.
 
 $ node evidence/push.ts push.jsonl
 
 XLM, 16 markets, 1087 looks from 2026-12-29T16:44:25.162Z to 2026-12-29T18:14:58.138Z
 Pushed by $0.00001, 0.009%: $0.11 lost in the middle, $0.00 in the cheapest 5 of 100 moments, with $96 at hand, at 7 markets
-Pushed by $0.00003, 0.027%: $14 lost in the middle, $7.48 in the cheapest 5 of 100 moments, with $12,441 at hand, at 10 markets
-Pushed by $0.00005, 0.046%: $53 lost in the middle, $34 in the cheapest 5 of 100 moments, with $36,199 at hand, at 11 markets
+Pushed by $0.00003, 0.027%: $14 lost in the middle, $7.47 in the cheapest 5 of 100 moments, with $12,422 at hand, at 10 markets
+Pushed by $0.00005, 0.046%: $48 lost in the middle, $23 in the cheapest 5 of 100 moments, with $31,731 at hand, at 10 markets
 
 BTC, 16 markets, 1087 looks from 2026-12-29T16:44:25.210Z to 2026-12-29T18:14:56.350Z
-Pushed by $2, 0.004%: $211 lost in the middle, $49 in the cheapest 5 of 100 moments, with $235,005 at hand, at 5 markets
-Pushed by $5, 0.010%: $1,538 lost in the middle, $813 in the cheapest 5 of 100 moments, with $1,200,592 at hand, at 8 markets
-Pushed by $15, 0.031%: $13,459 lost in the middle, $10,287 in the cheapest 5 of 100 moments, with $6,149,868 at hand, at 6 markets
-Pushed by $25, 0.052%: $26,061 lost in the middle, $21,034 in the cheapest 5 of 100 moments, with $9,689,491 at hand, at 5 markets
+Pushed by $2, 0.004%: $212 lost in the middle, $51 in the cheapest 5 of 100 moments, with $237,461 at hand, at 5 markets
+  or, with every other coin's price, by holding Bitcoin away at two of the three that trade it in dollars: $2,067 in 60 seconds, $91 in 300 seconds
+Pushed by $5, 0.010%: $1,540 lost in the middle, $813 in the cheapest 5 of 100 moments, with $1,198,647 at hand, at 8 markets
+  or, with every other coin's price, by holding Bitcoin away at two of the three that trade it in dollars: $7,175 in 60 seconds, $705 in 300 seconds
+Pushed by $15, 0.031%: $8,082 lost in the middle, $4,680 in the cheapest 5 of 100 moments, with $3,385,335 at hand, at 5 markets
+  or, with every other coin's price, by holding Bitcoin away at two of the three that trade it in dollars: $5,304 in 300 seconds
+Pushed by $25, 0.052%: $8,143 lost in the middle, $5,167 in the cheapest 5 of 100 moments, with $3,404,269 at hand, at 5 markets
+  or, with every other coin's price, by holding Bitcoin away at two of the three that trade it in dollars: $8,282 in 300 seconds

@@ -73,8 +73,8 @@ One operator runs the session and posts the prices, and the odds can be beaten. 
   Tapping only the two squares beside the price just before sales end gave back 99, give or take 2, and one day can go either way
   ([output](../../evidence/odds-xlm-beside.txt)). At these odds the board isn't safe for real money.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
-  pushes many at once can still move them. For XLM that's cheap: about $14 moves it by 0.027%, three rows, for a moment
-  ([output](../../evidence/push.txt)), which is enough to touch a square.
+  pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
+  of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.
 - **A long gap in the prices costs the pool, on average.** If more than two of a column's five seconds have no price, untouched stakes come back, and
   squares touched before are still paid.
 - **The total held** that goes to Stellar is all the test dollars the market has. Those sent straight to its address count too, though they

@@ -16,7 +16,7 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, postPrices, type PriceSource, together } from "./prices.ts";
+import { calm, EACH_SECOND_MS, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -194,8 +194,9 @@ going(() => {
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const posted = new Map<string, PriceSource>();
-const post = (name: string, source: PriceSource, repeatMs?: number) => {
+const post = (name: string, from: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
+  const source = calm(from);
   posted.set(name, source);
   noticed(name, source, "not posted, as its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs));
@@ -298,7 +299,7 @@ const stopServer = await startServer({
     feeds: session.feeds.map((f) => ({
       name: f.name,
       engine: toBase58(f.engine),
-      get unsettled() { return !posted.get(f.name)?.latest() || markets.isUnsettled(f.name.split("/")[0]!) || undefined; },
+      get unsettled() { return (posted.get(f.name)?.latest()?.isUnsettled ?? true) || undefined; },
     })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
