@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
+import { WalletError } from "../../apps/wallet.ts";
 
 const mocked = (t: { mock: { module: Function } }, path: string, namedExports: object) => t.mock.module(path, { namedExports });
 
@@ -38,6 +39,7 @@ class Part {
   id = "";
   hidden = false;
   inert = false;
+  keydown = (_: object) => {};
   text = "";
   href = "";
   onclick = () => {};
@@ -49,7 +51,7 @@ class Part {
   replaceChildren(...parts: Part[]) { this.children = parts; }
   get textContent(): string { return this.text + this.children.map((part) => part.textContent).join("|"); }
   set textContent(text: string) { [this.text, this.children] = [text, []]; }
-  addEventListener() {}
+  addEventListener(type: string, take: (e: object) => void) { if (type === "keydown") this.keydown = take; }
   setAttribute() {}
   focus() { Object.assign(document, { activeElement: this }); }
   contains(part: unknown): boolean { return this === part || this.children.some((child) => child.contains(part)); }
@@ -62,7 +64,7 @@ let opened = 0;
 /** Opens the page in a browser that keeps `store`. The first counter it locks has this `number` on the session, and each holds 5 when it's back. */
 async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> | undefined, { number = 7n, isUp = false, ledger = 0 } = {}) {
   const ids = [...readFileSync(new URL("../fly/index.html", import.meta.url), "utf8").matchAll(/ id="([^"]+)"/g)].map(([, id]) => id!);
-  const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: ["practice", "practised-line", "aboard"].includes(id) })]));
+  const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: ["practice", "practised-line", "aboard", "arrival", "use"].includes(id) })]));
   const find = (part: Part, id: string): Part | undefined => (part.id === id ? part : part.children.map((child) => find(child, id)).find(Boolean));
   const document = { hidden: false, createElement: () => new Part(), getElementById: (id: string) => page.get(id) ?? [...page.values()].map((part) => find(part, id)).find(Boolean) ?? null, addEventListener() {} };
   const storage = { getItem: (k: string) => store?.get(k) ?? null, setItem: (k: string, v: string) => { if (!store) throw new Error("full"); store.set(k, v); }, removeItem: (k: string) => void store?.delete(k) };
@@ -165,32 +167,64 @@ test("a counter that came home while the page was closed has no number of ledger
   assert.match(again.at("log").textContent, /^Back on Stellar with \d\|$/);
 });
 
-test("while the counter is being locked a practice one counts, and neither has anything of the other", async (t) => {
+/** What can be pressed on it, of the controls that take each other's place. */
+const controls = (page: Awaited<ReturnType<typeof open>>) => ["practice", "use", "aboard"].filter((id) => !page.at(id).hidden);
+
+test("the practice goes on when the counter is there, until they press to use that, and neither has anything of the other", async (t) => {
   const page = await open(t, new Map());
   const { promise, resolve } = Promise.withResolvers<void>();
   page.holdLock(promise);
+  page.at("go").focus();
   await page.press("go");
-  assert.deepEqual(["practice", "practised-line", "aboard"].map((id) => page.at(id).hidden), [false, false, true]);
+  assert.deepEqual([controls(page), page.at("arrived").textContent], [["practice"], "Your counter is on its way."]);
+  assert.equal(document.activeElement, page.at("try"));
   for (let i = 0; i < 3; i++) await page.press("try");
   assert.equal(page.at("practised").textContent, "3");
   assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "–"]);
   resolve();
   await sleep(20);
-  assert.deepEqual(["practice", "practised-line", "aboard"].map((id) => page.at(id).hidden), [true, true, false]);
+  assert.deepEqual([controls(page), page.at("arrived").textContent, page.at("use").textContent], [["practice", "use"], "Your counter is on Flyby.", "Use it"]);
+  assert.equal(document.activeElement, page.at("try"));
+  await page.press("try");
+  assert.equal(page.at("practised").textContent, "4");
+  // A key that is held down on it presses nothing of what comes.
+  const key = (id: string, repeat: boolean) => {
+    let isStopped = false;
+    page.at("controls").keydown({ key: "Enter", repeat, target: page.at(id), preventDefault: () => (isStopped = true) });
+    return isStopped;
+  };
+  assert.equal(key("use", false), false);
+  await page.press("use");
+  assert.deepEqual([controls(page), page.at("practised-line").hidden, document.activeElement], [["aboard"], true, page.at("add")]);
+  assert.deepEqual([key("add", true), key("add", false), key("add", true)], [true, false, false]);
   assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "0"]);
-  assert.match(page.at("log").textContent, /^Your counter reached Flyby\|[^|]*\|Practice, not on Stellar\|3 in all/);
+  assert.match(page.at("log").textContent, /^Your counter reached Flyby\|[^|]*\|Practice, not on Stellar\|4 in all/);
 });
 
-test("a counter that couldn't be locked ends the practice, and one can go on at once with the next try", async (t) => {
+test("the practice goes on when the counter couldn't be locked, until they stop it, and the next try goes on with its number", async (t) => {
   const page = await open(t, new Map());
-  page.holdLock(Promise.reject(new Error("no")));
+  const { promise, reject } = Promise.withResolvers<void>();
+  page.holdLock(promise);
   await page.press("go");
-  assert.equal(page.at("practice").hidden, true);
+  reject(new Error("no"));
+  await sleep(20);
+  assert.deepEqual([controls(page), page.at("arrived").textContent, page.at("own").hidden], [["practice", "use"], "It isn't here yet.", true]);
+  await page.press("try");
+  await page.press("use");
+  assert.deepEqual([controls(page), document.activeElement], [[], page.at("go")]);
   // It first looks for some seconds whether Stellar took the lock after all.
   await page.press("go");
   await page.press("try");
-  assert.equal(page.at("practised").textContent, "1");
-  assert.equal(page.at("here").textContent, "–");
+  assert.deepEqual([controls(page), page.at("practised").textContent, page.at("here").textContent], [["practice"], "2", "–"]);
+});
+
+test("a wallet that says no doesn't bring its button to the place of the practice", async (t) => {
+  const page = await open(t, new Map());
+  page.holdLock(Promise.reject(new WalletError("no")));
+  await page.press("go");
+  assert.deepEqual([controls(page), page.at("own").hidden], [["practice", "use"], true]);
+  await page.press("use");
+  assert.equal(page.at("own").hidden, false);
 });
 
 test("a reload while the counter is being locked goes on with the practice, and one after it does not", async (t) => {
@@ -206,22 +240,9 @@ test("a reload while the counter is being locked goes on with the practice, and 
   assert.equal(after.at("practice").hidden, false);
   await after.press("try");
   assert.equal(after.at("practised").textContent, "2");
-  // The reload after that finds it on the session.
+  // The reload after that finds it on the session, and the one after that knows from the start that it is there.
+  const found = await open(t, store, { isUp: true });
+  assert.deepEqual(controls(found), ["practice", "use"]);
   const { at } = await open(t, store, { isUp: true });
-  assert.deepEqual([at("practice").hidden, at("aboard").hidden], [true, false]);
-});
-
-test("the keyboard keeps its place when the practice ends: on the real counter, or on what went wrong", async (t) => {
-  for (const isLocked of [true, false]) {
-    const page = await open(t, new Map());
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    page.holdLock(promise);
-    await page.press("go");
-    page.at("practice").append(page.at("try"));
-    page.at("try").focus();
-    if (isLocked) resolve();
-    else reject(new Error("no"));
-    await sleep(20);
-    assert.equal(document.activeElement, page.at(isLocked ? "add" : "notice"));
-  }
+  assert.deepEqual([at("practice").hidden, at("arrival").hidden, at("aboard").hidden], [true, true, false]);
 });

@@ -97,6 +97,18 @@ test("two open offers don't both trade with the same lots: the better price come
   assert.deepEqual(sells.look([{ price: 35_020, lots: 600 }], []), [{ buy: false, price: 35_005, lots: 500 }, { buy: false, price: 35_010, lots: 100 }]);
 });
 
+test("an open offer at a better price than a real trade had takes what it can of that, before the real ones", () => {
+  const practice = new Practice();
+  for (const [buy, price] of [[true, 34_995], [true, 34_996], [false, 35_005]] as const) practice.place({ buy, price, lots: 500, rest: true }, []);
+  const { lots, dollars } = practice, at = 0;
+  // At its own price the real ones were there first, and who buys doesn't come to those who buy.
+  for (const trade of [{ buy: false, price: 34_996, lots: 900, at }, { buy: true, price: 35_005, lots: 900, at }, { buy: true, price: 35_000, lots: 900, at }]) assert.deepEqual(practice.passed(trade), []);
+  assert.deepEqual(practice.passed({ buy: false, price: 34_990, lots: 700, at }), [{ buy: true, price: 34_996, lots: 500 }, { buy: true, price: 34_995, lots: 200 }]);
+  assert.deepEqual(practice.passed({ buy: true, price: 35_010, lots: 100, at }), [{ buy: false, price: 35_005, lots: 100 }]);
+  assert.deepEqual(has(practice), { lots: lots + 700, dollars: dollars + 100 * 35_005, open: [300, 400] });
+  assert.deepEqual(has(new Practice()), has(practice));
+});
+
 test("the 17th open offer is refused, as by the contract", () => {
   const practice = new Practice();
   for (let i = 0; i < 16; i++) assert.equal(typeof practice.place({ buy: true, price: 30_000 + i, lots: 100, rest: true }, asks), "object");

@@ -32,6 +32,15 @@ const MOST = 20_000;
 const NEWEST = 25;
 /** A client sends a call again until it hears of it, and that counts once. */
 const AGAIN_MS = 60_000;
+/** Contracts named of one call. */
+const NAMED = 8;
+
+/** A call of which the engine hasn't told yet that it's in a block. */
+interface Sent {
+  account: string;
+  /** Not the call itself, as many that never run can be a megabyte each. */
+  contracts: string[];
+}
 
 /** Base58 takes far longer, which each call would wait for. */
 const hexOf = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
@@ -45,23 +54,41 @@ export class Callers {
   readonly #since = Date.now();
   /** Accounts of programs on the operator's own machine, and when each last called. */
   readonly #own = new Map<string, number>();
-  readonly #heard = new Map<string, number>();
+  readonly #heard = new Map<string, { at: number; sent?: Sent }>();
   readonly #slots = new Map<number, Map<string, number>>();
-  readonly #newest: Record<Group, { account: string; at: number; tx: string; root: Invocation }[]> = { ours: [], bots: [], others: [] };
+  readonly #newest: Record<Group, { account: string; at: number; tx: string; contracts: string[] }[]> = { ours: [], bots: [], others: [] };
 
-  /** Counts a call that was signed by its account. `own` says that a program on the operator's machine sent it. */
+  /** Whether the engine tells which calls got into a block, so that only those count. Otherwise each counts as it's sent. */
+  tells = () => false;
+
+  /** Takes a call that was signed by its account. `own` says that a program on the operator's machine sent it. */
   heard({ account: address, hash, tx }: Call, own: boolean, now = Date.now()) {
     const account = hexOf(address), id = hexOf(hash);
-    for (const [old, at] of this.#heard) {
+    for (const [old, { at }] of this.#heard) {
       if (at > now - AGAIN_MS) break;
       this.#heard.delete(old);
     }
     if (this.#heard.has(id)) return;
-    this.#heard.set(id, now);
+    const sent = { account, contracts: calledIn(tx.invocation) }, waits = this.tells();
+    this.#heard.set(id, { at: now, sent: waits ? sent : undefined });
     if (own) {
       this.#own.delete(account);
       this.#own.set(account, now);
     }
+    if (!waits) this.#take(id, sent, now);
+  }
+
+  /** Counts those of these calls that came by here, by their hashes in base58. They are in a block now. */
+  ran(hashes: string[], now = Date.now()) {
+    for (const hash of hashes) {
+      const id = hexOf(fromBase58(hash, 32)), heard = this.#heard.get(id);
+      if (!heard?.sent) continue;
+      this.#take(id, heard.sent, now);
+      heard.sent = undefined;
+    }
+  }
+
+  #take(id: string, { account, contracts }: Sent, now: number) {
     const slot = Math.floor(now / SLOT_MS);
     if (!this.#slots.has(slot)) this.#forget(now);
     const counts = this.#slots.get(slot) ?? new Map<string, number>();
@@ -70,7 +97,7 @@ export class Callers {
     const key = group !== "others" || counts.has(account) || counts.size < MOST ? account : "";
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const newest = this.#newest[group];
-    newest.unshift({ account, at: now, tx: id, root: tx.invocation });
+    newest.unshift({ account, at: now, tx: id, contracts });
     newest.length = Math.min(newest.length, NEWEST);
   }
 
@@ -106,7 +133,7 @@ export class Callers {
       calls: sums[name].calls,
       accounts: sums[name].accounts.size,
       newest: Object.values(this.#newest).flat().filter((call) => this.#groupOf(call.account) === name).sort((a, b) => b.at - a.at).slice(0, NEWEST)
-        .map(({ account, at, tx, root }) => ({ account: textOf(account), at, tx: textOf(tx), contracts: calledIn(root) })),
+        .map(({ account, at, tx, contracts }) => ({ account: textOf(account), at, tx: textOf(tx), contracts: contracts.map(textOf) })),
     });
     return { since: Math.max(this.#since, (Math.floor(now / SLOT_MS) - SLOTS + 1) * SLOT_MS), at: now, ours: group("ours"), bots: group("bots"), others: group("others") };
   }
@@ -127,10 +154,10 @@ export class Callers {
   }
 }
 
-/** The contracts that a call goes to, or none if it only deploys one. */
+/** The contracts that a call goes to, in hexadecimal, or none if it only deploys one. */
 function calledIn(root: Invocation) {
   try {
-    return [...new Set(decodeDefaultWalletRequests(root)!.requestedCalls.map((call) => toBase58(call.invoked_address)))];
+    return [...new Set(decodeDefaultWalletRequests(root)!.requestedCalls.map((call) => hexOf(call.invoked_address)))].slice(0, NAMED);
   } catch {
     return [];
   }

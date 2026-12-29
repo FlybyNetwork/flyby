@@ -1,7 +1,7 @@
 // Trading for whoever has not signed in: against the real book as this page reads it, with money and offers that are only in this
 // page. It has no way to call the session.
 
-import { foresee, inTheWay, type Level, type Offer } from "./book.ts";
+import { foresee, inTheWay, type Level, type Offer, type Trade } from "./book.ts";
 import { LOT } from "./market.ts";
 import type { NewOrder } from "./trader.ts";
 
@@ -67,30 +67,45 @@ export class Practice {
     this.keep();
   }
 
-  /** Trades the open offers whose price the other side of the real book has come to since the last look, at their own price as they
-   * were there first. Returns what traded. */
+  /** Trades the open offers whose price the other side of the real book has come to since the last look. Returns what traded. */
   look(bids: Level[], asks: Level[]) {
-    const traded: (Level & { buy: boolean })[] = [];
     let isChanged = false;
-    for (const buy of [true, false]) {
-      // No two offers may have the same lots: the best price comes first, and of equal ones the oldest.
-      let taken = 0;
-      for (const offer of this.offers.filter((o) => o.buy === buy).sort((a, b) => (buy ? b.price - a.price : a.price - b.price))) {
-        const now = there(offer, buy ? asks : bids);
-        const lots = Math.min(offer.lots, Math.max(0, now - offer.met - taken));
-        isChanged ||= now !== offer.met;
-        offer.met = now;
-        if (!lots) continue;
-        taken += lots;
-        offer.lots -= lots;
-        if (buy) this.lots += lots;
-        else this.dollars += lots * offer.price;
-        traded.push({ buy, price: offer.price, lots });
-      }
+    const come = (offer: Waiting) => {
+      const now = there(offer, offer.buy ? asks : bids);
+      const more = now - offer.met;
+      isChanged ||= more !== 0;
+      offer.met = now;
+      return more;
+    };
+    const traded = [...this.fill(true, come), ...this.fill(false, come)];
+    if (isChanged) this.keep();
+    return traded;
+  }
+
+  /** Trades the open offers that whoever made a real trade would have met first, as they are at a better price. */
+  passed({ buy, price, lots }: Trade) {
+    return this.fill(!buy, (offer) => ((buy ? offer.price < price : offer.price > price) ? lots : 0));
+  }
+
+  /** Has the open offers of one side trade with the lots that have `come` for each, at their own price as they were there first. No two may
+   * have the same lots: the best price comes first, and of equal ones the oldest. */
+  private fill(buy: boolean, come: (offer: Waiting) => number) {
+    const traded: (Level & { buy: boolean })[] = [];
+    let taken = 0;
+    for (const offer of this.offers.filter((o) => o.buy === buy).sort((a, b) => (buy ? b.price - a.price : a.price - b.price))) {
+      const lots = Math.min(offer.lots, Math.max(0, come(offer) - taken));
+      if (!lots) continue;
+      taken += lots;
+      offer.lots -= lots;
+      if (buy) this.lots += lots;
+      else this.dollars += lots * offer.price;
+      traded.push({ buy, price: offer.price, lots });
     }
     // The page takes the same list to mean the same offers.
-    if (traded.length) this.offers = this.offers.filter((o) => o.lots);
-    if (isChanged) this.keep();
+    if (traded.length) {
+      this.offers = this.offers.filter((o) => o.lots);
+      this.keep();
+    }
     return traded;
   }
 

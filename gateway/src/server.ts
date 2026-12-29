@@ -211,7 +211,8 @@ export async function startServer(options: ServerOptions) {
     return counted.value;
   };
 
-  const news = startNews(options.node, options.onError);
+  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes));
+  options.callers.tells = news.isOn;
   const beat = byBlock(options.status.blockMs, POLL_MS);
   /** Ends the rest between two reads, for whoever comes meanwhile. */
   let look = () => {};

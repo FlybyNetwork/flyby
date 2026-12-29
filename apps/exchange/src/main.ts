@@ -421,6 +421,8 @@ function showForm() {
   put("send", order ? `${isPractising() ? `Practice: ${verb.toLowerCase()}` : verb} ${xlmOf(order.lots)} XLM${isLimit ? ` at ${priceOf(order.price)}` : ` for $${dollarsOf(cost)}`}` : isPractising() ? `Practice: ${verb.toLowerCase()}` : verb);
   saysPractice = isPractising();
   able($("send"), !!order && !isEntering && (!own || (buy ? own.dollars >= cost : own.lots >= order.lots)));
+  // It only says that it's off, as a disabled one doesn't hear a press begin.
+  if (isEntering) $<HTMLButtonElement>("send").disabled = false;
   $("rule").hidden = isLimit;
   typedAmount.ariaInvalid = String(asked === 0);
   typedPrice.ariaInvalid = String(isLimit && readPrice(typedPrice.value).value === undefined);
@@ -432,10 +434,18 @@ function showForm() {
   chart.wake();
 }
 onlyCloses(typedPrice, typedAmount);
+const saying = () => (isEntering ? "nothing yet" : saysPractice ? "practice" : "real");
+/** What the button said when the press on it began: that may be what brought the page to the front, and with it the news of a sign-in. */
+let began: ReturnType<typeof saying> | undefined;
+$("send").onpointerdown = $("send").onkeydown = () => void (began = saying());
 $("send").onclick = () => {
-  // Practice never becomes a real order, nor the other way round: whoever pressed read what the button said.
-  if (saysPractice !== isPractising()) return showSignedIn();
-  if (isEntering) return;
+  const said = began ?? saying();
+  began = undefined;
+  // Practice never becomes a real order, nor the other way round.
+  if (said !== (isPractising() ? "practice" : "real")) {
+    if (saysPractice !== isPractising()) showSignedIn();
+    return;
+  }
   const { order, cost } = draft();
   if (order) void press(order, cost);
 };
@@ -448,6 +458,8 @@ const play = startSounds($<HTMLButtonElement>("mute"));
 let placedAt = -Infinity;
 let placing = false;
 let cancelledAt = -Infinity;
+/** When another offer last came to the place of one in the list. */
+let shiftedAt = -Infinity;
 /** The own offers that are not being cancelled. Calls go one after the other, so those are gone before an order sent now. */
 const staying = () => mine.filter((o) => !o.leaves);
 const guess = guesses();
@@ -481,12 +493,11 @@ function practise(order: NewOrder) {
   drawMine();
 }
 
-/** Trades the practice offers that the real book has come to. */
-function lookAtPractice() {
-  if (!isPractising()) return;
-  for (const { buy, lots, price } of practice.look(bids, asks)) {
+/** Shows what the real book, or a real trade, did to the practice offers. */
+function showPractised(traded: ReturnType<Practice["look"]>) {
+  for (const { buy, lots, price } of traded) {
     play("taken");
-    say("Practice", `The book came to your offer: ${buy ? "bought" : "sold"} ${xlmOf(lots)} XLM at ${priceOf(price)}.`);
+    say("Practice", `The market came to your offer: ${buy ? "bought" : "sold"} ${xlmOf(lots)} XLM at ${priceOf(price)}.`);
   }
 }
 
@@ -790,6 +801,7 @@ function drawMine() {
   amountIn("xlm", xlm);
   amountIn("dollars", dollars);
   if (list === drawn) return showNow();
+  if (drawn?.some((o, i) => list[i] && list[i].id !== o.id)) shiftedAt = performance.now();
   drawn = list;
   $("open").hidden = !list.length;
   const held = [...$("offers").children].find((item) => item.contains(document.activeElement))?.id;
@@ -801,8 +813,8 @@ function drawMine() {
     cancel.disabled = !isPractice && (order.id < 0n || !!order.leaves);
     if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
-      // The next offer moves up once this one is gone, and the second half of a double click would land on it.
-      const isEarly = performance.now() - cancelledAt < 400;
+      // The next offer moves up once one is gone, and the second half of a double click, or a press meant for that one, would land on it.
+      const isEarly = performance.now() - Math.max(cancelledAt, shiftedAt) < 400;
       // As it was when this button was made.
       if (isPractice) {
         if (isEarly) return;
@@ -1067,7 +1079,7 @@ async function open() {
     ours = { bids: lasting(makers.value.bids), asks: lasting(makers.value.asks) };
     isBookRead = true;
     bookAt = performance.now();
-    lookAtPractice();
+    if (isPractising()) showPractised(practice.look(bids, asks));
     if (isPractising()) drawMine();
     else showNow();
   }, 80);
@@ -1142,6 +1154,7 @@ async function open() {
         if (trade) {
           trades = [...trades, trade].slice(-COUNTED);
           traded = true;
+          if (isPractising()) showPractised(practice.passed(trade));
           if (trade.side) player.changed(BigInt(e.block));
           own ||= !!trade.side;
           if (trade.taken) {

@@ -1,6 +1,6 @@
 import "./shell.ts";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
-import { able, toNotice } from "../../apps/buttons.ts";
+import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { Told } from "../../apps/money.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
@@ -64,7 +64,7 @@ function show() {
   able($("home"), !busy);
   if (quiet) for (const id of ["go", "own"]) able($(id), !busy);
   // A trip that did not get away is tried again with the account it began with.
-  $("own").hidden = trip !== undefined;
+  $("own").hidden = trip !== undefined || !$("practice").hidden;
 }
 
 /** Runs one step at a time and says what went wrong if it fails. */
@@ -153,18 +153,47 @@ async function practise(flying: Trip) {
   }
   if (practice !== now) return;
   draw();
+  const isHeld = [$("go"), $("own")].includes(document.activeElement as HTMLElement);
+  arrival("Your counter is on its way.");
   $("practice").hidden = $("practised-line").hidden = false;
+  $("own").hidden = true;
+  if (isHeld) $("try").focus({ preventScroll: true });
 }
 
 function endPractice() {
   if (!practice) return;
   practice = undefined;
-  const isHeld = $("practice").contains(document.activeElement);
   $("practice").hidden = $("practised-line").hidden = true;
-  if (isHeld) toNotice();
   // Taps that are still out were not for the real one.
   notice.forget();
 }
+
+/** Says beside the practice what became of the visitor's own counter, and what the button there does. */
+function arrival(text: string, does = "") {
+  $("arrived").textContent = text;
+  $("use").textContent = does;
+  $("use").hidden = !does;
+  $("arrival").hidden = false;
+}
+
+/** Shows the controls that come after the practice. Whoever is practising goes on until they press `does`, so that no tap meant for the
+ * practice lands on a button that has come to its place. */
+function after(text: string, does: string, controls: () => void) {
+  if ($("practice").hidden) {
+    endPractice();
+    $("arrival").hidden = true;
+    return controls();
+  }
+  arrival(text, does);
+  $("use").onclick = () => {
+    endPractice();
+    arrival(text);
+    controls();
+    show();
+    $($("aboard").hidden ? "go" : "add").focus({ preventScroll: true });
+  };
+}
+const stop = () => after("It isn't here yet.", "Stop practising", () => {});
 
 async function choose() {
   notice.begin("");
@@ -191,15 +220,14 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 }
 
 function aboard(flying: Trip) {
-  const isCounting = $("practice").contains(document.activeElement);
-  endPractice();
   hero.away();
   lastFlight = flying.delegation;
   // Stellar's events may have told of it before the call returned.
   recent.forEach(logFlight);
-  $("go").hidden = true;
-  $("aboard").hidden = false;
-  if (isCounting) $("add").focus({ preventScroll: true });
+  after("Your counter is on Flyby.", "Use it", () => {
+    $("go").hidden = true;
+    $("aboard").hidden = false;
+  });
   void watchCount(flying);
 }
 
@@ -230,10 +258,10 @@ function pickUp(flying: Trip, contracts: Contracts) {
       if (where === "not yet") throw new Told("Your counter didn't start. Try again.");
       if (where !== "never") return;
       forget(flying);
-      endPractice();
+      stop();
       [trip, onStellar] = [undefined, 0n];
     },
-    endPractice,
+    stop,
   );
 }
 
@@ -271,10 +299,10 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       keep(contracts, trip, true);
       aboard(trip);
       log("Your counter reached Flyby", spent(performance.now() - start));
-      $("add").focus({ preventScroll: true });
+      if ($("practice").hidden) $("add").focus({ preventScroll: true });
     },
     (e) => {
-      endPractice();
+      stop();
       hero.stay(false);
       // Nothing was sent, so the next try may be from another account.
       if (e instanceof WalletError) trip = undefined;
@@ -315,7 +343,6 @@ function bringHome(flying: Trip) {
 /** `start` is when its release was asked for, if this page did. */
 function landed(count: bigint, start?: number) {
   onStellar = count;
-  endPractice();
   forget(trip!);
   notice.forget();
   hero.land(String(count));
@@ -326,6 +353,7 @@ function landed(count: bigint, start?: number) {
   $("aboard").hidden = true;
   $("go").hidden = false;
   $("go").textContent = "Start another";
+  after("It's back on Stellar.", "Stop practising", () => {});
   // On a page that has only just opened, nobody is at the controls yet.
   if (wasAboard) $("go").focus({ preventScroll: true });
 }
@@ -409,6 +437,12 @@ async function start() {
     const wallet = await choose();
     if (wallet) void sendUp(flyby, contracts, wallet);
   };
+  // A key held down on one button must not press the one that gets the focus next.
+  let heldOn: EventTarget | null = null;
+  $("controls").addEventListener("keydown", (e) => {
+    if (!e.repeat) heldOn = e.target;
+    else if (e.key === "Enter" && e.target !== heldOn) e.preventDefault();
+  });
   $("add").onclick = () => trip && void play(trip.add, added);
   $("timer").onclick = () =>
     trip && void play(trip.count, (ms) => log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms)));

@@ -97,7 +97,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <section id="calls">
 <h2><code>GET /calls</code></h2>
 <p>Who called the session in the last hour, or since the gateway started: the operator's own programs in <code>ours</code>, its bots in <code>bots</code>, and every account that isn't on <a href="/docs/operator/#accounts">the operator's list</a> in <code>others</code>.</p>
-<p>Each has how many <code>calls</code> were sent, from how many <code>accounts</code>, and the <code>newest</code> 25. <code>contracts</code> is empty if a call only deploys one. A call counts when it's sent, also if the contract then refuses it.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/calls</code></pre><pre data-name="Answer, shortened"><code>{
+<p>Each has how many <code>calls</code> were sent, from how many <code>accounts</code>, and the <code>newest</code> 25. <code>contracts</code> is empty if a call only deploys one. A call counts once it's in a block, also if the contract refused it there. Only an engine with <a href="/docs/operator/#our-engine">our patches</a> tells the gateway of that. With Thruput's release a call counts when it's sent.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/calls</code></pre><pre data-name="Answer, shortened"><code>{
   "since": 1798412700000,
   "at": 1798416000000,
   "ours": { "calls": 4120, "accounts": 9, "newest": […] },

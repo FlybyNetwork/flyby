@@ -466,9 +466,13 @@ test("exchange: a press does what its button said, also when somebody signs in o
     await wait(pause);
   }
   assert.equal(placed.mock.callCount(), 0);
+  (element("send").onpointerdown as () => void)();
   answers();
   await wait(100);
   assert.deepEqual([isOff(), shown()[0], placed.mock.callCount()], [false, "1,000.00", 0]);
+  // A press that began before that isn't one of the button as it is now.
+  submit();
+  assert.equal(placed.mock.callCount(), 0);
   submit();
   await wait(100);
   assert.deepEqual([placed.mock.callCount(), practised()], [1, before]);

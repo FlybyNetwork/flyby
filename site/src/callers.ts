@@ -23,6 +23,10 @@ export function overTime({ since, at }: Pick<Told, "since" | "at">) {
 export const fromHow = ({ calls, accounts }: Pick<Told[Group], "calls" | "accounts">) =>
   `call${s(calls)} from ${accounts > COUNTED ? "over " : ""}${Math.min(accounts, COUNTED).toLocaleString("en")} account${s(accounts)}`;
 
+/** What stands in the place of a group's newest calls if there are none. The session keeps only a few, by the operator's list as it was when they came. */
+export const none = ({ calls }: Pick<Told[Group], "calls">, time: string) =>
+  `${calls ? "The latest ones aren't kept any more" : `None ${time}`}. New ones appear by themselves.`;
+
 export function showCallers() {
   const $ = (id: string) => document.getElementById(id)!;
   const parts = new Map<string, string>();
@@ -71,9 +75,9 @@ export function showCallers() {
       };
     });
     if (!rows.length) {
-      const none = row([`None ${overTime(told)}. New ones appear by themselves.`]);
-      none.firstElementChild!.setAttribute("colspan", "3");
-      rows.push({ id: `none ${overTime(told)}`, make: () => none });
+      const text = none(told[group], overTime(told)), line = row([text]);
+      line.firstElementChild!.setAttribute("colspan", "3");
+      rows.push({ id: text, make: () => line });
     }
     showRows($("calls"), rows);
   }
@@ -89,9 +93,9 @@ export function showCallers() {
       // Old figures would pass for those of now.
       told = undefined;
       for (const { calls, accounts } of figures) [calls.textContent, accounts.textContent] = ["–", "No answer"];
-      const none = row(["The session doesn't say who calls right now. This page goes on asking."]);
-      none.firstElementChild!.setAttribute("colspan", "3");
-      showRows($("calls"), [{ id: "away", make: () => none }]);
+      const line = row(["The session doesn't say who calls right now. This page goes on asking."]);
+      line.firstElementChild!.setAttribute("colspan", "3");
+      showRows($("calls"), [{ id: "away", make: () => line }]);
     }
     setTimeout(() => (document.hidden ? document.addEventListener("visibilitychange", () => void read(), { once: true }) : void read()), EVERY_MS);
   }

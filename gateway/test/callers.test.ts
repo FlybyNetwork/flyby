@@ -35,6 +35,22 @@ test("a call counts for who the list says, also if the list comes later, and a c
   assert.deepEqual(callers.accounts(now), { ours: [toBase58(test), toBase58(maker)], bots: [toBase58(bot)] });
 });
 
+test("with an engine that tells of its blocks only what is in one counts, once, and with the contracts it went to", () => {
+  const callers = new Callers(), now = Date.now(), [sent, refused] = [call(some()), call(some())];
+  let tells = true;
+  callers.tells = () => tells;
+  for (const one of [sent, refused, sent]) callers.heard(one, false, now);
+  assert.deepEqual(counts(callers, now), [[0, 0], [0, 0], [0, 0]]);
+  // It tells of calls that came by another way, too.
+  for (let i = 0; i < 2; i++) callers.ran([sent.hash, some()].map((hash) => toBase58(hash)), now);
+  callers.heard(sent, false, now);
+  assert.deepEqual(counts(callers, now + 1000), [[0, 0], [0, 0], [1, 1]]);
+  assert.deepEqual(callers.told(now + 1000).others.newest.map((one) => one.tx), [toBase58(sent.hash)]);
+  tells = false;
+  callers.heard(call(some()), false, now);
+  assert.deepEqual(counts(callers, now + 2000)[2], [2, 2]);
+});
+
 test("a program of ours is never taken for somebody else while one of its calls still counts", () => {
   const callers = new Callers(), start = Math.ceil(Date.now() / HOUR) * HOUR, maker = some();
   callers.heard(call(maker), true, start);

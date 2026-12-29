@@ -1684,7 +1684,9 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
     return (await (await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body })).json()).result;
   };
-  const tip = async () => Number((await ask("getChainTip", {})).blockHeight);
+  const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+  // A block is there a little before its calls are listed.
+  const tip = async () => Number((await options.client.getEvents({ filters: [{ addresses: [operator.account.address] }], start, limit: 1 })).latestIndexedBlockHeight);
   let over = false;
   // Tells of a few blocks at a time, so that the gateway is several answers behind now and then.
   async function next(after: number | undefined) {
@@ -1712,7 +1714,10 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     over = true;
     engine.close();
   });
-  t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749" }));
+  const callers = new Callers(), { heard } = options.journal;
+  options.journal.heard = (call, own) => callers.heard(call, own);
+  t.after(() => (options.journal.heard = heard));
+  t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749", callers }));
   const near = await openFlyby("http://127.0.0.1:9748");
   const player = near.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
@@ -1727,6 +1732,17 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     const receipts = await Promise.all([1, 2, 3, 4].map((i) => run(player, push(feed, BigInt(round * 4 + i)))));
     made.push(...receipts.map(({ transactionHash, receipt }) => ({ hash: toBase58(transactionHash), block: Number(receipt.blockHeight) })));
   }
+  // One without tokens, whose call the engine never puts in a block, has not called anybody.
+  const poor = near.wallet(randomBytes(32));
+  await assert.rejects(run(poor, push(feed, 1n)));
+  const nameOf = (one: Wallet) => toBase58(one.account.address);
+  assert(callers.accounts().ours.includes(nameOf(poor)), "it was sent");
+  // The blocks are told of a little later than each call's own answer, and the figures are a second old at most.
+  let { ours } = callers.told();
+  for (let i = 0; i < 100 && ours.calls < made.length; i++) await sleep(100), ({ ours } = callers.told());
+  assert(ours.calls >= made.length, `${ours.calls} of ${made.length}`);
+  assert(ours.accounts <= 2, "the player, and the operator who gave it tokens");
+  assert(!ours.newest.some((one) => one.account === nameOf(poor)));
   for (let i = 0; i < 100 && seen.length < made.length; i++) await sleep(20);
   assert.equal(new Set(made.map(({ hash }) => hash)).size, 40);
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
