@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -225,6 +225,90 @@ test("an engine with a damaged index starts from a copy of it, and without one i
   await start();
   for (let n = 0; !existsSync(join(index, "IDENTITY")) && n < 300; n++) await sleep(100);
   assert.notEqual(identity(), old);
+});
+
+/** Cuts a log of RocksDB in two, as if the engine had started another one there. */
+function cutLog(log: Buffer) {
+  const BLOCK = 32_768;
+  const HEADER = 7;
+  let at = 0;
+  // A record that fills the start of its block has room for the filler below in its place.
+  for (let next = 0; next < log.length * 0.5 || log[next + 6]! > 2 || next % BLOCK < HEADER; at = next) {
+    const left = BLOCK - (next % BLOCK);
+    next += left < HEADER ? left : HEADER + log.readUInt16LE(next + 4);
+  }
+  const rest = Buffer.from(log.subarray(at - (at % BLOCK)));
+  // One of a type that readers pass over, with its checksum.
+  const filler = rest.subarray(0, at % BLOCK);
+  filler.writeUInt16LE(filler.length - HEADER, 4);
+  filler[6] = 255;
+  let crc = ~0;
+  for (const byte of filler.subarray(6)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0x82f63b78 : crc >>> 1;
+  }
+  crc = ~crc;
+  filler.writeUInt32LE((((crc >>> 15) | (crc << 17)) + 0xa282ead8) >>> 0, 0);
+  return [log.subarray(0, at), rest] as const;
+}
+
+test("a copy of the index links its finished logs, and a killed engine starts from it with the same balances and events", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-logs-"));
+  const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = async () => {
+    node = await startNode({ dir, operator: toBase58(operator.publicKey.ed25519), port: 9650, blockMs: 50 });
+    return connect(node.url);
+  };
+  const [index, before] = [join(dir, "chain/indexer/indexer-db"), join(dir, "index-before/indexer-db")];
+  const receiver = new Uint8Array(randomBytes(32)) as ContractAddress;
+  const state = async (client: Awaited<ReturnType<typeof connect>>) => {
+    const filters = [{ addresses: [NATIVE_TOKEN_ADDRESS] }];
+    const { events } = await client.getEvents({ filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } }, limit: 200 });
+    return { events, balance: (await client.getBalance({ address: receiver })).rawBalance };
+  };
+
+  let client = await start();
+  const wallet = openWallet(client, operator);
+  for (let i = 0; i < 20; i++) await wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount: TOKEN }), gasLimit: gas() });
+  await sleep(1000);
+  const [was, { blockHeight }] = [await state(client), await client.getChainTip()];
+  assert(was.events.length >= 20 && was.balance > 19n * TOKEN);
+  const pids = execFileSync("pgrep", ["-f", "--", `${dir}/`], { encoding: "utf8" }).trim().split("\n");
+  for (const pid of pids) process.kill(Number(pid), "SIGKILL");
+  await sleep(500);
+
+  // An engine starts another log only after hours.
+  const [log] = readdirSync(index).filter((f) => f.endsWith(".log"));
+  const [first, rest] = cutLog(readFileSync(join(index, log!)));
+  const [second, third] = cutLog(rest);
+  const logs = { [log!]: first, "999999.log": second, "1000000.log": third };
+  // Killed while it wrote a table, which its next start makes again from the logs.
+  const files = { ...logs, "1000001.sst": Buffer.from("half a table") };
+  for (const [name, bytes] of Object.entries(files)) writeFileSync(join(index, name), bytes);
+  // What a kill in the middle of an earlier copy left, with the newest log linked.
+  const cut = join(dir, "index-next.made.new/indexer-db");
+  mkdirSync(cut, { recursive: true });
+  linkSync(join(index, "1000000.log"), join(cut, "1000000.log"));
+  for (let i = 0; i < 2; i++) await keepIndex(dir);
+  const isLinked = (name: string) => statSync(join(index, name)).ino === statSync(join(before, name)).ino;
+  assert.deepEqual(Object.keys(files).map(isLinked), [true, true, false, true]);
+
+  for (const file of readdirSync(index).filter((f) => f.startsWith("MANIFEST") || f === "1000000.log")) writeFileSync(join(index, file), "");
+  const identity = () => readFileSync(join(index, "IDENTITY"), "utf8");
+  const old = identity();
+  client = await start();
+  assert.equal(identity(), old);
+  const said = readFileSync(join(index, "LOG"), "utf8");
+  for (const name of Object.keys(logs)) assert.match(said, new RegExp(`Recovering log #${parseInt(name)} `));
+  assert.deepEqual(await state(client), was);
+  assert((await client.getChainTip()).blockHeight >= blockHeight);
+  // The engine changes nothing in the files that a copy shares with it.
+  for (const [name, bytes] of Object.entries(files)) assert(readFileSync(join(before, name)).equals(bytes), name);
 });
 
 test("an engine whose core dies is over, though calls to it are open", async (t) => {
