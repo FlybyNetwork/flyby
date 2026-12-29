@@ -149,9 +149,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     for (let short = POOL - held; short > 0n; ) {
       const amount = short < PART ? short : PART;
       // Once the table went home, nobody could take it out again. It can go at any time, and the faucet can take minutes.
-      if (!(await isHere())) return;
+      if (!(await isHere()) || stopped) return;
       await draw(owner.account.address, amount);
-      if (!(await isHere())) return;
+      if (!(await isHere()) || stopped) return;
       await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
       await lasting(flyby);
       short -= amount;
