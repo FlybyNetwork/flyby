@@ -522,6 +522,8 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   const { sale } = await me.look(auction);
   if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;
+  // An app may have refused the account while the money came.
+  notRefused(signIn.who?.address);
   const call = () => me.bid({ id, auction }, amount);
   try {
     if (chosen === id && looked) {
