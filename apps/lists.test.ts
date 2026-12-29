@@ -43,11 +43,14 @@ test("every list of the apps has all of them", () => {
     const part = text(path).split(from)[1]!.split(to)[0]!;
     return APPS.map(([name, title]) => [name, part.search(new RegExp(`\\b${title}\\b`))] as const).toSorted(([, a], [, b]) => a - b).map(([name, at]) => (at < 0 ? `no ${name}` : name));
   };
-  assert.deepEqual(byName("README.md", "what a session adds: ", "\n\n"), order, "README.md");
+  assert.deepEqual(byName("README.md", "| Contract | On Stellar | Contract | On Stellar |", "\n\n"), order, "README.md");
   assert.deepEqual(byName("evidence/README.md", "| App | Transaction |", "\n\n"), order, "evidence/README.md");
   assert.deepEqual([.../Names for <code>--apps<\/code>.*/.exec(local)![0].matchAll(/<code>(\w+)<\/code>/g)].map(([, name]) => name).filter((name) => name !== "site"), order, "docs/local");
   const templates = order.filter((name) => existsSync(new URL(`../site/docs/templates/${name}/index.html`, import.meta.url)));
   assert.equal(templates.length, 5);
+  // `ports` above is in the order of start.ts, which prints the pages and names them in an error.
+  assert.deepEqual([...ports.keys()], ["site", ...order], "start.ts");
+  assert.deepEqual([.../const TEMPLATES = \[(.*)\]/.exec(text("new.ts"))![1]!.matchAll(/"(\w+)"/g)].map(([, name]) => name), templates, "new.ts");
   assert.deepEqual(found("site/src/manual.ts", /"\/docs\/templates\/(\w+)\/"/g), templates, "the docs' menu");
   assert.deepEqual(found("site/docs/templates/index.html", /<tr><td><a href="\/docs\/templates\/(\w+)\/">/g), templates, "docs/templates");
   assert.deepEqual(found("site/docs/templates/index.html", /<tr><td>[^<]+<\/td><td>(\w+)<\/td>/g), templates, "docs/templates#fit");

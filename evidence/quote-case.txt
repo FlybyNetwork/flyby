@@ -1,4 +1,4 @@
-29 December 2026, Apple M1 Max, in under a minute.
+29 December 2026, Apple M1 Max, in about three seconds of its time.
 
 One maker in XLM offers to buy and to sell $1,000 at a fixed distance from the price. In one run it moves both offers once a
 ledger, in the other every 250 ms, as it could in a session. The rule and the distances are the same. When the price has passed an
@@ -11,9 +11,12 @@ What is assumed:
 - Once a ledger: a ledger every 5 seconds. A taker's order and the maker's new offers come into the same ledger. Stellar shuffles their
   order, so that nobody can count on being first (https://developers.stellar.org/docs/learn/fundamentals/transactions/transaction-lifecycle).
   So one taker is first in half of the ledgers. With more takers it gets closer to always.
-- Every 250 ms: the takers always get the best moment between two moves. No real one could know it, so this is the most they
-  could take with orders as quick as the maker's.
-- An order takes as long for the maker as for the takers, so that isn't counted. In the last column the takers are 65 ms quicker.
+- Every 250 ms, at the next move: the same rule as with a ledger. A taker trades once on each side, at the price of the maker's next
+  move, and always comes first. As soon as it pays: a taker doesn't wait for a better price, because another one could take the offer.
+- At the best moment: a taker knows the best price between two moves beforehand. No real one could, so nobody can take more with
+  orders as quick as the maker's.
+- An order takes as long for the maker as for the takers, so that isn't counted. In the last column the takers are 65 ms quicker, and
+  trade at the price of the maker's next move.
 - Where the record has no price, for example because the exchanges disagree, the time until the next move is left out.
 - The distance never changes here. Our own market maker on Exchange starts at 0.05% while it holds as much in XLM as in dollars. The
   more it has of one, the closer it sells that, and it goes further out when the price moves more.
@@ -25,42 +28,36 @@ $ node evidence/quote-case.ts
 47.2 hours of XLM's price. One maker offers $1000 on each side. Dollars lost in a day, and trades in a day
 
 Takers with no costs elsewhere
-    offers|          once a ledger,|          once a ledger,|           every 250 ms,|           every 250 ms,
-from price|    takers first in half|     takers always first|      at the best moment|    takers 65 ms quicker
-    0.005%|    601.34 ±39.77   4232|   1202.67 ±79.54   8465|  1462.02 ±101.93  28519|  1902.55 ±132.22  34363
-    0.010%|    429.37 ±32.46   2799|    858.74 ±64.92   5598|    655.89 ±53.17   9117|    902.92 ±72.28  11727
-    0.020%|    230.26 ±21.10   1384|    460.53 ±42.20   2767|    200.41 ±20.82   2105|    293.35 ±29.57   2972
-    0.030%|    128.41 ±13.98    721|    256.83 ±27.95   1442|      75.85 ±9.47    668|    115.05 ±14.10    978
-    0.050%|      48.51 ±6.98    200|     97.02 ±13.95    400|      18.05 ±2.98    111|      29.85 ±4.83    166
-    0.100%|      11.52 ±2.99     23|      23.04 ±5.98     46|       1.61 ±0.56      7|       3.34 ±1.05     12
-    0.200%|       2.66 ±1.58      3|       5.32 ±3.16      6|       0.00 ±0.00      0|       0.00 ±0.00      0
+    offers|        once a ledger,|        once a ledger,|         every 250 ms,|         every 250 ms,|         every 250 ms,|         every 250 ms,
+from price|  takers first in half|   takers always first|      at the next move|    as soon as it pays|    at the best moment|  takers 65 ms quicker
+    0.005%|   601.34 ±39.77  4232|  1202.67 ±79.54  8465|  1241.94 ±85.62 21787|   848.78 ±53.38 28519| 1462.02 ±101.93 28519| 1590.12 ±109.15 25768
+    0.010%|   429.37 ±32.46  2799|   858.74 ±64.92  5598|   588.52 ±46.94  7931|   361.33 ±26.98  9117|   655.89 ±53.17  9117|   792.26 ±62.36 10009
+    0.020%|   230.26 ±21.10  1384|   460.53 ±42.20  2767|   182.95 ±18.69  1907|   113.95 ±11.80  2105|   200.41 ±20.82  2105|   260.28 ±25.70  2627
+    0.030%|   128.41 ±13.98   721|   256.83 ±27.95  1442|     70.05 ±8.73   608|     45.18 ±5.52   668|     75.85 ±9.47   668|   102.70 ±12.31   866
+    0.050%|     48.51 ±6.98   200|    97.02 ±13.95   400|     17.08 ±2.87   104|     10.71 ±2.02   111|     18.05 ±2.98   111|     27.03 ±4.24   149
+    0.100%|     11.52 ±2.99    23|     23.04 ±5.98    46|      1.47 ±0.54     7|      0.90 ±0.34     7|      1.61 ±0.56     7|      3.16 ±1.02    11
+    0.200%|      2.66 ±1.58     3|      5.32 ±3.16     6|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0
 
 Takers with costs of 0.02% elsewhere
-    offers|          once a ledger,|          once a ledger,|           every 250 ms,|           every 250 ms,
-from price|    takers first in half|     takers always first|      at the best moment|    takers 65 ms quicker
-    0.005%|    370.20 ±31.46    995|    740.40 ±62.92   1991|    357.41 ±36.36   1185|    516.63 ±50.93   1684
-    0.010%|    272.58 ±25.62    721|    545.16 ±51.24   1442|    209.44 ±23.30    668|    310.56 ±33.23    978
-    0.020%|    149.06 ±16.53    366|    298.13 ±33.07    732|     83.16 ±10.84    241|    127.25 ±16.15    363
-    0.030%|     88.52 ±11.01    200|    177.03 ±22.02    400|      40.32 ±6.09    111|      63.09 ±9.57    166
-    0.050%|      37.67 ±6.22     70|     75.35 ±12.44    140|      12.02 ±2.23     29|      20.22 ±3.61     46
-    0.100%|      10.80 ±2.94     14|      21.61 ±5.88     29|       1.22 ±0.55      3|       2.81 ±1.05      6
-    0.200%|       2.51 ±1.58      2|       5.02 ±3.16      4|       0.00 ±0.00      0|       0.00 ±0.00      0
+    offers|        once a ledger,|        once a ledger,|         every 250 ms,|         every 250 ms,|         every 250 ms,|         every 250 ms,
+from price|  takers first in half|   takers always first|      at the next move|    as soon as it pays|    at the best moment|  takers 65 ms quicker
+    0.005%|   370.20 ±31.46   995|   740.40 ±62.92  1991|   323.38 ±31.92  1065|   305.91 ±30.33  1185|   357.41 ±36.36  1185|   455.29 ±43.84  1477
+    0.010%|   272.58 ±25.62   721|   545.16 ±51.24  1442|   191.65 ±20.88   608|   178.78 ±19.40   668|   209.44 ±23.30   668|   275.94 ±28.98   866
+    0.020%|   149.06 ±16.53   366|   298.13 ±33.07   732|    76.44 ±10.23   219|     70.14 ±9.18   241|    83.16 ±10.84   241|   114.15 ±14.46   325
+    0.030%|    88.52 ±11.01   200|   177.03 ±22.02   400|     37.83 ±5.86   104|     32.97 ±5.14   111|     40.32 ±6.09   111|     56.92 ±8.56   149
+    0.050%|     37.67 ±6.22    70|    75.35 ±12.44   140|     11.49 ±2.15    28|      9.84 ±1.78    29|     12.02 ±2.23    29|     18.19 ±3.17    41
+    0.100%|     10.80 ±2.94    14|     21.61 ±5.88    29|      1.06 ±0.53     2|      1.02 ±0.44     3|      1.22 ±0.55     3|      2.64 ±1.00     6
+    0.200%|      2.51 ±1.58     2|      5.02 ±3.16     4|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0
 
 Takers with costs of 0.10% elsewhere
-    offers|          once a ledger,|          once a ledger,|           every 250 ms,|           every 250 ms,
-from price|    takers first in half|     takers always first|      at the best moment|    takers 65 ms quicker
-    0.005%|      30.53 ±5.64     20|     61.06 ±11.29     40|       6.89 ±2.12      6|      12.96 ±3.09     10
-    0.010%|      27.30 ±5.30     18|     54.60 ±10.60     36|       5.12 ±1.65      4|      10.96 ±2.88      9
-    0.020%|      22.39 ±4.71     14|      44.79 ±9.41     29|       3.25 ±1.37      3|       7.69 ±2.54      6
-    0.030%|      17.31 ±4.08     11|      34.63 ±8.16     21|       2.51 ±1.19      2|       5.14 ±1.99      4
-    0.050%|      12.30 ±3.40      7|      24.60 ±6.81     15|       0.68 ±0.66      1|       2.02 ±1.46      2
-    0.100%|       5.71 ±2.72      3|      11.42 ±5.44      6|       0.00 ±0.00      0|       0.00 ±0.00      0
-    0.200%|       1.82 ±1.23      1|       3.64 ±2.46      2|       0.00 ±0.00      0|       0.00 ±0.00      0
-
-How far offers that move once a ledger have to be from the price to lose no more than those every 250 ms, takers without costs
-0.020% every 250 ms: 0.022% if takers are first in half of the ledgers, 0.035% if always
-0.030% every 250 ms: 0.040% if takers are first in half of the ledgers, 0.056% if always
-0.050% every 250 ms: 0.080% if takers are first in half of the ledgers, 0.113% if always
-0.100% every 250 ms: 0.245% if takers are first in half of the ledgers, 0.300% if always
+    offers|        once a ledger,|        once a ledger,|         every 250 ms,|         every 250 ms,|         every 250 ms,|         every 250 ms,
+from price|  takers first in half|   takers always first|      at the next move|    as soon as it pays|    at the best moment|  takers 65 ms quicker
+    0.005%|     30.53 ±5.64    20|    61.06 ±11.29    40|      6.27 ±1.93     5|      6.32 ±1.96     6|      6.89 ±2.12     6|     11.82 ±2.96     9
+    0.010%|     27.30 ±5.30    18|    54.60 ±10.60    36|      4.52 ±1.58     4|      4.75 ±1.52     4|      5.12 ±1.65     4|     10.37 ±2.75     8
+    0.020%|     22.39 ±4.71    14|     44.79 ±9.41    29|      2.68 ±1.28     2|      3.06 ±1.28     3|      3.25 ±1.37     3|      7.11 ±2.36     6
+    0.030%|     17.31 ±4.08    11|     34.63 ±8.16    21|      2.48 ±1.18     2|      2.31 ±1.09     2|      2.51 ±1.19     2|      5.11 ±1.97     4
+    0.050%|     12.30 ±3.40     7|     24.60 ±6.81    15|      0.67 ±0.65     1|      0.53 ±0.51     1|      0.68 ±0.66     1|      1.99 ±1.44     2
+    0.100%|      5.71 ±2.72     3|     11.42 ±5.44     6|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0
+    0.200%|      1.82 ±1.23     1|      3.64 ±2.46     2|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0|      0.00 ±0.00     0
 
 Stellar's fees for 17280 moves of two offers: 0.35 XLM or $0.04 a day. Exchange takes none
