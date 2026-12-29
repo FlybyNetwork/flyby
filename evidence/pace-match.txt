@@ -21,5 +21,6 @@ block 1497206 at 2026-12-29T02:23:00.001Z
 block 1528824 at 2026-12-29T02:28:00.002Z
 105.4 blocks a second, one every 9.5 ms
 
-From about 90 calls a second on, the gateway has no empty blocks made on a beat: the calls make them (BUSY in gateway/src/pace.ts).
+From about 90 calls a second on, the calls make the blocks, and the session makes an empty block only after 100 ms without one (BUSY in
+gateway/src/pace.ts).
 A match sends its calls in bunches, so some blocks come later than 10 ms after the one before. We take this to be the reason, and haven't tested it by itself.

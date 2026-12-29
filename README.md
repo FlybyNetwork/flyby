@@ -12,7 +12,7 @@ market, a program that pays all day, or a game. Stellar holds the money and sett
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 - **Try it:** [send a counter](https://flyby.network/fly/) to our public session and back, or open [an app](#who-its-for).
-- **Whom you trust:** the operator of the session. Stellar checks its signature, not its work. If it goes silent, your contract can take
+- **Whom you trust:** the operator of the session. You can [be one yourself](https://flyby.network/docs/operator/). Stellar checks its signature, not its work. If it goes silent, your contract can take
   its record back about an hour after asking, but deposited tokens can't get out that way. [More on trust](#trust)
 - **State:** an unaudited prototype on testnet. It runs the engine of [Project Thruput](#project-thruput), a technology preview.
 
@@ -70,7 +70,7 @@ It starts as a counter, which [Your first app](https://flyby.network/docs/first-
 
 ## Who it's for
 
-Teams whose app changes many times a second. Somebody who quotes on an exchange and moves their offers four times a
+Teams whose app changes many times a second. In a session people act without a fee or a wallet prompt. Somebody who quotes on an exchange and moves their offers four times a
 second makes 4 × 86,400 = 345,600 moves a day. A ledger about every five seconds makes 86,400 / 5 = 17,280 a day, so at most 1 move in 20 could
 take effect before the next. In a session each has 250 ms, about 25 blocks. Deposits, cash-outs and the market's record stay on Stellar.
 [The whole count](https://flyby.network/use/#worked)
@@ -173,9 +173,9 @@ if the operator signed it.
 
 ### Speed
 
-- With a page open, our public session made a new block every [9.6 ms](evidence/pace.txt) over ten minutes. In a Holdfast match with seven
-  players, all ours and four of them bots, it made one every [12 ms](evidence/pace-match.txt).
-- With 50 users on the same server, so without a network, a fresh session took 8 ms for a block. With 200 it took 12 to 14 ms, and 134 for a
+- With a page open, our public session made a new block every [9.6 ms](evidence/pace.txt) over ten minutes on 28 December. In a Holdfast match with seven
+  players, all ours and four of them bots, it made one every [12 ms](evidence/pace-match.txt) on the 29th.
+- With 50 users on the same server, so without a network, a fresh session took 8 ms for a block on the 27th. With 200 it took 12 to 14 ms, and 134 for a
   call. It had 27 of our [28 engine patches](engine-patches). [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
 
