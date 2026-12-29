@@ -228,7 +228,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ## Repository
 
-**The core is 2,935 lines in four files** (`wc -l`). Read them first:
+**The core is 2,969 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
