@@ -814,6 +814,16 @@ test("a tab whose other one is withdrawing says that only until there is news", 
   page.type("money-amount", "25");
   await go(page);
   assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
+  // Also of one that they knew had left.
+  purse["keep"]({ ...purse.outs[0]!, id: "known", isPaid: false, amount: String(7n * TOKEN), total: "1", isUntold: false });
+  purse.saw(purse.untold);
+  refuse.mock.mockImplementation(async () => {
+    purse["note"](purse.outs.find(({ id }) => id === "known")!, { isPaid: true });
+    throw new Elsewhere("Your other tab is withdrawing right now, so nothing was sent from this one.");
+  });
+  page.type("money-amount", "25");
+  await go(page);
+  assert.equal(page.status(), "The 7 XLM from before has arrived at your account.");
 });
 
 test("a press that began in the box, as text is selected, closes nothing", async () => {
@@ -1429,4 +1439,49 @@ test("what is typed stays if a deposit was refused, or if one ends while they wi
   page.field("money-amount").value = "500";
   await go(page);
   assert.equal(page.status(), "To withdraw, you have 100 XLM.");
+});
+
+test("only what left for their account makes it known from an old list, and what they confirmed stays known without one", async () => {
+  const page = await open({ isNew: true }), { purse } = page.money, asks = () => page.go().textContent === "Send 5 XLM to my account";
+  const press5 = async () => { page.type("money-amount", "5"); await go(page); };
+  const old = { id: "old", symbol: "XLM", to: me, amount: String(TOKEN), at: Date.now(), calls: called, isUntold: true };
+  keep(purse, old);
+  await press5();
+  assert.equal(asks(), true, "nobody can tell whether that one left");
+  await press("Go back");
+  keep(purse, { ...old, isUntold: false, total: "1" });
+  purse.saw(purse.untold);
+  await press5();
+  assert.deepEqual([asks(), page.went.length], [false, 1]);
+  for (const { id } of purse.outs) purse.dismiss(id);
+  await press5();
+  assert.deepEqual([asks(), page.went.length], [true, 1]);
+  await go(page);
+  assert.equal(page.went.length, 2);
+  for (const { id } of purse.outs) purse.dismiss(id);
+  await press5();
+  assert.deepEqual([asks(), page.went.length], [false, 3]);
+});
+
+test("the look at their own address says nothing of one looked at before, and none opens once the panel is closed", async () => {
+  const page = await open({ isNew: true }), opens = () => shown().some(({ textContent }) => textContent.startsWith("There's no account at this address yet"));
+  stellar.has = false;
+  await press("Send to another address");
+  page.type("money-address", friend);
+  page.type("money-amount", "5");
+  await go(page);
+  assert.equal(opens(), true);
+  await press("Go back");
+  page.type("money-address", me);
+  await go(page);
+  assert.deepEqual([page.go().textContent, opens()], ["Send 5 XLM to my account", false]);
+  await press("Go back");
+  await press("Send to my own account");
+  page.type("money-amount", "5");
+  page.go().press();
+  dialog()!.close();
+  await turns();
+  assert.match(page.said.at(-1)!, /as you closed this before it was ready/);
+  await page.money.open();
+  assert.notEqual(page.go().textContent, "Send 5 XLM to my account");
 });
