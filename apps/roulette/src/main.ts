@@ -8,8 +8,8 @@ import { $, choices, guesses, whyNot as plainly } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
+import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
-import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
 import { askingAgain, isShort, waiting } from "./gift.ts";
 import { layTable } from "./grid.ts";
@@ -46,7 +46,7 @@ const signIn = startSignIn({
       beside: document.querySelector<HTMLElement>(".money")!,
       amount: 1000,
       text: (amount) => `$${amount.toLocaleString("en")}`,
-      isHere: async () => !!player.comingBack || (await player.funds()).held >= LEAST,
+      isHere: async () => !!purse?.coming() || (await player.funds()).held >= LEAST,
       bring: async (at) => {
         at(0, SHORT);
         await gift.ready();
@@ -56,12 +56,10 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  keeps: "Your dollars and your bets are kept by this browser. Cash out before you clear its data.",
+  keeps: "Your dollars and your bets are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
-    const stuck = (me?.stuck ?? []).filter(({ round }) => !rounds.get(round)?.isTold);
-    const running = [...rounds].filter(([of, { isTold }]) => !isTold && !stuck.some(({ round }) => round === of));
-    const down = total([...running.flatMap(([, { mine }]) => mine), ...stuck.map(({ staked }) => staked)]);
-    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", uncollected ? `${dollars(uncollected)} to collect` : "", down ? `${dollars(down)} in bets` : "", me?.comingBack ? `${dollars(me.comingBack)} on its way` : ""];
+    const coming = purse?.coming();
+    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", ...atStake(), coming ? `${dollars(coming)} on its way` : ""];
     return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
   },
 });
@@ -73,7 +71,7 @@ const rounds = new Map<number, Round>();
 const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 let me: Player | undefined;
 let again = async () => {};
-let showCash = (_: bigint) => {};
+let purse: ReturnType<typeof startMoney> | undefined;
 let look: ReturnType<typeof startLook> | undefined;
 let table: Awaited<ReturnType<Player["table"]>>;
 /** Undefined until it is read for the first time. */
@@ -101,6 +99,14 @@ function say(text: string, link?: { href: string; text: string }) {
 }
 function put(element: Element, text: string) {
   if (element.textContent !== text) element.textContent = text;
+}
+
+/** What is theirs and not in their balance. */
+function atStake() {
+  const stuck = (me?.stuck ?? []).filter(({ round }) => !rounds.get(round)?.isTold);
+  const running = [...rounds].filter(([of, { isTold }]) => !isTold && !stuck.some(({ round }) => round === of));
+  const down = total([...running.flatMap(([, { mine }]) => mine), ...stuck.map(({ staked }) => staked)]);
+  return [uncollected ? `${dollars(uncollected)} to collect` : "", down ? `${dollars(down)} in bets` : ""].filter(Boolean);
 }
 
 /** What a round's chips came to. */
@@ -175,6 +181,7 @@ function draw() {
   put($("people"), atTable(seen, computers.length > 0));
   drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
+  $("cash").hidden = !signIn.who || !purse;
   // A chip can be down before the dollars it is paid with are here.
   if (money !== undefined) countUp($("balance"), money > 0n ? money : 0n, DOLLAR, dollars);
 
@@ -358,10 +365,11 @@ async function settle() {
 const joined = join().then(({ flyby, contracts }) => {
   me = new Player(flyby, contracts);
   look = startLook(flyby, contracts, (round) => clock.now() >= rests(round));
-  showCash = startCash(flyby, me, signIn, say, () => {
-    play("cashed");
-    again().catch(console.warn);
-  }, () => void again().catch(console.warn));
+  purse = startMoney({
+    flyby, me, signIn, name: "roulette", coins: ["TESTUSD"], say, sent: () => play("cashed"), changed: () => void again().catch(console.warn),
+    inPlay: () => (atStake().length ? `${atStake().join(" and ")} comes on top.` : ""),
+  });
+  $("cash").onclick = () => void purse!.open();
   const player = me;
   const findComputers = async () => {
     const house: { app: string; bots: string[] } = await (await fetch("/house.json", { cache: "no-store" })).json();
@@ -402,7 +410,6 @@ const joined = join().then(({ flyby, contracts }) => {
         // Of a round whose bets were all taken back there is no ball.
         seen.isThrown = !!seen.run || (!!balls[0][1] && total(seen.all) > 0n);
         if (isTold && clock.now() < closes(round)) player.chips.read(round, bets.mine);
-        showCash(money);
       }
       draw();
     },

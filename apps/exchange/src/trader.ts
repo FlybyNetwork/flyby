@@ -115,10 +115,6 @@ export class Trader extends Account {
     }, steps);
   }
 
-  cashOutDollars(to: string, paid?: () => void) {
-    return this.cashOut(to, paid, this.dollar);
-  }
-
   /** Lets the exchange take what is traded, if the page closed before that. It asks for no approval, as nobody pressed anything. */
   async finish(who: SignedIn) {
     await this.start(() => {}, () => {}, silent(await who.signer()));

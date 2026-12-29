@@ -2,6 +2,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "../../signin.css";
+@import "../../panel.css";
 
 :root {
   color-scheme: dark;

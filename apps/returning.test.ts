@@ -66,6 +66,13 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
   return ["exchange", "budget"].some((app) => url.includes("/" + app + "/src/main.ts")) ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
 }`)}`);
 modules.method(Trader.prototype, "orders", async () => ({ asks: [], bids: [] }));
+/** The money panel, which has tests of its own. */
+let money: { me: Trader; changed(): void };
+modules.module("./panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => {}, coming: () => 0n }) } });
+const withdrawAll = async () => {
+  await money.me.payOut(money.me.account, address(8), await money.me.held(), async () => {});
+  money.changed();
+};
 modules.module("./trust.ts", { namedExports: { ...trust, payable: async () => {} } });
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => made.flyby } });
 modules.module("./join.ts", { namedExports: { join: async () => ({ flyby: made.flyby, contracts: { app, home: "home" } }) } });
@@ -108,8 +115,8 @@ const shown = () => ["xlm", "dollars", "all"].map((id) => element(id).textConten
 const press = (id: string) => (element(id).onclick as () => void)();
 const place = (start: string) => Object.keys(localStorage).find((key) => key.startsWith(start))!;
 const submit = () => press("send");
-/** The two buttons for more. */
-const off = () => element("more").ariaDisabled === "true" && element("bring").hidden;
+/** Some is on its way, so nothing offers to bring more. */
+const off = () => !!money.me.isComing && element("bring").hidden;
 const ONE = ["1,000.00", "0.00", "$100.00"];
 
 test("exchange: what a tab shows while money comes and goes, here and in another tab", async (t) => {
@@ -143,7 +150,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
 
   // Declined in the wallet.
   made.flyby.deposit = async () => { throw new WalletError("You said no"); };
-  press("more");
+  press("deposit");
   await wait(100);
   assert.deepEqual([shown(), off(), element("head").textContent], [ONE, false, "Not finished"]);
 
@@ -154,7 +161,6 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   window.dispatchEvent(Object.assign(new Event("storage"), { key }));
   await wait(100);
   assert.deepEqual([shown(), off()], [ONE, true]);
-  press("more");
   press("deposit");
   lands();
   await wait(100);
@@ -175,9 +181,8 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     made.flyby.balance = (...asked) => slow.then(() => balance(...asked));
     return sent;
   };
-  press("cash");
+  void withdrawAll();
   await wait(100);
-  assert.deepEqual(shown(), ["0.00", "0.00", "$0.00"]);
   made.balances[XLM] = 1000n * sdk.TOKEN;
   answers();
   made.flyby.balance = balance;
@@ -192,15 +197,15 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     await wait(200);
     return sent;
   };
-  press("more");
+  press("deposit");
   await wait(100);
   assert.deepEqual([isKept(), off()], [true, true]);
-  press("cash");
+  void withdrawAll();
   await wait(500);
   assert.deepEqual([shown(), off(), isKept()], [ONE, false, false]);
 
   // The page closes on a signed deposit, and everything else was cashed out. An order pressed then brings no other money.
-  press("more");
+  press("deposit");
   await wait(100);
   made.balances[XLM] = 0n;
   const before = made.asked.deposits.length;
@@ -217,7 +222,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   assert.deepEqual([orders.length, element("head").textContent], [0, "Deposited"]);
 
   // They log out on one, press Sell, and log in again. The page starts over with that in its form, and sends it only if pressed.
-  press("more");
+  press("deposit");
   await wait(100);
   made.balances[XLM] = 0n;
   sessionStorage.setItem("exchange-wanted", JSON.stringify({ at: Date.now(), wanted: JSON.stringify({ buy: false, price: 11_000, lots: 1250, rest: true }) }));
@@ -326,7 +331,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     given[4]!.set("signed");
     throw new Error("the page is gone");
   };
-  press("more");
+  press("deposit");
   await wait(100);
   made.flyby.deposit = async (from, _token, _to, _amount, kept) => {
     kept!.set();
@@ -338,11 +343,11 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   made.flyby.deposit = held;
 
   // The same for one who has dollars left, and can trade with those meanwhile.
-  press("more");
+  press("deposit");
   await wait(100);
   [made.balances[XLM], made.balances[DOLLAR]] = [0n, 5n * sdk.TOKEN];
   await trade(13);
-  assert.deepEqual([shown(), off(), element("more").textContent], [["0.00", "5.00", "$5.00"], true, "On its way"]);
+  assert.deepEqual([shown(), off()], [["0.00", "5.00", "$5.00"], true]);
   lands();
   await wait(200);
   assert.deepEqual([shown(), off(), isKept(), gifts.length], [["1,000.00", "5.00", "$105.00"], false, false, 0]);
@@ -356,7 +361,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     if (!isHere) throw new Error("The deposit has not arrived");
     return { value: 6n, stateBlockHeight: 1n };
   } });
-  press("more");
+  press("deposit");
   await wait(100);
   assert.deepEqual([lines, isKept()], [1, true]);
   isHere = true;

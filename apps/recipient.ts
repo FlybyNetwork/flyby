@@ -1,0 +1,50 @@
+// Whether money can be sent to an address that somebody typed. What is sent there can't be had back.
+
+import { needsMemo, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { StrKey } from "@stellar/stellar-sdk";
+import { Told } from "./money.ts";
+import { entryOf, isXlm, roomFor } from "./trust.ts";
+
+/** A payment of this much opens an account that is not there yet. */
+const OPENS = TOKEN;
+
+export interface Asked {
+  net: StellarNetwork;
+  /** The hub and the tokens, on Stellar. */
+  ours: { hub: string; tokens: { stellar: string; symbol: string }[] };
+  /** What is to be sent, by its address on Stellar. */
+  token: string;
+  symbol: string;
+  amount: bigint;
+}
+
+/** The address in what was typed, or it throws what is wrong with it. Asks nobody. */
+export function addressIn(text: string, { hub, tokens }: Asked["ours"]) {
+  const to = text.trim();
+  if (!to) throw new Told("Enter the address it should go to.");
+  if (StrKey.isValidEd25519SecretSeed(to)) throw new Told("That's a secret key, not an address. Whoever has it can take what's in that account, so don't paste it anywhere.");
+  if (to === hub) throw new Told("That's Flyby's own contract. It couldn't give the money back.");
+  if (tokens.some(({ stellar }) => stellar === to)) throw new Told("That's the coin's own contract. Money sent there is lost.");
+  if (StrKey.isValidMed25519PublicKey(to)) throw new Told("An address that starts with M carries a number that we can't send along. Use the account's address that starts with G.");
+  if (StrKey.isValidContract(to)) throw new Told("That's a contract's address. Not every contract can send money on, so we only send to an address that starts with G.");
+  if (StrKey.isValidEd25519PublicKey(to)) return to;
+  throw new Told(/^G[A-Z2-7]{55}$/i.test(to) ? "A letter or number in that address is wrong. Copy it again." : "That isn't a Stellar address. It starts with G and has 56 letters and numbers.");
+}
+
+/** Sees to it that Stellar would pay this to an account now. Gives whether that opens the account. */
+export async function canReceive(to: string, { net, token, symbol, amount }: Asked) {
+  const [entry, memo, room] = await Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]).catch((e) => {
+    throw new Told("Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment.", { cause: e });
+  });
+  if (memo) throw new Told("That address needs a memo, as an exchange's does, and we can't send one. The money would be lost there. Use an account of your own.");
+  if (!entry) {
+    if (!isXlm(net, token)) throw new Told(`There's no account at that address yet, so it can't take ${symbol}. Check the address.`);
+    if (amount < OPENS) throw new Told("There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.");
+    return { opens: true };
+  }
+  if (!isXlm(net, token)) {
+    if (room === undefined) throw new Told(`That account can't hold ${symbol} yet. Its owner has to add ${symbol} in their wallet first.`);
+    if (room < amount) throw new Told(`That account can't take that much ${symbol}.`);
+  }
+  return { opens: false };
+}

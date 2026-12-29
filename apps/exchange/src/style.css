@@ -1,6 +1,7 @@
 /* Near-black, with lines of one pixel. Green and red are the two sides of the market, always beside a word or a place that says
    the same. Blue is only for what is this player's, yellow for an order that has no answer yet. */
 @import "../../signin.css";
+@import "../../panel.css";
 
 :root {
   color-scheme: dark;
@@ -193,8 +194,7 @@ input { flex: 1; min-width: 0; height: 100%; padding: 0 0.6rem; font-size: 1rem;
 #offers button:hover { color: var(--ink); }
 #holds { font-size: 0.8125rem; }
 #all { font-size: 1rem; }
-#ways { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
-#ways button { flex: 1; min-height: 2.25rem; padding: 0 0.5rem; font-size: 0.8125rem; white-space: nowrap; }
+#ways { width: 100%; min-height: 2.25rem; margin-top: 0.6rem; font-size: 0.8125rem; }
 #kept { display: grid; gap: 0.5rem; font-size: 0.75rem; }
 #kept dl { display: grid; gap: 0.2rem; }
 #kept dl div { display: flex; justify-content: space-between; gap: 0.75rem; }
@@ -233,7 +233,7 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   #trades { overflow-y: auto; }
   #tape { padding-top: 0.6rem; }
   #parts button { min-height: 2.75rem; }
-  #offers button, #ways button { min-height: 2.75rem; }
+  #offers button, #ways { min-height: 2.75rem; }
   #kept a { padding-block: 0.6rem; }
   body > footer { padding-block: 0.6rem; }
   body > footer a { display: inline-grid; align-items: center; min-height: 2.75rem; }

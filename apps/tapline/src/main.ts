@@ -9,11 +9,11 @@ import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
-import { startCash } from "./cash.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
@@ -39,12 +39,16 @@ let toldPlayer = (_: Player) => {};
 const joined = new Promise<Player>((done) => (toldPlayer = done));
 /** Before the player's keys are read. None in a browser that keeps nothing for us, which is told so below. */
 let signIn: SignIn | undefined;
+let purse: ReturnType<typeof startMoney> | undefined;
 try {
   signIn = startSignIn({
     app: "tapline", name: "Tapline",
-    arrival: async () => (await joined).arrival($("balance")),
+    arrival: async () => {
+      const arrival = (await joined).arrival($("balance"));
+      return { ...arrival, isHere: async () => !!purse?.coming() || arrival.isHere() };
+    },
     network: () => network, button: $("account"),
-    keeps: "Your dollars and your squares are kept by this browser. Cash out before you clear its data.",
+    keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
       const open = bets.running.length;
       const parts = [money !== undefined && money >= DOLLAR / 100n ? dollars(money) : "", open ? `${open} open ${open === 1 ? "square" : "squares"}` : ""];
@@ -93,9 +97,6 @@ let wins: ReturnType<typeof missedWins> | undefined;
 let money: bigint | undefined;
 /** They never had any. */
 let isFresh = false;
-/** What is left from when the game was played in XLM. */
-let oldMoney = 0n;
-let cash: ReturnType<typeof startCash> | undefined;
 let noticeTimer = 0;
 
 /** The engine's clock. Each price says when its block was made, and the one
@@ -326,16 +327,6 @@ function why(e: unknown) {
   });
 }
 
-function log(text: string, link?: string) {
-  const item = Object.assign(document.createElement("li"), { tabIndex: -1 });
-  const inner = link ? Object.assign(document.createElement("a"), { href: link, target: "_blank" }) : item;
-  inner.textContent = text;
-  if (inner !== item) item.append(inner);
-  $("log").prepend(item);
-  while ($("log").children.length > 3) $("log").lastChild!.remove();
-  return inner;
-}
-
 let balanceReads = 0;
 /** The last of them that ended with an answer. */
 let balanceRead = 0;
@@ -395,7 +386,7 @@ function showMoney() {
     });
   }
   [...$("stakes").children].forEach((chip, i) => chip.classList.toggle("over", isIn() && money !== undefined && money >= LEAST && money < inUnits(STAKES[i]!)));
-  showCash();
+  $("cash").hidden = !isIn() || !player;
 }
 
 /** The sum leaves its square for the balance. */
@@ -424,16 +415,6 @@ function touched(marks: Mark[]) {
   if (!marks.length) return;
   showMoney();
   showOpen();
-}
-
-function showCash() {
-  cash?.show(money, oldMoney, isBack || bets.anyEnded);
-}
-
-/** XLM from when the game was played in that. Bets of then may still be settled, which this page hears nothing of. */
-async function readOld() {
-  oldMoney = await player!.balance();
-  showCash();
 }
 
 /** `live` is an event as it happens; one read back later makes no sound. */
@@ -481,7 +462,6 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
 async function resync() {
   if (!player) return;
   void showBalance();
-  if (!cash?.isBusy) readOld().catch(console.warn);
   if (!player.hasTapped) return;
   const asked = performance.now();
   const { taps, settlements, isWhole } = await player.history();
@@ -554,7 +534,7 @@ function closed(why: string) {
 for (const file of new Set([PAIRS.btc.file, pair.file])) whenMoved(`/${file}`, () => location.reload());
 
 /** What belongs to the player: their keys, their dollars and the way out. */
-function startMoney(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
+function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
   wins = missedWins(
     localStorage,
     ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
@@ -564,27 +544,26 @@ function startMoney(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
   player = new Player(flyby, app);
   toldPlayer(player);
   isBack = player.hasTapped;
-  const way = (cash = startCash(flyby, player, signIn, {
-    say: notice, log,
+  purse = startMoney({
+    flyby, me: player, signIn, name: "tapline", coins: ["TESTUSD"], say: notice,
+    // Also XLM, from when the game was played in that: the panel shows it while they have some.
+    inPlay: () => {
+      const open = bets.running.reduce((sum, { stake }) => sum + stake, 0);
+      return open ? `$${exactly(open)} more is in open squares.` : "";
+    },
+    changed: () => void showBalance(),
     sent: () => play("cashed"),
-    done: () => void resync().catch(console.warn),
-  }));
+  });
+  $("cash").onclick = () => void purse!.open();
   // Dollars that they bring back from Stellar arrive by themselves, and no tap tells of them. A read that still waits goes on.
   setInterval(() => void (document.hidden || !isIn() || balanceRead !== balanceReads || showBalance()), 10_000);
   void showBalance();
-  setInterval(() => {
-    if (document.hidden) return;
-    readOld().catch(console.warn);
-    if (way.looksAgain) way.look().catch(console.warn);
-  }, 15_000);
   signIn.onChange(() => {
     if (isIn()) trial.stop();
     showMoney();
     showWay();
     void showBalance();
-    way.look().catch(console.warn);
   });
-  way.look().catch(console.warn);
   cameBack(signIn, notice);
 }
 
@@ -618,7 +597,7 @@ async function open() {
   };
   whenClosing(flyby);
   // Without site data there are no keys, and only practice.
-  if (signIn) startMoney(flyby, app, signIn);
+  if (signIn) startPlayer(flyby, app, signIn);
   const me = player?.address.join();
   showWay();
   closed("");

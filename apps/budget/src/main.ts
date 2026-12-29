@@ -3,17 +3,17 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
-import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { Told, typed, xlm } from "../../money.ts";
+import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
-import { isWaiting, Owner, type Place, START } from "./owner.ts";
+import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
@@ -43,7 +43,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   names: false,
-  keeps: "Your XLM and your budget are kept by this browser. End the budget and cash out before you clear its data.",
+  keeps: "Your XLM and your budget are kept by this browser. End the budget and withdraw before you clear its data.",
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", isOpen() ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
 });
 const { flyby, contracts } = await joined;
@@ -126,7 +126,7 @@ const REFUSED = {
 /** Whether a notice is of the budget, and goes when that is over. */
 let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
-  ...(balance >= TOKEN ? ["out"] : []),
+  ...(signIn.who ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
   ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
   ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canBuy()) ? ["run"] : []),
@@ -174,7 +174,7 @@ const { on, say, draw } = buttons(() => [
   // What makes no sense now is not there.
   for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.hidden = open;
   for (const part of document.querySelectorAll<HTMLElement>(".live")) part.hidden = !open;
-  $("out").hidden = balance < TOKEN;
+  $("out").hidden = !signIn.who;
   $("open").hidden = open;
   $("open").textContent = isAsking ? `Approve ${exact(amount)} XLM in all, ${exact(limit)} at once, for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}` : amount ? `Open a budget of ${exact(amount)} XLM` : "Open a budget";
   $("end").hidden = !open;
@@ -430,11 +430,8 @@ const xlmOnStellar = tokens[0]!.stellar;
 const hasPasskey = () => signIn.who?.how === "passkey";
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 
-on("out", "Cashing out", async () => {
-  isOfBudget = false;
-  await payable(network, await signIn.need(), xlmOnStellar, say);
-  return cashOut(me, flyby, again);
-});
+const { open } = startMoney({ flyby, me, signIn, name: "budget", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (isOpen() ? `${exact(now!.left)} XLM is in your budget. What it doesn't spend goes back to your account on Stellar.` : "") });
+$("out").onclick = () => void open();
 // What didn't work is not pressed again by a reload.
 on("open", "", () => openOne().catch((e) => { keepOpening(false); throw e; }));
 async function openOne() {
@@ -470,7 +467,7 @@ async function openOne() {
     await signIn.moneyAgain(say);
     await again();
   }
-  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less. Or cash out, and your next budget starts with ${START} new test XLM.`);
+  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less, or add some from Stellar under "Your money".`);
   // Side by side, as the device asks for a passkey only soon after the press.
   await together(say, (say) => payable(network, who, xlmOnStellar, say), async (say) => { if (!agent) await patient(() => me.prepare(), say); }, async () => {
     if (looked?.by === who.address && performance.now() - looked.at < FRESH_MS) return;

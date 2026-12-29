@@ -174,16 +174,6 @@ test("a wallet that holds many things is filled up to more, and a passkey's acco
   assert.deepEqual(below, [1017n * TOKEN, 1002n * TOKEN, 1002n * TOKEN]);
 });
 
-test("each coin leaves by itself, and only to the account that signed in", async () => {
-  const { flyby, asked, balances } = session();
-  offers([]);
-  const { who, trader } = signedIn(flyby);
-  [balances[XLM], balances[DOLLAR]] = [30n * TOKEN, 200n * TOKEN];
-  await assert.rejects(trader.cashOutDollars(second), /only to/);
-  assert.equal(await trader.cashOutDollars(who.address), 200n * TOKEN);
-  assert.deepEqual([asked.exits, balances[XLM], balances[DOLLAR]], [[first], 30n * TOKEN, 0n]);
-});
-
 test("two tabs see one deposit through together, and a press in the second while the first asks makes no other", async () => {
   const { flyby, asked } = session();
   offers([]);

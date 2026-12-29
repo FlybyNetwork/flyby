@@ -106,8 +106,8 @@ const ICONS: Record<Way, string> = {
 const CROSS = svg('<path d="m5.5 5.5 9 9m0-9-9 9"/>');
 const BACK = svg('<path d="M12 5 7 10l5 5"/>');
 
-type Attributes = Record<string, string | boolean | (() => void)>;
-function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}, ...inside: (Node | string)[]) {
+export type Attributes = Record<string, string | number | boolean | (() => void)>;
+export function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}, ...inside: (Node | string)[]) {
   const element = document.createElement(tag);
   Object.assign(element, more);
   element.append(...inside);

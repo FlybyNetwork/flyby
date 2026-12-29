@@ -1,15 +1,13 @@
 import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
-import { cashOut } from "../../cash.ts";
 import { CELL } from "../../cell.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
+import { startMoney } from "../../panel.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
-import { brief } from "../../who.ts";
 import { CAUGHT_MS, Example } from "./example.ts";
 import { best, Game, gain, type Gone, money } from "./game.ts";
 import { Life } from "./life.ts";
@@ -45,7 +43,7 @@ const signIn = startSignIn({
   },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  keeps: "Your XLM is kept by this browser. Cash out before you clear its data.",
+  keeps: "Your XLM is kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const all = balance + owed + BigInt(game.worthOf(seat()));
     return all ? `${xlm(all)} XLM` : undefined;
@@ -62,8 +60,8 @@ function notice(text: string, ms = 2500) {
   quietAt = ms ? performance.now() + ms : 0;
 }
 
-/** What came of a cash-out, until it was there to read for long enough, and what the notice says of one. */
-let outcome: (string | Node)[] | undefined, told = "", cashOuts = 0;
+/** What arrived from Stellar or there, until it was there to read for long enough, and what the notice says of one. */
+let outcome: (string | Node)[] | undefined, told = "";
 const isOnCash = () => ["", told].includes($("notice").textContent);
 /** While its player plays on, or the page says something else, it waits. */
 function tell(...what: (string | Node)[]) {
@@ -137,7 +135,7 @@ async function begin(of: number) {
   result = undefined;
   sight.begin(of, life.call, life.wish);
   painter.cut();
-  // It would lie on the arena. What came of a cash-out is said again after it.
+  // It would lie on the arena. What arrived is said again after it.
   if (isOnCash()) notice("", 0);
   // What would lie on the arena: the card of somebody in the list, or the list of apps.
   for (const open of document.querySelectorAll<HTMLElement>(".sign-card, #apps-list")) open.hidePopover?.();
@@ -221,10 +219,11 @@ async function unstick() {
 }
 
 /** What the page's file names now, once that is another arena, and when this player was last out. */
+let purses: ReturnType<typeof startMoney> | undefined;
 let newer: Names | undefined, outAt = Number.NEGATIVE_INFINITY, isMoving = false;
 /** Goes over to it once nothing of this player is left in the old one. In another session nothing can be. */
 async function moveOn() {
-  if (!newer || isMoving || isEntering || $<HTMLButtonElement>("home").disabled) return;
+  if (!newer || isMoving || isEntering || purses?.isInUse()) return;
   // It is to be read first.
   if (outcome && !isPlaying()) return;
   isMoving = true;
@@ -461,25 +460,6 @@ $("back").onclick = async () => {
   }
 };
 
-$("home").onclick = async () => {
-  const button = $<HTMLButtonElement>("home"), { flyby } = await joined;
-  button.disabled = true;
-  try {
-    const who = await signIn.need(), mine = ++cashOuts;
-    const say = (text: string) => {
-      outcome = undefined;
-      if (!isPlaying()) notice(told = text, 0);
-    };
-    await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
-    if (owed) await me!.collect();
-    say(`Cashing out to ${brief(who.address)}`);
-    tell(await cashOut(me!, flyby, purse, (...what) => mine === cashOuts && tell(...what)));
-  } catch (e) {
-    if (!(e instanceof NotSignedIn)) tell(whyNot(e));
-  } finally {
-    button.disabled = false;
-  }
-};
 
 function row(place: string, name: string, worth: string, called: Node | string = nameOf(name)) {
   const li = document.createElement("li"), who = document.createElement("span");
@@ -656,6 +636,15 @@ for (;;) {
     trouble = silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
+}
+{
+  const { flyby } = await joined;
+  purses = startMoney({
+    flyby, me: me!, signIn, name: "outgrow", coins: ["XLM"], say: tell, changed: () => void purse(),
+    collect: async () => { if (await me!.owed()) await me!.collect(); },
+    inPlay: () => (seat() >= 0 ? `${money(game.worthOf(seat()))} XLM is in the arena.` : ""),
+  });
+  $("home").onclick = () => void purses!.open();
 }
 void standings();
 void purse();

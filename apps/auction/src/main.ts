@@ -3,12 +3,12 @@ import { toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
-import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
+import { startMoney } from "../../panel.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -50,11 +50,11 @@ const joined = join();
 const signIn = startSignIn({
   app: NAME,
   name: "Sealed bids",
-  line: "What you win, sell or cash out goes to this account.",
+  line: "What you win or sell goes to this account.",
   arrival: async () => (await joined, me.arrival(part(".money"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  keeps: "Your test XLM and your bids are kept by this browser. Cash out before you clear its data.",
+  keeps: "Your test XLM and your bids are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const parts = [balance >= TOKEN / 100n ? `${xlm(balance)} test XLM` : "", seen.bid ? "a sealed bid" : ""];
     return parts.filter(Boolean).join(" and ") || undefined;
@@ -111,7 +111,7 @@ const { on, say, draw } = buttons(() => {
   return [
     ...(ready ? [] : ["start"]),
     "sell",
-    ...(balance >= TOKEN ? ["out"] : []),
+    ...(signIn.who ? ["out"] : []),
     ...(more ? ["older"] : []),
     ...(now === "bidding" && !seen.bid && !isFull(seen) ? ["bid"] : []),
     ...(next ? ["next"] : []),
@@ -123,7 +123,7 @@ const { on, say, draw } = buttons(() => {
   $("none").hidden = lots.length > 0;
   $("older").hidden = !more;
   $("start").hidden = ready || !signIn.who || !!coming;
-  $("out").hidden = balance < TOKEN;
+  $("out").hidden = !signIn.who;
   const open = lot();
   const now = open && phase();
   if (now === "over" && !document.hidden) me.see(open!.id);
@@ -452,7 +452,7 @@ function isRight(id: string) {
   }
 }
 const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(offered(), lot()!.title.toString(), phase() !== "bidding" || !isFull(seen)));
-signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
+signInFirst(signIn, document, "#sell, #bid, #next, #cancel", (id) =>
   ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off, isRight);
 /** Whoever is signed in finds the money there before the first bid. */
 const prepare = () => signIn.who && again().then(() => (ready ? undefined : here(signIn.money(say)))).catch(console.warn);
@@ -487,11 +487,8 @@ on("start", "Getting you 100 XLM", async () => {
   await here(signIn.moneyAgain(say));
   return heard("Your XLM is here.");
 });
-on("out", "Cashing out", async () => {
-  await payable(flyby.status.network, await signIn.need(), flyby.status.tokens[0]!.stellar, say);
-  say("Cashing out");
-  return cashOut(me, flyby, again);
-});
+const { open } = startMoney({ flyby, me, signIn, name: "auction", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (seen.bid ? "What you set aside for your sealed bid isn't counted here." : "") });
+$("out").onclick = () => void open();
 /** An amount somebody typed. */
 const amountIn = (id: string) => typed(value(id), 2);
 /** The same, or nothing if it is none. */
