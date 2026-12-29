@@ -43,8 +43,9 @@ const isInMemory = existsSync(MEMORY) && statfsSync(MEMORY).bavail * statfsSync(
 const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : [30_000, isInMemory ? 500 : 3000, 2500];
 const COLUMN = 5;
 const COLUMNS = 8n;
-/** How much longer the column of a tap sells: a slow machine needs some of it from the look at the board to the tap. */
-const SELLS_MS = 4000;
+/** How much longer the column of a tap sells: a slow machine needs some of it from the look at the board to the tap,
+ * and in the columns before it this price, which moves fast, makes a square too sure or too unlikely to be sold within seconds. */
+const SELLS_MS = 14_000;
 const ROWS = 11n;
 
 /** The stock engine makes blocks on demand too, but takes no steady ones besides. */
