@@ -54,6 +54,8 @@ export interface Out {
   isPaid?: boolean;
   /** It surely never ran. */
   isBack?: boolean;
+  /** The operator was closed for good before the hub paid it, and the hub counts less for the player than that. */
+  isOver?: boolean;
   /** The transaction that paid it. */
   tx?: string;
   /** The player hasn't seen yet what became of it: whoever presses then may only mean to send that one again. Only `saw` ends this. */
@@ -71,7 +73,7 @@ export const sumOf = ({ amount, symbol }: Pick<Out, "amount" | "symbol">) => amo
 
 /** Whether nobody knows yet if it went out. */
 export const isUnknown = ({ total, isBack }: Out) => !total && !isBack;
-export const hasEnd = ({ isPaid, isBack }: Out) => !!(isPaid || isBack);
+export const hasEnd = ({ isPaid, isBack, isOver }: Out) => !!(isPaid || isBack || isOver);
 /** And that for so long that the player may put an end to it. */
 export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_MS;
 
@@ -325,7 +327,7 @@ export class Purse {
       this.keep(next, to !== this.me.account);
       out = next;
       // Only now, so that every tab has heard the end of those. One that is still open is never pushed out by newer ones.
-      for (const old of this.outs.slice(KEPT)) if (old.isPaid || old.isBack) this.drop(old.id);
+      for (const old of this.outs.slice(KEPT)) if (hasEnd(old)) this.drop(old.id);
     });
     this.sending = id;
     step("Sending it");
@@ -445,10 +447,12 @@ export class Purse {
     const { network, hub, operator } = this.flyby.status, token = this.tokenOf(out);
     if (!out.total || !token || this.following.has(out.id)) return;
     this.following.add(out.id);
-    for (let tries = 0, isPaid = false; !isPaid && !this.now(out).isPaid; tries++) {
+    const whose = { operator, token, player: this.me.address };
+    for (let tries = 0, isPaid = false; !isPaid && !hasEnd(this.now(out)); tries++) {
       try {
+        const on = openHub(network, hub);
         // Both count everything this player ever sent there.
-        const { result } = await openHub(network, hub).paid({ operator, token, player: this.me.address, to: out.to });
+        const { result } = await on.paid({ ...whose, to: out.to });
         if (result >= BigInt(out.total)) {
           isPaid = true;
           this.note(out, { isPaid });
@@ -458,6 +462,12 @@ export class Purse {
         }
         const part = result - BigInt(out.total) + BigInt(out.amount);
         if (part > 0n) this.arrived.set(out.id, part);
+        // A closed operator still pays what the hub counts, and that never grows again. Leaving with the file takes all of it.
+        if (tries % 8 === 0 && (await on.standing({ operator })).result.closed) {
+          const { deposited, result: won, paid } = (await on.account(whose)).result;
+          // Paid in between, it counts as paid.
+          if (deposited + won - paid < BigInt(out.total) - result && (await on.paid({ ...whose, to: out.to })).result === result) this.note(out, { isOver: true });
+        }
       } catch (e) {
         console.warn("Stellar does not say yet whether it has paid:", e);
       }

@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { whyLate } from "./payouts.ts";
+import { SHUT, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
@@ -84,8 +84,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let isComing = false;
   /** What is on its way to an account that can't take it yet, by coin and account. */
   const waiting = new Set<string>(), keyOf = (out: Out) => `${purse.tokenOf(out)} ${out.to}`;
-  /** What the session said of itself last. */
-  let session: Parameters<typeof whyLate>[0] = {};
+  /** What the session said of itself last, or nothing if it didn't answer, and which look that was. */
+  let [session, told]: [Parameters<typeof whyLate>[0] | undefined, number] = [{}, 0];
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
 
@@ -265,7 +265,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
       const to = toOf(out);
-      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
+      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${SHUT} ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
         : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const look: Node[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));
@@ -290,10 +290,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
   async function readThere() {
     const mine = ++latest;
-    void purse.stillHere().then((now) => {
-      session = now;
+    void purse.stillHere().catch((e) => void console.warn("The session does not say whether payouts go on:", e)).then((now) => {
+      if (mine < told) return;
+      [session, told] = [now, mine];
       draw();
-    }).catch((e) => console.warn("The session does not say whether payouts go on:", e));
+    });
     if (!signIn.who) return;
     const read = await Promise.all(purse.coins.map(async (one) => [one, await purse.there(one)] as const)).catch((e) => void console.warn("Could not read the account on Stellar:", e));
     if (mine !== latest || !read) return;
@@ -301,14 +302,14 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     await readWaiting();
     draw();
   }
-  const isWaiting = (out: Out) => !!out.total && !out.isPaid && waiting.has(keyOf(out));
+  const isWaiting = (out: Out) => !!out.total && !hasEnd(out) && waiting.has(keyOf(out));
   const waits = (out: Out) => out.to === me.account ? WAITS : `is waiting for ${toOf(out)}, as that account can't take it yet.`;
   /** What is on its way, by coin and account. The hub pays everything of a coin at once, so all of it has to have room. */
   function owing() {
     const owed = new Map<string, { to: string; token: string; sum: bigint }>();
     for (const out of purse.all) {
       const token = purse.tokenOf(out);
-      if (!out.total || out.isPaid || !token) continue;
+      if (!out.total || hasEnd(out) || !token) continue;
       // What has arrived of it takes no more room.
       const left = BigInt(out.amount) - ((purse.from(out) ?? purse).arrived.get(out.id) ?? 0n);
       owed.set(keyOf(out), { to: out.to, token, sum: (owed.get(keyOf(out))?.sum ?? 0n) + left });
@@ -401,13 +402,13 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   function endOf(out: Out) {
     const which = !word.text && out.id === word.out?.id ? sumOf(out) : `The ${sumOf(out)} from before`;
     if (isWaiting(out)) return `${which} ${waits(out)}`;
-    return out.isBack ? `${which} never went out.` : out.isPaid ? `${which} has arrived at ${toOf(out)}.` : `${which} ${onWay(out)}`;
+    return out.isBack ? `${which} never went out.` : out.isOver ? `${which}: ${SHUT}` : out.isPaid ? `${which} has arrived at ${toOf(out)}.` : `${which} ${onWay(out)}`;
   }
   function onWay(out: Out) {
     const old = purse.from(out), part = (old ?? purse).arrived.get(out.id), why = old ? undefined : late(out.symbol);
     return [old ? `left for ${toOf(out)}. We haven't seen it arrive yet.` : `${why?.is ?? "is on its way"} to ${toOf(out)}.`, part && `${amountOf(part, out.symbol)} of it has arrived.`, why?.text].filter(Boolean).join(" ");
   }
-  const late = (symbol: string) => whyLate(session, coinOf(symbol).stellar);
+  const late = (symbol: string) => (session ? whyLate(session, coinOf(symbol).stellar) : SILENT);
   /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread.
    * What they filled in or confirmed before they knew it is gone then: it may have been meant to send that one again. */
   function catchUp() {

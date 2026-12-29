@@ -1627,6 +1627,51 @@ test("while the session holds all payouts, or can't reach Stellar, the panel say
   assert.match(row()!, /20 XLM is on its way to your account\. *$/);
 });
 
+test("once the operator is closed for good the panel says what still comes and what the file is for, and of an earlier withdrawal that it won't come", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money, { flyby } = purse as unknown as { flyby: sdk.Flyby };
+  const terms = () => shown().find(({ textContent }) => textContent.startsWith("No fee."))?.textContent, row = () => shown().find(({ tag }) => tag === "li")?.textContent;
+  replaced(flyby, { operator: flyby.status.operator, cashOuts: { waiting: 1, seconds: 7200, failed: 1 } as never, link: { waiting: 0, seconds: 0, refused: 0, heard: 1, results: { closed: true } } });
+  dialog()!.close();
+  await page.money.open();
+  await until(() => /closed for good/.test(terms()!));
+  assert.match(terms()!, /What Stellar already counts for you is still paid\. What you won after its last results can't be\. With the file from "How it works"/);
+  page.type("money-amount", "20");
+  await go(page);
+  assert.match(page.status(), /^20 XLM may not go out to your account\. The session was closed for good on Stellar/);
+  purse["note"](purse.outs[0]!, { isOver: true });
+  await turns();
+  assert.match(page.status(), /^20 XLM: The session was closed for good on Stellar, so this won't be paid by itself any more\. If you took your money out with the file/);
+  page.type("money-amount", "1");
+  await turns();
+  assert.match(row()!, /20 XLM to your account: The session was closed for good/);
+});
+
+test("once the session doesn't answer any more, the panel says so in place of what it said before", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  t.mock.method(console, "warn", () => {});
+  const page = await open(), { purse } = page.money, { flyby } = purse as unknown as { flyby: sdk.Flyby };
+  const terms = () => shown().find(({ textContent }) => textContent.startsWith("No fee."))?.textContent;
+  const again = async () => { dialog()!.close(); await page.money.open(); };
+  replaced(flyby, { operator: flyby.status.operator, cashOuts: { waiting: 1, seconds: 1, failed: 0, closed: { [XLM]: { why: "paused", seconds: 7200 } } } as never });
+  await again();
+  await until(() => /in about 2 hours/.test(terms()!));
+  const { stillHere } = purse;
+  let answers = (_: Awaited<ReturnType<typeof stillHere>>) => {};
+  purse.stillHere = () => new Promise((done) => { answers = done; });
+  await again();
+  purse.stillHere = async () => { throw new Error("no answer"); };
+  await again();
+  await until(() => terms() === "No fee. The session isn't answering right now, so we can't say when it goes out.");
+  // What was asked before that and comes late is not news.
+  answers({});
+  await turns();
+  assert.match(terms()!, /isn't answering/);
+  purse.stillHere = stillHere;
+  await again();
+  await until(() => /in about 2 hours/.test(terms()!));
+});
+
 test("the warning of a press without an answer stays whatever another withdrawal comes to, and goes with its own end", async (t) => {
   t.mock.method(Purse.prototype, "follow" as never, () => {});
   const warning = "No answer yet for your 10 XLM. Look at your balance before you send it again.";

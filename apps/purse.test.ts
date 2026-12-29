@@ -22,13 +22,15 @@ const { NoAnswer, NotTaken, TOKEN } = sdk;
 const called = (n = 99) => [{ hash: toBase58(address(n)), from: "1", until: "301" }];
 const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeContract(Buffer.alloc(32, 9));
 /** What Stellar has: how much of each player's cash-outs it has paid, and what the account holds. */
-const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as string[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
+const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as string[], isDown: false, there: 990n * TOKEN, more: undefined as object | undefined,
+  /** Whether the operator is closed for good, and what the hub still counts for the player. */
+  closed: false, due: 0n };
 mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
   stellar.asked.push(operator);
   stellar.tokens.push(token);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
-} }) } });
+}, standing: async () => ({ result: { closed: stellar.closed } }), account: async () => ({ result: { deposited: 90n * TOKEN + stellar.due, result: -80n * TOKEN, paid: 10n * TOKEN } }) }) } });
 const { inTime, tied } = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
   inTime, tied,
@@ -416,6 +418,22 @@ test("the page goes on asking by itself, also for what another tab left, and say
     assert.deepEqual([exits.length, paid[0]], [1, String(FIFTY)]);
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
   }
+});
+
+test("a withdrawal that a closed operator can't pay any more is over, and one that the hub counts is still waited for", async () => {
+  for (const [due, isOver] of [[FIFTY - 1n, true], [FIFTY, undefined]] as const) {
+    Object.assign(stellar, { paid: 0n, closed: true, due });
+    const { flyby, account } = playing(), ended: Out[] = [];
+    const purse = new Purse(flyby, "app", account, () => {}, (out) => ended.push(out)), [xlm] = purse.coins;
+    await purse.withdraw(xlm!, me, FIFTY);
+    if (isOver) await settled(() => ended.length > 0);
+    else await new Promise((done) => setTimeout(done, 40));
+    assert.deepEqual([purse.outs[0]!.isOver, purse.outs[0]!.isPaid, ended.length], [isOver, undefined, isOver ? 1 : 0]);
+    stellar.paid = FIFTY;
+    if (!isOver) await settled(() => !!purse.outs[0]!.isPaid);
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  }
+  Object.assign(stellar, { paid: 0n, closed: false, due: 0n });
 });
 
 /** Two tabs, and what each was told. */
