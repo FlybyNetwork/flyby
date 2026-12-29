@@ -116,7 +116,8 @@ export class Account {
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
     playAs(flyby, this.wallet);
-    void this.gather();
+    gathers = () => void this.gather();
+    gathers();
   }
 
   /** Brings here what keys that were put aside in this browser still have, as nobody plays with them any more. They are kept all the same: a
@@ -544,6 +545,8 @@ const before = new Map<string, string | null>();
 /** The app and the account that they belong to, once someone signed in. */
 let claimed: { app: string; account: string } | undefined;
 const owner = () => claimed?.account;
+/** Collects what put-aside keys still have, for whoever plays on this page now. */
+let gathers = () => {};
 
 /** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
  * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
@@ -617,5 +620,6 @@ export function claim(app: string, account: string, goesAlong = false) {
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;
   claimed = { app, account };
   playsFor(account);
+  gathers();
   return true;
 }

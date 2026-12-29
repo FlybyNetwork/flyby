@@ -314,9 +314,10 @@ const page = () => import(`./account.ts?page=${++pages}`) as Promise<typeof impo
 const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const stored = (place: string) => localStorage.getItem(place);
 
-test("what keys that were put aside still have comes to those in use, and only theirs or a guest's", async () => {
+for (const isLate of [false, true]) test(`what keys that were put aside still have comes to those in use, and only theirs or a guest's, ${isLate ? "also for who logs in later" : "as the page opens"}`, async () => {
+  for (const place of [`app-keys-${first}`, "app-test-keys"]) localStorage.removeItem(place);
   const { Account: Signed, claim, keys } = await page();
-  claim("app", first);
+  if (!isLate) claim("app", first);
   const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
   const mine = keys("app-test-keys").engine[0]!;
   const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]);
@@ -331,6 +332,11 @@ test("what keys that were put aside still have comes to those in use, and only t
   })) as never;
   mock.method(ERC20.v0_1.transfer, "invocation", (_token: unknown, _gas: unknown, args: object) => args);
   const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  if (isLate) {
+    await new Promise((done) => setTimeout(done, 20));
+    held.set(101, 0n);
+    assert(claim("app", first));
+  }
   await new Promise((done) => setTimeout(done, 20));
   mock.restoreAll();
   assert.deepEqual(sent.sort(([a], [b]) => a - b), [[101, 7n, toBase58(player.address)], [104, 11n, toBase58(player.address)]]);

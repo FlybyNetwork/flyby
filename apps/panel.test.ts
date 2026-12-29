@@ -1810,6 +1810,8 @@ test("what the page had no room to say stands in the panel as it opens, beside w
   purse["note"](purse.outs.find(({ id }) => id === "a")!, { isPaid: true });
   isFull = true;
   purse["note"](purse.outs.find(({ id }) => id === "b")!, { isPaid: true });
+  // New test money for the same account.
+  page.swap({ address: me, how: "wallet" });
   await page.money.open();
   assert.equal(page.status(), "The 7 XLM from before has arrived at your account. The 5 XLM from before has arrived at your account.");
 });

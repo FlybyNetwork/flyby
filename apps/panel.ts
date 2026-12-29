@@ -583,10 +583,13 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   dialog.onpointerdown = (e) => { isBeside = e.target === dialog; };
   dialog.onclick = (e) => { if (isBeside && e.target === dialog && !isBusy) dialog.close(); };
 
+  let whose = signIn.who?.address;
   signIn.onChange((who) => {
     [there, here].forEach((all) => all.clear());
     latest++;
-    isMissed = false;
+    // It is told of new test money too, and what they haven't read yet stays then.
+    if (who?.address !== whose) isMissed = false;
+    whose = who?.address;
     if (who) void purse.resume(who, came);
     draw();
   });
