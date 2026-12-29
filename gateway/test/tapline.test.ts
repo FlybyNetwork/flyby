@@ -122,7 +122,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
 
   assert.equal((await whole(() => isTold.view({ ...at, args: undefined }))).value, false);
   spent.report = (await run(owner, report.invocation(app, gas()), report)).receipt.gasUsed;
-  const { totals: kept } = await until("the totals on Stellar", async () => { const read = await readTotals(flyby, book); return read.totals && read; });
+  const { totals: kept } = await until("the totals on Stellar", async () => { const read = await readTotals(flyby, book, app); return read.totals && read; });
   assert.deepEqual([kept!.taps, kept!.staked, kept!.paid, kept!.owed], [1n, DOLLAR, bet.payout, 0n]);
   assert.equal(kept!.held, POOL + DOLLAR - bet.payout);
   assert.equal((await until("the hub's answer", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; })).ok, true);
@@ -163,7 +163,7 @@ test("totals that Stellar refuses are heard of, and the owner's smallest withdra
 
   const first = await until("the refusal", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; });
   assert.deepEqual([first.ok, await isRefused(flyby, app)], [false, true]);
-  assert.equal((await readTotals(flyby, book)).totals, undefined);
+  assert.equal((await readTotals(flyby, book, app)).totals, undefined);
   const told = async () => (await whole(() => isTold.view({ ...at, args: undefined }))).value;
   await shows(told, true, "the session doesn't know");
   await run(owner, withdraw.invocation(app, gas(), { amount: 1n }), withdraw);

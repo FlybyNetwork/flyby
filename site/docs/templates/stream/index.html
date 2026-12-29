@@ -9,7 +9,8 @@
   <p>The payer's page has a link to hand to the worker. There they see the pay run and take it out, without a login.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the first money. Each payer counts their own streams, so two people who start one at the same moment don't collide. The payer's address is sent with its length:</p>
+    <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the money. Each payer counts their own streams, so two people who start one at the same moment don't collide. The payer's address is sent with its length:</p>
+    <p>Nobody else can add any. Each block has one place for a change of a stream, so a stranger could hold up a pause or an early end with many small additions.</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let paying = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(paying.len() as u8);</code></pre>
@@ -33,7 +34,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>stream.earn(now);
 stream.paused = Some(now);</code></pre>
     <ul>
-      <li>Only the session account that added the first money can pause.</li>
+      <li>Only the session account that adds the money can pause.</li>
       <li>The end stays where it was. What isn't earned during a pause goes back to the payer.</li>
       <li>What was earned before can be paid out during a pause.</li>
       <li>"End it now" pauses the pay before it asks for a signature. If the payer leaves the page at that moment without signing, the stream stays paused and the worker earns nothing until the payer presses "Go on".</li>
@@ -67,11 +68,11 @@ stream.paused = Some(now);</code></pre>
       <li>The page looks for a running stream before it asks for a signature. If the same payer starts one on another device while the wallet or passkey prompt is open here, both can pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
       <li>An early end takes a few seconds. The page pauses the pay first, but only in the browser that opened the stream. From another one pay goes on until the session acts. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
-      <li>Only one transaction in each block can change a stream. Many small additions of money can hold up an early end. Pay goes on until then, but never past the end time.</li>
+      <li>Only one transaction in each block can change a stream. A payout is one too, and anyone can ask for one each time that 0.1 XLM is earned.</li>
       <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A stream opened beyond that gets none. After its end time anyone can close it.</li>
       <li>The contract on Stellar lends each stream to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
-      <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
+      <li>Its time starts with the first money. It has to come within ten minutes. The same session account can add more later.</li>
       <li>The contract doesn't renew a payer's list of streams on Stellar, so the testnet archives it after a week. The next stream brings it back, for a small fee.</li>
       <li>The operator holds the money until the stream ends. If it goes silent, the payer can take the record back on Stellar, but not the money.</li>
     </ul>

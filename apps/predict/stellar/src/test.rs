@@ -209,10 +209,8 @@ fn what_is_no_market_never_takes_its_place() {
         changed(w.after(6), HEAD + 48, 2),
         changed(w.after(6), 24, 0x80),
         with(&w.after(12), 9, 32, i64::MAX as u64),
-        // No bets, one that is there twice, one from the future, and more won and lost than ended.
-        Bytes::from_array(&w.chain, &[0; HEAD + KEPT * BET]),
+        // One that is there twice, and more won and lost than ended.
         with(&w.after(6), 1, 0, 6),
-        with(&w.after(6), 0, ENDS, 61_000),
         changed(w.after(6), 15, 3),
         // What the contract with rounds kept, and one cut short.
         Bytes::from_array(&w.chain, &[0; 626]),
@@ -225,7 +223,7 @@ fn what_is_no_market_never_takes_its_place() {
             _ => state.clone(),
         };
         assert_eq!(w.put(&state), Some(Error::BadState), "{n}");
-        assert!(w.commit(id, n as u64 + 1, &state, false));
+        assert!(!w.commit(id, 1, &state, n % 2 == 1), "{n}");
         assert_eq!(w.game.market(), None);
     }
     let ready = w.game.close();
@@ -242,18 +240,51 @@ fn a_price_far_from_the_guards_is_refused_and_the_last_market_stays() {
     assert!(w.commit(id, 1, &w.after(3), false));
     let before = w.game.market();
     assert_eq!(w.bets(), (3, 3));
-    let far = [(START, 94), (START, 106), (START, 0), (END, 94), (END, 106)];
-    for (n, (at, price)) in far.into_iter().enumerate() {
+    let cases = [(START, 94), (START, 106), (START, 0), (END, 94), (END, 106)];
+    for (at, price) in cases {
         let far = with(&w.after(5), 1, at, price);
         assert_eq!(w.put(&far), Some(Error::TooFar), "{at} {price}");
-        // The commit itself goes through.
-        assert!(w.commit(id, n as u64 + 2, &far, false));
         assert_eq!(w.game.market(), before);
     }
+    // The commit itself goes through.
+    assert!(w.commit(id, 2, &with(&w.after(5), 1, START, 94), false));
+    assert_eq!(w.game.market(), before);
     // At the edge it's near enough, and a bet that ended without a price has only its start.
     let edge = with(&with(&w.after(5), 1, START, 95), 1, END, 105);
-    assert_eq!(w.put(&with(&edge, 0, END, 0)), None);
+    let edge = with(&edge, 0, END, 0);
+    assert_eq!(w.put(&edge), None);
     assert_eq!(w.bets(), (5, 5));
+}
+
+/// After `number` bets, of which the fourth began at a price that is far off.
+fn far(w: &World, number: u64) -> Bytes {
+    with(&w.after(number), number as usize - 4, START, 9_999)
+}
+
+/// The record with the price that was refused is asked about again with the next one, until the bet is out of it or too old.
+#[test]
+fn what_was_refused_for_its_price_holds_up_no_later_record() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(3), false));
+    assert!(w.commit(id, 2, &far(&w, 4), false));
+    assert!(w.commit(id, 3, &far(&w, 5), false));
+    assert_eq!(w.bets(), (3, 3));
+    // Ten later ones are all that is left in it.
+    assert!(w.commit(id, 4, &w.after(14), false));
+    assert_eq!(w.bets(), (14, 13));
+}
+
+#[test]
+fn what_was_refused_for_its_price_is_taken_over_later_and_not_called_checked() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(3), false));
+    assert!(w.commit(id, 2, &far(&w, 4), false));
+    w.chain.ledger().set_timestamp(11 + RECENT);
+    let later = with(&far(&w, 5), 0, ENDS, 11_000);
+    assert!(w.commit(id, 3, &later, false));
+    assert_eq!(w.bets(), (5, 4));
 }
 
 /// Bets go on being told while the guard has no price, and none of them is called checked.
@@ -309,7 +340,8 @@ fn a_bet_that_ended_long_before_is_not_compared() {
 #[test]
 fn what_stellar_has_is_never_taken_back() {
     let w = world();
-    assert_eq!(w.put(&w.after(6)), None);
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6), false));
     // The same again does no harm, and no bet is counted twice.
     assert_eq!(w.put(&w.after(6)), None);
     assert_eq!(w.bets(), (6, 6));
@@ -318,17 +350,28 @@ fn what_stellar_has_is_never_taken_back() {
     fewer_won.set(15, 0);
     let mut uncounted = w.after(8);
     uncounted.set(7, 7);
+    let ahead = with(&w.after(7), 0, ENDS, 121_000);
     let all = [
-        w.after(5),
-        fewer_won,
-        uncounted,
-        with(&w.after(7), 1, START, 101),
-        with(&w.after(7), 6, END, 99),
+        (w.after(5), Error::GoesBack),
+        (fewer_won, Error::GoesBack),
+        (uncounted, Error::GoesBack),
+        (with(&w.after(7), 1, START, 101), Error::GoesBack),
+        (with(&w.after(7), 6, END, 99), Error::GoesBack),
+        (ahead, Error::TooNew),
+        (Bytes::from_array(&w.chain, &[0; 546]), Error::BadState),
     ];
-    for state in all {
-        assert_eq!(w.put(&state), Some(Error::GoesBack));
+    let key = market(&w.chain);
+    for (state, why) in all {
+        assert_eq!(w.put(&state), Some(why));
+        let refused = w.game.try_flyby_check(&key, &w.after(6), &state);
+        assert_eq!(refused, Err(Ok(why)));
+        assert!(!w.commit(id, 2, &state, false));
+        assert!(!w.commit(id, 2, &state, true));
         assert_eq!(w.game.market(), before);
     }
+    // Commits can be skipped, so all of the ten may be new.
+    assert!(w.commit(id, 2, &w.after(20), false));
+    assert_eq!(w.bets().0, 20);
 }
 
 #[test]
@@ -341,18 +384,18 @@ fn a_market_that_owes_more_than_it_holds_is_refused() {
     assert_eq!(w.put(&state), None);
 }
 
-/// A session can't lock the market up by what it says as it lets go of it.
 #[test]
-fn the_market_comes_home_whatever_it_says() {
+fn the_market_comes_home_before_the_first_bet_and_with_a_price_that_is_far_off() {
     let w = world();
+    let id = w.open();
+    let mut none = Bytes::from_array(&w.chain, &[0; HEAD + KEPT * BET]);
+    none.set(39, 8);
+    assert!(w.commit(id, 1, &none, true));
+    assert_eq!(w.game.market(), None);
     let id = w.open();
     assert!(w.commit(id, 1, &w.after(6), false));
     w.game.close();
     assert!(w.commit(id, 2, &with(&w.after(8), 0, START, 9_999), true));
-    assert_eq!(w.bets(), (6, 6));
-    let id = w.open();
-    w.game.close();
-    assert!(w.commit(id, 1, &Bytes::from_array(&w.chain, &[7]), true));
     assert_eq!(w.bets(), (6, 6));
     w.open();
 }

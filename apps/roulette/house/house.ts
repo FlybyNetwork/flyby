@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, gas, lasting, NoAnswer, run } from "@flyby/sdk";
 import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
 import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
+import { whole } from "../../../gateway/src/whole.ts";
 import { load, save } from "../../saved.ts";
 import { fund as supply, STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
@@ -165,7 +166,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         const address = engineAddress(one.app);
         const wallet = players[one.player]!;
         const args = { round: BigInt(one.round) };
-        const { value } = await betsOf.view({ client, address, args: { ...args, player: wallet.account.address } });
+        // It reads 49 places, so while blocks come fast one can land in each of the gateway's own tries.
+        const { value } = await whole(() => betsOf.view({ client, address, args: { ...args, player: wallet.account.address } }));
         const spots = [...value].flatMap((amount, spot) => (amount ? [BigInt(spot)] : []));
         if (spots.length) {
           // Also those that lost, for the contract to forget them.

@@ -62,16 +62,16 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **The bank** puts at most a tenth of what is free on one bet, and a quarter of all it has on the open bets of one side. A bet over
   that isn't taken. What was put into the bank stays there. After a run of losses it can be nearly empty for up to an hour.
 - **Stellar** keeps what the operator signs. No player is in that record, and no other contract uses it yet.
-- **What the contract on Stellar checks.** It asks a [price guard](../../site/docs/prices/index.html), which goes by Reflector, RedStone and
-  Chainlink. If a new bet has a price more than 5% from the guard's, the contract refuses the record and keeps the last good one. It
-  also refuses one that changes an old bet, lets a count fall, or owes more than it holds. That finds a broken feed or a false record. It
-  doesn't find a price that is a few cents off, and that is enough to change who wins.
+- **What the contract on Stellar checks.** The hub takes no record that changes an old bet, lets a count fall, owes more than it holds, or
+  has a bet from the future. For the others the contract asks a [price guard](../../site/docs/prices/index.html), which goes by Reflector,
+  RedStone and Chainlink. If a new bet has a price more than 5% from the guard's, the contract leaves the record aside and keeps the last
+  good one. That finds a broken feed, but not a price that is a few cents off, and that is enough to change who wins.
 - **Why 5%.** Bitcoin moves, and the other oracles write late. By two years of Binance's prices, the guard would have been more than 5%
   off for a few minutes in all ([how we counted](../../evidence/guard-bound.txt)). Bets that ended over 5 minutes before aren't compared,
   as the guard knows only the price now. So an operator can get a false price past it by waiting, and then the number of compared bets
   stays behind the number of all.
 - **If the guard has no price**, the record is taken over all the same, and its bets don't count as compared. Bets are paid on the
-  session, so neither that nor a refusal holds up anybody's money. A local network has no such guard.
+  session, so neither that nor a refusal holds up anybody's money, and the market can always come home. A local network has no such guard.
 - **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - **Bets can't be changed.** Nobody can sell one or take it back.

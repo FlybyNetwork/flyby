@@ -172,6 +172,11 @@ going(() => {
   return failed > noTrustline + tooLittle ? "Stellar refuses cash-outs, and not for a missing trustline or account" : undefined;
 }, "Stellar refuses no more cash-outs but for a missing trustline or account");
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
+going(() => {
+  const { failing = 0, closed } = session.link().results ?? {};
+  if (closed) return "The operator was closed on the hub, as it posted no results for a day after somebody asked. Players can only leave now";
+  return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
+}, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {

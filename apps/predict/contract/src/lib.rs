@@ -215,6 +215,12 @@ impl Predict {
         self.config.get().token.client()
     }
 
+    /// Says that a player has this much on a bet. While it is open that is the stake: how it ends is still nobody's word.
+    fn hold(&self, bet: u64, player: &ContractAddress, amount: i128) {
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).hold_for(bet, player, amount);
+    }
+
     fn open_of(&self, player: &ContractAddress) -> Vec<u64> {
         let open = self.open.at(player).try_get().none_if_missing();
         open.unwrap_or_default()
@@ -384,6 +390,7 @@ impl Predict {
         if paid > 0 {
             self.token().transfer(&player, paid);
         }
+        self.hold(id, &player, 0);
         log_event(&SettleEvent {
             player,
             bet,
@@ -475,6 +482,7 @@ impl Predict {
         self.come_again(id);
         self.token()
             .transfer_from(&player, &get_current_address(), amount);
+        self.hold(id, &player, amount);
         log_event(&BetEvent { player, bet });
         bet
     }

@@ -228,26 +228,34 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
             },
         ),
         (
-            Error::TooFar,
+            Error::TooNew,
             Totals {
-                low: 89,
-                ..next.clone()
-            },
-        ),
-        (
-            Error::TooFar,
-            Totals {
-                high: 111,
+                until: 121,
                 ..next.clone()
             },
         ),
     ];
     let app = &w.book.address;
-    for (number, (why, totals)) in (2..).zip(&bad) {
+    for (why, totals) in &bad {
         let refused = w.book.try_flyby_action(app, &w.bytes(totals));
         assert_eq!(refused, Err(Ok(*why)));
-        // The hub takes the record, as it knows no app's rules. This contract does not.
-        assert!(w.commit(id, number, totals));
+        let (key, old) = (record(&w.chain), w.bytes(&good));
+        let refused = w.book.try_flyby_check(&key, &old, &w.bytes(totals));
+        assert_eq!(refused, Err(Ok(*why)));
+        assert!(!w.commit(id, 2, totals));
+        assert!(!w.release(id, 2, &w.bytes(totals)));
+        assert_eq!(w.book.totals(), Some(good.clone()));
+    }
+    // The hub takes one with a price that is far off, and this contract leaves it aside.
+    for (number, (low, high)) in (2..).zip([(89, 101), (99, 111)]) {
+        let far = Totals {
+            low,
+            high,
+            ..next.clone()
+        };
+        let refused = w.book.try_flyby_action(app, &w.bytes(&far));
+        assert_eq!(refused, Err(Ok(Error::TooFar)));
+        assert!(w.commit(id, number, &far));
         assert_eq!(w.book.totals(), Some(good.clone()));
     }
     // To the last dollar and to a tenth of the price is allowed.
@@ -258,7 +266,7 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
         high: 110,
         ..next
     };
-    assert!(w.commit(id, 2 + bad.len() as u64, &full));
+    assert!(w.commit(id, 4, &full));
     assert_eq!(w.book.totals(), Some(full));
 }
 
@@ -317,26 +325,20 @@ fn a_report_beside_a_release_is_refused_and_the_release_has_its_prices() {
 }
 
 #[test]
-fn a_record_that_breaks_a_rule_comes_home_without_its_totals() {
+fn a_record_comes_home_as_it_was_lent_or_with_a_price_that_is_far_off_and_never_with_nonsense() {
     let w = world();
     let id = w.open();
+    assert!(w.release(id, 1, &Bytes::new(&w.chain)));
+    assert_eq!(w.book.totals(), None);
+    let id = w.open();
     assert!(w.commit(id, 1, &w.after(6)));
-    let owes = Totals {
-        owed: 5011,
-        ..w.after(7)
-    };
-    assert!(w.release(id, 2, &w.bytes(&owes)));
-    assert_eq!(w.taps(), 6);
+    assert!(!w.release(id, 2, &Bytes::from_slice(&w.chain, b"nonsense")));
     let far = Totals {
-        until: u64::MAX,
         high: 9_999,
         ..w.after(8)
     };
-    for state in [Bytes::from_slice(&w.chain, b"nonsense"), w.bytes(&far)] {
-        let id = w.open();
-        assert!(w.release(id, 1, &state));
-        assert_eq!(w.taps(), 6);
-    }
+    assert!(w.release(id, 2, &w.bytes(&far)));
+    assert_eq!(w.taps(), 6);
     w.open();
 }
 
@@ -362,7 +364,7 @@ fn a_silent_session_leaves_no_totals_that_were_refused() {
         owed: 5011,
         ..w.after(7)
     };
-    w.commit(id, 2, &owes);
+    assert!(!w.commit(id, 2, &owes));
     w.chain.ledger().set_sequence_number(w.book.close());
     w.book.rollback();
     assert_eq!(w.taps(), 6);

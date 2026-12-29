@@ -4,6 +4,10 @@ use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 /// Stakes in these tests count in the smallest one there is, 1 XLM.
@@ -37,6 +41,7 @@ fn game() -> PredictClient {
 struct Game {
     env: TestEnvironmentHandle,
     start: u64,
+    said: Holds,
 }
 
 impl Game {
@@ -69,7 +74,11 @@ impl Game {
         // Not by the real clock, as a busy machine is slow.
         env.set_block_time_step(Some(TimeSpan::new(1_000_000)));
         env.setup_grant_storage_tokens(&who("predict"), tokens);
-        let mut g = Game { env, start: 0 };
+        let mut g = Game {
+            env,
+            start: 0,
+            said: Holds::default(),
+        };
         g.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -107,12 +116,19 @@ impl Game {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     fn at(&self, ms: u64) {
         self.env
             .advance_block_at(TimePoint::new(self.start + ms * 1_000_000));
+    }
+
+    /// What the market says it has for them.
+    fn kept_for(&self, name: &str) -> i128 {
+        self.said.of(who("token"), who("predict"), who(name)) / ONE
     }
 
     fn balance(&self, name: &str) -> i128 {
@@ -724,6 +740,11 @@ fn every_token_is_the_banks_or_somebodys_after_every_step() {
             assert_eq!(owed, 2 * stakes * ONE);
             assert_eq!(g.balance("predict"), bank + 2 * stakes);
             assert_eq!(names.map(|name| g.balance(name)), has);
+            for (n, name) in names.iter().enumerate() {
+                let theirs = open.iter().filter(|(who, _)| *who == n);
+                let stakes: i128 = theirs.map(|(_, bet)| bet.stake / ONE).sum();
+                assert_eq!(g.kept_for(name), stakes);
+            }
         }
         assert!(
             refused > 0 && ends.iter().all(|n| *n > 3),
@@ -742,6 +763,7 @@ fn every_token_is_the_banks_or_somebodys_after_every_step() {
         assert_eq!(g.bank(), g.balance("predict"));
         let all: i128 = names.iter().map(|name| g.balance(name)).sum();
         assert_eq!(all + g.bank(), 4 * FUND);
+        assert_eq!(names.map(|name| g.kept_for(name)), [0; 3]);
     }
     assert!(together > 0, "No call ended two bets");
 }
@@ -886,6 +908,7 @@ fn a_market_that_goes_home_takes_no_bets_and_still_ends_the_open_ones() {
     let ticked = g.tick(&open);
     assert_eq!((settled(&ticked), told(&ticked)), (vec![(501, 20)], vec![]));
     assert_eq!(g.task(&open), None);
+    assert_eq!(["bob", "carol"].map(|name| g.kept_for(name)), [0, 10]);
     // It comes back as it left, and counts on.
     let state = released.filter_events::<CommitEvent>(&who("port"));
     let state = state[0].payload().state.as_slice().to_vec();

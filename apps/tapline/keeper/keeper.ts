@@ -296,7 +296,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     isLooking = true;
     const before = isRefused();
     try {
-      saved.verdict = await onStellar.verdict(flyby, saved.home, saved.verdict);
+      saved.verdict = await onStellar.verdict(flyby, saved.home, saved.verdict, app);
       unheard = 0;
       if (isRefused() === before) return;
       if (before) anew = wait = 0;

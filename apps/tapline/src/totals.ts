@@ -8,6 +8,11 @@ import { type Verdict, verdictOf } from "./verdict.ts";
 
 type Session = Pick<Flyby, "client" | "record" | "status">;
 
+/** What the contract on Stellar calls its record. */
+const RECORD = new TextEncoder().encode("totals");
+/** Before a contract that refused is asked again. */
+const AGAIN_MS = 6000;
+
 /** The contract on Stellar that a market writes its totals to. The market says it itself, so a page made before there
  * was one finds it too. A market from before there were totals has none, and does not know the question. */
 export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAddress) {
@@ -17,12 +22,37 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
   return book?.value ? fromEngine(book.value.home) : undefined;
 }
 
-/** What Stellar says of a market, without the session: its totals, whether it refused newer ones (undefined if that could not be read), whether its record is lent, and the time there in seconds. */
-export async function readTotals(flyby: Session, home: string) {
+/** Whether Stellar's contract would take what the market says of itself now. Without an answer it's taken to: a slow Stellar stops no board. */
+export async function allows(flyby: Session, home: string, app: ContractAddress, contract: Pick<Home, "flyby_check"> = new Home({ ...readOptions(flyby.status.network), contractId: home })) {
+  const held = await flyby.record(home, RECORD);
+  if (!held) return true;
+  const { taps, staked, paid, held: has, owed, since } = (await Tapline.v0_1.totals.view({ client: flyby.client, address: app, args: undefined })).value;
+  const state = Buffer.alloc(152);
+  [taps, staked, paid, has, owed].forEach((sum, i) => {
+    state.writeBigInt64BE(sum >> 64n, i * 16);
+    state.writeBigUInt64BE(BigInt.asUintN(64, sum), i * 16 + 8);
+  });
+  state.writeBigUInt64BE(since, 80);
+  // It's about the sums, so there are no prices in it since the last ones.
+  if (held.state.length === state.length) for (const at of [88, 96]) held.state.copy(state, at, 96, 104);
+  return contract.flyby_check({ key: Buffer.from(RECORD), old: held.state, new: state }).then(({ result }) => result.isOk(), () => true);
+}
+
+/** What Stellar made of a market's reports. One that breaks a rule never lands, and nothing there tells of it, so the contract is
+ * asked too. Its rules go by the moment, so only a second refusal some seconds later counts. */
+export async function answerOf(flyby: Session, home: string, app: ContractAddress, last?: Verdict, hear = () => verdictOf(flyby.status, home, last), ask = () => allows(flyby, home, app), wait = AGAIN_MS): Promise<Verdict> {
+  const verdict = await hear();
+  if (verdict.ok === false || (await ask())) return verdict;
+  await new Promise((done) => setTimeout(done, wait));
+  return (await ask()) ? verdict : { ...verdict, ok: false };
+}
+
+/** What Stellar says of a market: its totals, whether it refused newer ones (undefined if that could not be read), whether its record is lent, and the time there in seconds. */
+export async function readTotals(flyby: Session, home: string, app: ContractAddress) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
   const [totals, record, { now }, isRefused] = await Promise.all([
-    contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), healthOf(openRpc(flyby.status.network)),
-    verdictOf(flyby.status, home).then(({ ok }) => ok === false, (e) => void console.warn(e)),
+    contract.totals().then(({ result }) => result), flyby.record(home, RECORD), healthOf(openRpc(flyby.status.network)),
+    answerOf(flyby, home, app).then(({ ok }) => ok === false, (e) => void console.warn(e)),
   ]);
   return { totals: totals ?? undefined, isRefused, isLent: !!record, now };
 }
@@ -30,7 +60,7 @@ export async function readTotals(flyby: Session, home: string) {
 /** Stellar's latest answer to a market's reports. With the `last` one it reads only what came since. */
 export async function answerTo(flyby: Session, app: ContractAddress, last?: Verdict): Promise<Verdict> {
   const home = await homeOf(flyby, app);
-  return home ? verdictOf(flyby.status, home, last) : {};
+  return home ? answerOf(flyby, home, app, last) : {};
 }
 
 /** Whether Stellar refused a market's latest totals. Our keeper opens no columns then. */
@@ -76,7 +106,7 @@ export async function look(session: Promise<Session>, app: ContractAddress | und
   }
   if (!home) return { note: "no contract on Stellar. A market that is just made gets one within minutes, and one from before there were totals goes on without." };
   try {
-    const [{ totals, isRefused, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
+    const [{ totals, isRefused, isLent, now }, settled] = await Promise.all([read(flyby, home, app), settledBy(flyby, app)]);
     if (totals && totals.until === undefined) return { home, note: "its contract on Stellar is an older one, which this page can't read." };
     if (isRefused) return { home, totals, note: `Stellar refused a report of this board's totals${totals ? "" : " and has none yet"}. No new squares open on this board until it accepts a later one.` };
     const unknown = isRefused === undefined ? "Stellar didn't say whether it refused any later totals. Load the page again to retry." : undefined;

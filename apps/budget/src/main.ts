@@ -115,7 +115,7 @@ const MOST = 1n << 50n;
 const REFUSED = {
   NotEnough: "Less is left than a purchase costs. Open the next budget once this one ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
-  NotAllowed: "The first money has to come from the browser that opened the budget.",
+  NotAllowed: "Only the browser that opened the budget can add money.",
   NotHere: "This budget is over. Open a new one.",
   TooFast: "The budget is at its limit. Wait a moment and try again.",
   NotOver: "The budget still runs. Try again in a few seconds.",
@@ -146,7 +146,7 @@ const { on, say, draw } = buttons(() => [
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
-    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " It spent more than the limits you signed allow. The session broke them, and Stellar has noted that." : ""}`;
+    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !isElsewhere() || isTheirs();

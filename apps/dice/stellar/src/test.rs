@@ -2,8 +2,7 @@ extern crate std;
 
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
-use flyby_hub::testutils::TestHub;
-use flyby_stellar::Record;
+use flyby_hub::{testutils::TestHub, Lent};
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _},
     Symbol,
@@ -375,11 +374,11 @@ fn a_round_can_be_kept_whatever_arrives_after_the_simulation() {
             w.dice.keep(&user, &account, &signed);
             w.chain.as_contract(&w.hub.hub.address, || {
                 let records = w.chain.storage().persistent();
-                let mut record: Record = records.get(&slot).unwrap();
+                let mut lent: Lent = records.get(&slot).unwrap();
                 if arrives == 1 {
                     let (total, best) = (60, 60);
-                    record.state = encode(&w.chain, &Score { total, best });
-                    records.set(&slot, &record);
+                    lent.record.state = encode(&w.chain, &Score { total, best });
+                    records.set(&slot, &lent);
                 } else if arrives == 2 {
                     records.remove(&slot);
                 }

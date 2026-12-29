@@ -187,7 +187,7 @@ function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uin
       retval = map({
         agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(operator, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
         per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
-        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }), broke: nativeToScVal(false),
+        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }),
       });
     }
     return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder().setReadWrite([written]), result: { auth: [], retval } };

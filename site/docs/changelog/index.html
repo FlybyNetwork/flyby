@@ -48,6 +48,9 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>If an operator goes silent, users can <a href="/security/#money">take out their tokens by themselves</a> about a day after asking. The operator posts on Stellar every five minutes what they won and lost. This needs a new hub and a new session. On an earlier hub everything stays as it was.</li>
+<li>The session's token has <code>hold_for</code> and <code>hold_times</code>, with which your contract <a href="/docs/tokens/#in-your-contract">says whose tokens it holds</a>. Without them, what is in your contract stays in the hub when the operator is gone.</li>
+<li>A user is paid what they won from others once the hub counts it, which takes one more transaction on Stellar.</li>
 <li>In the apps, “Your money” shows what you have there and on Stellar, and moves it both ways. You can also send it to another address, which is looked up and shown in full before you confirm.</li>
 <li><code>executeAndWait</code> takes <a href="/docs/reference/typescript/#CallWait"><code>onSigned</code></a>, which gets a call's hash before it's sent. Keep it to find out later whether the call ran: read <code>latestIndexedBlockHeight</code> first, then ask for the receipt. No receipt proves nothing unless that height was past the call's <code>blockExpiryHeight</code>. A crash can undo the newest block, so wait for <code>lasting</code> and ask again.</li>
 <li>You can <a href="/docs/quickstart/#your-own-project">use Flyby in a project of your own</a>, without our repository: <code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden</code> makes a new one, <code>npm install</code> with the same address adds the TypeScript SDK to yours, and cargo takes the crates from GitHub.</li>

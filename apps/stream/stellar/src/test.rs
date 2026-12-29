@@ -46,26 +46,28 @@ impl World {
         self.hub.commit(app, key, session, 1, &state, true, None)
     }
 
-    /// Opens one, ends it `after` so many seconds with `earned`, and says whether that broke its terms.
-    fn breaks(&self, (per_second, time): (i128, u64), after: u64, earned: i128) -> bool {
+    /// Opens one, ends it `after` so many seconds with `earned`, and says whether Stellar refused that.
+    fn refuses(&self, (per_second, time): (i128, u64), after: u64, earned: i128) -> bool {
         let id = self
             .streams
             .open(&self.payer, &self.to, &per_second, &time, &self.from);
         let now = self.chain.ledger().timestamp();
         self.chain.ledger().set_timestamp(now + after);
-        assert!(self.finish(id, earned));
+        let is_taken = self.finish(id, earned);
         let stream = self.stream(id);
-        assert_eq!((stream.over, stream.earned), (true, Some(earned)));
-        stream.broke
+        let expected = is_taken.then_some(earned);
+        assert_eq!((stream.over, stream.earned), (is_taken, expected));
+        !is_taken
     }
 
-    /// Commits `state` without a release, then takes the stream back.
-    fn roll_back(&self, state: &[u8]) -> Stream {
+    /// Commits `state` without a release, which Stellar takes or not, then takes the stream back.
+    fn roll_back(&self, state: &[u8], is_taken: bool) -> Stream {
         let id = self.open();
         let session = self.stream(id).session;
         let (app, key) = (&self.streams.address, &key(&self.chain, &self.payer, id));
         let state = Bytes::from_slice(&self.chain, state);
-        assert!(self.hub.commit(app, key, session, 1, &state, false, None));
+        let sent = self.hub.commit(app, key, session, 1, &state, false, None);
+        assert_eq!(sent, is_taken);
         // The hub gives nothing back before its time, whatever the state is.
         let ready = self.streams.end(&self.payer, &id);
         assert!(self.streams.try_rollback(&self.payer, &id).is_err());
@@ -82,33 +84,31 @@ fn what_the_session_says_was_earned_is_held_against_the_signed_terms() {
     let w = world();
     // However long after its end the session says so.
     for after in [600, 605, 86_400] {
-        assert!(!w.breaks((5, 600), after, 3000));
-        assert!(w.breaks((5, 600), after, 3001));
+        assert!(!w.refuses((5, 600), after, 3000));
+        assert!(w.refuses((5, 600), after, 3001));
     }
     // One that ends early had less time, give or take two minutes between the clocks.
     for after in [0, 5, 60] {
         let most = 5 * (i128::from(after) + 120);
-        assert!(!w.breaks((5, 600), after, most), "{after}");
-        assert!(w.breaks((5, 600), after, most + 1), "{after}");
+        assert!(!w.refuses((5, 600), after, most), "{after}");
+        assert!(w.refuses((5, 600), after, most + 1), "{after}");
     }
-    assert!(w.breaks((5, 60), 0, 301), "never more than its time");
+    assert!(w.refuses((5, 60), 0, 301), "never more than its time");
     for odd in [-1, i128::MIN, i128::MAX] {
-        assert!(w.breaks((5, 600), 600, odd));
+        assert!(w.refuses((5, 600), 600, odd));
     }
-    assert!(!w.breaks((MOST, LONGEST), LONGEST, MOST));
+    assert!(!w.refuses((MOST, LONGEST), LONGEST, MOST));
 }
 
 #[test]
-fn one_that_broke_its_terms_keeps_no_other_from_coming_home() {
+fn one_that_breaks_its_terms_stops_no_other_and_can_be_taken_back() {
     let w = world();
     let honest = w.open();
-    assert!(w.breaks((5, 60), 60, 301));
+    assert!(w.refuses((5, 60), 60, 301));
     assert!(w.finish(honest, 300));
-    assert!(!w.stream(honest).broke);
-    let stream = w.roll_back(&301_i128.to_be_bytes());
-    assert_eq!((stream.earned, stream.broke), (Some(301), true));
-    let stream = w.roll_back(&[]);
-    assert_eq!((stream.earned, stream.broke), (None, false));
+    assert_eq!(w.stream(honest).earned, Some(300));
+    let stream = w.roll_back(&301_i128.to_be_bytes(), false);
+    assert_eq!((stream.over, stream.earned), (true, None));
 }
 
 #[test]
@@ -171,28 +171,22 @@ fn a_silent_session_cannot_keep_a_stream_open() {
 }
 
 #[test]
-fn a_last_commit_that_cannot_be_read_ends_a_stream_with_what_was_earned_unknown() {
+fn a_state_that_cannot_be_read_is_refused() {
     let w = world();
     for bad in [&[7; 15][..], &[7; 17], &[7]] {
-        let stream = w.roll_back(bad);
+        let stream = w.roll_back(bad, false);
         assert_eq!((stream.over, stream.earned), (true, None));
+        let id = w.open();
+        let (app, key) = (&w.streams.address, &key(&w.chain, &w.payer, id));
+        let session = w.stream(id).session;
+        let bad = Bytes::from_slice(&w.chain, bad);
+        assert!(!w.hub.commit(app, key, session, 1, &bad, true, None));
+        assert!(!w.stream(id).over);
+        assert!(w.finish(id, 300));
     }
-    // One that can be read still counts.
-    let stream = w.roll_back(&420_i128.to_be_bytes());
-    assert_eq!((stream.over, stream.earned), (true, Some(420)));
-}
-
-#[test]
-fn a_release_that_cannot_be_read_is_refused() {
-    let w = world();
-    let id = w.open();
-    let (app, key) = (&w.streams.address, &key(&w.chain, &w.payer, id));
-    let session = w.stream(id).session;
-    let bad = Bytes::from_array(&w.chain, &[7; 15]);
-    assert!(!w.hub.commit(app, key, session, 1, &bad, true, None));
-    assert!(!w.stream(id).over);
-    assert!(w.finish(id, 420));
-    assert_eq!(w.stream(id).earned, Some(420));
+    // One that was taken counts, also if the payer then takes the stream back.
+    let stream = w.roll_back(&300_i128.to_be_bytes(), true);
+    assert_eq!((stream.over, stream.earned), (true, Some(300)));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashOutsNow, refusedText } from "./refused.ts";
+import { cashOutsNow, recordsRefused, refusedText } from "./refused.ts";
 
 test("cash-outs that Stellar refused are told with the reason, if the gateway knows it", () => {
   const text = (failed: number, more = {}) => refusedText({ waiting: 0, seconds: 0, failed, ...more });
@@ -24,4 +24,13 @@ test("the status page is not green while Stellar refuses cash-outs for no known 
   assert.deepEqual(now({ failed: 12, noTrustline: 3 })[0], null);
   assert.deepEqual(now({ failed: 10 }), [false, "10 refused by Stellar and tried again"]);
   assert.deepEqual(now({ waiting: 1, seconds: 400, failed: 1, held: true }), [false, "Paused, as the hub's books have less than the session owes. 1 waiting. 1 refused by Stellar and tried again"]);
+});
+
+test("records that break a rule of their app are told apart from those that their app does not take", () => {
+  const text = (refused: number, againstRules?: number) => recordsRefused({ waiting: 0, seconds: 0, heard: 0, refused, againstRules });
+  assert.equal(text(0), "");
+  assert.equal(text(0, 0), "");
+  assert.equal(text(1), ". 1 record is refused by their own app");
+  assert.equal(text(1, 1), ". The session's changes to 1 record break a rule of their app, so Stellar keeps the last good state");
+  assert.equal(text(1203, 3), ". 1,200 records are refused by their own app. The session's changes to 3 records break a rule of their app, so Stellar keeps the last good state");
 });

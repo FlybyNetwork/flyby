@@ -66,6 +66,54 @@ fn a_lot_is_sold_once() {
 }
 
 #[test]
+fn every_honest_end_passes_the_check() {
+    let w = world();
+    let buyers = [
+        Address::generate(&w.chain),
+        w.house.address.clone(),
+        w.seller.clone(),
+        // An account's address is longer than a contract's.
+        Address::from_str(
+            &w.chain,
+            "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        ),
+    ];
+    for top in [LEAST, 1 << 50, i128::MAX] {
+        // A bid is above zero and at most `top`: the session's contract opens no other.
+        for price in [1, LEAST - 1, LEAST, top] {
+            for buyer in &buyers {
+                let id = w.house.open(&w.seller, &w.title("A lamp"), &top, &10_000);
+                assert!(w.end(id, &w.sold(buyer, price)));
+                assert_eq!(w.house.lot(&id).price, price);
+            }
+        }
+        let id = w.house.open(&w.seller, &w.title("A lamp"), &top, &10_000);
+        // Also after the seller called it off, and however late.
+        w.house.cancel(&id);
+        w.chain.ledger().with_mut(|l| l.sequence_number += 100_000);
+        assert!(w.end(id, &Bytes::new(&w.chain)));
+        assert_eq!(w.house.lot(&id).buyer, None);
+    }
+}
+
+#[test]
+fn a_sale_against_the_signed_terms_is_refused_and_the_honest_one_still_lands() {
+    let w = world();
+    let lamp = w.open();
+    let buyer = Address::generate(&w.chain);
+    for price in [LEAST + 1, i128::MAX, 0, -1, i128::MIN] {
+        assert!(!w.end(lamp, &w.sold(&buyer, price)));
+    }
+    let good = w.sold(&buyer, LEAST);
+    for bad in [good.slice(..15), good.slice(..16), good.slice(..20)] {
+        assert!(!w.end(lamp, &bad));
+    }
+    assert!(!w.house.lot(&lamp).over);
+    assert!(w.end(lamp, &good));
+    assert_eq!(w.house.lot(&lamp).buyer, Some(buyer));
+}
+
+#[test]
 fn a_lot_says_whose_session_it_went_to() {
     let w = world();
     let lamp = w.open();
