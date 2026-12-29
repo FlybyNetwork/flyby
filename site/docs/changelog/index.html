@@ -9,7 +9,7 @@
 <ul>
 <li>A new session has a <a href="/security/#one-key">network hash of its own</a>, so a call signed for one session no longer runs on another. An older copy of our SDK can't open such a session: get the new one and build your page again. <code>flyby.status.networkHash</code> has the hash, and sessions that already run keep theirs.</li>
 <li>If a new session starts at the same address, calls from a page that's still open fail at once with “Another session runs here now”. Open the session again.</li>
-<li>Update your gateway, the members of its council and your witnesses together before you start a new session. Older ones can't check it.</li>
+<li>Update your gateway, the members of its council and your witnesses together before you start a new session. Older ones can't check it, and an older gateway can't go on with it, so there's no way back to one.</li>
 </ul>
 <h3>Also changed</h3>
 <ul>

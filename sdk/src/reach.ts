@@ -17,6 +17,7 @@ export class Reach {
   #timer?: ReturnType<typeof setTimeout>;
   readonly #waiting = new Set<() => void>();
   readonly #resting = new Set<() => void>();
+  readonly #looks: AbortController[] = [];
 
   constructor(url: string) {
     this.#url = url;
@@ -99,7 +100,10 @@ export class Reach {
     this.#pause = Math.min(MOST_MS, 2 * this.#pause);
     // Pages lose a session together, and must not all ask it at the same moment.
     this.#next = performance.now() + this.#pause * (0.5 + Math.random());
-    const signal = AbortSignal.timeout(ANSWER_MS);
+    const look = new AbortController();
+    // A browser may open only six lines to a gateway, and a press needs one too.
+    if (this.#looks.push(look) > 3) this.#looks.shift()!.abort();
+    const signal = AbortSignal.any([look.signal, AbortSignal.timeout(ANSWER_MS)]);
     this.ask(() => fetch(`${this.#url}/status`, { signal }), signal).catch(() => {});
     this.#plan();
   }

@@ -118,7 +118,8 @@ class Transport extends HttpTransport {
     // The client library asks this for each receipt, and a session's answer never changes. Another session at the same address has another.
     if (method === "getNetworkInfo" && this.#network) return this.#network.answer as T;
     const answer = await this.#ask<T>(method, params, options).catch(async (e) => {
-      throw method === "sendTransaction" && !isCrowded(e) && (await this.#isReplaced()) ? new NotTaken(REPLACED, { cause: e }) : e;
+      // Without a refusal the session before may have run it.
+      throw method === "sendTransaction" && isThruputError(e, "rpcError") && isRefused(e.context.data) && (await this.#isReplaced()) ? new NotTaken(REPLACED, { cause: e }) : e;
     });
     if (method === "getNetworkInfo") {
       this.#network = { answer, at: performance.now() };
@@ -326,6 +327,9 @@ export async function run(
 const REPLACED = "Another session runs here now, and it takes no call that was signed for the one before. Open it anew";
 const cameFrom = (e: unknown, is: (e: Error) => boolean): Error | undefined => (e instanceof Error ? (is(e) ? e : cameFrom(e.cause, is)) : undefined);
 
+/** Whether this says of a call that was sent that it was not taken. */
+const isRefused = (data: unknown) => ["transactionRejected", "transactionInvalid", "invalidParams"].includes((data as { kind?: string } | undefined)?.kind ?? "");
+
 /** What the gateway or the engine said if it will not take a call as it is. */
 function notTaken(e: unknown) {
   const own = cameFrom(e, (e) => e instanceof NotTaken);
@@ -338,7 +342,7 @@ function notTaken(e: unknown) {
     const name = data.error && "name" in data.error ? data.error.name : undefined;
     return name === "insufficientNativeTokens" ? new TooFewTokens(TOO_POOR, { cause: e }) : new NotTaken(rpcMessage, { cause: e });
   }
-  return data?.kind === "invalidParams" || data?.kind === "transactionInvalid" ? new NotTaken(rpcMessage, { cause: e }) : undefined;
+  return isRefused(data) ? new NotTaken(rpcMessage, { cause: e }) : undefined;
 }
 
 /** What a failed call throws: a contract's refusal as it is, else whether it may have run. */

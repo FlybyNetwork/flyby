@@ -11,6 +11,12 @@ import * as signin from "./signin.ts";
 import { Exchange } from "./exchange/src/exchange.ts";
 import { Tapline } from "./tapline/src/tapline.ts";
 
+// The pages never stop, and must not keep this program running once the test is over.
+for (const name of ["setInterval", "setTimeout"] as const) {
+  const start = globalThis[name] as unknown as (...given: unknown[]) => NodeJS.Timeout;
+  Object.assign(globalThis, { [name]: (...given: unknown[]) => start(...given).unref() });
+}
+
 registerHooks({
   resolve: (name, context, next) => (name.startsWith("@fontsource") ? { url: "none:.css", shortCircuit: true } : next(name, context)),
   load(url, context, next) {

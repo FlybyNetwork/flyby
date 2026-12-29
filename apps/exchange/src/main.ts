@@ -610,7 +610,6 @@ let isFinished = false;
 async function look() {
   const player = trader, { mark } = guess;
   if (!player || !signIn.who) return showCards();
-  await player.turn();
   const [xlm, dollars, allowed, orders] = await Promise.all([
     player.balance(), player.dollars(), player.mayTrade(), player.orders(),
   ]);
@@ -633,7 +632,10 @@ async function look() {
   showCards();
 }
 
-const showMine = keeping(look);
+const showMine = keeping(async () => {
+  await trader?.turn();
+  await look();
+});
 /** The block the last price came in, and how many of them there were in a second. */
 function showChain() {
   const last = prices.at(-1);

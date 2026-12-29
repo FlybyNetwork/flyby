@@ -73,7 +73,7 @@ interface Session {
   hub: string;
   operator: number;
   account: string;
-  /** What its calls are signed for. Sessions of older gateways don't say, and all have the same. */
+  /** What its calls are signed for. Older gateways don't say. */
   networkHash?: string;
   port: string;
   tasks: string;
@@ -422,15 +422,17 @@ export async function startMember(options: MemberOptions) {
   }
 
   async function firstLook(): Promise<Session> {
-    if (session) return session;
+    if (session?.networkHash) return session;
     const status = await patiently(async () => {
       const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
       return await said(answer, MOST_BODY) as Status;
     });
     const { hub, operator, account, networkHash, port, tasks, random, keys, tokens } = status;
-    if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    // An older version of this program kept none. An older gateway doesn't say, and another session's is no use.
+    if (session && (!networkHash || nameOf(status) !== nameOf(session))) return session;
+    if (!session && status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
+    session = session ? { ...session, networkHash } : { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
     seen.session = nameOf(session);
     return session;

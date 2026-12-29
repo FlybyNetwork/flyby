@@ -243,12 +243,15 @@ export async function sendOnce(
     const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const last = Number(tx.timeBounds!.maxTime);
     let sent = false;
+    let whyNot: unknown;
     const isWanted = async () => {
       try {
         await mayGo?.();
+        whyNot = undefined;
         return true;
       } catch (e) {
         // What may be on its way already is waited for.
+        whyNot = e;
         if (!(e instanceof NotTaken) || mayHaveLanded) return false;
         kept.set();
         throw e;
@@ -283,6 +286,7 @@ export async function sendOnce(
     const now = (await server.getAccount(tx.source)).sequenceNumber();
     kept.set();
     if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
+    if (!earlier && whyNot) throw new NotTaken(whyNot instanceof Error ? whyNot.message : String(whyNot), { cause: whyNot });
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
   }
 }

@@ -400,6 +400,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
   let isAway = false;
   /** A session with no room for streams, which answers all else. */
   let isFull = false;
+  let another = (_method: string, _id: number): Response | undefined => undefined;
   t.mock.method(globalThis, "fetch", async (to: string, request?: RequestInit) => {
     asked.push({ at: performance.now(), to: String(to), method: /"method":"(\w+)/.exec(String(request?.body))?.[1] ?? "" });
     await sleep(tripMs);
@@ -411,6 +412,8 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
       return new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode(": ready 1\n")) }));
     }
     const { id, method, params } = JSON.parse(String(request!.body));
+    const other = another(method, id);
+    if (other) return other;
     if (method === "sendTransaction") {
       const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
       const receipt = { transactionHash, blockHeight: "5", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" };
@@ -441,7 +444,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
     void until(100, async () => isOver || (await flyby.turn(), !!(await held()).value)).then(() => (seen.arrived = true));
     t.after(() => (isOver = true, stop()));
   };
-  return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is), full: (is: boolean) => (isFull = is) };
+  return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is), full: (is: boolean) => (isFull = is), instead: (says: typeof another) => (another = says) };
 }
 
 test("a page that is left open asks a session that is away ever more seldom, down to about once a second in all", async (t) => {
@@ -586,6 +589,23 @@ test("a call that was on its way when the session went keeps its own pace, and i
   await done;
 });
 
+test("a call whose answer was lost as another session came may have run, and only one that this refused did not", async (t) => {
+  const { flyby, instead } = await leftOpen(t, "http://replaced.test");
+  const wallet = flyby.wallet(Keypair.random().rawSecretKey());
+  let answer: (id: number) => Response;
+  instead((method, id) => {
+    if (method === "sendTransaction") return answer(id);
+    if (method === "getNetworkInfo") return Response.json({ jsonrpc: "2.0", id, result: { networkHash: "2".repeat(32) } });
+  });
+  const send = () => wallet.executeAndWait({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n }, { timeoutMs: 3000 });
+  for (const lost of [() => { throw new TypeError("Failed to fetch"); }, () => new Response("", { status: 502 })]) {
+    answer = lost;
+    await assert.rejects(send(), (e) => e instanceof NoAnswer);
+  }
+  answer = (id) => Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "No", data: { kind: "invalidParams" } } });
+  await assert.rejects(send(), (e) => e instanceof NotTaken && /Another session runs here now/.test(e.message));
+});
+
 test("a page that was refused a stream gets one soon after the session was away", async (t) => {
   const { url } = await gateway(t, () => {});
   const flyby = await openFlyby(url);
@@ -632,6 +652,18 @@ test("a stream asked for while the session was gone, and that hangs, is asked fo
   await flyby.client.getChainTip().catch(() => {});
   await sleep(100);
   assert.equal(streams, 2);
+});
+
+test("while a session takes questions and never answers, few of them are open at once", async (t) => {
+  let [open, most, asked] = [0, 0, 0];
+  t.mock.method(globalThis, "fetch", (_: string, { signal }: RequestInit) => new Promise((_, no) => {
+    [open, most, asked] = [open + 1, Math.max(most, open + 1), asked + 1];
+    signal!.addEventListener("abort", () => (open--, no(signal!.reason)));
+  }));
+  const reach = new Reach("http://hangs.test");
+  reach.lost();
+  for (let i = 0; i < 6; i++) await reach.turn().catch(() => {});
+  assert.ok(asked > 6 && most <= 3, `${most} of ${asked}`);
 });
 
 test("one kind of question that always fails holds up no others", async (t) => {

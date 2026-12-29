@@ -282,3 +282,13 @@ test("one that may not go yet waits, and one that may not go any more is waited 
   await sendSurely(net, before.sign, before.kept, before.server, 60, no);
   assert.equal(before.state.landed, 1);
 });
+
+test("one that was never sent, as the session went silent, says that and not that Stellar was slow", async () => {
+  const { state, sign, server, kept } = ledger();
+  const silent = async () => {
+    state.late += 60;
+    throw new Error("The session doesn't answer");
+  };
+  await assert.rejects(sendSurely(net, sign, kept, server, 60, silent), (e: Error) => e instanceof NotTaken && e.message === "The session doesn't answer");
+  assert.deepEqual([kept.get(), state.landed], [undefined, 0]);
+});
