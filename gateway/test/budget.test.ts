@@ -72,7 +72,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
     shopkeeper.kill();
     server.close();
     server.closeAllConnections();
-    rmSync(join(root, `apps/budget/data/agent-${contracts.app}.json`), { force: true });
+    for (const kept of ["agent", "open"]) rmSync(join(root, `apps/budget/data/${kept}-${contracts.app}.json`), { force: true });
   });
   let said = "";
   for (const from of [agent.stdout, agent.stderr]) from.on("data", (text) => { said += text; });
