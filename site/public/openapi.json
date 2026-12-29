@@ -881,6 +881,10 @@
                     "type": "integer",
                     "description": "Since the last were posted, if any were since the gateway started"
                   },
+                  "failing": {
+                    "type": "integer",
+                    "description": "For how many seconds none get to Stellar. Otherwise left out"
+                  },
                   "closeFrom": {
                     "type": "integer",
                     "description": "The ledger from which anyone can close the operator, once somebody has asked for a sign of life"

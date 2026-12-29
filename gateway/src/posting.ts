@@ -23,7 +23,7 @@ export class Posting {
   #nextAt = 0;
   #round?: { mostNew: number; hasPosted: boolean; isAsked: boolean };
   #isKnown = false;
-  #state: { posted?: number; closeFrom?: number; closed?: boolean } = {};
+  #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
 
   constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, everyMs = EVERY_MS) {
     this.#books = books;
@@ -52,6 +52,7 @@ export class Posting {
       if (!changes.length && (round.hasPosted || !round.isAsked)) {
         this.#round = undefined;
         this.#nextAt = Date.now() + this.#everyMs;
+        this.#state.failing = undefined;
         return false;
       }
       await this.#post(changes, block, signal);
@@ -61,6 +62,7 @@ export class Posting {
     } catch (e) {
       this.#round = undefined;
       this.#nextAt = Date.now() + AFTER_FAILURE_MS;
+      this.#state.failing ??= Date.now();
       throw e;
     }
   }
@@ -68,20 +70,20 @@ export class Posting {
   /** Posts until all that this one won or lost is on the hub. The others who wait go along where there is room. */
   async include(one: { token: string; player: Uint8Array }, waiting: { token: string; player: Uint8Array }[], signal: AbortSignal) {
     const id = (w: { token: string; player: Uint8Array }) => idOf({ token: w.token, player: toBase58(w.player as ContractAddress) });
-    const ids = new Set([one, ...waiting].map(id));
+    const [mine, ids] = [id(one), new Set([one, ...waiting].map(id))];
     const block = await this.#counted();
     if (!this.#isKnown) await this.#look();
-    for (let changes: Change[] = []; !changes.some((c) => idOf(c) === id(one)); ) {
-      changes = await this.#books.next(ids, 0);
-      // The hub has all there is.
-      if (!changes.length) return;
+    while (await this.#books.gains(mine)) {
+      const changes = await this.#books.next(ids, 0);
+      if (!changes.length) throw new Error("Nobody's losses cover it");
       await this.#post(changes, block, signal);
     }
   }
 
   health() {
-    const { posted, closeFrom, closed } = this.#state;
-    return { ...(posted !== undefined && { seconds: Math.round((Date.now() - posted) / 1000) }), ...(closeFrom !== undefined && { closeFrom }), ...(closed && { closed }) };
+    const { posted, closeFrom, closed, failing } = this.#state;
+    const ago = (at: number) => Math.round((Date.now() - at) / 1000);
+    return { ...(posted !== undefined && { seconds: ago(posted) }), ...(failing !== undefined && { failing: ago(failing) }), ...(closeFrom !== undefined && { closeFrom }), ...(closed && { closed }) };
   }
 
   async #counted() {
@@ -95,7 +97,9 @@ export class Posting {
   async #look() {
     const standing = await this.#calls.standing();
     this.#state = { ...this.#state, closeFrom: standing.close_from ?? undefined, closed: standing.closed };
-    if (standing.number !== await this.#books.number()) {
+    const number = await this.#books.number();
+    if (standing.number < number) throw new Error("Stellar's server is behind");
+    if (standing.number !== number) {
       const all = await this.#books.everyone();
       const said: { token: string; player: string; result?: bigint }[] = [];
       for (const some of groups(all, LOOKED_UP)) {

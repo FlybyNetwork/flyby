@@ -269,7 +269,10 @@ export async function startMember(options: MemberOptions) {
       if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
     }
     const said = results.tokens.flatMap(({ token, players }) =>
-      players.map(({ player, result }) => ({ token, player: toBase58(player as Uint8Array as ContractAddress), result })));
+      players.map(({ player, result }) => {
+        if (hex(player).length !== 64) throw new Error("This is no player");
+        return { token, player: toBase58(player as Uint8Array as ContractAddress), result };
+      }));
     const wrong = await books.wrong(said);
     if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);

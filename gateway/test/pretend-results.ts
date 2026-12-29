@@ -36,6 +36,7 @@ export class PretendResults implements ResultCalls {
 export const asOpen = (books: Books, block: () => bigint) => ({
   count: async () => block(),
   next: async (waiting?: Set<string>, mostNew?: number) => books.next(waiting, mostNew),
+  gains: async (id: string) => books.gains(id),
   told: async (...args: Parameters<Books["told"]>) => books.told(...args),
   everyone: async () => books.results().map(({ token, player }) => ({ token, player })),
   number: async () => books.number,

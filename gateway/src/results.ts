@@ -235,6 +235,12 @@ export class Books {
     return pick(this.results(), waiting, mostNew);
   }
 
+  /** Whether this one has won more than the hub knows. */
+  gains(id: string) {
+    const change = this.results().find((c) => idOf(c) === id);
+    return !!change && by(change) > 0n;
+  }
+
   /** What the hub was told, by us or, after `everything`, by whoever could sign it. */
   told(number: bigint, results: { token: string; player: string; result?: bigint }[], everything = false) {
     const put = this.#db.prepare("INSERT INTO account (token, player, said) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET said = excluded.said");
@@ -276,6 +282,7 @@ type Ask =
   | { what: "next"; waiting?: Set<string>; mostNew?: number }
   | { what: "told"; number: bigint; results: { token: string; player: string; result?: bigint }[]; everything?: boolean }
   | { what: "wrong"; results: { token: string; player: string; result: bigint }[] }
+  | { what: "gains"; id: string }
   | { what: "everyone" }
   | { what: "number" };
 
@@ -316,6 +323,7 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
     next: (waiting?: Set<string>, mostNew?: number) => ask<Change[]>({ what: "next", waiting, mostNew }),
     told: (number: bigint, results: { token: string; player: string; result?: bigint }[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
     wrong: (results: { token: string; player: string; result: bigint }[]) => ask<{ token: string; player: string } | undefined>({ what: "wrong", results }),
+    gains: (id: string) => ask<boolean>({ what: "gains", id }),
     /** Everyone it knows, by token. */
     everyone: () => ask<{ token: string; player: string }[]>({ what: "everyone" }),
     /** The number of the last results that `told` was given. */
@@ -345,6 +353,7 @@ if (workerData?.books && parentPort) {
       case "next": return books.next(question.waiting, question.mostNew);
       case "told": return books.told(question.number, question.results, question.everything);
       case "wrong": return books.wrong(question.results);
+      case "gains": return books.gains(question.id);
       case "everyone": return books.results().map(({ token, player }) => ({ token, player }));
       case "number": return books.number;
     }

@@ -189,8 +189,16 @@ test("an answer that got lost or a lost file neither repeats nor skips results",
   const again = open(t);
   again.add(...events, send(BEN, ANN, usd(5)));
   posting = start(again.books);
+  // The hub counts enough for this one already.
   await posting.include(wants, [], signal);
+  assert.equal(hub.number, 1n);
+  await posting.include({ token: "USD", player: ANN }, [], signal);
   assert.equal(hub.number, 2n);
   assert.equal(hub.said.get(idOf({ token: "USD", player: toBase58(BEN) })), usd(15));
   assert.equal(hub.said.get(idOf({ token: "USD", player: toBase58(ANN) })), usd(-15));
+
+  // A server that is behind changes nothing of what is known.
+  hub.number = 1n;
+  await assert.rejects(start(again.books).step(signal), /behind/);
+  assert.equal(again.books.number, 2n);
 });

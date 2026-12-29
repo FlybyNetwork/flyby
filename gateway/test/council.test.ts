@@ -290,7 +290,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
 
 test("what a player won from another is on the hub, with the council's signatures, before it is paid", async () => {
   const winner = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
-  await fund(session.wallet, winner.account.address, TOKEN);
+  await fund(session.wallet, winner.account.address, 10n * TOKEN);
   await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: 3n * TOKEN }));
   await exit(winner, user, 2n * TOKEN);
   await until("the cash-out", async () => (await paid(user, winner)) === 2n * TOKEN);

@@ -1371,6 +1371,20 @@ fn a_closed_operator_takes_in_nothing_and_changes_no_results() {
 }
 
 #[test]
+fn a_record_comes_home_from_a_closed_operator() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.delegate(op);
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
+    w.close(op);
+    let from = w.counter.request_undelegation(&w.alice);
+    assert!(w.counter.try_rollback(&w.alice).is_err());
+    w.wait(from - w.env.ledger().sequence());
+    w.counter.rollback(&w.alice);
+    assert_eq!(w.counter.count(&w.alice), 5);
+}
+
+#[test]
 fn what_a_contract_holds_waits_for_the_operators_signature() {
     let w = world();
     let op = w.operator(1, 1);
