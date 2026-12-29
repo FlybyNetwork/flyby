@@ -147,8 +147,10 @@ const bring = (how: string) => async () => {
 class NotSignedIn extends Error {}
 const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
-mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {}, sure: (why: string) => sure(why) }) } });
 mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+/** Asks whether the account is theirs. */
+let sure = async (_: string) => {};
 /** An account that somebody else can use, too. */
 let refused: string | undefined;
 mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
@@ -251,6 +253,27 @@ test("nobody bids with a passkey's account that this app never looked up and tha
   await press(part("#bid"));
   signIn.who = {};
   assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
+});
+
+test("nobody bids for an account that they didn't say is theirs, or that was refused while they were asked", async (t) => {
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  bids.length = 0;
+  const was = sure;
+  t.after(() => { sure = was; signIn.who = {}; });
+  let asks = "";
+  sure = async (why) => { asks = why; throw new Told("Nothing was sent, as you didn't say that it's your account."); };
+  signIn.who = { address: "CNEW" };
+  await press(part("#bid"));
+  assert.deepEqual([bids, asks, part("#notice").textContent], [[], "If you win, the lot goes to this account on Stellar.", "Nothing was sent, as you didn't say that it's your account."]);
+  // Refused by another app while the question stood.
+  sure = async () => { refused = "CNEW"; };
+  await press(part("#bid"));
+  refused = undefined;
+  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
+  sure = was;
+  await press(part("#bid"));
+  assert.equal(bids.length, 1);
 });
 
 test("a first bid isn't sealed if the account was refused while its money came", async () => {

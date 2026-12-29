@@ -488,7 +488,7 @@ on("start", "Getting you 100 XLM", async () => {
   await here(signIn.moneyAgain(say));
   return heard("Your XLM is here.");
 });
-const { open } = startMoney({ flyby, me, signIn, name: "auction", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (seen.bid ? "What you set aside for your sealed bid isn't counted here." : "") });
+const { open, sure: isTheirs } = startMoney({ flyby, me, signIn, name: "auction", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (seen.bid ? "What you set aside for your sealed bid isn't counted here." : "") });
 $("out").onclick = () => void open();
 /** An amount somebody typed. */
 const amountIn = (id: string) => typed(value(id), 2);
@@ -520,6 +520,8 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");
   }
+  // Another app of ours may have said who is signed in, and no wallet or passkey is asked for a bid. The rest is read after it.
+  if (signIn.who) await isTheirs("If you win, the lot goes to this account on Stellar.");
   const { sale } = await me.look(auction);
   if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;
