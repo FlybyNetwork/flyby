@@ -74,7 +74,66 @@ export declare const Error: {
     17: {
         message: string;
     };
+    20: {
+        message: string;
+    };
+    21: {
+        message: string;
+    };
+    22: {
+        message: string;
+    };
+    23: {
+        message: string;
+    };
+    30: {
+        message: string;
+    };
+    31: {
+        message: string;
+    };
+    32: {
+        message: string;
+    };
+    33: {
+        message: string;
+    };
+    34: {
+        message: string;
+    };
+    35: {
+        message: string;
+    };
+    /**
+     * The app's `flyby_check` did not allow a commit.
+     */
+    40: {
+        message: string;
+    };
 };
+/**
+ * Most of a token that an operator pays out in a day.
+ */
+export interface Limit {
+    /**
+     * The first ledger of the day that is counted, and all that was paid before it.
+     */
+    day: number;
+    most: bigint;
+    /**
+     * What takes its place, and from which ledger.
+     */
+    next: bigint;
+    next_from: number;
+    paid_before: bigint;
+}
+/**
+ * No deposits and no payouts from one ledger until before another.
+ */
+export interface Pause {
+    from: number;
+    until: number;
+}
 /**
  * Struct: Commit
  */
@@ -98,6 +157,35 @@ export interface Commit {
     state: Uint8Array;
 }
 /**
+ * What the hub counts for one player, of one token with one operator.
+ */
+export interface Account {
+    deposited: bigint;
+    paid: bigint;
+    /**
+     * What they won on the session less what they lost, as last posted.
+     */
+    result: bigint;
+}
+/**
+ * What an arrival brought. Stellar's servers forget its event after about a week.
+ */
+export type Arrival = 
+/**
+ * Token, player and amount.
+ */
+{
+    tag: "Deposit";
+    values: readonly [string, Uint8Array, bigint];
+} | 
+/**
+ * App, key, engine app, the SHA-256 of the state, and data. The record itself has the state.
+ */
+{
+    tag: "Record";
+    values: readonly [string, Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+};
+/**
  * Struct: Operator
  */
 export interface Operator {
@@ -112,6 +200,36 @@ export interface Operator {
      */
     signers: Array<Uint8Array>;
     threshold: number;
+}
+/**
+ * Whether an operator still answers.
+ */
+export interface Standing {
+    /**
+     * Set once somebody asks: the ledger from which `close` works. Results clear it.
+     */
+    close_from: number | null;
+    closed: boolean;
+    /**
+     * That of the last results. The next ones have the number after it: with any higher one,
+     * whoever stole a key could use up all numbers, and the operator could never answer again.
+     */
+    number: bigint;
+}
+/**
+ * Event: LimitSet
+ */
+export interface LimitSetEvent {
+    name: "LimitSet";
+    data: {
+        operator: number;
+        token: string;
+        most?: bigint;
+        /**
+         * The ledger from which it counts.
+         */
+        from?: number;
+    };
 }
 /**
  * Struct: Signature
@@ -146,7 +264,13 @@ export interface CashedOutEvent {
         token: string;
         player?: Uint8Array;
         to?: string;
+        /**
+         * What was paid now, which a limit can make less than what is due.
+         */
         amount?: bigint;
+        /**
+         * What the operator signed.
+         */
         total?: bigint;
     };
 }
@@ -206,6 +330,19 @@ export interface ActionCall {
     number: bigint;
 }
 /**
+ * Event: PlayerLeft
+ */
+export interface PlayerLeftEvent {
+    name: "PlayerLeft";
+    data: {
+        operator: number;
+        token: string;
+        player?: Uint8Array;
+        to?: string;
+        amount?: bigint;
+    };
+}
+/**
  * Event: RolledBack
  */
 export interface RolledBackEvent {
@@ -216,6 +353,16 @@ export interface RolledBackEvent {
         key?: Uint8Array;
         delegation?: bigint;
     };
+}
+/**
+ * Struct: PlayerResult
+ */
+export interface PlayerResult {
+    player: Uint8Array;
+    /**
+     * All they won so far less all they lost, not the change since the last time.
+     */
+    result: bigint;
 }
 /**
  * The last change of an operator's signers.
@@ -231,6 +378,74 @@ export interface SignerChange {
     number: bigint;
     signers: Array<Uint8Array>;
     threshold: number;
+}
+/**
+ * Struct: TokenResults
+ */
+export interface TokenResults {
+    players: Array<PlayerResult>;
+    token: string;
+}
+/**
+ * Event: OwnerChanged
+ */
+export interface OwnerChangedEvent {
+    name: "OwnerChanged";
+    data: {
+        operator: number;
+        owner?: string;
+    };
+}
+/**
+ * Event: OwnerOffered
+ */
+export interface OwnerOfferedEvent {
+    name: "OwnerOffered";
+    data: {
+        operator: number;
+        to?: string;
+    };
+}
+/**
+ * Event: PayoutsPaused
+ */
+export interface PayoutsPausedEvent {
+    name: "PayoutsPaused";
+    data: {
+        operator: number;
+        until?: number;
+    };
+}
+/**
+ * Event: ResultsPosted
+ */
+export interface ResultsPostedEvent {
+    name: "ResultsPosted";
+    data: {
+        operator: number;
+        number?: bigint;
+        block?: bigint;
+        state?: Uint8Array;
+    };
+}
+/**
+ * Event: SenderChanged
+ */
+export interface SenderChangedEvent {
+    name: "SenderChanged";
+    data: {
+        operator: number;
+        sender?: string;
+    };
+}
+/**
+ * Event: OperatorClosed
+ */
+export interface OperatorClosedEvent {
+    name: "OperatorClosed";
+    data: {
+        operator: number;
+    };
 }
 /**
  * Event: SignersChanged
@@ -253,6 +468,16 @@ export interface SignersChangingEvent {
         signers?: Array<Uint8Array>;
         threshold?: number;
         from?: number;
+    };
+}
+/**
+ * Event: ClosingRequested
+ */
+export interface ClosingRequestedEvent {
+    name: "ClosingRequested";
+    data: {
+        operator: number;
+        close_from?: number;
     };
 }
 /**
@@ -305,4 +530,4 @@ export interface Record {
      */
     state: Uint8Array;
 }
-export type ContractEvent = ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | SignersChangedEvent | SignersChangingEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;
+export type ContractEvent = LimitSetEvent | ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | PlayerLeftEvent | RolledBackEvent | OwnerChangedEvent | OwnerOfferedEvent | PayoutsPausedEvent | ResultsPostedEvent | SenderChangedEvent | OperatorClosedEvent | SignersChangedEvent | SignersChangingEvent | ClosingRequestedEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;

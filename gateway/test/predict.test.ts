@@ -56,13 +56,13 @@ const amounts = (app: Address) => Promise.all([...[bank, owed].map(async (view) 
 async function open(tasks: Address) {
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
-  const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_predict") });
+  const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey(), guard: null }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_predict") });
   // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
   const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
   const app = await deploy(session.wallet, engineCode("predict"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks, token: xlm(), feed: session.feeds[0]!.engine } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
-  assert.equal((await home.market()).result.unwrap() ?? undefined, undefined);
+  assert.equal((await home.market()).result ?? undefined, undefined);
   await until("the market", async () => (await whole(() => look.view({ client: session.client, address: app, args: { player: app, after: 0n } }))).value.is_open);
   return { app, home };
 }
@@ -117,7 +117,7 @@ test("a bet is ended by the timer and paid by itself, also after a restart, and 
   assert.deepEqual([won, lost].map((one) => one && SettleEvent.decode(one.event)!.fields.paid), [8n * TOKEN, 0n]);
   spent.end = (await session.client.waitForTransactionReceipt(won!.transactionHash)).gasUsed;
   await shows(() => held(alice.account.address), has + 1n * TOKEN);
-  const kept = await until("both bets on Stellar", async () => { const now = (await home.market()).result.unwrap(); return now?.bets === 2n && now; });
+  const kept = await until("both bets on Stellar", async () => { const now = (await home.market()).result; return now?.bets === 2n && now; });
   assert.deepEqual([kept.won, kept.lost, kept.held, kept.owed], [1n, 1n, 39n * TOKEN, 0n]);
   assert.deepEqual(kept.latest.map(({ id, up, stake, paid }) => [id, up, stake, paid]), [[bets[1]!.id, false, 3n * TOKEN, 0n], [bets[0]!.id, true, 4n * TOKEN, 8n * TOKEN]]);
 

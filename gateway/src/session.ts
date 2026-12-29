@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -10,6 +10,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
+  bytes32,
   type Client,
   clientOptions,
   connect,
@@ -28,6 +29,7 @@ import {
   type StellarNetwork,
   toEngine,
   TOKEN,
+  validatorsOf,
   type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -39,10 +41,11 @@ import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
+import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, land, letsLeave, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -275,6 +278,8 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const prover = keys.draws(port);
+    // Before anyone can ask for one: from here on every value is settled.
+    await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
     const stopServices = await startServices({
       client,
       wallet,
@@ -283,6 +288,7 @@ export async function startSession(options: SessionOptions) {
       port,
       key: await prover.key,
       prove: prover.prove,
+      stellar,
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,
@@ -296,13 +302,17 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
+    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
+    // Named like `payments`, but it can be made again from the engine.
+    const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys });
     /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
       payments,
+      books,
       stellar,
       calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
       client,
@@ -394,6 +404,7 @@ export async function startSession(options: SessionOptions) {
       coins?.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
+      await books?.stop();
       payments.close();
       await journal.close();
       await node.stop();
@@ -561,8 +572,9 @@ async function setUp(
   for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const drawn = await draws(port).key;
+  const trusted = { network: bytes32(hash(Buffer.from(net.passphrase))), keys: await validatorsOf(net) };
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn, stellar: trusted }),
   );
   const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
   const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>
@@ -621,6 +633,7 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 }
 
 const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
 
 /** What a file holds, or nothing if it is missing or was cut short. */
 function kept(file: string) {

@@ -9,5 +9,9 @@ export const Error = {
     2: { message: "NoSession" },
     3: { message: "NoStream" },
     4: { message: "BadRate" },
-    5: { message: "BadTime" }
+    5: { message: "BadTime" },
+    /**
+     * More was earned than the payer signed for.
+     */
+    6: { message: "NotSigned" }
 };

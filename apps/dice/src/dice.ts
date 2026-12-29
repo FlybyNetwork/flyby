@@ -17,6 +17,7 @@ const __gh_entrypoints = {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("521d6d63cc04dfe3")),
       play: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("639350e07fa97e09")),
       roll: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("39af71ddc739994d")),
+      unroll: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("1d19be530dde1145")),
     },
   },
   FlybyApp: {
@@ -38,9 +39,9 @@ export namespace dice {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "random": __gh_protocol.ContractAddress; }
 
-    export type DiceError = 1n | 2n | 3n | 4n | 5n | 6n | 7n;
+    export type DiceError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n;
 
-    export interface Game { "player": __gh_protocol.ContractAddress; "user": globalThis.Uint8Array; "score": bigint; "best": bigint; "turns": bigint; "round": bigint; "pot": bigint; "rolling": boolean; }
+    export interface Game { "player": __gh_protocol.ContractAddress; "score": bigint; "best": bigint; "turns": bigint; "round": bigint; "pot": bigint; "rolling": boolean; "rolled": bigint; }
 
     export interface RollEvent extends __gh_client_contract.DecodedContractEvent<
       "RollEvent",
@@ -85,9 +86,14 @@ export namespace Dice {
 
     export interface RollArgs {
       delegation: bigint;
-      seed: __gh_client_contract.FixedBytes<32>;
+      hash: __gh_client_contract.FixedBytes<32>;
     }
     export type RollResult = void;
+
+    export interface UnrollArgs {
+      delegation: bigint;
+    }
+    export type UnrollResult = void;
 
     export type DeclaredException =
       {
@@ -175,7 +181,15 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("roll"),
           args: [
             { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+            { name: __gh_s("hash"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("unroll"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -253,6 +267,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BadState"), value: 5n },
           { name: __gh_s("StillRolling"), value: 6n },
           { name: __gh_s("NothingToBank"), value: 7n },
+          { name: __gh_s("NotLost"), value: 8n },
         ],
       },
     },
@@ -263,13 +278,13 @@ export const spec: __gh_client_contract.ContractSpec = {
         type_params: [],
         fields: [
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          { name: __gh_s("user"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
           { name: __gh_s("score"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("best"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("turns"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("pot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("rolling"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("rolled"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -415,12 +430,40 @@ export const Dice = {
           type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
         },
         {
-          abiName: "seed",
-          publicName: "seed",
+          abiName: "hash",
+          publicName: "hash",
           type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      throws: [
+        {
+          selector: 0xcf73b5362a74ea6dn,
+          name: "DiceError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    unroll: __gh_client_contract.defineContractMethod<
+      Dice.v0_1.UnrollArgs,
+      Dice.v0_1.UnrollResult,
+      Dice.v0_1.DeclaredException
+    >({
+      interfaceName: "Dice",
+      interfaceVersion: "0.1.0",
+      abiName: "unroll",
+      publicName: "unroll",
+      entrypoint: __gh_entrypoints.Dice.v0_1.unroll,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0xcf73b5362a74ea6dn,
@@ -550,6 +593,7 @@ export const dice = {
       "BadState": 5n,
       "StillRolling": 6n,
       "NothingToBank": 7n,
+      "NotLost": 8n,
     },
     RollEvent: __gh_client_contract.defineContractEvent<
       "RollEvent",

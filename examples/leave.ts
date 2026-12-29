@@ -1,0 +1,35 @@
+// Takes your money out of a session whose operator has gone silent.
+//
+//   npm run leave -- <file> --to G…
+//
+// The file is the one that "Your money" saves in an app. Run it once to ask the operator for a sign of life, and again
+// about a day later, when it says so. The money goes to the account behind --to. Stellar's fees are paid by the account
+// in STELLAR_SECRET, or by a new one of the test network.
+
+import { readFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { friendbot, leave, type Left, NETWORKS } from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
+
+const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" } } });
+if (!file || !values.to) {
+  console.error("Call it like this: npm run leave -- <file> --to G…");
+  process.exit(1);
+}
+const { key, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string };
+const seed = key === undefined ? undefined : Uint8Array.from(Buffer.from(key, "hex"));
+if (seed && seed.length !== 32) throw new Error(`The key in ${file} is not 32 bytes in hex`);
+const isTest = [NETWORKS.local, NETWORKS.testnet].some(({ passphrase }) => passphrase === session.network.passphrase);
+const secret = process.env.STELLAR_SECRET;
+if (!secret && !isTest) throw new Error("Set STELLAR_SECRET to an account that pays Stellar's fees");
+const payer = secret ? Keypair.fromSecret(secret) : Keypair.random();
+if (!secret) await friendbot(session.network, payer.publicKey());
+
+const { waitFor, paid, failed } = await leave(session, { seed, to: values.to, payer });
+if (waitFor) {
+  const hours = Math.ceil(waitFor.seconds / 3600);
+  console.log(`The operator has until ledger ${waitFor.ledger} to answer, in about ${hours} ${hours === 1 ? "hour" : "hours"}. Run this again then.`);
+} else if (!paid.length && !failed.length) console.log("Nothing is due.");
+for (const { token, amount } of paid) console.log(`${Number(amount) / 1e7} of ${token} went to ${values.to}`);
+for (const { token, why } of failed) console.error(`${token} did not reach ${values.to}: ${why}`);
+if (failed.length) process.exitCode = 1;

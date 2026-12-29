@@ -1,23 +1,31 @@
-// The rounds behind the latest numbers: what was asked for each, what came back, and whether it had to be that.
+// The rounds behind the latest numbers: the operator's part, the ledger of Stellar, and whether the number had to be that.
 
-import { checkRandom, engineAddress, type Flyby } from "@flyby/sdk";
-import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { checkSealed, engineAddress, type Flyby, ledgerAfter, ledgerNumber, openRpc, randomKeyOf, type SignedLedger, validatorsOf } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { roulette } from "./roulette.ts";
 import type { Kept } from "./kept.ts";
 import { closes } from "./table.ts";
 
 const { BallEvent } = roulette.v0_1;
-const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
-type Asked = Pick<NonNullable<ReturnType<typeof RandomRequestEvent.decode>>, "topics" | "fields">;
-type Answered = Pick<NonNullable<ReturnType<typeof RandomEvent.decode>>, "topics" | "fields">;
+const { RandomEvent, RandomLedgerEvent, RandomRequestEvent, RandomSealEvent } = flyby_engine.v0_1;
+type Told<T extends { decode: (...of: never[]) => unknown }> = Pick<NonNullable<ReturnType<T["decode"]>> & { topics: object; fields: object }, "topics" | "fields">;
+/** What the session's events say of a round. */
+export interface Draw {
+  asked: Told<typeof RandomRequestEvent>;
+  seal: Told<typeof RandomSealEvent>;
+  answered: Told<typeof RandomEvent>;
+  closed: Told<typeof RandomLedgerEvent>;
+}
 
 /** Balls to look through: a few more than the table shows, as one can land out of turn. */
 const BALLS = 30;
 /** Values that the table may have been given between a round's request and its ball. */
 const NEAR = 10;
-/** The next round asks for the key again if there was no answer by then. */
-const KEY_MS = 5000;
+/** As in engine/random/src/lib.rs: how long after the operator's part the ledger has to close. */
+const AFTER_MS = 1000;
+/** Stellar takes seconds to look up ledgers of some days ago. */
+const LEDGER_WAIT_MS = 30_000;
 
 export interface Proven {
   round: number;
@@ -25,6 +33,9 @@ export interface Proven {
   /** In milliseconds after bets closed, on the session's clock, and in which block. */
   asked: { after: number; block: bigint };
   answered: { after: number; block: bigint };
+  landed: { after: number; block: bigint };
+  /** And by Stellar's own clock. Its number is there if Stellar could be asked. */
+  ledger: { after: number; sequence?: number };
   value: string;
   is: Held;
   /** As `digestOf` makes it. */
@@ -49,31 +60,46 @@ export function roundsOf(numbers: readonly number[], last: number, balls: readon
   return numbers.map((_, i) => (wrong < 0 || i < wrong ? kept[i]!.round : undefined));
 }
 
-/** What a proof shows of a round's number: that it is the `only` one there could be, that another was possible (`open`), or that
- * nobody can tell, as this page didn't have the key while it saw the round open (`unseen`). */
-export type Held = "only" | "open" | "unseen" | "wrong";
+/** What a proof shows of a round's number: that it is the `only` one there could be, that somebody could have picked among several,
+ * as the ledger isn't the first one (`late`), closed before bets did (`early`) or the table asked twice (`open`), or that Stellar
+ * couldn't be asked (`unread`). */
+export type Held = "only" | "late" | "early" | "open" | "unread" | "wrong";
 
-/** Whether this round of this table could never have another number, whatever was bet, and it is this one. */
-export async function check(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array): Promise<Held> {
-  if (toBase58(asked.topics.app) !== toBase58(table) || asked.fields.tag !== BigInt(round)) return "wrong";
-  if (landsOn(answered.fields.value) !== number || !(await checkRandom(asked, answered, key))) return "wrong";
-  // In a second request, or in a seed, whoever has the key could have picked among several numbers.
-  return asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte) ? "open" : "only";
+const same = (a: Uint8Array, b: Uint8Array) => hex(a) === hex(b);
+
+/** Whether this round of this table could never have another number. `key` is the operator's, and the ledger it is on Stellar since.
+ * `first` is the first ledger after the operator's part, read from Stellar. */
+export async function check(round: number, number: number, table: ContractAddress, { asked, seal, answered, closed }: Draw, key?: { key: Uint8Array; since: number }, first?: SignedLedger): Promise<Held> {
+  const { ledger, value } = closed.fields, { terms, hashes } = seal.fields;
+  if (toBase58(asked.topics.app) !== toBase58(table) || asked.fields.tag !== BigInt(round) || hashes.length) return "wrong";
+  if (landsOn(value) !== number || !same(value, await ledgerNumber(answered.fields.value, ledger))) return "wrong";
+  if (!(await checkSealed(asked, seal.fields, answered, key?.key ?? asked.fields.key))) return "wrong";
+  // In a second request, with something of the bets in it or with a new key, whoever has the key could have picked.
+  if (asked.fields.count !== 1n || terms.some((byte) => byte)) return "open";
+  if (Number(ledger.closed_ms) <= closes(round)) return "early";
+  if (!key || !first) return "unread";
+  if (key.since > first.sequence) return "open";
+  if (same(ledger.transactions, first.transactions) && ledger.closed_ms === first.closed_ms) return "only";
+  return ledger.closed_ms > first.closed_ms ? "late" : "wrong";
 }
 
 /** What to say of that: the verdict, what it leaves open, what the number follows from, and what to add beside the hash on Stellar. */
 export function sayHeld(is: Held, number: number): { verdict: string; limits: string; from: string; beside: string } {
-  const from = "The operator's key, the table's address and the round. No bet has a part in it.";
+  const from = "The operator's key, the table's address, the round, and the first ledger that Stellar closed after the operator's part.";
   const beside = "Another number can't be ruled out. ";
   if (is === "only") return { from, beside: "",
-    verdict: `Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`,
-    limits: "The operator could work the number out before bets closed, but not change it: your browser had the operator's key by then, going by your device's clock." };
-  if (is === "unseen") return { from, beside,
-    verdict: `Checked in this browser: the proof fits ${number}. But this page didn't see the round open with the operator's key in hand, so it can't rule out another number.`,
-    limits: "It can for a round whose bets close while you have this page in front of you, if your device's clock is right." };
+    verdict: `Checked in this browser: this round could only land on ${number}, and nobody could know that before bets closed.`,
+    limits: "That holds as long as the session's clock was right. If the operator had it run late, it could still have bet after it saw the ledger." };
+  const fits = `Checked in this browser: the proof fits ${number}, but`;
+  if (is === "unread") return { from, beside, limits: "Open it again in a moment. Stellar's server keeps ledgers for about a week.",
+    verdict: `${fits} Stellar didn't say which ledger was the first after bets closed. So it can't rule out another number.` };
+  if (is === "late") return { from, beside, limits: "",
+    verdict: `${fits} an earlier ledger would have done. The operator could have waited for one that it liked better.` };
+  if (is === "early") return { from, beside, limits: "",
+    verdict: `${fits} the ledger closed before bets did. Whoever had the operator's key could know the number and bet on it.` };
   if (is === "open") return { beside, limits: "",
-    verdict: `Checked in this browser: the proof fits ${number}, but another number was possible. The table asks once for a round and without a seed, and this request was another.`,
-    from: "The operator's key, the table's address, the round, and the count and the seed of this request." };
+    verdict: `${fits} another number was possible. The table asks once for a round, with nothing of the bets in it and with a key that was on Stellar before.`,
+    from: "The operator's key, the table's address, the round, the count and the terms of this request, and a ledger of Stellar." };
   return { from, beside: "", limits: "", verdict: `Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${number}.` };
 }
 
@@ -81,38 +107,21 @@ const sha256 = async (...parts: (string | Uint8Array)[]) =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(parts.flatMap((part) => [...(typeof part === "string" ? new TextEncoder().encode(part) : part)]))));
 const whole = (n: bigint) => new Uint8Array(new BigUint64Array([n]).buffer).reverse();
 
-/** The SHA-256 of a round's request and proof that the table sends to Stellar, as `digest` in contract/src/lib.rs. The proof
- * is in it by its point, whose hash is the value, so what the session says of the value does not count. */
-export async function digestOf({ topics: { app }, fields: { tag, count, seed, key } }: Asked, { fields: { proof } }: Answered) {
-  return hex(await sha256("flyby_roulette/1", app, whole(tag), whole(count), seed, key, await sha256("flyby_random/val", proof.point)));
-}
+/** The SHA-256 of a round's key and random value that the table sends to Stellar, as `digest` in contract/src/lib.rs. The value has
+ * the operator's part and the ledger in it. */
+export const digestOf = async (app: Uint8Array, round: number, key: Uint8Array, value: Uint8Array) =>
+  hex(await sha256("flyby_roulette/2", app, whole(BigInt(round)), key, value));
 
-/** What Stellar holds beside this request and proof: the same hash, the same one though the proof does not hold, or another.
+/** What Stellar holds of a round beside what the session says: the same hash, the same one though the proof does not hold, or another.
  * Nothing if it holds that of another round, as it keeps only the newest. */
 export function besideKept({ round, digest, is }: Pick<Proven, "round" | "digest" | "is">, kept: Pick<Kept, "round" | "digest">) {
   if (kept.round !== round) return;
   return kept.digest !== digest ? "other" : is === "wrong" ? "unproven" : "same";
 }
 
-/** Reads the operator's key at once: one that comes after a round's request proves less. */
 export function openProofs(flyby: Flyby, app: string) {
   const { client, status } = flyby;
   const [table, random] = [engineAddress(app), engineAddress(status.random)];
-  let [operator, reading]: [Uint8Array | undefined, Promise<Uint8Array> | undefined] = [undefined, undefined];
-  /** The first answer counts for as long as the page is open. */
-  const readKey = async () => operator ?? await (reading ??= FlybyRandom.v0_1.key.view({ client, address: random, args: undefined, signal: AbortSignal.timeout(KEY_MS) })
-    .then(({ value }) => (operator = value)).finally(() => { reading = undefined; }));
-  readKey().catch(() => {});
-  /** The rounds that this page saw open while it had the key. */
-  const seen = new Set<number>();
-  let latest: number | undefined;
-  /** To call while the page shows a round as open. No word of the operator can add one that has closed, as this device's clock
-   * has to agree. */
-  function saw(round: number) {
-    if (operator && Date.now() < closes(round)) seen.add(round);
-    if (!operator && round !== latest) readKey().catch(console.warn);
-    latest = round;
-  }
   const order = "descending" as const;
   let known: { last: number; rounds: ReturnType<typeof roundsOf> } | undefined;
 
@@ -132,32 +141,38 @@ export function openProofs(flyby: Flyby, app: string) {
     });
     if (!ball) return;
     const about = { addresses: [random], topics: { app: table }, start: { order, anchor: { kind: "atHeight" as const, blockHeight: ball.blockHeight } }, limit: NEAR };
-    const [asks, answers] = await Promise.all([
-      client.getContractEvents({ event: RandomRequestEvent, ...about }), client.getContractEvents({ event: RandomEvent, ...about }),
-    ]);
-    const isIts = ({ fields }: { fields: { tag: bigint } }) => fields.tag === BigInt(round);
-    const [asked, answered] = [asks.events.find(isIts), answers.events.find(isIts)];
-    if (!asked || !answered) return;
-    const key = await readKey();
-    const after = async (blockHeight: bigint) => {
+    const find = async <T extends typeof RandomEvent | typeof RandomRequestEvent | typeof RandomSealEvent | typeof RandomLedgerEvent>(event: T) =>
+      (await client.getContractEvents({ event: event as typeof RandomEvent, ...about })).events.find(({ fields }) => fields.tag === BigInt(round)) as (Told<T> & { blockHeight: bigint }) | undefined;
+    const [asked, seal, answered, closed] = await Promise.all([find(RandomRequestEvent), find(RandomSealEvent), find(RandomEvent), find(RandomLedgerEvent)]);
+    if (!asked || !seal || !answered || !closed) return;
+    const at = async (blockHeight: bigint) => {
       const { blockTimepoint } = await client.getBlockByHeight({ blockHeight: blockHeight as never }) as { blockTimepoint: bigint };
-      return Number(blockTimepoint / 1_000_000n) - closes(round);
+      return Number(blockTimepoint / 1_000_000n);
     };
-    const [askedAfter, answeredAfter] = await Promise.all([after(asked.blockHeight), after(answered.blockHeight)]);
-    const { seed, count } = asked.fields;
-    const { proof, value } = answered.fields;
-    const digest = await digestOf(asked, answered);
-    const is = await check(round, number, table, asked, answered, key);
+    const [askedAt, answeredAt, landedAt] = await Promise.all([at(asked.blockHeight), at(answered.blockHeight), at(closed.blockHeight)]);
+    const unread = (e: unknown) => void console.warn("Could not read Stellar:", e);
+    const [key, first] = await Promise.all([
+      randomKeyOf(status).catch(unread),
+      validatorsOf(status.network).then((known) => ledgerAfter(openRpc(status.network), answeredAt + AFTER_MS, known, AbortSignal.timeout(LEDGER_WAIT_MS))).catch(unread),
+    ]);
+    const { seed, count, key: used } = asked.fields;
+    const { proof, value: part } = answered.fields;
+    const { ledger, value } = closed.fields;
+    const digest = await digestOf(table, round, used, value);
     const all = {
-      app, tag: String(round), count: String(count), seed: hex(seed), key: hex(key),
-      proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number, digest,
+      app, tag: String(round), count: String(count), terms: hex(seal.fields.terms), seed: hex(seed), key: hex(used),
+      proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, part: hex(part),
+      ledger: { transactions: hex(ledger.transactions), closed: String(ledger.closed), closed_ms: String(ledger.closed_ms), validator: hex(ledger.validator), signature: hex(ledger.signature) },
+      value: hex(value), number, digest,
     };
+    const end = closes(round);
     return {
       round, number, digest, value: all.value,
-      asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
-      is: is === "only" && !seen.has(round) ? "unseen" : is,
+      asked: { after: askedAt - end, block: asked.blockHeight }, answered: { after: answeredAt - end, block: answered.blockHeight }, landed: { after: landedAt - end, block: closed.blockHeight },
+      ledger: { after: Number(ledger.closed_ms) - end, sequence: first?.closed_ms === ledger.closed_ms ? first.sequence : undefined },
+      is: await check(round, number, table, { asked, seal, answered, closed }, key ?? undefined, first ?? undefined),
       all: JSON.stringify(all, null, 2),
     };
   }
-  return { roundAt, prove, saw };
+  return { roundAt, prove };
 }

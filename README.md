@@ -16,9 +16,10 @@ To try it, [send a counter](https://flyby.network/fly/) to our public session an
 It's an unaudited prototype on testnet, on the engine of [Project Thruput](#project-thruput), a technology preview. Its two main limits:
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
-- **Deposited tokens can't leave without the operator.** If it goes silent, the contracts of all our apps but
+- **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
+  every five minutes. The contracts of all our apps but
   [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. The tokens stay. So don't use it for real money.
+  commit. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -145,7 +146,8 @@ exchanges, checked against two other sources. These are stand-ins:
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L556) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
-  those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard). Only [an example](stellar/worth/src/lib.rs#L61) asks it so far.
+  those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard). The contracts of [Up or down](apps/predict/stellar/src/lib.rs) and
+  [Tapline](apps/tapline/stellar/src/lib.rs) refuse a record whose prices are far from it.
 - **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L778) at every save.
 
 ## On testnet
@@ -201,7 +203,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 The [security page](https://flyby.network/security/) has the rest, and each app's pages have its own limits.
 
 - **What the operator can do.** It orders the calls, sets the clock and posts the prices, and there are no fraud proofs. A bad one could commit
-  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. You can
+  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. An app's contract on Stellar can
+  [refuse what breaks its rules](https://flyby.network/docs/stellar/#check), such as a budget over its limit. You can
   [be one yourself](https://flyby.network/docs/operator/).
 - **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). But if it signs alone, whoever steals its
   key can take every deposit. If the key or the session's disk is lost, deposits stay in the hub.
@@ -219,7 +222,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 - **History is never trimmed:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use. At full speed,
   [start a new session](https://flyby.network/docs/operator/) every two days.
-- **Not built:** [a way out for deposits](https://flyby.network/security/#way-out), private sessions, one session across regions, disputes.
+- **Not built:** private sessions, one session across regions, disputes.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

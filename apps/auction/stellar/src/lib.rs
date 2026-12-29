@@ -33,6 +33,8 @@ pub enum Error {
     BadTitle = 4,
     BadTime = 5,
     BadTop = 6,
+    /// The price is more than the seller signed as the most, or nothing at all.
+    BadPrice = 7,
 }
 
 #[contracttype]
@@ -108,7 +110,7 @@ impl Auction {
         let mut data = Bytes::from_array(&env, &time_ms.to_be_bytes());
         data.extend_from_array(&top.to_be_bytes());
         data.append(&seller.clone().to_xdr(&env));
-        let auction = hub(&env).delegate(
+        let auction = hub(&env).delegate_checked(
             &env.current_contract_address(),
             &key(&env, id),
             &Bytes::new(&env),
@@ -159,10 +161,22 @@ impl Auction {
         Ok(page)
     }
 
+    /// The rule that Stellar holds a session to: a buyer pays more than nothing and at most the lot's `top`. Every
+    /// honest end passes, as there is no other way home for a lot.
+    pub fn flyby_check(env: Env, key: Bytes, _old: Bytes, new: Bytes) -> Result<(), Error> {
+        let (_, lot) = named(&env, &key)?;
+        sale(&env, &lot, &new).map(|_| ())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
-        close(&env, u64::from_be_bytes(id.to_array()), &state)
+        let (id, mut lot) = named(&env, &key)?;
+        lot.over = true;
+        if let Some((price, buyer)) = sale(&env, &lot, &state)? {
+            (lot.price, lot.buyer) = (price, Some(buyer));
+        }
+        env.storage().persistent().set(&Key::Lot(id), &lot);
+        Ok(())
     }
 }
 
@@ -178,18 +192,26 @@ fn key(env: &Env, id: u64) -> Bytes {
     Bytes::from_array(env, &id.to_be_bytes())
 }
 
-/// `state` is the price and the buyer's address, or nothing if nobody bought.
-fn close(env: &Env, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut lot = Auction::lot(env.clone(), id)?;
-    lot.over = true;
-    if !state.is_empty() {
-        if state.len() < 16 {
-            return Err(Error::BadState);
-        }
-        let price: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
-        lot.buyer = Some(Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?);
-        lot.price = i128::from_be_bytes(price.to_array());
+/// The lot that a key of the hub stands for, and its number.
+fn named(env: &Env, key: &Bytes) -> Result<(u64, Lot), Error> {
+    let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
+    let id = u64::from_be_bytes(id.to_array());
+    Ok((id, Auction::lot(env.clone(), id)?))
+}
+
+/// The price and the buyer that `state` names, or nothing if nobody bought.
+fn sale(env: &Env, lot: &Lot, state: &Bytes) -> Result<Option<(i128, Address)>, Error> {
+    if state.is_empty() {
+        return Ok(None);
     }
-    env.storage().persistent().set(&Key::Lot(id), &lot);
-    Ok(())
+    if state.len() < 16 {
+        return Err(Error::BadState);
+    }
+    let price: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
+    let price = i128::from_be_bytes(price.to_array());
+    let buyer = Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?;
+    if !(1..=lot.top).contains(&price) {
+        return Err(Error::BadPrice);
+    }
+    Ok(Some((price, buyer)))
 }

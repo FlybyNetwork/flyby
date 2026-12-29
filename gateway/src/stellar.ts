@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BID, errorCode, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
-import type { ActionCall, Commit, Client as Hub, SignerChange } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import { BID, errorCode, openRpc, randomKeyName, randomKeyAt, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import type { Account, ActionCall, Commit, Client as Hub, SignerChange, Standing, TokenResults } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
   Asset,
@@ -11,6 +11,7 @@ import {
   nativeToScVal,
   Operation,
   rpc,
+  scValToNative,
   scvSortedMap,
   SorobanDataBuilder,
   type Transaction,
@@ -43,6 +44,15 @@ export interface CashOut {
   amount: bigint;
 }
 
+/** What players won less what they lost, up to and including the session's `block`. */
+export interface Results {
+  number: bigint;
+  tokens: TokenResults[];
+  block: bigint;
+  /** The hash of all that the session's contracts stored after it. */
+  state: Uint8Array;
+}
+
 /** Puts our build of a contract on Stellar and returns its hash. */
 export const uploadCode = (net: StellarNetwork, key: Keypair, name: string) => upload(net, key, readFileSync(new URL(`${name}.wasm`, ARTIFACTS)));
 
@@ -66,12 +76,35 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
   return submit(openRpc(net), net.passphrase, key, operation);
 }
 
+/** Has the operator's account say which key the session's random values follow from. Said once, it stays. */
+export async function tellRandomKey(net: StellarNetwork, owner: Keypair, port: string, key: Uint8Array, sending: (tx: Transaction) => Promise<void>) {
+  const said = await randomKeyAt(net, owner.publicKey(), port);
+  if (said) {
+    if (!Buffer.from(said.key).equals(key)) throw new Refused(`The account ${owner.publicKey()} names another key for this session's random values on Stellar`);
+    return;
+  }
+  const server = openRpc(net);
+  const tx = new TransactionBuilder(await server.getAccount(owner.publicKey()), { fee: BID, networkPassphrase: net.passphrase })
+    .addOperation(Operation.manageData({ name: randomKeyName(port), value: Buffer.from(key) }))
+    .setTimeout(VALID_SECONDS)
+    .build();
+  tx.sign(owner);
+  await sending(tx);
+  await land(server, tx);
+}
+
 /** Stellar looked at the transaction and will not take it as it is. */
 export class Refused extends Error {}
 
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
+/** The hub does not know yet that the player won this. */
+export const NOT_COUNTED = 33;
+/** A result would leave a player with less than was paid to them. */
+export const OVERDRAWN = 34;
 export const NO_TRUSTLINE = 13;
+/** The hub's: the app's own contract does not allow a commit. */
+export const AGAINST_RULES = 40;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
 
@@ -88,6 +121,8 @@ const PASSING = new Set([
 const VALID_SECONDS = 60;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
+/** For results, which cost about 0.02 XLM for each new player. */
+const MAX_RESULTS_FEE = 40_000_000n;
 /** More than any network takes. An RPC server answers half a megabyte in base64 with
  * errors that look like its own trouble, which would be tried again unchanged. */
 const MOST_BYTES = 300_000;
@@ -210,7 +245,21 @@ export interface HubCalls {
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
   commit(bundle: Bundle, signal?: AbortSignal): Promise<string>;
   cashOut(out: CashOut, signal?: AbortSignal): Promise<string>;
+  /** Not on a hub from before players could leave by themselves. */
+  results?: ResultCalls;
 }
+
+export interface ResultCalls {
+  standing(): Promise<Standing>;
+  /** Throws as `commit` does. */
+  post(results: Results, signal?: AbortSignal): Promise<string>;
+  /** What the hub has of each of these, in their order, if anything. */
+  accounts(of: { token: string; player: Uint8Array }[]): Promise<(Account | undefined)[]>;
+}
+
+/** Whether players can leave this hub without the operator. */
+export const letsLeave = async (server: Pick<rpc.Server, "getContractWasmByContractId">, contractId: string) =>
+  Buffer.from(await server.getContractWasmByContractId(contractId)).includes("post_results");
 
 export function hubCalls(o: {
   stellar: rpc.Server;
@@ -220,6 +269,8 @@ export function hubCalls(o: {
   payer: Keypair;
   signer: Keypair;
   council?: Council;
+  /** What `letsLeave` says of the hub. */
+  hasResults?: boolean;
   /** Told of each transaction before it is sent. */
   sending?: (tx: Transaction) => Promise<void>;
 }): HubCalls {
@@ -231,7 +282,7 @@ export function hubCalls(o: {
       functionName: method,
       args: hub.spec.funcArgsToScVals(method, args),
     });
-  const send = (key: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal) => {
+  const send = (key: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal, maxFee = MAX_FEE) => {
     // A bundle runs code of apps we do not know. Signing for the hub call alone, with
     // nothing below it, means none of them can spend or act in the owner's name.
     const entry = new xdr.SorobanAuthorizationEntry({
@@ -245,15 +296,37 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE, o.sending);
+    return submit(o.stellar, networkPassphrase, key, operation, signal, maxFee, o.sending);
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
+  const results: ResultCalls = {
+    standing: async () => (await hub.standing({ operator }, { publicKey: undefined })).result,
+    post: async (results, signal) => {
+      const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
+      const { number, block, state, tokens } = results;
+      return send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE);
+    },
+    accounts: async (of) => {
+      const keys = of.map(({ token, player }) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
+        contract: new Address(contractId).toScAddress(),
+        key: xdr.ScVal.scvVec([
+          xdr.ScVal.scvSymbol("Account"), nativeToScVal(operator, { type: "u32" }), new Address(token).toScVal(), xdr.ScVal.scvBytes(Buffer.from(player)),
+        ]),
+        durability: xdr.ContractDataDurability.persistent,
+      })));
+      const { entries } = await o.stellar.getLedgerEntries(...keys);
+      const found = new Map(entries.flatMap((e) =>
+        e.val.type === "contractData" ? [[Buffer.from(e.key.toXdr()).toString("hex"), scValToNative(e.val.contractData.val) as Account] as const] : []));
+      return keys.map((key) => found.get(Buffer.from(key.toXdr()).toString("hex")));
+    },
+  };
   return {
     hub,
     operator,
+    ...(o.hasResults && { results }),
     commit: async (bundle, signal) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
       return send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal);
@@ -274,6 +347,11 @@ export function bundleMessage(hub: Hub, operator: number, { app, commits, action
 export function cashOutMessage(hub: Hub, operator: number, { token, player, to, total }: Omit<CashOut, "amount">) {
   // Each by name: a claim comes from outside, and could name another operator.
   return message(hub, "flyby_cash_out_v1", "cash_out", { operator, token, player, to, total, signatures: [] });
+}
+
+/** What `FlybyHub::post_results` wants signed. */
+export function resultsMessage(hub: Hub, operator: number, { number, block, state, tokens }: Results) {
+  return message(hub, "flyby_results_v1", "post_results", { operator, number, block, state, tokens, signatures: [] });
 }
 
 /** What `FlybyHub::change_signers` wants signed, or `accept_signers`. */

@@ -52,7 +52,7 @@ export namespace coinflip {
 
     export interface Look { "is_open": boolean; "most": bigint; "seats": __gh_codegen.coinflip$v0_1$Seat[]; "flip": __gh_codegen.coinflip$v0_1$Flip | null; }
 
-    export interface Player { "address": __gh_protocol.ContractAddress; "seed": __gh_client_contract.FixedBytes<32>; }
+    export interface Player { "address": __gh_protocol.ContractAddress; "hash": __gh_client_contract.FixedBytes<32>; }
 
     export interface Seat { "player": __gh_protocol.ContractAddress; "stake": bigint; "heads": boolean; }
 
@@ -67,7 +67,7 @@ export namespace coinflip {
     export interface LandEvent extends __gh_client_contract.DecodedContractEvent<
       "LandEvent",
       { "player": __gh_protocol.ContractAddress },
-      { "flip": __gh_codegen.coinflip$v0_1$Flip; "heads": boolean | null }
+      { "flip": __gh_codegen.coinflip$v0_1$Flip; "heads": boolean | null; "won": boolean | null }
     > {}
 
     export interface LandEventFilter {
@@ -119,7 +119,7 @@ export namespace Coinflip {
     export interface FlipArgs {
       heads: boolean;
       stake: bigint;
-      seed: __gh_client_contract.FixedBytes<32>;
+      hash: __gh_client_contract.FixedBytes<32>;
       waits: boolean;
     }
     export type FlipResult = void;
@@ -236,7 +236,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("heads"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
             { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-            { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+            { name: __gh_s("hash"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
             { name: __gh_s("waits"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -429,7 +429,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         type_params: [],
         fields: [
           { name: __gh_s("address"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          { name: __gh_s("hash"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
         ],
       },
     },
@@ -487,6 +487,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       fields: [
         { name: __gh_s("flip"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("Flip") }, args: [] } } },
         { name: __gh_s("heads"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Bool } } },
+        { name: __gh_s("won"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Bool } } },
       ],
     },
     {
@@ -587,8 +588,8 @@ export const Coinflip = {
           type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
         },
         {
-          abiName: "seed",
-          publicName: "seed",
+          abiName: "hash",
+          publicName: "hash",
           type: spec.interfaces[0]!.methods[2]!.args[2]!.ty,
         },
         {
@@ -968,6 +969,7 @@ export const coinflip = {
       fields: [
         { name: "flip", type: spec.events[1]!.fields[0]!.ty },
         { name: "heads", type: spec.events[1]!.fields[1]!.ty },
+        { name: "won", type: spec.events[1]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),

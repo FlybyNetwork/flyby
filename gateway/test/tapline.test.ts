@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { deploy, type Flyby, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
+import { deploy, type Flyby, friendbot, fund, gas, NETWORKS, openHub, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { onStellar } from "../../apps/tapline/keeper/stellar.ts";
@@ -85,7 +85,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
 
   const keeper = Keypair.random();
   await friendbot(net, keeper.publicKey());
-  const book = await onStellar.make(flyby, keeper);
+  const book = await onStellar.make(flyby, keeper, PAIRS.xlm);
   await run(owner, keep.invocation(app, gas(), { book: { port: session.port, home: toEngine(book) } }), keep);
   await onStellar.open(flyby, keeper, book, app);
 
@@ -122,7 +122,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
 
   assert.equal((await whole(() => isTold.view({ ...at, args: undefined }))).value, false);
   spent.report = (await run(owner, report.invocation(app, gas()), report)).receipt.gasUsed;
-  const { totals: kept } = await until("the totals on Stellar", async () => { const read = await readTotals(flyby, book); return read.totals && read; });
+  const { totals: kept } = await until("the totals on Stellar", async () => { const read = await readTotals(flyby, book, app); return read.totals && read; });
   assert.deepEqual([kept!.taps, kept!.staked, kept!.paid, kept!.owed], [1n, DOLLAR, bet.payout, 0n]);
   assert.equal(kept!.held, POOL + DOLLAR - bet.payout);
   assert.equal((await until("the hub's answer", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; })).ok, true);
@@ -153,22 +153,25 @@ test("totals that Stellar refuses are heard of, and the owner's smallest withdra
   await friendbot(net, keeper.publicKey());
   const empty = await assetContract(net, keeper, new Asset("NONE", keeper.publicKey()));
   const status = { network: net, hub: session.hub.options.contractId, operator: session.operator, tokens: [{ symbol: "TESTUSD", stellar: empty, engine: toBase58(dollar) }] };
-  const flyby = { client, status, record: async () => undefined } as unknown as Flyby;
-  const book = await onStellar.make(flyby, keeper);
+  const hub = openHub(net, status.hub);
+  const record = async (app: string, key: Uint8Array) => (await hub.record({ app, key: Buffer.from(key) })).result;
+  const flyby = { client, status, record } as unknown as Flyby;
+  const book = await onStellar.make(flyby, keeper, PAIRS.xlm);
   await run(owner, keep.invocation(app, gas(), { book: { port: session.port, home: toEngine(book) } }), keep);
   assert.deepEqual([(await verdictOf(status, book)).ok, await isRefused(flyby, app)], [undefined, false], "nothing was sent yet");
   await onStellar.open(flyby, keeper, book, app);
   const send = () => run(owner, report.invocation(app, gas()), report);
   await until("the record", () => send().then(() => true, () => false));
 
-  const first = await until("the refusal", async () => { const said = await verdictOf(status, book); return said.ok !== undefined && said; });
-  assert.deepEqual([first.ok, await isRefused(flyby, app)], [false, true]);
-  assert.equal((await readTotals(flyby, book)).totals, undefined);
+  await until("the refusal", () => isRefused(flyby, app));
+  const nothingLanded = async () => assert.deepEqual([(await verdictOf(status, book)).ok, (await record(book, Buffer.from("totals")))!.commits], [undefined, 0n]);
+  await nothingLanded();
+  assert.equal((await readTotals(flyby, book, app)).totals, undefined);
   const told = async () => (await whole(() => isTold.view({ ...at, args: undefined }))).value;
   await shows(told, true, "the session doesn't know");
   await run(owner, withdraw.invocation(app, gas(), { amount: 1n }), withdraw);
   await shows(told, false, "the withdrawal didn't clear it");
   await send();
-  const next = await until("the next answer", async () => { const said = await verdictOf(status, book, first); return said.number !== first.number && said; });
-  assert(BigInt(next.number!) > BigInt(first.number!) && next.ok === false);
+  await until("the next refusal", () => isRefused(flyby, app));
+  await nothingLanded();
 });

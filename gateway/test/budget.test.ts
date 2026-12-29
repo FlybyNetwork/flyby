@@ -120,8 +120,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
-  const { total, broke } = (await home.budget({ owner: owner.address, id: 0n })).result.unwrap();
-  assert.deepEqual([total, broke], [AMOUNT, false]);
+  assert.equal((await home.budget({ owner: owner.address, id: 0n })).result.unwrap().total, AMOUNT);
 
   // The other's program sends two payments in one transaction, twice, and the shop answers each, also what came while it was away.
   await me.fund(other.session, AMOUNT);
