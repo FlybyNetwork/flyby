@@ -46,8 +46,6 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {
     pub player: ContractAddress,
-    /// The player's address on Stellar, as the record's key has it.
-    pub user: Key,
     /// Everything banked, and the most banked in one round.
     pub score: u64,
     pub best: u32,
@@ -169,26 +167,14 @@ impl Dice {
         let mut game = self.mine(delegation);
         ensure(!game.rolling, DiceError::StillRolling);
         ensure(game.pot > 0, DiceError::NothingToBank);
-        let Config { port, home, .. } = self.config.get();
         game.score = game.score.saturating_add(game.pot as u64);
         game.round = game.round.saturating_add(game.pot);
-        let record = game.round > game.best;
         game.best = game.best.max(game.round);
         game.turns += 1;
         game.pot = 0;
         self.put(delegation, &game);
+        let port = self.config.get().port;
         port.client().commit(delegation, encode(&game));
-        if record {
-            // For the table on Stellar: the round so far, then whose it is.
-            let user = game.user.as_slice();
-            let end = 4 + user.len();
-            let mut data = [0; 132];
-            data[..4].copy_from_slice(&game.best.to_be_bytes());
-            data[4..end].copy_from_slice(user);
-            let data = data[..end].try_into().ok();
-            port.client()
-                .act(delegation, &home, data.or_throw(DiceError::BadState));
-        }
     }
 }
 
@@ -198,7 +184,7 @@ impl FlybyApp for Dice {
         &mut self,
         delegation: u64,
         app: &StellarAddress,
-        key: Key,
+        _key: Key,
         state: State,
         data: Data,
     ) {
@@ -212,7 +198,6 @@ impl FlybyApp for Dice {
             delegation,
             &Game {
                 player: ContractAddress::new(player.or_throw(DiceError::BadState)),
-                user: key,
                 score: u64::from_be_bytes(state[..8].try_into().unwrap()),
                 best: u32::from_be_bytes(state[8..].try_into().unwrap()),
                 turns: 0,

@@ -207,11 +207,6 @@ fn rolls_add_up_until_they_are_banked() {
     let banked = t.bank();
     banked.assert_success();
     assert_eq!(committed(&banked), [(110, 10)]);
-    let actions = banked.filter_events::<ActionEvent>(&who("port"));
-    let action = actions[0].payload();
-    assert_eq!(action.contract, HOME);
-    let data = [&10u32.to_be_bytes()[..], user().as_slice()].concat();
-    assert_eq!(action.data.as_slice(), data);
     fails(t.bank(), DiceError::NothingToBank);
 }
 
@@ -221,7 +216,6 @@ fn a_lesser_round_is_banked_without_a_new_best() {
     t.throw(2);
     let banked = t.bank();
     assert_eq!(committed(&banked), [(102, 9)]);
-    assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
 }
 
 #[test]
@@ -231,14 +225,6 @@ fn the_best_round_is_the_sum_of_its_turns() {
         t.throw(side);
         let banked = t.bank();
         assert_eq!(committed(&banked), [(100 + sum as u64, sum.max(9))]);
-        // Only a round that beats the best is offered to the table, with its sum.
-        let actions = banked.filter_events::<ActionEvent>(&who("port"));
-        let sums: Vec<_> = actions
-            .iter()
-            .map(|e| e.payload().data.as_slice()[..4].to_vec())
-            .collect();
-        let expected = (sum > 9).then(|| sum.to_be_bytes().to_vec());
-        assert_eq!(sums, Vec::from_iter(expected));
     }
 }
 
@@ -267,7 +253,6 @@ fn a_round_is_ten_turns_and_a_bank_or_a_one_ends_a_turn() {
     assert_eq!(state(), (0, 0));
     let banked = t.bank();
     assert_eq!(committed(&banked), [(129, 25)]);
-    assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
     assert_eq!(state(), (1, 4));
 }
 

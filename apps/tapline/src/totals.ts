@@ -34,7 +34,7 @@ export async function allows(flyby: Session, home: string, app: ContractAddress,
   });
   state.writeBigUInt64BE(since, 80);
   // It's about the sums, so there are no prices in it since the last ones.
-  if (held.state.length === state.length) for (const at of [88, 96]) held.state.copy(state, at, 96, 104);
+  if (held.state.length === state.length) for (const at of [88, 96]) state.set(held.state.subarray(96, 104), at);
   return contract.flyby_check({ key: Buffer.from(RECORD), old: held.state, new: state }).then(({ result }) => result.isOk(), () => true);
 }
 
