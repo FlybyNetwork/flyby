@@ -29,8 +29,8 @@ function setUp(t: { after: (done: () => void) => void }) {
     view.mock.restore();
     rmSync(dir, { recursive: true });
   });
-  const start = () => startIncome({ client: {} } as never, {
-    file: its.file, markets: ([["btc", 1], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })),
+  const start = (boards = ["btc", "xlm"]) => startIncome({ client: {} } as never, {
+    file: its.file, markets: ([["btc", 1], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })).filter(({ name }) => boards.includes(name)),
     pages: [dir, join(dir, "served"), join(dir, "not there")],
     report: ({ kind, market, why }) => kind === "warning" && market !== "xlm" && its.warnings.push(String(why)),
   });
@@ -69,12 +69,12 @@ test("a page that was built before the first note gets the notes all the same, a
   const served = () => JSON.parse(readFileSync(join(dir, "served/income.json"), "utf8")) as Income;
   writeFileSync(join(dir, "served/income.json"), JSON.stringify({ notes: [{}, {}] }));
   const income = await start();
-  assert.deepEqual([notes(), served()], [[], { notes: [] }]);
+  assert.deepEqual([notes(), served()], [[], { boards: ["btc", "xlm"], notes: [] }]);
   rmSync(join(dir, "served/income.json"));
   its.down.clear();
   await pass(60_000);
   assert.deepEqual(notes().map(({ at }) => at), [NOON + 61_000]);
-  assert.deepEqual(served(), { notes: notes() });
+  assert.deepEqual(served().notes, notes());
   income.stop();
 });
 
@@ -96,6 +96,16 @@ test("a market that doesn't answer is left out, and asked once more after a minu
   income.stop();
 });
 
+test("the page goes by the markets that run or have notes", async (t) => {
+  const { dir, start, pass } = setUp(t);
+  const told = async (...names: string[]) => {
+    (await start(names)).stop();
+    await pass(HOUR);
+    return (JSON.parse(readFileSync(join(dir, "income.json"), "utf8")) as Income).boards;
+  };
+  assert.deepEqual([await told("btc"), await told("btc", "xlm"), await told("btc")], [["btc"], ["btc", "xlm"], ["btc", "xlm"]]);
+});
+
 test("another market goes on after the notes of the one before", async (t) => {
   const { its, start, pass, play, notes } = setUp(t);
   const income = await start();
@@ -107,35 +117,6 @@ test("another market goes on after the notes of the one before", async (t) => {
   (await start()).stop();
   assert.deepEqual(notes().map(({ boards }) => boards.btc!.staked), ["0", String(10n * DOLLAR), "0"]);
   assert.deepEqual(days(notes(), ["btc"]).map(({ staked, paid }) => [staked, paid]), [[10, 18]]);
-});
-
-test("a loss of over a tenth is told of once, and the next one again, also over a restart or a failed save", async (t) => {
-  const { its, start, pass, play } = setUp(t);
-  let income = await start();
-  await pass(HOUR - 1000);
-  const hour = async (lost: number) => {
-    play(100, 100 + lost);
-    await pass(HOUR);
-    return its.warnings.splice(0);
-  };
-  assert.deepEqual(await hour(90), []);
-  mkdirSync(`${its.file}.new`);
-  const [first, second] = await hour(20);
-  assert.equal(first, "The pool lost $110.00 since 2026-12-28 13:00 UTC, and holds $890.00 now", "also with a full disk");
-  assert.match(second!, /^Could not save the notes: /);
-  rmSync(`${its.file}.new`, { recursive: true });
-  await pass(HOUR);
-  income.stop();
-  income = await start();
-  assert.deepEqual([...await hour(40), ...await hour(40)], []);
-  assert.deepEqual(await hour(20), ["The pool lost $100.00 since 2026-12-28 16:00 UTC, and holds $790.00 now"]);
-  const none = [];
-  for (let i = 0; i < 48; i++) none.push(...await hour(1));
-  assert.deepEqual(none, []);
-  // Another market in its place has a pool of its own.
-  Object.assign(its.sums, { taps: 0n, staked: 0n, paid: 0n, held: 1000n * DOLLAR, since: BigInt(Date.now() / 1000) });
-  assert.equal((await hour(150)).length, 1);
-  income.stop();
 });
 
 test("a broken file of notes, or a folder that can't be written, stops nothing", async (t) => {

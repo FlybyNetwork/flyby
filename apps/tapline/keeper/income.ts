@@ -1,11 +1,11 @@
-// Notes the totals of each market once an hour, and warns if a pool lost more than a tenth in a day.
+// Notes the totals of each market once an hour, for the page.
 
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Flyby } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
-import { type Board, type Count, FILE, HOUR, type Income, lossOf, type Note, trim } from "../src/income.ts";
+import { type Board, BOARDS, type Count, FILE, HOUR, type Income, type Note, trim } from "../src/income.ts";
 import { Tapline } from "../src/tapline.ts";
 
 /** Before markets that did not answer are asked again. */
@@ -35,10 +35,11 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   });
   if (!read) attempt("put the old notes aside", () => existsSync(file) && renameSync(file, `${file}.broken`));
   let notes: Note[] = read ?? [];
+  const boards = BOARDS.filter((board) => markets.some(({ name }) => name === board) || notes.some((note) => note?.boards?.[board]));
   /** Also into a page that was built without them. */
   function publish() {
     for (const to of pages.filter(existsSync).map((folder) => join(folder, FILE))) attempt("publish the notes", () => {
-      writeFileSync(`${to}.new`, JSON.stringify({ notes } satisfies Income));
+      writeFileSync(`${to}.new`, JSON.stringify({ boards, notes } satisfies Income));
       renameSync(`${to}.new`, to);
     });
   }
@@ -57,17 +58,9 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     const counted = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
     if (!counted.length) return false;
     const at = clock(), isAgain = hourOf(notes.at(-1)?.at) === hourOf(at);
-    const boards: Note["boards"] = Object.fromEntries(counted), next = trim([...notes, { at, boards }]);
-    const losses = counted.flatMap(([name, count]) => {
-      const loss = lossOf(next, name);
-      if (loss) count.isTold = true;
-      return loss ? { name, ...loss } : [];
-    });
-    notes = next;
-    for (const { name, since, lost, holds } of losses)
-      report({ kind: "warning", market: name, why: `The pool lost $${lost.toFixed(2)} since ${new Date(since).toISOString().slice(0, 16).replace("T", " ")} UTC, and holds $${holds.toFixed(2)} now` });
+    notes = trim({ boards, notes: [...notes, { at, boards: Object.fromEntries(counted) }] });
     // If it can't now, the next one saves this one too.
-    attempt("save the notes", () => save(file, { notes } satisfies Income));
+    attempt("save the notes", () => save(file, { boards, notes } satisfies Income));
     publish();
     // Once more for those that did not answer. After that they can wait.
     return counted.length === markets.length || isAgain;

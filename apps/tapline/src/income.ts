@@ -25,15 +25,17 @@ export interface Count {
   owed: string;
   /** In milliseconds. Another market on the same board has another. */
   since: number;
-  /** Whether a loss was warned of then. */
-  isTold?: true;
 }
 export interface Note {
   at: number;
   /** Only those that answered. */
   boards: Partial<Record<Board, Count>>;
 }
-export interface Income { notes: Note[] }
+export interface Income {
+  /** Those with a market that runs, or with notes. */
+  boards: Board[];
+  notes: Note[];
+}
 
 export interface Flow {
   from: number;
@@ -87,15 +89,23 @@ export function days(notes: Note[], names: Board[]): Flow[] {
   return ends.map((end, i) => flow(notes, ends[i - 1], end, names));
 }
 
-/** The note a day before the newest, or the last before that. */
-const dayBefore = (notes: Note[]) => notes.findLast(({ at }) => at <= notes.at(-1)!.at - DAY + LATE);
+/** How far from a day before the newest note the last 24 hours may begin. */
+const OFF = 2 * HOUR;
 
-/** What came in and went out in the last 24 hours, or since the markets were made if they are younger. Nothing without a note at either end. */
+/** What came in and went out in the last 24 hours, or since the markets were made if they are younger. It begins at the nearest note. */
 export function lastDay(notes: Note[], names: Board[]) {
   const all = usable(notes, names), newest = all.at(-1);
   if (!newest || newest !== notes.at(-1)) return;
-  const its = flow(notes, dayBefore(all), newest, names);
-  return its.from >= newest.at - DAY - LATE ? its : undefined;
+  const begin = newest.at - DAY, off = ({ at }: Note) => Math.abs(at - begin);
+  if (startOf(notes, names) >= begin) return flow(notes, undefined, newest, names);
+  const from = all.reduce((best, note) => (off(note) < off(best) ? note : best));
+  return off(from) <= OFF ? flow(notes, from, newest, names) : undefined;
+}
+
+/** The full hour from which the last 24 hours can be told again, if notes go on. Only for boards that are in the newest note. */
+export function dayAgain(notes: Note[], names: Board[]) {
+  const first = usable(notes, names).find(({ at }) => at > notes.at(-1)!.at - DAY)!;
+  return Math.ceil((first.at + DAY - OFF) / HOUR) * HOUR;
 }
 
 /** All that came in and went out until the newest usable note. */
@@ -110,28 +120,12 @@ export function pool(notes: Note[], name: Board) {
   return newest && { holds: inDollars(BigInt(newest.held) - BigInt(newest.owed)), given: inDollars(BigInt(newest.held) - keptOf(newest)) };
 }
 
-/** What a market's pool lost by its taps, if since any note of the last day the losses from note to note come to over a tenth.
- * What was already warned of doesn't count again. */
-export function lossOf(notes: Note[], name: Board) {
-  const now = notes.at(-1), end = now?.boards[name];
-  if (!now || !end) return;
-  const its = notes.filter(({ boards }) => boards[name]?.since === end.since);
-  let share = 0, sum = 0n;
-  for (let i = its.length - 1; i >= 0; i--) {
-    const one = its[i]!.boards[name]!, before = its[i - 1]?.boards[name], since = its[i - 1]?.at ?? end.since;
-    if (one !== end && (one.isTold || now.at - since > DAY + LATE)) return;
-    const lost = (before ? keptOf(before) : 0n) - keptOf(one);
-    // Money may have been put in or taken out before the loss or after it. The smaller sum counts, unless it could not have lost that much.
-    const [first, last] = [BigInt(before?.held ?? 0), BigInt(one.held) + lost];
-    const had = first < last && first >= lost && first > 0n ? first : last;
-    if (had > 0n) share += Number(lost) / Number(had);
-    sum += lost;
-    if (share > 0.1 && sum > 0n) return { since, lost: inDollars(sum), holds: inDollars(BigInt(end.held)) };
-  }
-}
-
 /** The notes that are still needed. */
-export const trim = (notes: Note[]) => notes.filter((note, i) => {
-  const isLast = BOARDS.some((name) => note.boards[name] && note.boards[name].since !== (firstOf(notes.slice(i + 1), name) ?? note.boards[name]).since);
-  return i >= notes.length - KEPT || isMidnight(note) || isLast;
-});
+export function trim({ boards, notes }: Income) {
+  const together = usable(notes, boards).at(-1);
+  return notes.filter((note, i) => {
+    /** A market's last one so far, as nothing after it has its sums. */
+    const isLast = boards.some((name) => note.boards[name] && note.boards[name].since !== firstOf(notes.slice(i + 1), name)?.since);
+    return i >= notes.length - KEPT || isMidnight(note) || isLast || note === together;
+  });
+}

@@ -1,9 +1,10 @@
-import { type Board, BOARDS, days, FILE, type Flow, type Income, lastDay, type Note, pool, sinceStart, TESTED } from "./income.ts";
+import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, sinceStart, TESTED } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-/** As many days as a phone has room for. */
+/** As many bars as a phone has room for. */
 const SHOWN = 30;
+export const barsOf = (all: Flow[]) => all.slice(-SHOWN);
 
 /** With a minus sign for a loss. */
 export const dollars = (sum: number) => {
@@ -21,11 +22,17 @@ export function named({ from, until }: Flow) {
   return first === last || until - from < 600_001 ? first : `${first} to ${last}`;
 }
 
+/** How long a flow was, if that is not a day. */
+function spanOf({ from, until }: Flow) {
+  const minutes = Math.round((until - from) / 60_000);
+  return Math.abs(minutes - 1440) > 10 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : "";
+}
+
 /** Not a number if one of them is not known. */
 const add = (names: Board[], of: (name: Board) => number | undefined) => names.reduce((sum, name) => sum + (of(name) ?? NaN), 0);
 
 /** The last 24 hours and all since the start, with a column for each board and one for all together. */
-export function tableOf(notes: Note[], boards = BOARDS) {
+export function tableOf({ boards, notes }: Income) {
   const columns = [...boards.map((name) => [name]), boards];
   const day = columns.map((names) => lastDay(notes, names)), all = columns.map((names) => sinceStart(notes, names));
   const row = (flows: (Flow | undefined)[], name: string, of: (flow: Flow, i: number) => string) => [name, ...flows.map((flow, i) => (flow ? of(flow, i) : "–"))];
@@ -44,7 +51,7 @@ export function tableOf(notes: Note[], boards = BOARDS) {
   return {
     heads: ["Last 24 hours", ...boards.map((name) => PAIRS[name].name), "Together"],
     // The program may have been away since.
-    until: `until ${on(notes.at(-1)!.at, TIME)}`,
+    under: [`until ${on(notes.at(-1)!.at, TIME)}`, ...day.map((flow) => (flow ? spanOf(flow) : ""))],
     day: [
       ...sums(day),
       row(day, "In our tests", ({ staked }, i) => shown(tested(columns[i]!, staked))),
@@ -56,11 +63,15 @@ export function tableOf(notes: Note[], boards = BOARDS) {
   };
 }
 
-/** When it was noted, and which board is missing now. */
-export function notedOn(notes: Note[]) {
+/** When it was noted, which boards are missing now, and why the last 24 hours may be. */
+export function notedOn({ boards, notes }: Income) {
   const newest = notes.at(-1)!, last = (name: Board) => notes.findLast(({ boards }) => boards[name])?.at;
-  const missing = BOARDS.filter((name) => !newest.boards[name]);
-  return [`Noted on ${on(newest.at, TIME)} UTC.`, ...missing.map((name) => `${PAIRS[name].name} was ${last(name) ? `last noted on ${on(last(name)!, TIME)} UTC` : "not noted yet"}. “Together” and the bars wait for it.`)].join(" ");
+  const missing = boards.filter((name) => !newest.boards[name]);
+  const says = [`Noted on ${on(newest.at, TIME)} UTC.`, ...missing.map((name) => `${PAIRS[name].name} was ${last(name) ? `last noted on ${on(last(name)!, TIME)} UTC` : "not noted yet"}. “Together” and the bars wait for it.`)];
+  const columns = [...boards.map((name) => ({ name: PAIRS[name].name, names: [name] })), { name: "Together", names: boards }];
+  const waiting = columns.filter(({ names }) => names.every((name) => newest.boards[name]) && !lastDay(notes, names));
+  if (waiting.length) says.push(`There is no note from about a day before for ${waiting.map(({ name }) => name).join(", ")}. The last 24 hours should be back on ${on(Math.max(...waiting.map(({ names }) => dayAgain(notes, names))), TIME)} UTC.`);
+  return says.join(" ");
 }
 const shown = (sum: number) => (Number.isNaN(sum) ? "–" : dollars(sum));
 
@@ -83,7 +94,7 @@ export const saysOf = (flow: Flow, isLast: boolean) => {
 const element = (name: string, className: string, textContent = "") => Object.assign(document.createElement(name), { className, textContent });
 
 function draw(all: Flow[]) {
-  const shown = all.slice(-SHOWN), lines = scaleOf(shown.map(({ kept }) => kept));
+  const shown = barsOf(all), lines = scaleOf(shown.map(({ kept }) => kept));
   const [top, bottom] = [lines[0]!, lines.at(-1)!];
   const at = (sum: number) => (100 * (top - sum)) / (top - bottom);
   const digits = lines.some((sum) => Math.abs(sum % 1) > 1e-9) ? 2 : 0;
@@ -121,20 +132,24 @@ const rowed = (cells: string[]) => {
 };
 
 /** All boards together, and each by itself. */
-const tablesOf = (notes: Note[]) => {
-  return [{ name: "all boards", days: days(notes, BOARDS) }, ...BOARDS.map((name) => ({ name: PAIRS[name].name, days: days(notes, [name]) }))];
+const tablesOf = ({ boards, notes }: Income) => {
+  return [{ name: "all boards", days: days(notes, boards) }, ...boards.map((name) => ({ name: PAIRS[name].name, days: days(notes, [name]) }))];
 };
 
 async function show() {
-  const { notes } = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
+  const its = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
+  const { notes } = its;
   if (!notes.length) return void ($("h-note").textContent = "There are no notes yet. Our program makes the first when a market opens.");
-  const { heads, until, day, start, all } = tableOf(notes);
-  $("h-heads").replaceChildren(...heads.map((text) => element("th", "", text)));
-  $("h-heads").firstElementChild!.append(element("small", "", until));
+  const { heads, under, day, start, all } = tableOf(its);
+  $("h-heads").replaceChildren(...heads.map((text, i) => {
+    const head = element("th", "", text);
+    head.append(element("small", "", under[i]));
+    return head;
+  }));
   $("h-day").replaceChildren(...day.map(rowed));
   $("h-start").replaceChildren(...start.map((text) => element("th", "", text)));
   $("h-all-sums").replaceChildren(...all.map(rowed));
-  const tables = tablesOf(notes), [together] = tables;
+  const tables = tablesOf(its), [together] = tables;
   $("h-days").replaceChildren(...tables.filter((one) => one.days.length).map((one) => {
     const table = $<HTMLTemplateElement>("h-table").content.cloneNode(true) as DocumentFragment;
     table.querySelector("summary")!.textContent = `Every day in numbers, ${one.name}`;
@@ -144,7 +159,7 @@ async function show() {
   $("h-all").hidden = false;
   $("h-bars").hidden = !together!.days.length;
   if (together!.days.length) draw(together!.days);
-  $("h-note").textContent = notedOn(notes);
+  $("h-note").textContent = notedOn(its);
 }
 if (typeof document !== "undefined") show().catch((e) => {
   console.warn(e);
