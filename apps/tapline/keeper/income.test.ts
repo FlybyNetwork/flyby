@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -32,7 +32,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   const start = () => startIncome({ client: {} } as never, {
     file: its.file, markets: ([["btc", 1], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })),
     pages: [dir, join(dir, "served"), join(dir, "not there")],
-    report: ({ kind, market, why }) => kind === "warning" && market === "btc" && its.warnings.push(String(why)),
+    report: ({ kind, market, why }) => kind === "warning" && market !== "xlm" && its.warnings.push(String(why)),
   });
   const pass = async (ms: number) => {
     mock.timers.tick(ms);
@@ -109,7 +109,7 @@ test("another market goes on after the notes of the one before", async (t) => {
   assert.deepEqual(days(notes(), ["btc"]).map(({ staked, paid }) => [staked, paid]), [[10, 18]]);
 });
 
-test("a loss of over a tenth is told of once a day, or when it has grown by half, also over a restart or a failed save", async (t) => {
+test("a loss of over a tenth is told of once, and the next one again, also over a restart or a failed save", async (t) => {
   const { its, start, pass, play } = setUp(t);
   let income = await start();
   await pass(HOUR - 1000);
@@ -118,20 +118,40 @@ test("a loss of over a tenth is told of once a day, or when it has grown by half
     await pass(HOUR);
     return its.warnings.splice(0);
   };
-  assert.deepEqual(await hour(100), []);
+  assert.deepEqual(await hour(90), []);
   mkdirSync(`${its.file}.new`);
-  assert.deepEqual(await hour(10), []);
+  const [first, second] = await hour(20);
+  assert.equal(first, "The pool lost $110.00 since 2026-12-28 13:00 UTC, and holds $890.00 now", "also with a full disk");
+  assert.match(second!, /^Could not save the notes: /);
   rmSync(`${its.file}.new`, { recursive: true });
-  await pass(60_000);
-  assert.deepEqual(its.warnings.splice(0), ["The pool lost $110.00 of $1000.00 since 2026-12-28 12:00 UTC"]);
-  await pass(HOUR - 60_000);
+  await pass(HOUR);
   income.stop();
   income = await start();
-  assert.deepEqual([...await hour(10), ...await hour(44)], []);
-  assert.deepEqual(await hour(1), ["The pool lost $165.00 of $1000.00 since 2026-12-28 12:00 UTC"]);
-  const later = [];
-  for (let i = 0; i < 48; i++) later.push(...await hour(5));
-  assert.equal(later.length, 2, later.join("\n"));
-  assert.equal(later[1], "The pool lost $120.00 of $750.00 since 2026-12-29 12:00 UTC");
+  assert.deepEqual([...await hour(40), ...await hour(40)], []);
+  assert.deepEqual(await hour(20), ["The pool lost $100.00 since 2026-12-28 16:00 UTC, and holds $790.00 now"]);
+  const none = [];
+  for (let i = 0; i < 48; i++) none.push(...await hour(1));
+  assert.deepEqual(none, []);
+  // Another market in its place has a pool of its own.
+  Object.assign(its.sums, { taps: 0n, staked: 0n, paid: 0n, held: 1000n * DOLLAR, since: BigInt(Date.now() / 1000) });
+  assert.equal((await hour(150)).length, 1);
+  income.stop();
+});
+
+test("a broken file of notes, or a folder that can't be written, stops nothing", async (t) => {
+  const { its, dir, start, pass, notes } = setUp(t);
+  for (const broken of ["{ no", "{}", "null"]) {
+    writeFileSync(its.file, broken);
+    (await start()).stop();
+    assert.equal(notes().length, 1);
+    assert.equal(readFileSync(`${its.file}.broken`, "utf8"), broken);
+    assert.match(its.warnings.splice(0).join(), /^Could not read the notes, so they start again: /);
+  }
+  rmSync(its.file);
+  chmodSync(dir, 0o500);
+  const income = await start();
+  chmodSync(dir, 0o700);
+  await pass(HOUR);
+  assert.equal(notes().length, 2, "and none is lost once it can");
   income.stop();
 });

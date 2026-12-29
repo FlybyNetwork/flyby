@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Flyby } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
-import { type Board, type Count, DAY, FILE, HOUR, type Income, lossOf, trim } from "../src/income.ts";
+import { type Board, type Count, FILE, HOUR, type Income, lossOf, type Note, trim } from "../src/income.ts";
 import { Tapline } from "../src/tapline.ts";
 
 /** Before markets that did not answer are asked again. */
@@ -19,24 +19,28 @@ interface Options {
   pages: string[];
   report: (event: Record<string, unknown>) => void;
 }
-interface Saved extends Income {
-  /** The loss of each board that was last warned of. */
-  told: Partial<Record<Board, { at: number; lost: number }>>;
-}
-
 /** Resolves once the first note is made, or could not be. */
 export async function startIncome({ client }: Pick<Flyby, "client">, { file, markets, pages, report }: Options, clock = Date.now) {
-  let saved = load<Saved>(file, () => ({ notes: [], told: {} }));
+  const attempt = <T>(job: string, what: () => T) => {
+    try {
+      return what();
+    } catch (e) {
+      report({ kind: "warning", why: `Could not ${job}: ${String(e)}` });
+    }
+  };
+  const read = attempt("read the notes, so they start again", () => {
+    const its = load<Partial<Income>>(file, () => ({ notes: [] })).notes;
+    if (!Array.isArray(its)) throw new Error("no notes in it");
+    return its;
+  });
+  if (!read) attempt("put the old notes aside", () => existsSync(file) && renameSync(file, `${file}.broken`));
+  let notes: Note[] = read ?? [];
   /** Also into a page that was built without them. */
   function publish() {
-    for (const to of pages.filter(existsSync).map((folder) => join(folder, FILE))) {
-      try {
-        writeFileSync(`${to}.new`, JSON.stringify({ notes: saved.notes } satisfies Income));
-        renameSync(`${to}.new`, to);
-      } catch (e) {
-        report({ kind: "retrying", job: "publish the notes", why: String(e) });
-      }
-    }
+    for (const to of pages.filter(existsSync).map((folder) => join(folder, FILE))) attempt("publish the notes", () => {
+      writeFileSync(`${to}.new`, JSON.stringify({ notes } satisfies Income));
+      renameSync(`${to}.new`, to);
+    });
   }
   // Or a page would keep those of another session if this start gets no answer.
   publish();
@@ -52,19 +56,18 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     answers.forEach((answer, i) => answer.status === "rejected" && report({ kind: "retrying", job: "note the totals", market: markets[i]!.name, why: String(answer.reason) }));
     const counted = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
     if (!counted.length) return false;
-    const at = clock(), isAgain = hourOf(saved.notes.at(-1)?.at) === hourOf(at);
-    const notes = trim([...saved.notes, { at, boards: Object.fromEntries(counted) }]), told = { ...saved.told };
-    const losses = counted.flatMap(([name]) => {
-      const loss = lossOf(notes, name), last = told[name];
-      if (!loss || (last && at - last.at < DAY - HOUR / 2 && loss.lost < 1.5 * last.lost)) return [];
-      told[name] = { at, lost: loss.lost };
-      return { name, ...loss };
+    const at = clock(), isAgain = hourOf(notes.at(-1)?.at) === hourOf(at);
+    const boards: Note["boards"] = Object.fromEntries(counted), next = trim([...notes, { at, boards }]);
+    const losses = counted.flatMap(([name, count]) => {
+      const loss = lossOf(next, name);
+      if (loss) count.isTold = true;
+      return loss ? { name, ...loss } : [];
     });
-    const next = { notes, told };
-    save(file, next);
-    saved = next;
-    for (const { name, since, lost, had } of losses)
-      report({ kind: "warning", market: name, why: `The pool lost $${lost.toFixed(2)} of $${had.toFixed(2)} since ${new Date(since).toISOString().slice(0, 16).replace("T", " ")} UTC` });
+    notes = next;
+    for (const { name, since, lost, holds } of losses)
+      report({ kind: "warning", market: name, why: `The pool lost $${lost.toFixed(2)} since ${new Date(since).toISOString().slice(0, 16).replace("T", " ")} UTC, and holds $${holds.toFixed(2)} now` });
+    // If it can't now, the next one saves this one too.
+    attempt("save the notes", () => save(file, { notes } satisfies Income));
     publish();
     // Once more for those that did not answer. After that they can wait.
     return counted.length === markets.length || isAgain;
@@ -76,7 +79,7 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     const isNoted = await note().catch((e) => void report({ kind: "retrying", job: "note the totals", why: String(e) }));
     if (!isClosed) timer = setTimeout(next, isNoted ? HOUR - (clock() % HOUR) : AGAIN_MS);
   }
-  if (hourOf(clock()) > hourOf(saved.notes.at(-1)?.at)) await next();
+  if (hourOf(clock()) > hourOf(notes.at(-1)?.at)) await next();
   else timer = setTimeout(next, HOUR - (clock() % HOUR));
 
   return {

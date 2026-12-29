@@ -25,6 +25,8 @@ export interface Count {
   owed: string;
   /** In milliseconds. Another market on the same board has another. */
   since: number;
+  /** Whether a loss was warned of then. */
+  isTold?: true;
 }
 export interface Note {
   at: number;
@@ -46,11 +48,11 @@ export interface Flow {
 const inDollars = (units: bigint) => Number(units) / Number(DOLLAR);
 const keptOf = ({ staked, paid }: Count) => BigInt(staked) - BigInt(paid);
 const firstOf = (notes: Note[], name: Board) => notes.find(({ boards }) => boards[name])?.boards[name];
-export const boardsOf = (notes: Note[]) => (Object.keys(PAIRS) as Board[]).filter((name) => firstOf(notes, name));
+export const BOARDS = Object.keys(PAIRS) as Board[];
 
 /** The notes that have each of these boards, or are older than its first market. Only between such notes a sum is right. */
 const usable = (notes: Note[], names: Board[]) =>
-  notes.filter(({ at, boards }) => names.some((name) => boards[name]) && names.every((name) => boards[name] || (firstOf(notes, name)?.since ?? Infinity) >= at));
+  notes.filter(({ at, boards }) => names.some((name) => boards[name]) && names.every((name) => boards[name] || (firstOf(notes, name)?.since ?? 0) >= at));
 
 /** When the first market of these boards was made. */
 const startOf = (notes: Note[], names: Board[]) => Math.min(...names.map((name) => firstOf(notes, name)?.since ?? Infinity));
@@ -88,36 +90,48 @@ export function days(notes: Note[], names: Board[]): Flow[] {
 /** The note a day before the newest, or the last before that. */
 const dayBefore = (notes: Note[]) => notes.findLast(({ at }) => at <= notes.at(-1)!.at - DAY + LATE);
 
-/** What came in and went out in the last 24 hours, or since `from` if that is not `isDay`. Nothing if a board is not in the newest note. */
+/** What came in and went out in the last 24 hours, or since the markets were made if they are younger. Nothing without a note at either end. */
 export function lastDay(notes: Note[], names: Board[]) {
   const all = usable(notes, names), newest = all.at(-1);
   if (!newest || newest !== notes.at(-1)) return;
-  const from = dayBefore(all);
-  // A market that is younger than a day has no more to tell.
-  return { ...flow(notes, from, newest, names), isDay: names.every((name) => (from?.at ?? firstOf(notes, name)!.since) >= newest.at - DAY - LATE) };
+  const its = flow(notes, dayBefore(all), newest, names);
+  return its.from >= newest.at - DAY - LATE ? its : undefined;
 }
 
-/** What the pools hold if every open tap wins, and what they were given, which can be told while no tap is open. */
+/** All that came in and went out until the newest usable note. */
+export function sinceStart(notes: Note[], names: Board[]) {
+  const newest = usable(notes, names).at(-1);
+  return newest && flow(notes, undefined, newest, names);
+}
+
+/** What a pool holds if every open tap wins, and what it was given, with the stakes of open taps. */
 export function pool(notes: Note[], name: Board) {
   const newest = notes.at(-1)?.boards[name];
-  if (!newest) return;
-  const idle = notes.findLast(({ boards }) => boards[name]?.owed === "0" && boards[name].since === newest.since)?.boards[name];
-  return { holds: inDollars(BigInt(newest.held) - BigInt(newest.owed)), given: idle && inDollars(BigInt(idle.held) - keptOf(idle)) };
+  return newest && { holds: inDollars(BigInt(newest.held) - BigInt(newest.owed)), given: inDollars(BigInt(newest.held) - keptOf(newest)) };
 }
 
-/** What a market's pool lost by its taps in the last 24 hours, or since it was made, if that is over a tenth of what it held then. */
+/** What a market's pool lost by its taps, if since any note of the last day the losses from note to note come to over a tenth.
+ * What was already warned of doesn't count again. */
 export function lossOf(notes: Note[], name: Board) {
-  const now = notes.at(-1)?.boards[name];
-  if (!now) return;
-  const from = dayBefore(notes.filter((note) => note.boards[name]?.since === now.since)), then = from?.boards[name];
-  const lost = (then ? keptOf(then) : 0n) - keptOf(now);
-  // Without the taps it would hold what it was given.
-  const had = then ? BigInt(then.held) : BigInt(now.held) + lost;
-  return lost > 0n && lost * 10n > had ? { since: from?.at ?? now.since, lost: inDollars(lost), had: inDollars(had) } : undefined;
+  const now = notes.at(-1), end = now?.boards[name];
+  if (!now || !end) return;
+  const its = notes.filter(({ boards }) => boards[name]?.since === end.since);
+  let share = 0, sum = 0n;
+  for (let i = its.length - 1; i >= 0; i--) {
+    const one = its[i]!.boards[name]!, before = its[i - 1]?.boards[name], since = its[i - 1]?.at ?? end.since;
+    if (one !== end && (one.isTold || now.at - since > DAY + LATE)) return;
+    const lost = (before ? keptOf(before) : 0n) - keptOf(one);
+    // Money may have been put in or taken out before the loss or after it. The smaller sum counts, unless it could not have lost that much.
+    const [first, last] = [BigInt(before?.held ?? 0), BigInt(one.held) + lost];
+    const had = first < last && first >= lost && first > 0n ? first : last;
+    if (had > 0n) share += Number(lost) / Number(had);
+    sum += lost;
+    if (share > 0.1 && sum > 0n) return { since, lost: inDollars(sum), holds: inDollars(BigInt(end.held)) };
+  }
 }
 
 /** The notes that are still needed. */
 export const trim = (notes: Note[]) => notes.filter((note, i) => {
-  const isLast = boardsOf([note]).some((name) => note.boards[name]!.since !== (firstOf(notes.slice(i + 1), name) ?? note.boards[name]!).since);
+  const isLast = BOARDS.some((name) => note.boards[name] && note.boards[name].since !== (firstOf(notes.slice(i + 1), name) ?? note.boards[name]).since);
   return i >= notes.length - KEPT || isMidnight(note) || isLast;
 });
