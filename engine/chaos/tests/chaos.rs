@@ -336,14 +336,59 @@ fn no_ledger_can_be_left_out() {
     // One that closed at 7 s is missing.
     t.try_bring(t.ledger(12_000)).fails(ChaosError::WrongLedger);
     t.try_bring(t.ledger(2000)).fails(ChaosError::WrongLedger);
-    // The steps wait for it from half a second after it should count.
-    t.try_show(56).fails(ChaosError::NoLedger);
-    t.show(55);
+    // The steps wait for it from the first one that it counts for.
+    t.try_show(51).fails(ChaosError::NoLedger);
+    t.show(50);
     t.bring(7000);
     // One after the other.
     t.try_bring(t.ledger(12_000)).fails(ChaosError::WrongLedger);
-    t.show(56);
+    t.show(51);
     t.bring(12_000);
+}
+
+/// The keeper knows every secret, so with a choice of ledger it could take the price that it likes.
+#[test]
+fn it_makes_no_difference_when_a_ledger_is_brought() {
+    // The time between two is five seconds. Another one must not open a choice either.
+    for apart in [5000, 5030, 6300, 8900, 4700, 1000] {
+        let next = 2000 + apart;
+        // The first step that the next one counts for, from 4 s on.
+        let from = (next + AFTER_MS).max(9000).div_ceil(STEP_MS) * STEP_MS;
+        let last = (from - 4000) / STEP_MS + 5;
+        let [soon, late, bit_by_bit] = [Table::new(), Table::new(), Table::new()];
+        for t in [&soon, &late, &bit_by_bit] {
+            t.begin();
+            t.at(from + 1000);
+        }
+        soon.bring(next);
+        soon.show(last);
+        // As far as it gets without.
+        late.try_show(51).fails(ChaosError::NoLedger);
+        late.show(50);
+        late.try_show(51).fails(ChaosError::NoLedger);
+        late.bring(next);
+        late.show(last);
+        bit_by_bit.show(30);
+        bit_by_bit.bring(next);
+        for shown in 31..=last {
+            bit_by_bit.show(shown);
+        }
+        let taken = |t: &Table| {
+            let ledger = t
+                .env
+                .transact(|tx| tx.call(&who("anyone")).run(|| app().ledger(2)));
+            ledger.assert_return_as::<Option<Taken>>().unwrap()
+        };
+        assert_eq!(taken(&soon).from, soon.slot(from), "{apart}");
+        for t in [&late, &bit_by_bit] {
+            assert_eq!(t.walk(), soon.walk(), "{apart}");
+            assert_eq!(taken(t), taken(&soon), "{apart}");
+            for ms in (4000..from + 1000).step_by(1000) {
+                let ends = |t: &Table| t.second(ms).map(|s| (s.low, s.high, s.close, s.taken));
+                assert_eq!(ends(t), ends(&soon), "{apart}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -391,11 +436,19 @@ fn a_chain_can_be_left_only_after_a_silence_and_its_seconds_stay() {
     leave().fails(ChaosError::TooEarly);
     t.at(9900 + 60_100);
     leave().assert_success();
-    assert_eq!(t.gaps().count, 1);
     assert_eq!(t.quote(), None);
     assert_eq!(t.second(9000), kept);
     t.call("mallory", move || app().start(end, LONG))
         .fails(ChaosError::NotKeeper);
+    // Another one before the first step. The gap lasts until that, and is one.
+    t.at(100_000);
+    t.start(t.chain[0]);
+    assert_eq!(t.gaps(), Gaps::default());
+    t.at(200_000);
+    t.bring(197_000);
+    t.show(1);
+    let steps = t.slot(200_000) - t.slot(9900) - 1;
+    assert_eq!(t.gaps(), Gaps { count: 1, steps });
 }
 
 #[test]
@@ -406,8 +459,6 @@ fn a_new_chain_never_writes_over_the_seconds_of_the_old_one() {
     let end = t.walk().slot;
     let kept = t.second(end * STEP_MS - t.zero);
     t.start(t.chain[0]);
-    // It was used up, so nothing is missing.
-    assert_eq!(t.gaps(), Gaps::default());
     let now = closed + 2500;
     t.at(now);
     t.bring(closed);
@@ -416,7 +467,9 @@ fn a_new_chain_never_writes_over_the_seconds_of_the_old_one() {
     t.try_show(count).fails(ChaosError::TooEarly);
     t.show(1);
     assert_eq!(t.second(end * STEP_MS - t.zero), kept);
-    assert_eq!(t.gaps(), Gaps::default());
+    let steps = t.walk().since - end - 1;
+    assert!(steps > 0);
+    assert_eq!(t.gaps(), Gaps { count: 1, steps });
 }
 
 #[test]
@@ -461,7 +514,7 @@ fn a_step_is_as_long_as_there_are_more_heads_than_half() {
     assert_eq!(after(5 * UNIT, &[0; 32]), UNIT);
 }
 
-/// `apps/tapline/src/walk.test.ts` has the same ones.
+/// For whoever works a price out without this code.
 #[test]
 fn the_bits_of_a_step_are_known() {
     let known = [
