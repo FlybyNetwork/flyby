@@ -553,7 +553,7 @@ on("end", "Asking Stellar to end it", async () => {
   const goOn = isMine() && left() > 0 && all() > 0n && (!paused || held === id) ? hold(id) : undefined;
   say(`${goOn && !paused ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
-    await me.end(who);
+    await me.end(who, () => say(`${CONFIRM}.`));
     asked = id;
   } catch (e) {
     // Without an answer it may end all the same, and then nothing more is to be earned. Else the page doesn't wait for the session.

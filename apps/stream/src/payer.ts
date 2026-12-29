@@ -186,9 +186,9 @@ export class Payer extends Account {
   }
 
   /** Ends the last one early. The session then pays what was earned and sends back the rest. */
-  async end(who: SignedIn) {
+  async end(who: SignedIn, asks?: () => void) {
     const { id, payer } = this.place!;
-    const from = payer ? await who.signer() : this.stellar;
+    const from = payer ? await who.signer(asks) : this.stellar;
     (await sendAs(await this.#home(from).end({ payer: payer ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 
