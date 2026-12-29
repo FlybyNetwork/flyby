@@ -657,6 +657,20 @@ test("a shop that was away for eight days still knows what it was paid for", asy
   assert.equal(chain.paid().length, 1);
 });
 
+test("a shop that is started again with other keys still answers for a payment that it sent before", async () => {
+  const shop = await open(), payment = named(await signed(shop.url), "pay_0123456789abcdef"), server = chain.server();
+  shop.start(PRICE, { server: { ...server, sendTransaction: async (tx: Transaction) => { await server.sendTransaction(tx); return new Promise(() => {}); } } as never });
+  void get(shop.url, payment).catch(() => {});
+  await until(() => shop.kept.all().length);
+  // Stellar's server doesn't have the transaction at first, though its time is over.
+  chain.ms += 600_000;
+  let asked = 0;
+  const late = { ...server, getTransaction: async (hash: string) => (asked++ ? server.getTransaction(hash) : { ...(await server.getTransaction("none")) }) };
+  shop.start(PRICE, { server: late as never, keys: [shopKeys[1]!] });
+  const answer = await get(shop.url, payment);
+  assert.deepEqual([answer.status, await answer.text(), chain.paid().length], [200, "answer 2", 1], "the first was for the offer");
+});
+
 test("a shop that can't keep a sale takes no money for it", async () => {
   const shop = await open();
   mock.method(console, "warn", () => {});
