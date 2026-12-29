@@ -29,6 +29,7 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 - [Session keys](https://flyby.network/docs/keys/)
 - [Timers](https://flyby.network/docs/timers/)
 - [Random values](https://flyby.network/docs/random/)
+- [Sealed random numbers](https://flyby.network/docs/random/sealed/)
 - [Prices](https://flyby.network/docs/prices/)
 - [Tokens](https://flyby.network/docs/tokens/)
 - [Build the page](https://flyby.network/docs/client/)

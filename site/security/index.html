@@ -35,11 +35,14 @@
             <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not your rules</td></tr>
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. If you move to another operator, the old one still can until all your records are back. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it. The operator sets a cap. For test XLM there is none here</td></tr>
-            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible. In Coin flip it also runs the bot you flip against, and could stay silent when that bot would lose. You then get your stake back</td></tr>
-            <tr><td>Pick a random value</td><td><b>Only one that several users share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. In Roulette they aren't, but it knows each number before bets close, and could refuse a winning one. In Coin flip it could be the person you flip against and pick a seed that wins, or let whoever joins a waiting player win. For other values it can drop the call, or ask first if users share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
+            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each quick value first, and an unanswered request stays visible. A <a href="/docs/random/sealed/">sealed number</a>, as in Roulette, Coin flip and Dice, it doesn't know when it answers. If it doesn't answer at all, stakes come back</td></tr>
+            <tr><td>Pick a random value</td><td><b>Only a quick one that several users share</b></td><td>Where their bets are part of the seed, it can steer it with a last bet of its own. It can also ask first if users share a tag. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
+            <tr><td>Refuse the secret that opens a sealed number</td><td><b class="yes">Yes, but it can be proven</b></td><td>In Coin flip and Dice it sees your browser's secret as you open it, and could then keep the call out. In Coin flip the bank gets your stake after an hour. Your browser puts the secret on Stellar, so anybody can show that the operator refused it. A council then stops signing</td></tr>
+            <tr><td>Wait for a Stellar ledger that suits it</td><td><b class="yes">Yes, but everybody can see it</b></td><td>In Roulette the first ledger after bets close makes the number. The contract takes a later one too, and the check on the page then says that an earlier one would have done</td></tr>
+            <tr><td>Play with its own key</td><td><b class="yes">Yes, against itself</b></td><td>Whoever has the operator's key can choose a secret that wins, against the operator's bank in Coin flip, or make a false best round in Dice. Against another person it doesn't help</td></tr>
             <tr><td>Read a sealed bid early</td><td><b class="yes">Yes, in our auction</b></td><td>The program that opens the bids is its own, and has the key to them</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>On Stellar too, and a council doesn't check prices. An honest operator <a href="/docs/prices/#sources">stops when other sources disagree</a></td></tr>
-            <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>With a council it can run late, but not over five seconds ahead</td></tr>
+            <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>With a council it can run late, but not over five seconds ahead. In Roulette a late clock lets it bet after it saw the ledger</td></tr>
             <tr><td>Release a record before anyone asked</td><td><b class="yes">Yes</b></td><td>That ends an auction, a round or a budget on the spot. A council doesn't check it</td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps them apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
@@ -54,7 +57,7 @@
         <p>
           <a href="/docs/council/">Its members run every block again</a>, and sign only what their own engine got too. To commit a wrong state or pay
           deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
-          still post wrong prices, hold random values back, run the clock late and release records early.
+          still post wrong prices, hold quick random values back, run the clock late and release records early.
         </p>
         <p>
           The public session has none yet, so there Stellar asks for one signature, and it's ours. You can check that: the hub's

@@ -1,7 +1,7 @@
 # Roulette
 
-One table for everyone, in test dollars. A round starts every 18 seconds: it takes bets for 11 and spins for 7. If nobody
-bets, no ball is thrown.
+One table for everyone, in test dollars. A round starts every 18 seconds: it takes bets for 11, and then the ball
+runs until Stellar closes a ledger. If nobody bets, no ball is thrown.
 
 It runs at [roulette.flyby.network](https://roulette.flyby.network). The addresses of the live table are in
 [app.json](https://roulette.flyby.network/app.json): `app` is its contract on the session, `home` the one on Stellar, and `hub`
@@ -17,23 +17,33 @@ A round takes bets for 11 seconds. Each chip and each Undo is confirmed at once,
   sets aside the most that the bank could lose on one number, so what it holds always covers what it owes: the test
   `the_table_always_holds_what_it_owes` checks that after every step.
 - `stellar/` lends the table to the session and gives back what Stellar has of it with `last()`: the latest 20 numbers, how
-  many balls landed, what was bet on the last one and paid for it, a hash of its request and proof, the bank, and what players
+  many balls landed, what was bet on the last one and paid for it, a hash of its key and random value, the bank, and what players
   had won or got back and not collected. Bets on balls still in play are in neither sum. The amounts are the operator's word:
   nothing on Stellar checks them. They are from when the session last wrote to Stellar, as of the start of that block. So a
   win that was collected in the same block still counts as owed there until the next ball.
 
+## The number
+
+It has two parts. The operator's follows from its key, the table and the round, and is out right after bets close. The other is the
+first ledger that Stellar closes more than a second later. The contract asks for both with `request_ledger`, see
+[the guide](https://flyby.network/docs/random/sealed/).
+
+A ledger can take until the next round's bets are open. The ball then runs on, and whoever bet on it is told once it rests.
+
 ## Check a number
 
-1. Press one of the latest numbers, then "Copy request, key and proof".
-2. `checkRandom` in `sdk/src/random.ts` checks a proof. `src/proof.ts` also checks that the request was this
-   table's only one for the round and left no choice, and that the value lands on that number.
+1. Press one of the latest numbers. "Copy all that a check needs" gives you the parts.
+2. `check` in `src/proof.ts` looks whether the operator's part fits the key on Stellar, whether the request was this table's only one
+   for the round, whether the ledger was the first one after that part, and whether the value lands on that number.
 3. `digestOf` there makes the hash of it. It has to be the one that Stellar holds for the round: the newest is in
    `last()`, and an older one in the transaction that "Look up its commit" finds.
 
 ## What you have to trust
 
-- With its key, the operator can work out every number before bets open, and the bank is its own. It could refuse a bet that would
-  win, hold the ball back or bet on the number itself. It can't change a number without the proof failing.
+- The operator can't know a number while bets are open. It could keep the first ledger out and use a later one that suits its
+  bank, which the check shows. It could run the session's clock late and bet after it saw the ledger. And it could work together
+  with one of Stellar's validators, which chooses what goes into its ledgers.
+- It could hold the ball back. Without its part after two minutes, or a ledger after an hour, all bets come back.
 - It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only its signature.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 - The key to a player's dollars is kept by their browser. If its data is cleared before they withdraw, they are lost.

@@ -108,8 +108,9 @@
         <div><dt>In your browser</dt><dd>The keys to your record, one pair for each account you log in with. What you play without one belongs to this browser, and whoever logs in here next may keep it. Another browser starts a new record. Your account has one best round, out of all it kept, and at most one row in the table.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
-      <p>One operator runs the session, and Stellar doesn't check its work. One number is possible for each roll: it follows from the operator's key, a seed from your browser and your count of rolls in this game. The contract checks a proof of that, and you can't know the number before you roll. The operator learns it first, though, and a dishonest one could refuse to roll. Then you can only end the game, and the pot is lost.</p>
-      <p>Your browser asks for the key and the count ahead of your roll, before it sends the seed, and the proof compares both. If it had no count by then, or you rolled in another tab in between, the proof says that it can't rule out another number.</p>
+      <p>One operator runs the session, and Stellar doesn't check its work. But nobody knows a number before you roll it. Your browser sends only the hash of a secret. The operator answers with its part, which follows from a key that's on Stellar, and then your browser opens the secret. The proof checks all of it.</p>
+      <p>The operator sees your secret as you open it, and a dishonest one could refuse a good roll. Your browser then puts the secret on Stellar, where an honest one takes it from. If that doesn't help, you can only end the game, and the pot is lost. If the operator doesn't answer at all, your browser takes the roll back after a minute, and you keep the pot.</p>
+      <p>Whoever has the operator's key could choose secrets that never roll a one. So the operator, or somebody it works with, could make a false best round.</p>
       <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the record that last reached Stellar.</p>
       <p>This is an unaudited prototype on a test network. There is no money in it.</p>
     </aside>

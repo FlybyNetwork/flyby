@@ -8,20 +8,22 @@
   <p>Each player's score is its own record, so games never wait for each other.</p>
   <section id="roll">
     <h2>Rolls</h2>
-    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when it arrives, a few blocks later.</p>
-    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
+    <p>The player's call only asks for a <a href="/docs/random/sealed/">sealed random number</a>, with the hash of a secret of the browser's. The operator answers, the browser opens the secret, and the die lands.</p>
+    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, hash: [u8; 32]) {
     let mut game = self.mine(delegation);
     ensure(!game.rolling, DiceError::StillRolling);
     if game.turns == TURNS {
         [game.turns, game.round] = [0, 0];
     }
-    game.rolling = true;
+    (game.rolling, game.rolled) = (true, now_ms());
     self.put(delegation, &amp;game);
-    self.config.get().random.client().request(delegation, seed);
+    let random = self.config.get().random.client();
+    random.request_sealed(delegation, terms(&amp;game), &amp;alloc::vec![hash]);
 }</code></pre>
     <ul>
-      <li>With a new <code>seed</code> for each roll, not even the operator knows the face before the player asks.</li>
-      <li>While <code>rolling</code>, nobody can bank the pot, even if they've read the value early.</li>
+      <li>Nobody knows the face before the secret is open, not even the operator.</li>
+      <li>If the operator doesn't answer within a minute, <code>unroll</code> takes the roll back, and the pot stays.</li>
+      <li>While <code>rolling</code>, nobody can bank the pot. So a player who sees a one coming can't save it.</li>
     </ul>
   </section>
   <section id="bank">

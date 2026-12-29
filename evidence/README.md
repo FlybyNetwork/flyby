@@ -186,7 +186,7 @@ public sessions in the table above, so it shows that the check works, and not th
   blocks that the session gives. 20, "differs": a transaction or a block that it names does not, or a block takes in something
   that isn't what Stellar shows. 21, "couldn't check": nothing, for or against the operator.
 - **What it can't tell.** [The page about it](https://flyby.network/docs/council/#witness) lists that: what the operator left out, wrong clocks,
-  wrong prices and random values held back, for example.
+  wrong prices and quick random values held back, for example.
 - **Trouble of its own.** If its engine stops, a server doesn't answer or a transaction stays open, it says so and ends with 21.
   While it catches up with a running session, it can name a transaction as open whose block it hasn't run yet. A later line settles it.
 - **The speed.** In witness-speed.txt the blocks were fetched before, so the network doesn't count. Over a home's line the witness checked 250 to 500 blocks

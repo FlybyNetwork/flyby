@@ -92,7 +92,7 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone 20 times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once |
-| Coin flip | Double or nothing | The random value comes a few blocks after the stake |
+| Coin flip | Double or nothing | The coin lands two short calls after the stake |
 | Dice | Bank your pot before you roll a one | A roll takes a few blocks |
 
 [Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes, steady pay, longer bets and most trading of real assets.
@@ -210,7 +210,9 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
   compares every commit and cash-out on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
   servers keep events for about that long.
-- **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator).
+- **Random values** have a proof, but the operator learns the quick ones first. Nobody knows a
+  [sealed one](https://flyby.network/docs/random/sealed/) early, as in Roulette, Coin flip and Dice. What an operator could still do
+  is [on the security page](https://flyby.network/security/#operator).
 - **The engine:** a session is one node of it, which its own help calls "a local development node". Which engine and code it runs
   [can't be proven](https://flyby.network/docs/operator/#our-engine).
 - **Passkey accounts:** the library behind them hasn't been audited, and our apps may not notice if somebody else can spend from one.

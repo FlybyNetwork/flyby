@@ -3,6 +3,21 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="29-december-2026">
+<h2>29 December 2026</h2>
+<h3>New</h3>
+<ul>
+<li><a href="/docs/random/sealed/">Sealed random numbers</a>, which not even the operator knows early: <code>request_sealed</code> takes the hashes of players' secrets, and <code>request_ledger</code> waits for a Stellar ledger. <code>request</code> works as before. Roulette, Coin flip and Dice use the sealed ones.</li>
+<li>The operator's key for random values is on its Stellar account, and <a href="/docs/reference/typescript/#randomKeyOf"><code>randomKeyOf</code></a> reads it there.</li>
+<li><a href="/docs/council/">Council members</a> and witnesses stop at a sealed number that ended without a secret which was on Stellar in time.</li>
+</ul>
+<h3>Affects your code</h3>
+<ul>
+<li>The random contract's <code>initialize</code> also takes <code>stellar</code>: the hash of the network's name and the keys of the validators whose ledgers count. A session that was opened before has the old contract, so open a new one.</li>
+<li>In <a data-app="coinflip">Coin flip</a>'s contract <code>flip</code> takes <code>hash</code> instead of <code>seed</code>, and <code>LandEvent</code> has <code>won</code>. In <a href="/docs/templates/dice/">Dice</a> <code>roll</code> takes <code>hash</code> instead of <code>seed</code>, and <code>unroll</code> is new. Both need the secret opened. Copies keep the old rules.</li>
+<li>In <a data-app="roulette">Roulette</a> the hash on Stellar is made of the table, the round, the operator's key and the random value.</li>
+</ul>
+</section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <h3>Affects your code</h3>
