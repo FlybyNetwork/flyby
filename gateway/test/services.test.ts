@@ -207,7 +207,7 @@ test("an app whose timers log without end is slowed down, more so when little ro
   const news = [loud, other].flatMap((app) => Array.from({ length: app === loud ? 5 : 30 }, (_, tag) => ({
     blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 9999n, due: 0n } } } },
   })));
-  const event = { topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
   for (const [isLow, most] of [[false, 14], [true, 5]] as const) {
     const ran = { loud: 0, other: 0 };
     const call = async ({ invocation }: any) => {
@@ -228,7 +228,7 @@ test("any number of apps whose timers log without end slow down no other app", a
   t.after(() => mock.restoreAll());
   views(() => ({ task: null, at: 0n }));
   mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
-  const event = { topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
   const honest = address(99);
   const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
     blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 9999n, due: 0n } } } },
@@ -252,6 +252,72 @@ test("any number of apps whose timers log without end slow down no other app", a
     await stop();
     assert(now >= 15, `${now} of 30, with ${loud} others`);
   }
+});
+
+test("what an app's calls leave in the session's own contracts counts for the app, and for all apps together", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  // As one that sets a thousand timers with each of its own, each of which takes 105 bytes of the engine's memory.
+  const events = Array(1000).fill({ address: address(1), topics: [new Uint8Array(32), new Uint8Array(32)], data: new Uint8Array(17) });
+  const news = Array.from({ length: 12 * 20 }, (_, i) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app: address(100 + (i % 12)) }, fields: { tag: BigInt(i), task: { every_ms: 50n, left: 9999n, due: 0n } } } },
+  }));
+  let ran = 0;
+  const call = async () => {
+    ran++;
+    await sleep(20);
+    return { receipt: { events } };
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => ran >= 200);
+  await sleep(4000);
+  await stop();
+  // Those that were out before the first was counted, and hardly any more.
+  assert(ran <= 300, `${ran} times a thousand entries`);
+});
+
+test("a game with a timer of 50 ms keeps its beat for good, with all that it logs", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const events = [
+    { address: address(1), topics: [new Uint8Array(32), new Uint8Array(32)], data: new Uint8Array(17) },
+    // A full round of Outgrow says no more than this with each step.
+    ...Array(3).fill({ address: address(99), topics: [new Uint8Array(32)], data: new Uint8Array(910) }),
+  ];
+  const news = [{ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app: address(99) }, fields: { tag: 1n, task: { every_ms: 50n, left: 9999n, due: 0n } } } } }];
+  let ran = 0, isLow = true;
+  const call = async () => (ran++, { receipt: { events } });
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [toBase58(address(99))] }, news, call, 5, async () => {}, undefined, undefined, () => isLow).starting;
+  // What it may have at once is used up sooner that way.
+  await sleep(8000);
+  isLow = false;
+  await sleep(500);
+  const before = ran;
+  await sleep(4000);
+  const now = ran - before;
+  await stop();
+  assert(now >= 55, `${now} of 80`);
+});
+
+test("a call that failed while the clock ran ahead is tried again as soon as ever once that is set right", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const now = Date.now.bind(Date);
+  let ahead = 3_600_000, ran = 0;
+  mock.method(Date, "now", () => now() + ahead);
+  const news = [{ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), request: { name: "RandomRequestEvent", topics: { app: address(99) }, fields: { tag: 2n, count: 1n, seed: new Uint8Array(32) } } } }];
+  const call = async () => {
+    ran++;
+    ahead = 0;
+    if (ran < 3) throw new Error("The call was lost");
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => ran >= 3);
+  await stop();
 });
 
 test("strangers' timers that never run leave places for everyone else's", async (t) => {
@@ -531,8 +597,9 @@ test("a flood of events does not hold up the timers and requests of an app with 
 
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */
 function answers(...list: ("lost" | "refused" | "done")[]) {
-  let clock = Date.now();
+  let [clock, uptime] = [Date.now(), performance.now()];
   mock.method(Date, "now", () => (clock += 700_000));
+  mock.method(performance, "now", () => (uptime += 700_000));
   const engine = {
     calls: 0,
     call: async () => {

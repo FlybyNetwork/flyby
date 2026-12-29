@@ -7,7 +7,7 @@ import { type Client, engineAddress, gas, type randomProver, refusal, run, type 
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
-import { allowance } from "./allowance.ts";
+import { allowance, ENTRY, logged } from "./allowance.ts";
 import { allOf, type EngineEvent, groups, tail } from "./tail.ts";
 
 const { ReceiveEvent } = flyby_engine.v0_1;
@@ -85,6 +85,8 @@ export interface ServiceOptions {
   isFull?: () => boolean;
   /** And while this does, less. */
   isLow?: () => boolean;
+  /** The session's other contracts that keep entries for anyone. */
+  shared?: ContractAddress[];
   owed: Owed;
   save: (owed: Owed) => void;
   onError: (error: unknown) => void;
@@ -101,13 +103,15 @@ interface Job {
   news: number;
   /** The block of the last of it. */
   seen: bigint;
-  /** Not before this time, in milliseconds. */
+  /** Not before this time, in milliseconds: a timer's by the blocks, and a request's is when it came. */
   due: number;
+  /** Nor before this after a failure, by a clock that nobody sets. */
+  rests: number;
 }
 type Ticking = Job & { every: number };
 type Request = Job & { count: bigint; seed: Uint8Array; proving?: boolean; proof?: Awaited<ReturnType<ServiceOptions["prove"]>> };
 
-const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now() });
+const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now(), rests: 0 });
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 const appOf = (key: string) => key.slice(0, key.indexOf("/"));
 
@@ -230,6 +234,9 @@ export async function startServices(o: ServiceOptions) {
   let sendingOthers = 0;
   const bytes = allowance(BYTES_EACH, BURST_EACH);
   const bytesOfAll = allowance(BYTES_EACH * APPS, BURST_EACH * APPS);
+  const shared = new Set([o.tasks, o.random, ...(o.shared ?? [])].map(toBase58));
+  /** What a call of each app logged of late, so that the next one is sent only if there is room for that in the total. */
+  const logs = new Map<string, number>();
   const costOf = (size: number) => (o.isLow?.() ? size * SCARCE : size);
 
   async function reload(app: ContractAddress, tag: bigint) {
@@ -264,7 +271,7 @@ export async function startServices(o: ServiceOptions) {
     block = events.at(-1)!.blockHeight;
     for (const [app, upTo] of read) if (upTo <= block && !lines.has(app)) read.delete(app);
     if (!behind) return void (late = undefined);
-    behindAt = Date.now();
+    behindAt = performance.now();
     late ??= behindAt;
     if (behindAt - late > LATE_MS) for (const app of waiting.known) openLine(app);
   }
@@ -303,7 +310,7 @@ export async function startServices(o: ServiceOptions) {
         const { tag, task: now } = task.fields;
         // It ran or was set anew, so earlier failures no longer count.
         const job = tasks.get(keyOf(task.topics.app, tag));
-        if (job?.failures) Object.assign(job, { failures: 0, refusals: 0, due: 0 });
+        if (job?.failures) Object.assign(job, { failures: 0, refusals: 0, due: 0, rests: 0 });
         if (job) job.news++;
         setTask(task.topics.app, tag, now);
         const kept = tasks.get(keyOf(task.topics.app, tag));
@@ -330,7 +337,7 @@ export async function startServices(o: ServiceOptions) {
 
   function failed(job: Job) {
     const most = job.refusals > MAX_REFUSALS ? REFUSED_RETRY_MS : MAX_RETRY_MS;
-    job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, most);
+    job.rests = performance.now() + Math.min(RETRY_MS * 2 ** job.failures++, most);
   }
 
   /** Before its call goes out, so that no request holds a call's place while others are proved. */
@@ -353,7 +360,7 @@ export async function startServices(o: ServiceOptions) {
     if (!requests.size) turns.clear();
     const found = new Map<string, Request[]>();
     for (const [key, job] of requests) {
-      if (job.proof || job.proving || job.due > now) continue;
+      if (job.proof || job.proving || job.rests > now) continue;
       const app = appOf(key);
       const jobs = found.get(app);
       if (!jobs) found.set(app, [job]);
@@ -377,7 +384,11 @@ export async function startServices(o: ServiceOptions) {
     try {
       const { receipt } = await call(other ? POLL_OTHERS_MS : undefined);
       // The app's alone to pay, or a few that log much would stop the calls of all.
-      bytes(app, costOf(receipt.events.reduce((sum, { topics, data }) => topics.reduce((sum, topic) => sum + topic.length, sum + data.length), 0)), true);
+      const all = logged(receipt.events, ({ address }) => shared.has(toBase58(address)));
+      // Without the event of the timer or request itself, whose entry was there before.
+      const size = all.bytes + Math.max(0, all.entries - ENTRY);
+      bytes(app, costOf(size), true);
+      logs.set(app, Math.max(size, (logs.get(app) ?? 0) / 2));
       job.failures = job.refusals = 0;
       return true;
     } catch (e) {
@@ -440,8 +451,9 @@ export async function startServices(o: ServiceOptions) {
   }
   const timer = setInterval(() => {
     const now = Date.now();
-    if (lines.size && now - behindAt > CALM_MS) closeLines();
-    proveNext(now);
+    const uptime = performance.now();
+    if (lines.size && uptime - behindAt > CALM_MS) closeLines();
+    proveNext(uptime);
     if (o.isFull?.()) return;
     const out = (key: string) => sending.get(appOf(key)) ?? 0;
     const isKnown = (key: string) => waiting.known.has(appOf(key));
@@ -464,7 +476,7 @@ export async function startServices(o: ServiceOptions) {
     const ready = (jobs: Map<string, Job>) => {
       // Without a copy of the list, as this is done for each block and most of them wait for hours.
       const found: [string, Job][] = [];
-      for (const [key, j] of jobs) if (j.due <= now && !j.sending && !busy(key) && canPay(key)) found.push([key, j]);
+      for (const [key, j] of jobs) if (j.rests <= uptime && (jobs !== tasks || j.due <= now) && !j.sending && !busy(key) && canPay(key)) found.push([key, j]);
       return found;
     };
     // The longest wait first, or an app's fast timers would take all of its places.
@@ -479,12 +491,13 @@ export async function startServices(o: ServiceOptions) {
       return { key, app, job, nth, last: served.get(app) ?? 0, other: Number(!isKnown(key)) };
     }).sort((a, b) => a.other - b.other || a.nth - b.nth || a.last - b.last);
     if (served.size > MOST_ALL) served.clear();
+    if (logs.size > MOST_ALL) logs.clear();
     for (const { key, app, job } of inTurn) {
       if (working.size >= MOST_SENDING_ALL) break;
-      const group = groupOf(key);
-      if (spent.has(group) || busy(key) || bytes.secondsTo(app, cost) > 0) continue;
-      if (!bytesOfAll(group, cost)) {
-        spent.add(group);
+      if (!pays.get(app) || busy(key) || bytes.secondsTo(app, cost) > 0) continue;
+      // One that logs much waits until there is enough for it, and those that log little go on meanwhile.
+      if (!bytesOfAll(groupOf(key), Math.min(cost + costOf(logs.get(app) ?? 0), BURST_EACH * APPS))) {
+        pays.set(app, false);
         continue;
       }
       bytes(app, cost, true);

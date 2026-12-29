@@ -295,6 +295,7 @@ export async function startSession(options: SessionOptions) {
       blockMs: options.blockMs,
       isFull: options.isFull,
       isLow: options.isLow,
+      shared: [passes, ...tokens.map((token) => token.engine)],
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;
