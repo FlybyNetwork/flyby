@@ -13,7 +13,7 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { checkEngine, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -178,12 +178,12 @@ test("the last of very many records is found without holding all their names", (
     writeFileSync(`${name(60_000)}.tmp..1.0`, "");
     // The most that outlived a collection. What the process takes from the system depends too much on the machine.
     const peak = (use: string) => {
-      const code = `import { readdirSync } from "node:fs"; import { GCProfiler } from "node:v8"; import { lastRecord } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))};
+      const code = `import { readdirSync } from "node:fs"; import { GCProfiler } from "node:v8"; import { records } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))};
         gc(); const before = process.memoryUsage().heapUsed, profiler = new GCProfiler(); profiler.start(); const last = ${use};
         console.log(JSON.stringify({ last, bytes: Math.max(...profiler.stop().statistics.map((s) => s.afterGC.heapStatistics.usedHeapSize)) - before }));`;
       return JSON.parse(execFileSync(process.execPath, ["--expose-gc", "--max-semi-space-size=1", "--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { last: string; bytes: number };
     };
-    const one = peak(`lastRecord(${JSON.stringify(dir)})`);
+    const one = peak(`records(${JSON.stringify(dir)}).last`);
     const all = peak(`readdirSync(${JSON.stringify(outbox)}).sort().findLast((f) => f.endsWith(".outbox"))`);
     assert.equal(one.last, "committed-00000000000000059999.outbox");
     assert.equal(all.last, one.last);

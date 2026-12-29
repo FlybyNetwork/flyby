@@ -36,8 +36,10 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
-import { holdFolder, startNode } from "./node.ts";
+import { holdFolder, KEEPS_ALL, newestState, startNode } from "./node.ts";
+import { startNewest } from "./newest.ts";
 import { Numbers } from "./numbers.ts";
+import { Packs } from "./packs.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
@@ -101,6 +103,8 @@ export interface SessionOptions {
   caps?: Map<string, bigint>;
   /** Goes on from this number of the owner's account, which something other than this folder used. */
   takeOver?: bigint;
+  /** For how many hours of running it keeps each block. Without it, for as long as the session lasts. */
+  keepHours?: number;
   /** Take no more deposits until `caps` sets a limit again. All else goes on, so that everyone can leave. */
   closing?: boolean;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
@@ -160,6 +164,7 @@ export async function startSession(options: SessionOptions) {
     throw e;
   }
   try {
+    if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
     await options.onEngine?.();
     const journal = new Journal(join(dir, "journal.db"), node.url);
     const client = await connect(node.url, { fetch: journal.fetch });
@@ -387,9 +392,24 @@ export async function startSession(options: SessionOptions) {
       saved.isNew = undefined;
       saver.save(toText(saved));
     }
+    const packs = new Packs(join(dir, "blocks"));
+    const newest = startNewest({
+      dir,
+      hours: options.keepHours,
+      tip: async () => Number((await client.getChainTip()).blockHeight),
+      unread: () => {
+        const { progress, owed }: Saved = load(file);
+        return Math.min(Number(progress.block), Number(owed.block));
+      },
+      copied: node.copied,
+      pack: (from, to, signal) => packs.add(from, to, (at, count, call) => journal.blocks(at, count, call, signal)),
+      forget: (from, to, signal) => journal.forget(from, to, signal),
+      onError: options.onError,
+    });
     const stop = async () => {
       stopped = true;
       clearInterval(filling);
+      await newest.stop();
       stock?.stop();
       coins?.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
@@ -404,6 +424,9 @@ export async function startSession(options: SessionOptions) {
       client,
       wallet,
       journal,
+      oldest: newest.oldest,
+      packs,
+      state: () => newestState(dir),
       hub,
       operator: saved.operator,
       account: toBase58(keys.engine.publicKey.ed25519),

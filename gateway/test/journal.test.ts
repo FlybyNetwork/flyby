@@ -160,6 +160,24 @@ test("signatures are kept again once the disk takes them again", async (t) => {
   await send(1, 0);
 });
 
+test("the signatures of old blocks go, and of no others", async (t) => {
+  const { kept, journal, from, send, make } = await engines(t);
+  const count = () => (kept.prepare("SELECT count(*) AS n FROM signature").get() as { n: number }).n;
+  for (const calls of [3, 0, 120, 2]) {
+    if (calls) await send(calls, 0);
+    await make(1);
+  }
+  await make(2);
+  while ((await journal.blocks(from + 4, 1)).length < 1) await sleep(50);
+  assert.equal(count(), 125);
+  await journal.forget(from + 1, from + 4);
+  assert.equal(count(), 2);
+  assert.equal((await journal.blocks(from + 4, 1))[0]!.calls.length, 2);
+  // As after a stop in the middle.
+  await journal.forget(from + 1, from + 4);
+  assert.equal(count(), 2);
+});
+
 test("blocks too long for one answer come in the next, none left out", async (t) => {
   const { second, journal, from, send, make } = await engines(t);
   const calls = [1, 9, 1, 5, 5, 1];

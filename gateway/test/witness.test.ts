@@ -50,7 +50,7 @@ function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = 
       return {
         events: page.map((e) => ({ txHash: e.hash, ledgerClosedAt: new Date(e.at).toISOString(), topic: [], value: e })),
         cursor: page.length ? place(from + page.length) : `${(BigInt(latestLedger + 1) << 32n) - 1n}-4294967295`,
-        latestLedger, latestLedgerCloseTime: String(latest / 1000),
+        latestLedger, latestLedgerCloseTime: String(latest / 1000), oldestLedgerCloseTime: String((events[0]?.at ?? FROM) / 1000),
       };
     },
     getTransaction: async (hash: string) => {
@@ -62,13 +62,13 @@ function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = 
   };
 }
 const bundleIn = (tx: Transaction) => (commitIn(tx, HUB, 1) as Extract<Claim, { bundle: unknown }>).bundle;
-const reader = (stellar: object) => new OnStellar({
+const reader = (stellar: object, isRecent = false) => new OnStellar({
   options: hub.options, spec: hub.spec,
   parseEvent: (_: unknown, e: Shown) => "registers" in e ? { name: "OperatorRegistered", data: {} } : "out" in e
     ? { name: "CashedOut", data: { token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total: e.out, amount: 1n } }
     : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "other" in e ? { name: e.other, data: {} }
     : { name: "Committed", data: e.says ?? bundleIn(e.tx).commits[0] },
-} as never, 1, stellar as never);
+} as never, 1, stellar as never, isRecent);
 
 type Bundle = { commits: Commit[]; actions?: Action[] };
 function engineSaid(t: TestContext, bundles: Bundle[], exits: bigint[] = []) {
@@ -232,6 +232,50 @@ test("nothing that landed before a session's blocks is left out", async (t) => {
   const unread = isTrouble(/doesn't go back to where operator 1 was registered/);
   const after = { hash: "a", at: FROM, tx: sent([commit(1n)]) };
   for (const later of [[], [after]]) await assert.rejects(compare(reader(shows(later, { first: [] })), seen, FROM), unread);
+});
+
+test("a witness that begins with a state says what can be from before it, and still finds what can't be", async (t) => {
+  const start = (after: Bundle[] = [], exits: bigint[] = []) => {
+    const { say, seen } = engineSaid(t, []);
+    // Block 3 is made a minute after the start.
+    seen.begin(3, FROM + MINUTE);
+    say(after, exits);
+    return seen;
+  };
+  const inBlock = (block: number) => pays(BigInt(block) << 20n);
+  const later = FROM + 30 * MINUTE;
+  const run = (seen: Seen, ...landed: Shown[]) => compare(reader(shows(landed, { first: [] }), true), seen, later);
+  const fine = { actions: 0, cashOuts: 0, failed: [], open: [], early: [] };
+
+  const seen = start([{ commits: [commit(5n)] }], [20n]);
+  assert.deepEqual(await run(seen,
+    { hash: "old", at: FROM - MINUTE, tx: sent([commit(3n)]) },
+    { hash: "both", at: FROM + 2 * MINUTE, tx: sent([commit(4n), commit(5n)]) },
+    { hash: "out", at: FROM + 2 * MINUTE, out: 19n },
+    { hash: "mine", at: FROM + 3 * MINUTE, out: 20n },
+  ), { ...fine, commits: 0, cashOuts: 1, last: "mine", before: 3 });
+
+  // It landed too long after to be one that was on its way.
+  const slow = await run(start(), { hash: "slow", at: FROM + 10 * MINUTE, out: 7n });
+  assert.deepEqual(slow, { ...fine, commits: 0, last: undefined, open: ["slow"] });
+  assert.equal(verdict({ ...slow, block: 9, time: later, from: { block: 3, time: FROM + MINUTE }, isUnheard: false }).code, ENDS.unchecked);
+
+  const wrong: [Bundle[], bigint[], Shown][] = [
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(5n, 99)]) }],
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(4n), commit(5n, 99)]) }],
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(6n)]) }],
+    [[], [20n], { hash: "x", at: FROM + 2 * MINUTE, out: 21n }],
+    [[], [], { hash: "x", at: FROM + 2 * MINUTE, tx: sent([commit(4n)], [inBlock(4)]) }],
+  ];
+  for (const [bundles, exits, landed] of wrong) await assert.rejects(run(start(bundles, exits), landed), differs(/^Transaction x/));
+
+  assert.equal((await run(start(), { hash: "x", at: FROM, tx: sent([commit(4n)], [inBlock(3)]) })).before, 1);
+});
+
+test("what a witness took on trust is in its verdict", () => {
+  const { code, text } = verdict({ block: 9, time: FROM, commits: 2, actions: 0, cashOuts: 0, failed: [], open: [], early: [], isUnheard: false, from: { block: 3, time: FROM }, before: 1 });
+  assert.equal(code, ENDS.right);
+  assert.match(text, /It began with the state that the session gave of block 3, made at .*All before that is taken on trust, with 1 transaction on Stellar that can be from then$/);
 });
 
 test("the answer doesn't depend on how far the engine is by then, and names a block that says it too late", async (t) => {

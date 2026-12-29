@@ -1,7 +1,9 @@
 // The public side of a session: engine calls, live events, status and faucet.
 
+import { open as openFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -10,6 +12,7 @@ import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
+import type { Packs } from "./packs.ts";
 import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
@@ -64,6 +67,9 @@ const MAX_WATCHED_EACH = 50;
 const MAX_BLOCK_READS = 32;
 /** For a whole range too, or four times this would be all of them. */
 const MAX_BLOCK_READS_EACH = 8;
+/** Reads of the state at once, one from each place, and how long one may take. It can be many megabytes. */
+const MAX_STATES = 8;
+const STATE_MS = 600_000;
 /** A question about an unfinished call is held for only this many at once from one place. */
 export const MAX_HELD_EACH = 64;
 /** With an engine that does not tell of its blocks, each of them asks it over and over. */
@@ -134,6 +140,11 @@ export interface ServerOptions {
   /** The private node, and what keeps the signatures of the calls it is sent. */
   node: string;
   journal: Journal;
+  /** The first block whose events and receipts the engine still has, and where those before it are. */
+  oldest: () => number;
+  packs: Pick<Packs, "blocks">;
+  /** The file with what all contracts stored a while ago. */
+  state: () => Promise<{ name: string; path: string } | undefined>;
   client: Client;
   pace: Pace;
   status: Omit<Status, "block" | "freeGb" | "memory" | "full" | "cashOuts" | "link">;
@@ -202,6 +213,7 @@ export async function startServer(options: ServerOptions) {
   const streams = new Set<Stream>();
   const maxStreams = limits.streams ?? MAX_STREAMS;
   const readers = tally();
+  const states = new Set<string>();
   /** Counted once a second at most, as there can be a million. */
   let counted: { at: number; value: Status["cashOuts"] } | undefined;
   const cashOuts = () => {
@@ -395,7 +407,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -415,7 +427,9 @@ export async function startServer(options: ServerOptions) {
         const left = new AbortController();
         whenGone(response, () => left.abort());
         try {
-          const blocks = await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
+          const oldest = options.oldest();
+          const blocks = from < oldest ? await options.packs.blocks(from, call) : await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
+          if (from < oldest && !blocks.length) throw new Refusal(410, `Block ${from} is older than this session keeps. The oldest that it has is ${oldest}`);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           const answer = JSON.stringify(blocks);
@@ -427,6 +441,19 @@ export async function startServer(options: ServerOptions) {
         } finally {
           readers.add(who, -1);
         }
+      }
+      case "GET /state": {
+        if (states.size >= MAX_STATES || states.has(rangeOf(who))) throw new Refusal(429, "Too many reads of the state at once");
+        states.add(rangeOf(who));
+        whenGone(response, () => states.delete(rangeOf(who)));
+        const state = await options.state();
+        if (!state) throw new Refusal(404, "The engine has written down no state yet. Begin with the first block");
+        const file = await openFile(state.path);
+        const { size } = await file.stat();
+        calls(who, size / ANSWERED_A_CALL, true);
+        response.writeHead(200, { "content-type": "application/octet-stream", "content-length": size, "content-disposition": `attachment; filename="${state.name}"` });
+        // Its file stays readable while it is open, also once the engine has a newer one.
+        return void await pipeline(file.createReadStream(), response, { signal: AbortSignal.timeout(STATE_MS) }).catch(() => response.destroy());
       }
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);

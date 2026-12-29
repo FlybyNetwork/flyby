@@ -6,13 +6,14 @@
 // to be what the hub said; and its contracts have to be ours, byte for byte.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -23,8 +24,10 @@ import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
-import { clearPort, died, holdFolder, startNode } from "./node.ts";
+import { startNewest } from "./newest.ts";
+import { clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
+import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
@@ -33,6 +36,7 @@ import { within } from "./within.ts";
 
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
+const STATE_MS = 600_000;
 const LOOK_MS = 50;
 /** The same for a witness, and how long that rests after a server refused as it was asked too often. */
 const WITNESS_LOOK_MS = 1000;
@@ -63,6 +67,10 @@ export interface MemberOptions {
   tip?: () => number;
   /** Installs the engine if it's missing, once the folder and the ports are free. */
   install?: (signal: AbortSignal) => Promise<void>;
+  /** Begins at the newest state that the session gives, and not with its first block. Everything before is then taken on trust. */
+  recent?: boolean;
+  /** For how many hours of running its own engine keeps each block. Without it, for good. */
+  keepHours?: number;
   report: (event: object) => void;
   /** It cannot go on, through no fault of the operator. Starting again carries on. */
   onExit: (why: string) => void;
@@ -217,6 +225,7 @@ export async function startMember(options: MemberOptions) {
   let { session } = own;
   let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  let newest: ReturnType<typeof startNewest> | undefined;
   /** A block that came out differently, until the session has given it again. */
   let doubted: string | undefined;
 
@@ -228,7 +237,7 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height, signs: seen.signer === signer.publicKey() });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height, ...(seen.from > 1 && { from: seen.from }), signs: seen.signer === signer.publicKey() });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
       const by = session?.signer;
@@ -364,11 +373,22 @@ export async function startMember(options: MemberOptions) {
     // It ends only by being stopped.
     stellar.keepUp(signal).catch(() => {});
     await take();
+    newest = startNewest({
+      dir: join(dir, "engine"),
+      hours: options.keepHours,
+      tip: async () => height,
+      unread: () => seen.height,
+      copied: node!.copied,
+      // It can have all of them from the session again.
+      pack: async () => {},
+      forget: async () => {},
+      onError: (e) => options.report({ kind: "error", why: String(e) }),
+    });
     timeOf = async (block) => {
       const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
       return head ? millis(head.blockTimepoint) : undefined;
     };
-    if (height > 1) at = { block: height, time: (await timeOf(height))! };
+    if (height > 1) at = { block: height, time: height === seen.from ? seen.fromTime : (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
@@ -434,17 +454,60 @@ export async function startMember(options: MemberOptions) {
     return session;
   }
 
+  /** Keeps the state that the session gives now, so that an engine that has to begin again does so at the same block. */
+  async function fetchState(to: string) {
+    const got = `${to}.new`;
+    const isThere = await patiently(() => within(signal, STATE_MS, async (signal) => {
+      const answer = await fetch(new URL("state", options.session), { signal });
+      if (answer.status === 404) return false;
+      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+      const [, name] = /filename="(0-\d{1,20}\.snap)"/.exec(answer.headers.get("content-disposition") ?? "") ?? [];
+      if (!name || !answer.body) throw new Error("The session does not answer with a state");
+      rmSync(got, { recursive: true, force: true });
+      mkdirSync(got);
+      let left = bytesOf(ENGINE_MEMORY);
+      await pipeline(answer.body, async function* (parts) {
+        for await (const part of parts as AsyncIterable<Uint8Array>) {
+          if ((left -= part.length) < 0) throw new Error("The session's state is larger than our engine's memory");
+          yield part;
+        }
+      }, createWriteStream(join(got, name), { flush: true }));
+      return true;
+    }));
+    if (!isThere) throw new Error("The session has no state to begin with yet. Leave out --recent, to begin with its first block");
+    renameSync(got, to);
+  }
+
+  /** The engine has checked that what it was given is the state with this hash. That its block has the same hash is the session's word. */
+  async function begin({ block, hash }: { block: number; hash: string }) {
+    const [first] = await patiently(async () => {
+      const answer = await fetch(new URL(`blocks?from=${block}`, options.session), { signal: AbortSignal.timeout(20_000) });
+      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+      const blocks = blocksIn(await said(answer, MOST_BLOCKS_BYTES));
+      if (!blocks.length) throw new Error(`The session does not give block ${block} yet`);
+      return blocks;
+    });
+    if (first!.height !== block || hex(fromBase58(first!.storageHash, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
+    seen.begin(block, millis(first!.time));
+    options.report({ kind: "begins", block, state: first!.storageHash });
+  }
+
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
   async function startEngine({ account }: Session) {
-    const own = join(dir, "engine");
+    const [own, given] = [join(dir, "engine"), join(dir, "state")];
+    if (options.recent && !existsSync(given)) {
+      if (existsSync(own) || seen.height > 1) throw new Error(`${dir} began with the session's first block, and goes on from there. Leave out --recent, or name an empty folder`);
+      await fetchState(given);
+    }
+    const state = existsSync(given) ? readdirSync(given).map((name) => ({ name, path: join(given, name) }))[0] : undefined;
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
       seen.forget();
     }
     const start = async () => {
       mkdirSync(own, { recursive: true });
-      return await startNode({
+      const how: NodeOptions = {
         dir: own,
         operator: account,
         port: options.port + 1,
@@ -456,17 +519,25 @@ export async function startMember(options: MemberOptions) {
           if (!ran) seen.spoiled = true;
           options.onExit(`The engine stopped: ${log}`);
         },
+      };
+      if (!state) return await startNode(how);
+      const { node, begun } = await startAt(how, state);
+      if (seen.from === 1) await begin(begun).catch(async (e) => {
+        await node.stop();
+        throw e;
       });
+      return node;
     };
     try {
       node = await start();
     } catch (e) {
       // Its port may be taken, which says nothing about what it holds.
       if (!died(e) || signal.aborted) throw e;
-      options.report({ kind: "retrying", why: `Starting from the first block: ${e}` });
+      options.report({ kind: "retrying", why: `Starting from ${state ? "the state it began with" : "the first block"}: ${e}` });
       rmSync(own, { recursive: true, force: true });
       node = await start();
     }
+    if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
     seen.spoiled = false;
     const client = await connect(node.url);
     return { client, tip: Number((await client.getChainTip()).blockHeight) };
@@ -510,12 +581,13 @@ export async function startMember(options: MemberOptions) {
       return doubted ?? following?.stellar.waits;
     },
     timeOf: (block: number) => timeOf(block),
-    seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest">,
+    seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest" | "mayBeBefore" | "from" | "fromTime">,
     stop: async () => {
       stop.abort();
       await done;
       server.close();
       server.closeAllConnections();
+      await newest?.stop();
       await node?.stop();
       seen.close();
       letGo();
@@ -814,6 +886,24 @@ export class Seen {
     this.#write("spoiled", value ? "yes" : "no");
   }
 
+  /** The block that our engine began after, and when that was made. */
+  get from() {
+    return Number(this.#note("from") ?? 1);
+  }
+
+  get fromTime() {
+    return Number(this.#note("fromTime"));
+  }
+
+  begin(block: number, time: number) {
+    this.#together(() => {
+      this.#write("from", String(block));
+      this.#write("fromTime", String(time));
+      this.#write("height", String(block));
+    });
+    this.height = block;
+  }
+
   get cursor() {
     return this.#note("cursor");
   }
@@ -847,7 +937,7 @@ export class Seen {
 
   /** A digest of everything up to a block that our engine has already run. */
   past(height: number) {
-    if (height === 1) return "";
+    if (height === this.from) return "";
     const digest = this.#db.prepare("SELECT digest FROM past WHERE height = ?").get(height)?.digest;
     // Without it nothing after could be compared, so the engine begins again.
     if (!digest) throw new Unfit(`Block ${height} is not known`);
@@ -937,6 +1027,12 @@ export class Seen {
       }
       // In the order they were made, so the last total is the largest.
       for (const out of exits) put.run(exitId(out), String(out.total));
+      if (this.from > 1) {
+        // The first that it says of each tells where that was before.
+        const first = this.#db.prepare("INSERT OR IGNORE INTO said VALUES (?, ?)");
+        for (const c of bundles.flatMap(({ commits }) => commits)) first.run(firstOf(c.delegation), String(c.number));
+        for (const out of exits) first.run(firstOf(exitId(out)), String(out.total - out.amount));
+      }
       const make = this.#db.prepare("INSERT OR REPLACE INTO made VALUES (?, ?, ?)");
       for (const [what] of bundles.flatMap(claims)) make.run(what, height, "");
       for (const out of exits) make.run(exitId(out), height, String(out.total));
@@ -970,6 +1066,25 @@ export class Seen {
     return Math.max(...claims(claim.bundle).map(([what]) => first(what)!));
   }
 
+  /** Whether all of a claim that our engine never said can be from before it began, as far as what it said since can tell. */
+  mayBeBefore(claim: Claim) {
+    const { from } = this;
+    if (from === 1) return false;
+    const said = (what: string) => this.#db.prepare("SELECT value FROM said WHERE what = ?").get(what)?.value as string | undefined;
+    const isUnder = (number: bigint, what: string) => number < BigInt(said(firstOf(what)) ?? number + 1n);
+    if ("out" in claim) return isUnder(claim.out.total - 1n, exitId(claim.out));
+    const { app, commits, actions } = claim.bundle;
+    // A transaction can hold parts from both sides.
+    const isEach = <T>(all: T[], one: (part: T) => [string, string], isBefore: (part: T) => boolean) => all.every((part) => {
+      const [what, value] = one(part);
+      const known = said(what);
+      if (known && known !== value) throw new Contradiction(`Our engine says something else of ${what}`);
+      return known !== undefined || isBefore(part);
+    });
+    return isEach(commits, (c) => claims({ app, commits: [c], actions: [] })[0]!, ({ delegation, number }) => isUnder(number, String(delegation)))
+      && isEach(actions, (a) => claims({ app, commits: [], actions: [a] })[0]!, ({ number }) => number >> 20n <= BigInt(from));
+  }
+
   /** Whether our own engine had said anything by then. */
   hasSaid(height: number) {
     return !!this.#db.prepare("SELECT 1 FROM made WHERE height <= ? LIMIT 1").get(height);
@@ -980,6 +1095,7 @@ export class Seen {
   }
 }
 
+const firstOf = (what: string | bigint) => `first of ${what}`;
 const restId = (app: string, action: bigint) => `rest of action ${action} of ${app}`;
 const exitId = ({ token, player, to }: { token: string; player: Uint8Array; to: string }) =>
   `exit ${token} ${hex(player)} ${to}`;

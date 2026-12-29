@@ -19,6 +19,10 @@ export interface Compared {
   last?: string;
   /** Actions that ran and failed on Stellar. They match all the same, and it may be the app's own doing. */
   failed: string[];
+  /** The state that the check began with, if not with the first block. */
+  from?: { block: number; time: number };
+  /** How many landed that can be from before it. They were not compared. */
+  before?: number;
   /** Transactions that no block explains so far. */
   open: string[];
   /** Those that landed a while before the block that explains them, so a clock is wrong. */
@@ -41,9 +45,10 @@ export const unsettled = ({ open, early }: Pick<Compared, "open" | "early">) => 
   ...(early.length ? [`More than a minute before the block that explains ${early.length === 1 ? "it" : "them"}, so a clock may be wrong: ${names(early)}`] : []),
 ];
 
-export function describe({ block, time, commits, actions, cashOuts, last, failed, open, early, isUnheard }: Compared) {
+export function describe({ block, time, commits, actions, cashOuts, last, failed, from, before, open, early, isUnheard }: Compared) {
   return [
     `block ${number(block)}, made at ${clock(time)}. On Stellar ${many(commits, "commit")}, ${many(actions, "action")} and ${many(cashOuts, "cash-out")} match${last ? `, the last in ${last}` : ""}`,
+    ...(from ? [`It began with the state that the session gave of block ${number(from.block)}, made at ${clock(from.time)}. All before that is taken on trust, with ${many(before ?? 0, "transaction")} on Stellar that can be from then`] : []),
     ...(failed.length ? [`${many(failed.length, "action")} of these failed there: ${names(failed)}`] : []),
     ...unsettled({ open, early }),
     ...(isUnheard ? ["The blocks make commits or cash-outs, and none of them is on Stellar. Is this the operator that your app names?"] : []),

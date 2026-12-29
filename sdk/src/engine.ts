@@ -39,6 +39,11 @@ const REST_MS = 100;
 const UNKNOWN_MS = 1000;
 
 /** Whether the gateway only turned a call away because this network asks for too much at once. */
+/** The first block that a session still has the events of, if `e` says that those asked for are from before it. Go on from there, and say
+ * that what came in between was not seen. */
+export const oldestKept = (e: unknown) =>
+  isThruputError(e, "nativeRpcError") && e.context.data?.kind === "historyUnavailable" ? e.context.data.oldestIndexedBlockHeight : undefined;
+
 export const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
 
 /** Ends sooner once it is called off. */
@@ -132,7 +137,9 @@ export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / Bi
 
 /** How `executeAndWait` waits for a call. `onSigned` gets the call's hash before it is sent. Keep it, and after a `NoAnswer` look the
  * call up: first read `latestIndexedBlockHeight`, which `client.getEvents` gives, then ask for `client.getTransactionReceipt`. No receipt proves
- * nothing unless that height was past the call's `blockExpiryHeight`: the call may still run, and sending it again can do it twice. A crash
+ * nothing unless that height was past the call's `blockExpiryHeight`: the call may still run, and sending it again can do it twice. A session
+ * can let old blocks go, and their receipts with them: if `status.oldestBlock` is past the block in which you signed, nothing says any more
+ * whether the call ran. A crash
  * can undo a session's newest block, so before you rely on either answer wait for `lasting` and ask again. If `onSigned` throws, nothing is sent. */
 export interface CallWait extends WaitForTransactionReceiptOptions {
   onSigned?: (transactionHash: Uint8Array) => void | Promise<void>;

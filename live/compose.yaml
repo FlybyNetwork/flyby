@@ -5,6 +5,7 @@
 # With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
+# With KEEP_HOURS=12 in front, the session keeps the blocks of its last 12 hours, and its disk doesn't fill: see /docs/operator/#disk.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
 # With COUNCIL=2 in front, its first start makes a council of two, which runs beside it. Leave it out once a member was dropped.
 name: flyby-live
@@ -34,7 +35,7 @@ services:
   flyby:
     build: ..
     # A list would pass an empty CLOSING on as an argument.
-    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
+    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-} --keep-hours=${KEEP_HOURS:-}
     init: true
     logging: { driver: local }
     restart: unless-stopped

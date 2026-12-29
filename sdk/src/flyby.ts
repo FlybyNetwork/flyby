@@ -37,7 +37,9 @@ export interface Status {
   /** It is about to end: it takes no more deposits, and everyone should cash out. */
   closing?: boolean;
   block: number;
-  /** Room left on the disk of the session, in GB. Its history only grows. */
+  /** The first block whose calls and events it still has. Left out while it has all of them. */
+  oldestBlock?: number;
+  /** Room left on the disk of the session, in GB. */
   freeGb: number;
   /** For how many hours that lasts, until it takes only cash-outs, if the disk goes on filling as in the last hour. Left out while that can't be told. */
   hoursLeft?: number;

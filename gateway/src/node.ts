@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, opendirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, opendirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,8 +13,10 @@ import { THRUPUT } from "./version.ts";
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
  * with our own build of it. */
 const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
-/** How our own build names itself. It makes blocks on demand. */
-const OURS = /\bflyby\.\d/;
+/** How our own build names itself. It makes blocks on demand, and the second one also lets old blocks go. */
+const OURS = /\bflyby\.(\d+)/;
+const FORGETS = 2;
+export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
@@ -51,7 +53,8 @@ export function holdFolder(dir: string, who = "gateway") {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(given: NodeOptions) {
-  const options = { ...given, onDemand: checkEngine() && !!given.blockMs };
+  const build = checkEngine();
+  const options = { ...given, onDemand: !!build && !!given.blockMs, forgets: build >= FORGETS };
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
@@ -109,6 +112,43 @@ export async function startNode(given: NodeOptions) {
   throw why;
 }
 
+/** A folder with this in it goes on from the state in its `ramdb`, whose history is not there. The engine then writes down
+ * which block that is and the state's hash. */
+const BEGIN_AT = "chain/begin-at-state";
+const STATE = "chain/ramdb";
+const STATE_FILE = /^0-\d{1,20}\.snap$/;
+
+/** The newest state that the engine wrote down, all of it in one file. */
+export async function newestState(dir: string) {
+  const names = await readdir(join(dir, STATE)).catch(() => []);
+  const end = (name: string) => Number(name.slice(2, -5));
+  const name = names.filter((n) => STATE_FILE.test(n)).sort((a, b) => end(a) - end(b)).at(-1);
+  return name ? { name, path: join(dir, STATE, name) } : undefined;
+}
+
+/** Lets a new folder begin at a state that another engine wrote down, and starts it. Gives that block and its hash too. */
+export async function startAt(options: NodeOptions, state: { name: string; path: string }) {
+  const { dir } = options;
+  const marker = join(dir, BEGIN_AT);
+  const begun = () => {
+    const [, block, hash] = /^(\d+) ([0-9a-f]{64})\n$/.exec(existsSync(marker) ? readFileSync(marker, "utf8") : "") ?? [];
+    return block && hash ? { block: Number(block), hash } : undefined;
+  };
+  if (!begun()) {
+    if (!STATE_FILE.test(state.name)) throw new Error(`${state.name} is not a state`);
+    if (checkEngine() < FORGETS) throw new Error(KEEPS_ALL);
+    rmSync(join(dir, "chain"), { recursive: true, force: true });
+    // It makes the files of its own that a folder needs besides, which are the same for each engine with these accounts.
+    await (await launch({ ...options, blockMs: undefined, onExit: undefined, onDemand: false, forgets: true })).stop();
+    for (const name of ["events", "indexer", "ramdb"]) rmSync(join(dir, "chain", name), { recursive: true, force: true });
+    await mkdir(join(dir, STATE), { mode: 0o700 });
+    await copyFile(state.path, join(dir, STATE, state.name));
+    writeFileSync(marker, "");
+  }
+  const node = await startNode(options);
+  return { node, begun: begun()! };
+}
+
 const NOT_STARTED = "The Thruput node did not start";
 export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
@@ -126,20 +166,24 @@ const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
 
-export function lastRecord(dir: string) {
+/** The engine's newest record of a block, and how many it has. */
+export function records(dir: string) {
   const outbox = join(dir, OUTBOX);
-  if (!existsSync(outbox)) return;
+  let last: string | undefined;
+  let count = 0;
+  if (!existsSync(outbox)) return { last, count };
   // One at a time: a long session has millions, and all at once they fill gigabytes.
   const names = opendirSync(outbox);
-  let last: string | undefined;
   try {
     for (let entry; (entry = names.readSync()); ) {
-      if (/^committed-\d+\.outbox$/.test(entry.name) && !(last && entry.name < last)) last = entry.name;
+      if (!/^committed-\d+\.outbox$/.test(entry.name)) continue;
+      count++;
+      if (!(last && entry.name < last)) last = entry.name;
     }
   } finally {
     names.closeSync();
   }
-  return last;
+  return { last, count };
 }
 
 /** The engine saves a block's events and its state side by side. A stop between the two
@@ -148,7 +192,7 @@ export function lastRecord(dir: string) {
  * right record from the state once this one is gone. */
 function dropOrphan(dir: string) {
   const outbox = join(dir, OUTBOX);
-  const last = lastRecord(dir);
+  const { last } = records(dir);
   if (!last) return;
   // The engine writes a record under a second name first, which a kill can leave too.
   for (const file of readdirSync(outbox).filter((f) => f.startsWith(last))) {
@@ -195,7 +239,7 @@ async function copyIndex(index: string, to: string) {
 }
 
 /** Another version would only fail at the first contract, once the hub is made and paid for.
- * Tells whether it is our own build. */
+ * Gives the number of our own build, and 0 for any other. */
 export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   // Without this another one on the PATH would run, and nobody would know.
   const lacks = named && ["thruput", "hog-devnode"].find((name) => !existsSync(join(tools, name)));
@@ -203,7 +247,7 @@ export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
-  return OURS.test(found);
+  return Number(OURS.exec(found)?.[1] ?? 0);
 }
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,
@@ -240,15 +284,16 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ dir, operator, port, blockMs, onDemand, forgets, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean; forgets: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
-  const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
+  const { last: name, count } = records(dir);
+  const last = BigInt(name?.match(/\d+/)?.[0] ?? -1);
   // Nothing else is said until it is done, which looks like a hang.
-  if (last >= 0n) console.warn(`The engine first reads back its ${last + 1n} blocks. After a long session that can take many minutes`);
+  if (count) console.warn(`The engine first reads back its ${count} blocks. After a long session that can take many minutes`);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,
@@ -312,10 +357,13 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
     if ((await indexedTo(url)) > (blockMs || last < 0n ? last : last - 1n)) {
       started = true;
       let keeping: Promise<void> | undefined;
+      /** What the last two copies have at least, older first. */
+      let copied: number[] = [];
       const keeper = setInterval(() => {
-        keeping ??= keepIndex(dir)
+        keeping ??= indexedTo(url)
+          .then((upTo) => keepIndex(dir).then(() => (copied = [...copied, Number(upTo)].slice(-2))))
           .catch((e) => console.warn("The event index was not copied:", e))
-          .finally(() => (keeping = undefined));
+          .then(() => (keeping = undefined));
       }, KEEP_MS);
       const unwatch = blockMs ? watchBlocks(url, stuckMs, () => {
         log += `\nNo new block for ${stuckMs / 1000} s`;
@@ -328,6 +376,8 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       return {
         url,
         onDemand,
+        forgets,
+        copied: () => (copied.length > 1 ? copied[0] : undefined),
         stop: async () => {
           stopping = true;
           unwatch();
@@ -373,7 +423,7 @@ async function indexedTo(url: string) {
   try {
     // It has to be asked about some contract, though none need be there.
     const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
-    const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+    const start = { order: "ascending", anchor: { kind: "atBeginning" } } as const;
     return (await connect(url).then((c) => c.getEvents({ filters, start, limit: 1 }))).latestIndexedBlockHeight;
   } catch {
     return -1n;

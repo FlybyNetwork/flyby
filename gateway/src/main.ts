@@ -1,7 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=5000000] [--take-over <number>]
+//   [--cap XLM=5000000] [--take-over <number>] [--keep-hours 12]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
+import { hours } from "./text.ts";
 import { THRUPUT } from "./version.ts";
 
 const { values } = parseArgs({
@@ -39,6 +40,7 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "keep-hours": { type: "string" },
   },
 });
 const { network } = values;
@@ -129,6 +131,7 @@ const session = await startSession({
   closing: values.closing,
   caps,
   takeOver: takeOver ? BigInt(takeOver) : undefined,
+  keepHours: hours(values["keep-hours"]),
   holdFirst: true,
   report: log,
   onError,
@@ -153,7 +156,7 @@ pace.spare(!!short.low);
 const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
-  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
+  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight) - session.oldest());
   if (why && why !== early) log({ kind: "warning", why });
   early = why;
 };
@@ -245,6 +248,9 @@ const stopServer = await startServer({
   port: Number(values.port),
   node: session.url,
   journal: session.journal,
+  oldest: session.oldest,
+  packs: session.packs,
+  state: session.state,
   client: session.client,
   pace,
   behindProxy: values["behind-proxy"],

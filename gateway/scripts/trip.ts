@@ -31,6 +31,8 @@ if (process.send) {
     port: Number(port),
     node,
     journal,
+    oldest: () => 1,
+    packs: { blocks: async () => [] }, state: async () => undefined,
     client: await connect(node, { fetch: journal.fetch }),
     pace: startPace(node, BLOCK_MS, console.error, undefined, undefined, onDemand === "true", () => journal.sent),
     behindProxy: true,

@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type NewestOptions, startNewest } from "../src/newest.ts";
+
+/** 24 parts of 20 ms. */
+const HOURS = 0.48 / 3600;
+
+function session(t: TestContext, own: Partial<NewestOptions> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-newest-"));
+  mkdirSync(join(dir, "chain/events"), { recursive: true });
+  const world = { tip: 0, unread: Infinity, copied: Infinity as number | undefined, forgotten: [] as [number, number][], packed: [] as [number, number][], errors: [] as unknown[] };
+  const options: NewestOptions = {
+    dir, hours: HOURS, tip: async () => (world.tip += 10), unread: () => world.unread, copied: () => world.copied,
+    pack: async (from, to) => void world.packed.push([from, to]),
+    forget: async (from, to) => {
+      assert.equal(world.packed.at(-1)?.[1], to, "it was packed first");
+      world.forgotten.push([from, to]);
+    },
+    onError: (e) => world.errors.push(e), ...own,
+  };
+  const file = join(dir, "chain/events/keep-from");
+  const open: ReturnType<typeof startNewest>[] = [];
+  t.after(async () => {
+    for (const one of open) await one.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { world, start: (more: Partial<NewestOptions> = {}) => (open.push(startNewest({ ...options, ...more })), open.at(-1)!), keepFrom: () => (existsSync(file) ? Number(readFileSync(file, "utf8")) : 0) };
+}
+async function until(holds: () => boolean, what: string) {
+  for (const end = Date.now() + 10_000; !holds(); await sleep(5)) assert(Date.now() < end, what);
+}
+
+test("a session keeps the blocks that it made in the last hours it ran, also over a stop", async (t) => {
+  const { world, start, keepFrom } = session(t);
+  let newest = start();
+  await until(() => world.tip >= 150, "it never looked");
+  await newest.stop();
+  assert.deepEqual([newest.oldest(), keepFrom()], [1, 0]);
+  newest = start();
+  await until(() => newest.oldest() > 50, "nothing went");
+  await newest.stop();
+  // Each look saw ten more, and the last 24 looks are kept.
+  assert.deepEqual([newest.oldest(), keepFrom()], [world.tip - 240, world.tip - 240]);
+  assert.deepEqual(world.forgotten.map(([from]) => from), [1, ...world.forgotten.slice(0, -1).map(([, to]) => to)]);
+  // Switched off, what is gone stays gone.
+  const off = start({ hours: 0 });
+  assert.equal(off.oldest(), newest.oldest());
+  assert.deepEqual(world.errors, []);
+});
+
+test("no block goes that the session has still to read, or that a copy of the index needs", async (t) => {
+  const { world, start, keepFrom } = session(t);
+  Object.assign(world, { unread: 33, copied: undefined });
+  const newest = start();
+  await until(() => world.tip > 300, "it never looked");
+  assert.equal(newest.oldest(), 1);
+  world.copied = 21;
+  await until(() => keepFrom() === 21, "not up to the copy");
+  world.copied = 1000;
+  await until(() => keepFrom() === 33, "not up to what is unread");
+  await sleep(100);
+  assert.equal(newest.oldest(), 33);
+});
+
+test("one stopped in the middle gives none of the blocks that began to go, and goes on with them", async (t) => {
+  const { world, start, keepFrom } = session(t);
+  const stuck = start({ forget: async () => { throw new Error("The disk is full"); } });
+  await until(() => world.errors.length > 0, "nothing was to go");
+  await stuck.stop();
+  assert.equal(keepFrom(), 0);
+  assert.ok(stuck.oldest() > 1);
+  const newest = start();
+  assert.equal(newest.oldest(), stuck.oldest());
+  await until(() => keepFrom() >= stuck.oldest(), "it did not go on");
+  assert.equal(world.forgotten[0]![0], 1);
+});
+
+test("a block that could not be put elsewhere stays, and is tried again", async (t) => {
+  const { world, start, keepFrom } = session(t);
+  let isFull = true;
+  const pack: NewestOptions["pack"] = async (from, to) => {
+    if (isFull) throw new Error("The disk is full");
+    world.packed.push([from, to]);
+  };
+  const newest = start({ pack });
+  await until(() => world.errors.length > 2, "nothing was to go");
+  assert.deepEqual([newest.oldest(), keepFrom(), world.forgotten], [1, 0, []]);
+  isFull = false;
+  await until(() => keepFrom() > 1, "it was not tried again");
+  assert.deepEqual([world.packed[0]![0], world.forgotten[0]![0]], [1, 1]);
+});

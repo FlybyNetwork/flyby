@@ -1,8 +1,9 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--keep-hours 12] [--apps holdfast,tapline]
 // --council runs that many members beside it, who check every block and sign too. A session keeps its own.
 // --closing takes no more deposits, before a session is ended. That stays until --cap sets a limit again, for each token its own.
 // --apps starts only those, for a session in another region. `site` is one of them.
+// --keep-hours lets a session's blocks go once it has run for that long after them. Without it all are kept, and the disk fills.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -33,6 +34,7 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "keep-hours": { type: "string" },
     apps: { type: "string" },
   },
 });
@@ -50,6 +52,7 @@ const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
 const here = (i: number) => `http://127.0.0.1:${portOf(i)}/`;
 /** Where a member of ours is found, which visitors' browsers have to reach too. */
+const keepHours = values["keep-hours"] ? ["--keep-hours", values["keep-hours"]] : [];
 const memberAt = (i: number) => (live && process.env.VITE_GATEWAY ? `${process.env.VITE_GATEWAY}/council/${i + 1}/` : here(i));
 const council = Number(values.council);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
@@ -274,7 +277,7 @@ const enough = its ? its.threshold - 1 - elsewhere.length : members.length;
 const off = new Map<string, Promise<unknown>>();
 for (const i of members) {
   const name = `member ${portOf(i)}`;
-  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
+  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i)), ...keepHours];
   const ready = start(name, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`).then(() => off.delete(name));
   off.set(name, ready);
   // It is started again by itself. The others don't wait for that.
@@ -290,7 +293,7 @@ if (off.size) {
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
-const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : [])];
+const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : []), ...keepHours];
 if (council) gateway.push("--council", urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);

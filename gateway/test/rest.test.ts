@@ -114,7 +114,7 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const url = "http://127.0.0.1:9715";
   const [btc, usd] = [feed, dollar].map((at) => toBase58(at));
   ends.push(await startServer({
-    host: "127.0.0.1", port: 9715, node: node.url, journal, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
+    host: "127.0.0.1", port: 9715, node: node.url, journal, oldest: () => 1, packs: { blocks: async () => [] }, state: async () => undefined, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
     status: {
       network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [{ symbol: "TESTUSD", stellar: "", engine: usd! }], feeds: [{ name: PAIRS.btc.feed, engine: btc! }],
       tasks: "", random: "", keys: "", blockMs: 10,

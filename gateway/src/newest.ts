@@ -1,0 +1,76 @@
+// Lets a session's old blocks go, so that its folder stays about as large however long it runs.
+// What contracts store is not in them: the engine has its own snapshots of that.
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { load, replaceAside, toText } from "./text.ts";
+
+/** The time to keep blocks for is measured in this many parts. */
+const PARTS = 24;
+/** Where the engine reads the first block that it has to keep. */
+const KEEP_FROM = "chain/events/keep-from";
+
+interface Kept {
+  /** The first block that the engine is still asked for. */
+  oldest: number;
+  /** The newest block at the end of each part, oldest first. Time counts only while the session runs, so that nothing goes because it was off. */
+  marks: number[];
+  /** The last block before which all have been kept for long enough. */
+  due: number;
+}
+
+export interface NewestOptions {
+  /** The session's folder. */
+  dir: string;
+  /** Without it no more blocks go. */
+  hours?: number;
+  tip: () => Promise<number>;
+  /** The block from which the session itself reads on after a restart, by what is on the disk. */
+  unread: () => number;
+  /** A block that the older copy of the engine's index has. Its repair needs all after it. */
+  copied: () => number | undefined;
+  /** Puts the blocks from `from` up to and without `to` elsewhere, for whoever checks the session. */
+  pack: (from: number, to: number, signal: AbortSignal) => Promise<void>;
+  /** Drops the signatures of the blocks from `from` up to and without `to`. */
+  forget: (from: number, to: number, signal: AbortSignal) => Promise<void>;
+  onError: (error: unknown) => void;
+}
+
+export function startNewest(o: NewestOptions) {
+  const [file, keepFrom] = [join(o.dir, "newest.json"), join(o.dir, KEEP_FROM)];
+  const kept: Kept = existsSync(file) ? load(file) : { oldest: 1, marks: [], due: 1 };
+  const stop = new AbortController();
+  const { signal } = stop;
+
+  async function step() {
+    kept.marks.push(await o.tip());
+    while (kept.marks.length > PARTS) kept.due = Math.max(kept.due, kept.marks.shift()!);
+    const oldest = Math.max(kept.oldest, Math.min(kept.due, o.unread(), o.copied() ?? 0));
+    if (oldest > kept.oldest) await o.pack(kept.oldest, oldest, signal);
+    kept.oldest = oldest;
+    await replaceAside(file, toText(kept));
+    // Only now, as from here on they are read from where they were put.
+    const from = existsSync(keepFrom) ? Number(readFileSync(keepFrom, "utf8")) : 1;
+    if (from >= oldest) return;
+    await o.forget(from, oldest, signal);
+    await replaceAside(keepFrom, String(oldest));
+  }
+
+  const everyMs = o.hours ? (o.hours * 3_600_000) / PARTS : undefined;
+  const running = (async () => {
+    while (everyMs && !signal.aborted) {
+      await sleep(everyMs, undefined, { signal }).then(step).catch((e) => {
+        if (!signal.aborted) o.onError(e);
+      });
+    }
+  })();
+  return {
+    /** The first block whose events and receipts are still there. */
+    oldest: () => kept.oldest,
+    stop: async () => {
+      stop.abort();
+      await running;
+    },
+  };
+}
