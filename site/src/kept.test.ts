@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
-import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
+import { forget, keep, keepLast, kept, keptOf, lastTrip, leftBehind, whereIs } from "./kept.ts";
 
 const store = new Map<string, string>();
 const works = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
@@ -79,6 +79,8 @@ test("without storage, or with something else in it, a counter flies as before",
     assert.equal(kept(here), undefined);
     assert.equal(leftBehind(here), false);
     forget(mine);
+    keepLast({ session: "S", count: "5", at: 1000, lines: [] });
+    assert.equal(lastTrip("S"), undefined);
   }
   storage = () => works;
   for (const odd of ["", "null", "{}", "[1]", '{"place":"x","owner":"S"}']) {
@@ -112,4 +114,22 @@ test("one that was up is home only when three answers in a row say so", async ()
 
 test("no answer is no news: the page says so and keeps the keys", async () => {
   await assert.rejects(look(9000, true, false, "error").where, /out of reach/);
+});
+
+test("the last trip is given back as it was kept, and not to another session or once it's forgotten", () => {
+  const last = { session: "S", count: "5", at: 1000, lines: [{ what: "Released, in ledger 14", value: "aaaaaaaa…", tx: "a".repeat(64) }, { what: "Added 1, 5 times", value: "60 ms each" }] };
+  keepLast(last);
+  assert.deepEqual(lastTrip("S"), last);
+  assert.equal(lastTrip("S2"), undefined);
+  keepLast();
+  assert.equal(lastTrip("S"), undefined);
+});
+
+test("a last trip that isn't as this page writes it is not shown", () => {
+  const good = { session: "S", count: "5", at: 1000, lines: [{ what: "Locked", value: "a", tx: "a".repeat(64) }] };
+  const put = (last: unknown) => (store.set("counter-last", JSON.stringify(last)), lastTrip("S"));
+  assert(put(good));
+  const lines = [{ tx: "../x" }, { tx: "A".repeat(64) }, { tx: ["a".repeat(64)] }, { tx: null }, { value: undefined }, { what: 1 }, { what: "x".repeat(100) }].map((odd) => ({ lines: [{ ...good.lines[0], ...odd }] }));
+  for (const odd of [...lines, { lines: [null] }, { lines: undefined }, { count: 5 }, { count: "five" }, { at: "now" }, { at: 9e15 }, { session: 1 }]) assert.equal(put({ ...good, ...odd }), undefined, JSON.stringify(odd));
+  for (const odd of [null, 1, "x", []]) assert.equal(put(odd), undefined);
 });

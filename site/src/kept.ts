@@ -1,9 +1,11 @@
 // The keys of the visitor's test counter, kept in the browser from before it's locked until it's seen home. So a reload
 // goes on with the same one, and so does another tab: a browser has one counter away at a time.
+// And the last trip that the page saw finish.
 import { Keypair } from "@stellar/stellar-sdk";
 import type { Trip } from "../../apps/starter/src/trip.ts";
 
 const NAME = "counter-away";
+const LAST = "counter-last";
 /** Stellar may take a lock for five minutes after it was signed, also when the page that sent it is gone. */
 const VALID_MS = 330_000;
 /** Nearly every lock lands within this. */
@@ -73,6 +75,28 @@ export function leftBehind(contracts: Contracts) {
   if (!found || found.place === placeOf(contracts)) return false;
   forget(found);
   return true;
+}
+
+/** A trip that finished, and what its list of steps said then: each line, and its transaction if it has one. */
+interface Last { session: string; count: string; at: number; lines: { what: string; value: string; tx?: string }[] }
+
+export function keepLast(last?: Last) {
+  try {
+    localStorage.setItem(LAST, JSON.stringify(last ?? null));
+  } catch (e) {
+    console.warn("A reload will lose the last trip:", e);
+  }
+}
+
+export function lastTrip(session: string): Last | undefined {
+  try {
+    const last: Last = JSON.parse(localStorage.getItem(LAST)!);
+    const isText = (value: unknown, form = /^.{0,99}$/) => typeof value === "string" && form.test(value);
+    const isLine = ({ what, value, tx }: Last["lines"][number]) => isText(what) && isText(value) && (tx === undefined || isText(tx, /^[0-9a-f]{64}$/));
+    if (last.session === session && isText(last.count, /^\d+$/) && Number.isFinite(last.at) && Math.abs(last.at) < 8e15 && last.lines.every(isLine)) return last;
+  } catch {
+    // There is none, or it isn't one of ours.
+  }
 }
 
 /** Where a kept counter is: `up` on the session, `home` again, or never locked: `not yet`, as long as Stellar may still

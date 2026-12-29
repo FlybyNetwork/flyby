@@ -6,7 +6,7 @@ import { Told } from "../../apps/money.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { whyNot } from "../../apps/why.ts";
 import { hero } from "./hero.ts";
-import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
+import { forget, keep, keepLast, kept, keptOf, lastTrip, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
@@ -45,7 +45,7 @@ const recent: Entry[] = [];
 const spent = (ms: number) => (ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 /** Adds a line on top, or rewrites the one with this `id`. */
-function log(what: string, value: string | Node, id?: string) {
+function log(what: string, value: string | Node, id?: string, list = $("log")) {
   const old = id && document.getElementById(id);
   const line = old || document.createElement("li");
   if (id) line.id = id;
@@ -53,7 +53,27 @@ function log(what: string, value: string | Node, id?: string) {
   name.textContent = what;
   result.append(value);
   line.replaceChildren(name, result);
-  if (!old) $("log").prepend(line);
+  if (!old) list.prepend(line);
+}
+
+function showLast() {
+  // The list of steps has the one that this page just saw.
+  const last = trip || lastFlight !== undefined ? undefined : lastTrip(session);
+  $("last").hidden = !last;
+  if (!last) return;
+  $("ended").textContent = `Ended with ${last.count}, ${new Date(last.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  $("steps").replaceChildren();
+  for (const { what, value, tx } of last.lines.toReversed()) log(what, tx ? txLink(tx) : value, undefined, $("steps"));
+}
+
+/** Once it's home. The one before is no longer the last then, also if Stellar hasn't told of this one's release yet, or this page didn't see the
+ * trip. One that finished after this one began was in another tab, and is the later one. */
+function keepTrip() {
+  const before = lastTrip(session);
+  if (before && before.at > (releasedAt ? +releasedAt : beganAt)) return;
+  const lines = [...$("log").children].map(({ children: [what, value] }) => (
+    { what: what!.textContent!, value: value!.textContent!, tx: (value!.children[0] as HTMLAnchorElement | undefined)?.href.slice(-64) }));
+  keepLast(releasedAt && { session, count: String(onStellar), at: +releasedAt, lines });
 }
 
 function show() {
@@ -65,6 +85,7 @@ function show() {
   if (quiet) for (const id of ["go", "own"]) able($(id), !busy);
   // A trip that did not get away is tried again with the account it began with.
   $("own").hidden = trip !== undefined || !$("practice").hidden;
+  showLast();
 }
 
 /** Runs one step at a time and says what went wrong if it fails. */
@@ -221,7 +242,7 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 
 function aboard(flying: Trip) {
   hero.away();
-  lastFlight = flying.delegation;
+  [lastFlight, lockedIn, releasedAt] = [flying.delegation, undefined, undefined];
   // Stellar's events may have told of it before the call returned.
   recent.forEach(logFlight);
   after("Your counter is on Flyby.", "Use it", () => {
@@ -235,6 +256,7 @@ function aboard(flying: Trip) {
 async function goOn(flying: Trip, contracts: Contracts) {
   const found = keptOf(contracts, flying);
   if (!found) return "never";
+  beganAt = found.sent;
   const where = await whereIs(flying, found);
   if (where === "home") landed(await flying.there());
   if (where !== "up") return where;
@@ -274,7 +296,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       if (!trip) {
         $("log").replaceChildren();
         // What Stellar still tells of the last flight is not about this one.
-        [lastFlight, lockedIn] = [undefined, undefined];
+        [lastFlight, releasedAt] = [undefined, undefined];
         [onStellar, onSessionNow, adds] = [again ? -1n : 0n, 0n, []];
         notice.forget();
         trip = again ?? ((!wallet && spare) || new Trip(flyby, contracts, wallet));
@@ -294,6 +316,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
         trip = undefined;
         throw new Told("Another tab has just started a counter. Reload this page to see it.");
       }
+      beganAt = Date.now();
       hero.leave(String(onStellar));
       await trip.handOver();
       keep(contracts, trip, true);
@@ -349,6 +372,7 @@ function landed(count: bigint, start?: number) {
   log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   trip = undefined;
   const wasAboard = !$("aboard").hidden;
+  keepTrip();
   $("aboard").inert = false;
   $("aboard").hidden = true;
   $("go").hidden = false;
@@ -385,6 +409,10 @@ async function landLate(flying: Trip, start?: number) {
 
 let lastFlight: bigint | undefined;
 let lockedIn: number | undefined;
+let releasedAt: Date | undefined;
+/** By this device's clock, when the lock of the trip under way was about to be sent. */
+let beganAt = 0;
+let session = "";
 
 /** Writes the event in the visitor's log if it is about their flight. */
 function logFlight(e: Entry) {
@@ -394,8 +422,10 @@ function logFlight(e: Entry) {
   if (e.name === "delegated" || e.fields.released) hero.told(e.ledger, !!e.fields.released);
   log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
   const isEnd = e.fields.released || e.name === "rolled_back";
+  if (isEnd) releasedAt = e.at;
   if (e.name === "delegated") lockedIn = e.ledger;
   if (isEnd && lockedIn) log("Stellar ledgers closed while it was away", String(e.ledger - lockedIn), "meanwhile");
+  if (isEnd && !trip) keepTrip();
   if (trip?.delegation !== flight) return;
   if (isEnd) void landLate(trip);
   else if (e.name === "committed") void reread(trip);
@@ -419,6 +449,7 @@ async function start() {
   const flyby = await openFlyby(GATEWAY, { expect });
   quiet = await openFlyby(GATEWAY, { background: true, expect });
   const contracts = await learnNames(flyby.status);
+  session = [flyby.status.network.passphrase, contracts.hub, contracts.operator, contracts.home, contracts.app].join();
   void readHub(flyby.status, takeEntries);
   onSession((s) => s && flyby.saw(BigInt(s.block), s.asked), 1000);
 
