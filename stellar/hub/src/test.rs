@@ -4,11 +4,17 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_counter::{Counter, CounterClient};
 use soroban_sdk::{
-    testutils::{storage::{Instance as _, Persistent as _}, Address as _, Events as _, Ledger as _},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, Events as _, Ledger as _,
+    },
     token::StellarAssetClient,
     vec,
     xdr::{ContractEventBody, ScVal},
 };
+
+mod operator;
+mod together;
 
 struct World {
     env: Env,
@@ -414,7 +420,9 @@ fn a_record_that_is_away_cannot_be_handed_over_again() {
     let before = w.hub.record(&app, &key);
     let empty = Bytes::new(&w.env);
     for op in [op, other] {
-        let again = w.hub.try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
+        let again = w
+            .hub
+            .try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
         assert_eq!(again, Err(Ok(Error::AlreadyDelegated)));
     }
     assert_eq!(w.hub.record(&app, &key), before);
@@ -776,7 +784,13 @@ fn new_signers_take_over_after_a_day_with_the_same_money_and_records() {
     assert_eq!(w.accept(&m, &[1]), Ok(()));
 
     let signers = w.list(&[1]);
-    assert_eq!(w.hub.operator(&op), Operator { signers, ..operator });
+    assert_eq!(
+        w.hub.operator(&op),
+        Operator {
+            signers,
+            ..operator
+        }
+    );
     assert_eq!(w.hub.pool(&op, &w.token), pool);
     assert_eq!(w.balance(&w.hub.address), 400);
     // What the old key signed is worth nothing now. Signed again it pays, once.
@@ -1179,7 +1193,13 @@ impl World {
         }
     }
 
-    fn pay_player(&self, op: u32, n: usize, to: &Address, total: i128) -> Result<i128, Option<Error>> {
+    fn pay_player(
+        &self,
+        op: u32,
+        n: usize,
+        to: &Address,
+        total: i128,
+    ) -> Result<i128, Option<Error>> {
         self.pay_signed(&self.cash_out_of(op, n, to, total))
     }
 
@@ -1217,7 +1237,7 @@ impl World {
 
     fn close(&self, operator: u32) {
         self.hub.request_closing(&operator);
-        self.wait(CLOSING_WAIT);
+        self.wait(DAY);
         self.hub.close(&operator);
     }
 
@@ -1271,7 +1291,10 @@ fn a_cash_out_and_the_way_out_never_pay_the_same_twice() {
     assert_eq!(w.leave(op, 0, &home), Ok(50));
     assert_eq!(w.leave(op, 0, &home), Err(Some(Error::NothingDue)));
     assert_eq!(w.leave(op, 0, &cash), Err(Some(Error::NothingDue)));
-    assert_eq!(w.pay_player(op, 0, &cash, 100), Err(Some(Error::NotCounted)));
+    assert_eq!(
+        w.pay_player(op, 0, &cash, 100),
+        Err(Some(Error::NotCounted))
+    );
     assert_eq!((w.balance(&cash), w.balance(&home)), (50, 50));
     assert_eq!(w.leave(op, 1, &home), Ok(100));
     assert_eq!(w.balance(&w.hub.address), 0);
@@ -1311,7 +1334,10 @@ fn all_that_is_won_was_lost_by_somebody() {
     let unbalanced = Err(Some(Error::Unbalanced));
     assert_eq!(w.post(op, 1, &[(0, 1)]), unbalanced);
     assert_eq!(w.post(op, 1, &[(0, 51), (1, -50)]), unbalanced);
-    assert_eq!(w.post(op, 1, &[(1, -101), (0, 101)]), Err(Some(Error::Overdrawn)));
+    assert_eq!(
+        w.post(op, 1, &[(1, -101), (0, 101)]),
+        Err(Some(Error::Overdrawn))
+    );
     // Of many players the losers may come first and the winners with the next results.
     assert_eq!(w.post(op, 1, &[(1, -50)]), Ok(()));
     assert_eq!(w.post(op, 2, &[(0, 50)]), Ok(()));
@@ -1330,8 +1356,8 @@ fn an_operator_that_answers_cannot_be_closed() {
     assert_eq!(w.hub.try_close(&op), early);
     for number in 1..4 {
         let from = w.hub.request_closing(&op);
-        assert_eq!(from, w.env.ledger().sequence() + CLOSING_WAIT);
-        w.wait(CLOSING_WAIT - 1);
+        assert_eq!(from, w.env.ledger().sequence() + DAY);
+        w.wait(DAY - 1);
         // Asking again brings nothing forward and puts nothing off.
         assert_eq!(w.hub.request_closing(&op), from);
         assert_eq!(w.hub.try_close(&op), early);
@@ -1365,7 +1391,14 @@ fn a_closed_operator_takes_in_nothing_and_changes_no_results() {
     assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Ok(()));
     assert!(w
         .hub
-        .try_delegate(&w.alice, &w.id(1).into(), &w.count_bytes(1), &op, &w.id(9), &w.count_bytes(1))
+        .try_delegate(
+            &w.alice,
+            &w.id(1).into(),
+            &w.count_bytes(1),
+            &op,
+            &w.id(9),
+            &w.count_bytes(1)
+        )
         .is_err());
     assert_eq!(w.leave(op, 0, &w.alice), Ok(100));
 }
@@ -1659,7 +1692,11 @@ fn whatever_an_operator_signs_everyone_can_leave_with_what_the_hub_counts() {
         for n in 0..5 {
             let due = w.due(op, n);
             let home = Address::generate(&w.env);
-            let expected = if due > 0 { Ok(due) } else { Err(Some(Error::NothingDue)) };
+            let expected = if due > 0 {
+                Ok(due)
+            } else {
+                Err(Some(Error::NothingDue))
+            };
             assert_eq!(w.leave(op, n, &home), expected, "seed {seed}");
             taken[2] += (due > 0) as i32;
         }

@@ -19,6 +19,10 @@
 //! lost by somebody, so the counts together are never more than the deposits that are left.
 //! What an operator without a council says of wins and losses is its word alone.
 //!
+//! And whatever its owner does alone:
+//! - a pause of payouts and deposits ends by itself, and payouts are then open for as long;
+//! - a limit on payouts lets a tenth of a token's pool go each day.
+//!
 //! An operator can change its signers, with the owner's account and as many of the
 //! present signers as sign a commit, its own among them. Whoever has all of those can
 //! take the money anyway. So it helps when a key of a council is stolen or lost, or
@@ -45,9 +49,12 @@ const ROLLBACK_WAIT: u32 = 720;
 const SIGNERS_WAIT: u32 = 17_280;
 /// About six days: how long they then have. A forgotten change must not wait for its keys to leak.
 const SIGNERS_OPEN: u32 = 103_680;
-/// About a day: how long an operator has to post results once somebody asks it to close.
-/// Closing is for good, so a person must have the time to mend what broke.
-const CLOSING_WAIT: u32 = 17_280;
+/// About a day: what limits count over, how long a higher one waits before it counts, and how
+/// long an operator has to post results once somebody asks it to close. Closing is for good,
+/// so a person must have the time to mend what broke.
+const DAY: u32 = 17_280;
+/// About three days: enough to replace a stolen key, which takes one.
+const MOST_PAUSE: u32 = 51_840;
 /// Stellar storage keys are limited to 250 bytes, ours included.
 const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
@@ -75,6 +82,10 @@ pub enum Error {
     BadToken = 15,
     TooLarge = 16,
     TooLate = 17,
+    Paused = 20,
+    BadPause = 21,
+    OverLimit = 22,
+    TooMany = 23,
     Closed = 30,
     NotClosed = 31,
     WrongNumber = 32,
@@ -261,6 +272,45 @@ pub struct NewSigners {
     pub threshold: u32,
 }
 
+/// No deposits and no payouts from one ledger until before another.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Pause {
+    pub from: u32,
+    pub until: u32,
+}
+
+/// Most of a token that an operator pays out in a day.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Limit {
+    pub most: i128,
+    /// What takes its place, and from which ledger.
+    pub next: i128,
+    pub next_from: u32,
+    /// The first ledger of the day that is counted, and all that was paid before it.
+    pub day: u32,
+    pub paid_before: i128,
+}
+
+/// The records that an app brought on the day that is counted.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Brought {
+    pub day: u32,
+    pub records: u32,
+}
+
+/// What an arrival brought. Stellar's servers forget its event after about a week.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Arrival {
+    /// Token, player and amount.
+    Deposit(Address, BytesN<32>, i128),
+    /// App, key, engine app, the SHA-256 of the state, and data. The record itself has the state.
+    Record(Address, Bytes, BytesN<32>, BytesN<32>, Bytes),
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Signature {
@@ -279,6 +329,14 @@ enum Key {
     Paid(u32, Address, BytesN<32>, Address),
     Url(u32),
     SignerChange(u32),
+    Pause(u32),
+    NextOwner(u32),
+    Sender(u32),
+    Limit(u32, Address),
+    AppRecords(u32),
+    Brought(u32, Address),
+    Arrival(u32, u64),
+    TakenBack(u32, u64),
     Account(u32, Address, BytesN<32>),
     /// All results of a token together. Never above zero. What is below it was lost to
     /// accounts whose win has not been posted.
@@ -308,6 +366,45 @@ pub struct SignersChanged {
     #[topic]
     pub operator: u32,
     pub number: u64,
+}
+
+#[contractevent]
+pub struct PayoutsPaused {
+    #[topic]
+    pub operator: u32,
+    pub until: u32,
+}
+
+#[contractevent]
+pub struct OwnerOffered {
+    #[topic]
+    pub operator: u32,
+    pub to: Address,
+}
+
+#[contractevent]
+pub struct OwnerChanged {
+    #[topic]
+    pub operator: u32,
+    pub owner: Address,
+}
+
+#[contractevent]
+pub struct SenderChanged {
+    #[topic]
+    pub operator: u32,
+    pub sender: Address,
+}
+
+#[contractevent]
+pub struct LimitSet {
+    #[topic]
+    pub operator: u32,
+    #[topic]
+    pub token: Address,
+    pub most: i128,
+    /// The ledger from which it counts.
+    pub from: u32,
 }
 
 #[contractevent]
@@ -387,7 +484,9 @@ pub struct CashedOut {
     pub token: Address,
     pub player: BytesN<32>,
     pub to: Address,
+    /// What was paid now, which a limit can make less than what is due.
     pub amount: i128,
+    /// What the operator signed.
     pub total: i128,
 }
 
@@ -552,6 +651,142 @@ impl FlybyHub {
         env.storage().persistent().get(&Key::Url(operator))
     }
 
+    // Owner
+
+    /// Stops deposits and payouts for that many ledgers from now, or for longer if they
+    /// are stopped already. Nothing ends it early, as a thief may have the owner's key too.
+    /// After it they are open for at least as long as they were stopped.
+    pub fn pause(env: Env, operator: u32, ledgers: u32) -> Result<u32, Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        if ledgers == 0 || ledgers > MOST_PAUSE {
+            return Err(Error::BadPause);
+        }
+        let now = env.ledger().sequence();
+        let mut pause = Pause {
+            from: now,
+            until: now + ledgers,
+        };
+        if let Some(last) = Self::paused(env.clone(), operator) {
+            if now < last.until {
+                pause.from = last.from;
+                pause.until = pause.until.max(last.until);
+            } else if now < last.until + (last.until - last.from) {
+                return Err(Error::TooEarly);
+            }
+        }
+        if pause.until - pause.from > MOST_PAUSE {
+            return Err(Error::BadPause);
+        }
+        save(&env, &Key::Pause(operator), &pause);
+        PayoutsPaused {
+            operator,
+            until: pause.until,
+        }
+        .publish(&env);
+        Ok(pause.until)
+    }
+
+    /// The last pause, also when it is over.
+    pub fn paused(env: Env, operator: u32) -> Option<Pause> {
+        env.storage().persistent().get(&Key::Pause(operator))
+    }
+
+    /// Offers the operator to a new owner, who takes it with `accept_owner`. Another offer
+    /// replaces this one, and one to the present owner calls it off.
+    pub fn offer_owner(env: Env, operator: u32, to: Address) -> Result<(), Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        save(&env, &Key::NextOwner(operator), &to);
+        OwnerOffered { operator, to }.publish(&env);
+        Ok(())
+    }
+
+    /// Whoever sent the commits goes on until the new owner names another with `set_sender`.
+    pub fn accept_owner(env: Env, operator: u32) -> Result<(), Error> {
+        let mut op = load_operator(&env, operator)?;
+        let owner = Self::next_owner(env.clone(), operator).ok_or(Error::TooEarly)?;
+        owner.require_auth();
+        let sender = Self::sender(env.clone(), operator)?;
+        save(&env, &Key::Sender(operator), &sender);
+        env.storage().persistent().remove(&Key::NextOwner(operator));
+        op.owner = owner.clone();
+        save(&env, &Key::Operator(operator), &op);
+        OwnerChanged { operator, owner }.publish(&env);
+        Ok(())
+    }
+
+    pub fn next_owner(env: Env, operator: u32) -> Option<Address> {
+        env.storage().persistent().get(&Key::NextOwner(operator))
+    }
+
+    /// Names the account that may send commits, so that the owner's key can be kept elsewhere.
+    pub fn set_sender(env: Env, operator: u32, sender: Address) -> Result<(), Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        save(&env, &Key::Sender(operator), &sender);
+        SenderChanged { operator, sender }.publish(&env);
+        Ok(())
+    }
+
+    /// Who may send commits: the owner, until it names another.
+    pub fn sender(env: Env, operator: u32) -> Result<Address, Error> {
+        match env.storage().persistent().get(&Key::Sender(operator)) {
+            Some(sender) => Ok(sender),
+            None => Ok(load_operator(&env, operator)?.owner),
+        }
+    }
+
+    /// Sets the most of a token that is paid out in a day. A lower one counts at once and a
+    /// higher one a day later. A tenth of what the pool held that day can always go.
+    pub fn set_limit(env: Env, operator: u32, token: Address, most: i128) -> Result<u32, Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        if most < 0 {
+            return Err(Error::BadAmount);
+        }
+        let now = env.ledger().sequence();
+        let mut limit = Self::limit(env.clone(), operator, token.clone()).unwrap_or(Limit {
+            most: i128::MAX,
+            next: i128::MAX,
+            next_from: now,
+            day: now,
+            paid_before: Self::pool(env.clone(), operator, token.clone()).paid,
+        });
+        limit.most = limit_at(&limit, now);
+        limit.next = most;
+        limit.next_from = if most > limit.most { now + DAY } else { now };
+        save(&env, &Key::Limit(operator, token.clone()), &limit);
+        LimitSet {
+            operator,
+            token,
+            most,
+            from: limit.next_from,
+        }
+        .publish(&env);
+        Ok(limit.next_from)
+    }
+
+    /// Nothing if payouts of this token have no limit.
+    pub fn limit(env: Env, operator: u32, token: Address) -> Option<Limit> {
+        env.storage().persistent().get(&Key::Limit(operator, token))
+    }
+
+    /// Sets how many records each app may bring in a day. Each costs the operator at least
+    /// one commit to give back.
+    pub fn set_app_records(env: Env, operator: u32, most: u32) -> Result<(), Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        save(&env, &Key::AppRecords(operator), &most);
+        Ok(())
+    }
+
+    /// Nothing if apps have no limit.
+    pub fn app_records(env: Env, operator: u32) -> Option<u32> {
+        env.storage().persistent().get(&Key::AppRecords(operator))
+    }
+
+    /// What the operator's arrival with this number brought.
+    pub fn arrival(env: Env, operator: u32, number: u64) -> Option<Arrival> {
+        let key = Key::Arrival(operator, number);
+        env.storage().persistent().get(&key)
+    }
+
     // Records
 
     pub fn delegate(
@@ -571,7 +806,15 @@ impl FlybyHub {
         if env.storage().persistent().has(&slot) {
             return Err(Error::AlreadyDelegated);
         }
-        let arrival = next_arrival(&env, operator)?;
+        count_record(&env, operator, &app)?;
+        let brought = Arrival::Record(
+            app.clone(),
+            key.clone(),
+            engine_app.clone(),
+            env.crypto().sha256(&state).to_bytes(),
+            data.clone(),
+        );
+        let arrival = next_arrival(&env, operator, &brought)?;
         let record = Record {
             delegation: arrival,
             operator,
@@ -604,7 +847,7 @@ impl FlybyHub {
     /// Actions may come without commits, but only from an operator that holds
     /// a record of `app`: that is what lets it speak for the app.
     ///
-    /// Only the operator's owner may send it: a stranger could send the same
+    /// Only the operator's `sender` may send it: a stranger could send the same
     /// bundle with too few resources and make its actions fail.
     pub fn commit(
         env: Env,
@@ -615,7 +858,7 @@ impl FlybyHub {
         signatures: Vec<Signature>,
     ) -> Result<(), Error> {
         let op = load_operator(&env, operator)?;
-        op.owner.require_auth();
+        Self::sender(env.clone(), operator)?.require_auth();
         if commits.is_empty() {
             if actions.is_empty() {
                 return Err(Error::EmptyBundle);
@@ -716,6 +959,11 @@ impl FlybyHub {
         }
         let slot = Key::Record(app.clone(), key.clone());
         give_up(&env, record.operator, &app, &slot);
+        save(
+            &env,
+            &Key::TakenBack(record.operator, record.delegation),
+            &true,
+        );
         RolledBack {
             operator: record.operator,
             app,
@@ -724,6 +972,12 @@ impl FlybyHub {
         }
         .publish(&env);
         Ok(record.state)
+    }
+
+    /// Whether an app took this delegation back without its operator, so that no commit brought it home.
+    pub fn taken_back(env: Env, operator: u32, delegation: u64) -> bool {
+        let key = Key::TakenBack(operator, delegation);
+        env.storage().persistent().has(&key)
     }
 
     pub fn record(env: Env, app: Address, key: Bytes) -> Option<Record> {
@@ -765,7 +1019,9 @@ impl FlybyHub {
         if amount > pool.cap - (pool.deposited - pool.paid) {
             return Err(Error::OverCap);
         }
-        let arrival = next_arrival(&env, operator)?;
+        check_open(&env, operator)?;
+        let brought = Arrival::Deposit(token.clone(), player.clone(), amount);
+        let arrival = next_arrival(&env, operator, &brought)?;
         pool.deposited += amount;
         save(&env, &Key::Pool(operator, token.clone()), &pool);
         let mut account = Self::account(env.clone(), operator, token.clone(), player.clone());
@@ -794,9 +1050,11 @@ impl FlybyHub {
         Ok(arrival)
     }
 
-    /// Pays `to` whatever part of `total` it has not had yet, if the hub counts as much for
-    /// `player`. If they won it, the results have to be posted first. It also works once the
-    /// operator is closed, for what a session contract sent: that has no key to leave with.
+    /// Pays `to` whatever part of `total` it has not had yet, or as much of that as the
+    /// operator's limit leaves for today, if the hub counts as much for `player`. The same
+    /// signatures then bring the rest later. If the player won it, the results have to be
+    /// posted first. It also works once the operator is closed, for what a session contract
+    /// sent: that has no key to leave with.
     /// Anyone may send it: the signatures fix who is paid and how much.
     pub fn cash_out(
         env: Env,
@@ -819,6 +1077,7 @@ impl FlybyHub {
             total,
         };
         check_signatures(&env, &op, message.to_xdr(&env), &signatures)?;
+        check_open(&env, operator)?;
 
         let before = Self::paid(
             env.clone(),
@@ -831,10 +1090,18 @@ impl FlybyHub {
             return Err(Error::NothingDue);
         }
         let amount = total - before;
+        let pool = Self::pool(env.clone(), operator, token.clone());
+        if amount > pool.deposited - pool.paid {
+            return Err(Error::Underfunded);
+        }
+        let amount = amount.min(left_today(&env, operator, &token, &pool));
+        if amount <= 0 {
+            return Err(Error::OverLimit);
+        }
         save(
             &env,
             &Key::Paid(operator, token.clone(), player.clone(), to.clone()),
-            &total,
+            &(before + amount),
         );
         pay(&env, operator, &token, &player, &to, amount)?;
         CashedOut {
@@ -940,7 +1207,7 @@ impl FlybyHub {
         if let Some(ledger) = standing.close_from {
             return Ok(ledger);
         }
-        let close_from = env.ledger().sequence() + CLOSING_WAIT;
+        let close_from = env.ledger().sequence() + DAY;
         standing.close_from = Some(close_from);
         save(&env, &Key::Standing(operator), &standing);
         ClosingRequested {
@@ -1102,12 +1369,65 @@ fn give_up(env: &Env, operator: u32, app: &Address, record: &Key) {
     save(env, &Key::Held(operator, app.clone()), &held);
 }
 
-fn next_arrival(env: &Env, id: u32) -> Result<u64, Error> {
+fn next_arrival(env: &Env, id: u32, brought: &Arrival) -> Result<u64, Error> {
     let mut operator = load_operator(env, id)?;
     load_open(env, id)?;
     operator.arrivals += 1;
     save(env, &Key::Operator(id), &operator);
+    save(env, &Key::Arrival(id, operator.arrivals), brought);
     Ok(operator.arrivals)
+}
+
+fn check_open(env: &Env, operator: u32) -> Result<(), Error> {
+    match FlybyHub::paused(env.clone(), operator) {
+        Some(pause) if env.ledger().sequence() < pause.until => Err(Error::Paused),
+        _ => Ok(()),
+    }
+}
+
+fn limit_at(limit: &Limit, ledger: u32) -> i128 {
+    if ledger < limit.next_from {
+        limit.most
+    } else {
+        limit.next
+    }
+}
+
+/// How much more of a token may be paid out today. Begins a new day if the last one is over.
+fn left_today(env: &Env, operator: u32, token: &Address, pool: &Pool) -> i128 {
+    let Some(mut limit) = FlybyHub::limit(env.clone(), operator, token.clone()) else {
+        return i128::MAX;
+    };
+    let now = env.ledger().sequence();
+    if now >= limit.day + DAY {
+        limit.day = now;
+        limit.paid_before = pool.paid;
+        save(env, &Key::Limit(operator, token.clone()), &limit);
+    }
+    // Rounded up, so that the last of a pool can go too.
+    let tenth = (pool.deposited - limit.paid_before + 9) / 10;
+    limit_at(&limit, now).max(tenth) - (pool.paid - limit.paid_before)
+}
+
+fn count_record(env: &Env, operator: u32, app: &Address) -> Result<(), Error> {
+    let Some(most) = FlybyHub::app_records(env.clone(), operator) else {
+        return Ok(());
+    };
+    let key = Key::Brought(operator, app.clone());
+    let now = env.ledger().sequence();
+    let mut brought: Brought = env.storage().persistent().get(&key).unwrap_or_default();
+    if now >= brought.day + DAY || brought.records == 0 {
+        brought = Brought {
+            day: now,
+            records: 0,
+        };
+    }
+    if brought.records >= most {
+        return Err(Error::TooMany);
+    }
+    brought.records += 1;
+    save(env, &key, &brought);
+    Ok(())
 }
 
 fn save<V: IntoVal<Env, Val>>(env: &Env, key: &Key, value: &V) {
