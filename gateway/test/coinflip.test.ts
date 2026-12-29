@@ -56,7 +56,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const { initialize, look, bank, fund: fill, flip, leave, count, save } = Coinflip.v0_1;
   const { CountEvent, LandEvent } = coinflip.v0_1;
   const app = await deploy(session.wallet, engineCode("coinflip"), 20n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), random: session.random, token: xlm.engine } }));
+    initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: xlm.engine } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
   const at = { client, address: app };
   const [keeper, alice, bob] = [0, 1, 2].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))) as [Wallet, Wallet, Wallet];
