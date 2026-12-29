@@ -1,11 +1,12 @@
 // Fills an engine's index with calls, and tells how evenly blocks come meanwhile, what its logs take and how long the next start takes.
-// Usage: FLYBY_ENGINE=<folder> node scripts/index-log.ts <folder for the session> [seconds] [programs]
+// Usage: FLYBY_ENGINE=<folder> node scripts/index-log.ts <folder for the session> [seconds] [programs] [kill]
+// With "kill" the engine is killed right after its logs shrank, and its index has to hold the same as one made anew from its records.
 // A folder that is there goes on, so two engines can be given copies of one.
 
-import { fork } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { execFileSync, fork } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -40,6 +41,25 @@ const start = async () => {
   const began = performance.now();
   const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9815, blockMs: 10 });
   return { node, took: ((performance.now() - began) / 1000).toFixed(1) };
+};
+type Page = Awaited<ReturnType<typeof client.getEvents>>;
+/** All transfers up to a block, as one hash. */
+async function events(to?: bigint) {
+  const reader = await connect(url), filters = [{ addresses: [NATIVE_TOKEN_ADDRESS] }], sum = createHash("sha256");
+  let count = 0;
+  for (let cursor: string | undefined; ; ) {
+    const page: Page = await reader.getEvents(cursor ? { filters, limit: 1000, cursor } : { filters, limit: 1000, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } });
+    to ??= page.latestIndexedBlockHeight;
+    const some = page.events.filter((e) => e.blockHeight <= to!);
+    for (const e of some) sum.update(JSON.stringify(e, (_, v) => (typeof v === "bigint" ? `${v}` : v)));
+    count += some.length;
+    if (!page.nextCursor || some.length < page.events.length || !page.events.length) return { to, count, hash: sum.digest("hex") };
+    cursor = page.nextCursor;
+  }
+}
+const sizeOfLogs = () => {
+  const db = join(dir, "chain/indexer/indexer-db");
+  return readdirSync(db).filter((name) => name.endsWith(".log")).reduce((all, name) => all + (statSync(join(db, name), { throwIfNoEntry: false })?.size ?? 0), 0);
 };
 const logs = () => {
   const db = join(dir, "chain/indexer/indexer-db");
@@ -77,6 +97,21 @@ while (performance.now() - began < seconds * 1000) {
     console.log(`${((time - began) / 1000).toFixed(0)} s: ${logs()}, ${sum(0) - ran} calls`);
   }
   await sleep(1);
+}
+if (process.argv[5] === "kill") {
+  for (let most = 0, now = 0; (now = sizeOfLogs()) > most / 2; await sleep(20)) most = Math.max(most, now);
+  for (const pid of execFileSync("pgrep", ["-f", "--", `${dir}/chain( |$)`], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(pid), "SIGKILL");
+  console.log(`killed after ${sum(0) - ran} calls: ${logs()}`);
+  for (const player of players) player.kill();
+  const again = await start();
+  const kept = await events();
+  await again.node.stop();
+  for (const name of ["chain/indexer", "index-before", "index-next", "index-old"]) rmSync(join(dir, name), { recursive: true, force: true });
+  const { node: anew, took: made } = await start();
+  const all = await events(kept.to);
+  console.log(`started again in ${again.took} s, and in ${made} s without an index: ${kept.count} and ${all.count} events up to block ${kept.to}, ${kept.hash === all.hash ? "the same" : "DIFFERENT"}`);
+  await anew.stop();
+  process.exit(kept.hash === all.hash ? 0 : 1);
 }
 const spent = (performance.now() - began) / 1000;
 const slow = (ms: number) => gaps.filter((gap) => gap > ms).length;
