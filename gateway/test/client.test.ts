@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
-import { Account, Address, Asset, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, contract as contracts, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { asOf, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -225,12 +225,11 @@ test(`a stream refused with ${status} is asked for twice a second for ten second
   t.mock.method(globalThis, "fetch", async (at: string) => {
     if (!String(at).includes("/events")) return new Response("{}", { status: 400 });
     tries.push(now);
-    // Neither takes it for another beginning.
-    if (now === 13) throw new TypeError("Failed to fetch");
-    return now === 19 ? new Response("Service unavailable", { status: 503 }) : new Response(why, { status });
+    // It doesn't take that for another beginning.
+    return now === 17 ? new Response("Service unavailable", { status: 503 }) : new Response(why, { status });
   });
-  const told: boolean[] = [];
-  flyby.onCrowded((is) => told.push(is));
+  const told: [boolean, string?][] = [];
+  flyby.onCrowded((is, full) => told.push([is, full]));
   const stop = flyby.follow({ contracts: [contract], take: () => {} });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
   const until = async (end: number) => {
@@ -241,7 +240,7 @@ test(`a stream refused with ${status} is asked for twice a second for ten second
     await settle();
   };
   await until(100);
-  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 15, 19, ...(status === 429 ? [23, 31, 47, 77] : Array.from({ length: 16 }, (_, i) => 23 + 5 * i))]);
+  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 17, ...(status === 429 ? [21, 29, 45, 75] : Array.from({ length: 16 }, (_, i) => 21 + 5 * i))]);
   tries = [];
   page.dispatchEvent(new Event("visibilitychange"));
   await settle();
@@ -252,13 +251,12 @@ test(`a stream refused with ${status} is asked for twice a second for ten second
   window.dispatchEvent(new Event("online"));
   await until(112);
   assert.deepEqual(tries, [...then, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
-  // The network has nothing to do with a session that is full.
-  const crowd = status === 429 ? [true] : [];
-  assert.deepEqual(told, crowd, "but there is no stream yet");
+  const crowd = [true, status === 429 ? "network" : "session"];
+  assert.deepEqual(told, [crowd], "but there is no stream yet");
   stop();
   await until(200);
   assert.equal(tries.length, then.length + 5);
-  assert.deepEqual(told, crowd.length ? [true, false] : []);
+  assert.deepEqual(told, [crowd, [false, undefined]]);
 });
 
 test("one refusal alone is not told", async (t) => {
@@ -341,11 +339,28 @@ test("a contract that logs too much to follow is not put down to the visitor's n
 
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {
   const { url } = await gateway(t, () => {});
-  await assert.rejects(openFlyby(url, { expect: { hub: "ANOTHER" } }), /not the session that was expected/);
+  await assert.rejects(openFlyby(url, { expect: { hub: "ANOTHER", operator: 3 } }), /not the session that was expected/);
   await assert.rejects(openFlyby(url, { expect: { hub: "HUB", operator: 4 } }), /not the session that was expected/);
+  // As from a file that a page fetched. A stranger can be an operator of the same hub.
+  await assert.rejects(openFlyby(url, { expect: JSON.parse('{ "hub": "HUB" }') }), /not the session that was expected/);
   const { client } = await openFlyby(url, { expect: { hub: "HUB", operator: 3 } });
   const ended = client.getChainTip().then(() => "answered", () => "ended");
   assert.equal(await Promise.race([ended, sleep(20_000, "still waiting", { ref: false })]), "ended");
+});
+
+test("a session on another network, or with other addresses for its tokens, is not used", async (t) => {
+  const [xlm, dollar, more] = ["XLM", "TESTUSD", "MORE"].map((symbol) => ({ symbol, stellar: `C${symbol}`, engine: symbol }));
+  const says = { operator: 3, tokens: [xlm!, dollar!, more!] };
+  const { url } = await gateway(t, () => {}, says);
+  const expect = { hub: "HUB", operator: 3, network: NETWORKS.local, tokens: [xlm!, dollar!] };
+  await openFlyby(url, { expect });
+  await assert.rejects(openFlyby(url, { expect: { ...expect, network: NETWORKS.testnet } }), /not the session that was expected/);
+  for (const swapped of [{ stellar: dollar!.stellar }, { engine: dollar!.engine }]) {
+    says.tokens = [{ ...xlm!, ...swapped }, dollar!];
+    await assert.rejects(openFlyby(url, { expect }), /not the session that was expected, or has other tokens/);
+  }
+  says.tokens = [xlm!];
+  await assert.rejects(openFlyby(url, { expect }), /has other tokens/);
 });
 
 test("a page left open while the session was replaced signs no deposit to the old one", async (t) => {
@@ -417,7 +432,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
     let isOver = false;
     const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([held(), asOf(0n, held, flyby.turn), asOf(0n, held, flyby.turn)]), show: () => seen.shown++ });
     const loop = async (ms: number, look: () => Promise<unknown>) => {
-      while (!isOver) await quiet.turn(), await look().then(() => seen.looked++, () => {}), await sleep(ms);
+      while (!isOver) await quiet.turn().then(look).then(() => seen.looked++, () => {}), await sleep(ms);
     };
     void loop(60, () => held(quiet.client));
     void loop(400, () => held(quiet.client));
@@ -450,6 +465,58 @@ test("one answer after a while lets all of a page's questions go at once", async
   away(false);
   await sleep(1700);
   assert.ok(seen.shown && seen.looked > 3 && seen.arrived && seen.streams, JSON.stringify(seen));
+});
+
+test("a stream that hangs is reported, and opened again as soon as the session is back", async (t) => {
+  let isAway = false;
+  const opened: number[] = [];
+  const { url } = await gateway(t, (response) => {
+    if (isAway) return;
+    opened.push(performance.now());
+    response.write(": ready 6\n\n: at 6\n\n");
+  });
+  const flyby = await openFlyby(url);
+  const { fetch } = globalThis;
+  t.mock.method(console, "warn", () => {});
+  // Nothing says that the host is gone.
+  t.mock.method(globalThis, "fetch", (at: string, request: RequestInit) => !isAway ? fetch(at, request)
+    : new Promise((_, fail) => request.signal!.addEventListener("abort", () => fail(request.signal!.reason))));
+  const { stop } = flyby.watch({ contracts: [contract], read: async () => {}, show: () => {} });
+  t.after(stop);
+  await sleep(300);
+  isAway = true;
+  await sleep(14_000);
+  const back = performance.now();
+  isAway = false;
+  await sleep(2500);
+  assert.equal(opened.length, 2);
+  assert.ok(opened[1]! - back < 2000, `${opened[1]! - back} ms`);
+});
+
+test("whoever waits for a record hears after a minute and a half that it takes too long, also while the session is away", async (t) => {
+  const { away, flyby } = await leftOpen(t, "http://waited.test");
+  away(true);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let ended = "";
+  flyby.arrived(1n).catch((e) => { ended = e.message; });
+  for (let s = 0; s < 95; s += 0.5) {
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+    t.mock.timers.tick(500);
+  }
+  await new Promise(setImmediate);
+  assert.match(ended, /taking longer than it should/);
+});
+
+test("a page that stopped watching asks a session that is away no more", async (t) => {
+  const { asked, away, flyby } = await leftOpen(t, "http://stopped.test");
+  away(true);
+  const { stop } = flyby.watch({ contracts: [contract], read: () => flyby.client.getBalance({ address: contract }), show: () => {} });
+  await sleep(1500);
+  stop();
+  await sleep(1500);
+  asked.length = 0;
+  await sleep(3000);
+  assert.deepEqual(asked, []);
 });
 
 const pay = ERC20.v0_1.transfer.invocation(contract, gas(), { receiver: contract, amount: 1n });
@@ -532,17 +599,8 @@ test("a page that was refused a stream gets one soon after the session was away"
     streams++;
     return new Response(new ReadableStream());
   });
+  // Nothing else of the page asks.
   t.after(flyby.follow({ contracts: [contract], take: () => {} }));
-  // The page's own loop, which hears that the session is gone and back.
-  let isOver = false;
-  t.after(() => { isOver = true; });
-  void (async () => {
-    while (!isOver) {
-      await flyby.turn();
-      await flyby.client.getChainTip().catch(() => {});
-      await new Promise((done) => setTimeout(done, 500));
-    }
-  })();
   for (; now < 55; now += 0.1) {
     for (let i = 0; i < 5; i++) await new Promise(setImmediate);
     t.mock.timers.tick(100);
@@ -565,8 +623,8 @@ test("a stream asked for while the session was gone, and that hangs, is asked fo
   t.after(flyby.follow({ contracts: [contract], take: () => {} }));
   await sleep(50);
   await flyby.client.getChainTip().catch(() => {});
-  void flyby.turn();
-  await sleep(1000);
+  void flyby.turn().catch(() => {});
+  await sleep(900);
   assert.equal(streams, 1);
   isAway = false;
   await flyby.client.getChainTip().catch(() => {});
@@ -631,9 +689,10 @@ test("a call without an answer says why", async () => {
 });
 
 /** A deposit by way of a Stellar server that asks for this fee, or for someone else to be paid. */
-async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) {
+async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string; approve?: (says: Parameters<typeof gateway>[2] & {}) => void }) {
   const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
-  const { url } = await gateway(t, () => {}, { operator: 3, hub, cashOuts: {} });
+  const says = { operator: 3, hub, cashOuts: {}, closing: false };
+  const { url } = await gateway(t, () => {}, says);
   const flyby = await openFlyby(url);
   const key = Keypair.random();
   const transfer = new xdr.InvokeContractArgs({
@@ -663,8 +722,10 @@ async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) 
   }));
   t.mock.method(prototype, "sendTransaction", async (tx: Transaction) => (sent.push(tx), { status: "PENDING" }));
   let kept: string | undefined;
-  const done = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
-  return { done, sent, kept: () => kept };
+  const { signTransaction } = contracts.basicNodeSigner(key, NETWORKS.local.passphrase);
+  const from = { address: key.publicKey(), signTransaction: (async (...of) => (asks.approve?.(says), signTransaction(...of))) as typeof signTransaction };
+  const again = () => flyby.deposit(from, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
+  return { done: again(), again, says, sent, kept: () => kept, keep: (tx: string) => { kept = tx; } };
 }
 
 /** Waits for a cash-out of 100 with a clock that the test moves. `look` is what Stellar shows as paid by then. */
@@ -687,13 +748,13 @@ async function waiting(t: TestContext, look: () => Promise<bigint>) {
 
 /** Cashes test dollars out while the trustline lookup gives `says`: the error's number, or 0. The memo lookup always answers.
  * `ended` is "sent", or why not. */
-async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), token = StrKey.encodeContract(new Uint8Array(32).fill(2)), memo = 0, options = {} as { check?: boolean } } = {}) {
+async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypair.random().publicKey(), token = StrKey.encodeContract(new Uint8Array(32).fill(2)), memo = 0, ledger = async () => ({ entries: Array(memo) }), options = {} as { check?: boolean } } = {}) {
   t.mock.restoreAll();
   t.mock.timers.reset();
   const { url } = await gateway(t, () => {}, { operator: 3, tokens: [{ symbol: "TESTUSD", stellar: token, engine: toBase58(contract) }] });
   const flyby = await openFlyby(url);
   const seen = { asked: 0, ended: "" };
-  t.mock.method(stellar.Server.prototype, "getLedgerEntries", async () => ({ entries: Array(memo) }));
+  t.mock.method(stellar.Server.prototype, "getLedgerEntries", ledger);
   t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => {
     seen.asked++;
     const code = await says();
@@ -713,6 +774,24 @@ async function cashOut(t: TestContext, says: () => Promise<number>, { to = Keypa
   await pass(0);
   return { seen, pass };
 }
+test("a cash-out is not sent while Stellar doesn't say whether the address needs a memo, and it says so", async (t) => {
+  let isOff = true;
+  const ledger = async () => {
+    if (isOff) throw new Error("offline");
+    return { entries: [] };
+  };
+  const { seen, pass } = await cashOut(t, async () => 0, { ledger });
+  await pass(1000);
+  assert.equal(seen.ended, "", "it asks again first");
+  isOff = false;
+  await pass(1000);
+  assert.equal(seen.ended, "sent");
+  isOff = true;
+  const other = await cashOut(t, async () => 0, { ledger });
+  for (let i = 0; i < 3; i++) await other.pass(1000);
+  assert.match(other.seen.ended, /^not taken: Stellar doesn't say whether this address can be paid, so nothing was sent/);
+});
+
 const NO_TRUSTLINE = 13;
 const silent = () => new Promise<never>(() => {});
 const offline = async () => { throw new Error("offline"); };
@@ -820,6 +899,30 @@ test("a deposit that pays for months of storage is signed and sent once", async 
   const { done, sent } = await deposit(t, { fee: "65500000" });
   await done;
   assert.deepEqual(sent.map((tx) => tx.fee), ["66500000"]);
+});
+
+test("a deposit is not sent if another session runs there once it is approved, or this one is closing", async (t) => {
+  for (const [now, why] of [[{ operator: 4 }, /Another session runs here now/], [{ closing: true }, /takes no more deposits/]] as const) {
+    t.mock.restoreAll();
+    const { done, sent, kept } = await deposit(t, { approve: (says) => Object.assign(says, now) });
+    await assert.rejects(done, (e) => e instanceof NotTaken && why.test(e.message));
+    assert.deepEqual([kept(), sent], [undefined, []]);
+  }
+});
+
+test("a deposit from an earlier visit is not sent while the session takes none, and still waited for, as it may be on its way", async (t) => {
+  const { done, again, says, sent, keep } = await deposit(t, {});
+  await done;
+  const [signed] = sent.splice(0);
+  keep(signed!.toXdr());
+  says.closing = true;
+  let ended = false;
+  const resumed = again().finally(() => { ended = true; });
+  await sleep(2500);
+  assert.deepEqual([sent.length, ended], [0, false]);
+  says.closing = false;
+  await resumed;
+  assert.deepEqual(sent.map((tx) => tx.toXdr()), [signed!.toXdr()]);
 });
 
 test("a call long after the last one is still one request", async (t) => {

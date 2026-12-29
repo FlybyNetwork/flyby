@@ -341,6 +341,7 @@ async function showBalance() {
         await new Promise((done) => setTimeout(done, 100));
         if (read !== balanceReads) return;
       }
+      await player!.turn();
       answer = await player!.funds();
     } catch (e) {
       console.warn(e);

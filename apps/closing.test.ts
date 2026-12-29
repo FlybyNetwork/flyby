@@ -46,7 +46,7 @@ test("a session that stops answering is said on top of the page until it is back
     return bar?.textContent;
   };
   const heard: boolean[] = [];
-  let crowded = (_: boolean) => {};
+  let crowded = (_: boolean, _full?: "network" | "session") => {};
   whenClosing({ url: "", onCrowded: (told) => (crowded = told, () => {}) }, (isOpen) => heard.push(isOpen));
   assert.equal(await after(0), undefined);
   status = undefined;
@@ -76,6 +76,9 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
   await after(60_000);
   assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
+  crowded(true, "session");
+  assert.match(bar!.textContent!, /^Too many pages are open on this session/);
+  crowded(true, "network");
   // It says why the page stands still also beside another word, and only once.
   status = { full: true };
   assert.match((await after(60_000))!, /nearly full.*Too many calls from your network\. Trying again\.$/);

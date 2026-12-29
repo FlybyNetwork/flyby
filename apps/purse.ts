@@ -318,6 +318,7 @@ export class Purse {
     };
     for (const end = Date.now() + ms; ; await pause(300)) {
       try {
+        await this.flyby.turn();
         let ends = await read();
         // A crash can undo a session's newest block, so what is found counts once it is still there after that.
         if (ends.some(Boolean)) {

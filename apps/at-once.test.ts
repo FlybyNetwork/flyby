@@ -65,7 +65,7 @@ test("in every app a press asks a session that has just come back at once, whate
     isAway = true;
     const ends = new AbortController();
     await flyby.client.getChainTip().catch(() => {});
-    void flyby.turn(ends.signal);
+    void (async () => { while (!ends.signal.aborted) await flyby.turn().catch(() => {}), await sleep(20); })();
     // Long enough that the next look is far off.
     await sleep(1200);
     isAway = false;

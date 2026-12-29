@@ -610,6 +610,7 @@ let isFinished = false;
 async function look() {
   const player = trader, { mark } = guess;
   if (!player || !signIn.who) return showCards();
+  await player.turn();
   const [xlm, dollars, allowed, orders] = await Promise.all([
     player.balance(), player.dollars(), player.mayTrade(), player.orders(),
   ]);
@@ -955,6 +956,7 @@ async function open() {
   };
 
   const readBook = keeping(async () => {
+    await flyby.turn();
     const [{ value }, makers] = await Promise.all([
       Exchange.v0_1.depth.view({ client, address: app, args: undefined }),
       Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } }),

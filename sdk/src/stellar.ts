@@ -1,5 +1,5 @@
 import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { FaucetEmpty, NoAnswer } from "./engine.ts";
+import { FaucetEmpty, NoAnswer, NotTaken } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -232,6 +232,8 @@ export async function sendOnce(
   sign: () => Promise<Transaction>,
   kept: Kept,
   server: Pick<rpc.Server, "getTransaction" | "getAccount" | "sendTransaction"> = openRpc(net),
+  /** Asked right before it is sent. One that `NotTaken` speaks against is not sent any more, and another failure has it asked again. */
+  mayGo?: () => Promise<void>,
 ) {
   for (;;) {
     const earlier = kept.get();
@@ -241,6 +243,17 @@ export async function sendOnce(
     const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const last = Number(tx.timeBounds!.maxTime);
     let sent = false;
+    const isWanted = async () => {
+      try {
+        await mayGo?.();
+        return true;
+      } catch (e) {
+        // What may be on its way already is waited for.
+        if (!(e instanceof NotTaken) || mayHaveLanded) return false;
+        kept.set();
+        throw e;
+      }
+    };
     let [ledger, since] = [0, Date.now()];
     for (;;) {
       const found = await server.getTransaction(hash);
@@ -254,7 +267,7 @@ export async function sendOnce(
       if (found.latestLedgerCloseTime > last + 30) break;
       // What is kept stays, as it may land once ledgers close again.
       if (Date.now() - since > STILL_MS) throw new NoAnswer("Stellar has closed no ledger for two minutes. Try again later");
-      if (!sent && found.latestLedgerCloseTime <= last) {
+      if (!sent && found.latestLedgerCloseTime <= last && (await isWanted())) {
         kept.sent = true;
         const answer = await server.sendTransaction(tx);
         // One from before may have landed already, and a server that is behind has not seen it.
@@ -278,7 +291,7 @@ class Declined extends Error {}
 
 /** `sendOnce` for a caller that is there for one answer: while Stellar does not answer it asks on, as a
  * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
-export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60) {
+export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60, mayGo?: Parameters<typeof sendOnce>[4]) {
   // `kept` may be cleared from outside while this one is still out: that must not have another one signed.
   let ours = kept.get() ?? undefined;
   let isDone = false;
@@ -307,7 +320,7 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   };
   for (;;) {
     try {
-      return await sendOnce(net, signOnce, held, server);
+      return await sendOnce(net, signOnce, held, server, mayGo);
     } catch (e) {
       if (!ours || e instanceof Declined || e instanceof NoAnswer) throw e;
       if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });

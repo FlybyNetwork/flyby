@@ -619,6 +619,17 @@ test("a gift that was refused isn't told as one on its way", async () => {
   assert.ok(says(/The test faucet gave nothing\. Try again in a minute\./));
 });
 
+test("a deposit that a closing session refuses isn't told as one to try again", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  void signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  it.fail(new sdk.NotTaken("This session is closing and takes no more deposits"));
+  await turns();
+  assert.ok(says(/about to end and takes no more deposits/));
+});
+
 test("who is offline is told, and a press goes on from there", async () => {
   slowly();
   const { it, open } = money();

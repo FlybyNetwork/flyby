@@ -24,9 +24,10 @@ const room = join(values.dir, `host-${flyby.status.port}.json`);
 const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report), log);
 
 // The page reads this to find the game.
+const { hub, operator, network, tokens } = flyby.status;
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game }));
+writeFileSync(new URL("game.json", page), JSON.stringify({ hub, operator, network, tokens, ...game }));
 log({ kind: "ready", ...game });
 const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

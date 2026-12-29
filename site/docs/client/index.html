@@ -12,7 +12,7 @@ flyby.status.hub;       // the hub on Stellar
 flyby.status.operator;  // the operator your contract locks records for</code></pre>
 <ul>
 <li>Get addresses from <code>status</code>, as a new session has new ones.</li>
-<li>With anything of value, pass the ones you know as <code>{ expect: { hub, operator } }</code>. Otherwise whoever takes over the gateway's address can point your users' deposits at their own contract.</li>
+<li>With anything of value, pass what you know of the session as <code>{ expect: { hub, operator, network, tokens } }</code>, as its <code>status</code> had it when you deployed. Otherwise whoever takes over the gateway's address can point your users' deposits at their own contract.</li>
 </ul>
 </section>
 <section id="sign-in">
@@ -136,7 +136,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 <ul>
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
 <li>The stream reconnects by itself but resends nothing, so read the state in <code>connected</code>. That runs the first time too.</li>
-<li>If too many streams are open on the visitor's network, this page gets none until one is free. <code>onCrowded</code> tells you, so your page can say why it stands still.</li>
+<li>If too many streams are open on the visitor's network, or on the whole session, this page gets none until one is free. <code>onCrowded</code> tells you, so your page can say why it stands still.</li>
 <li>A read through <code>flyby.client</code> is never older than your last event or call, unless the session is over two seconds behind. A client you make with <code>connect</code> from <code>@flyby/sdk</code> doesn't wait: for some milliseconds after a call it can still read the old state.</li>
 <li>A tab that's hidden, or untouched for 15 minutes, no longer keeps the session at full speed. Coming back wakes it.</li>
 </ul>

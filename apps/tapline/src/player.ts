@@ -97,7 +97,6 @@ export class Player extends Account {
         }
         if (until()) return;
         await new Promise((done) => setTimeout(done, 100));
-        await this.flyby.turn();
       }
     };
     // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.

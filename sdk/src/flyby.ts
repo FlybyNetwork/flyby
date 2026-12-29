@@ -78,13 +78,13 @@ export interface FollowOptions {
 }
 
 /** What a view gives as of a block or later: a busy engine confirms a block, and streams
- * its events, some milliseconds before reads show it. With `flyby.turn`, a look that fails waits for the session before the next. */
-export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>, turn?: (signal: AbortSignal) => Promise<void>) {
+ * its events, some milliseconds before reads show it. With `flyby.turn`, one that fails waits for the session before the next. */
+export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>, turn?: () => Promise<void>) {
   for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
     const late = Date.now() > end;
     const read = await view().catch(async (e) => {
       if (Date.now() > end) throw e;
-      await turn?.(AbortSignal.timeout(Math.max(0, end - Date.now())));
+      await turn?.().catch(() => {});
     });
     if (read && read.stateBlockHeight >= since) return read.value;
     if (late) throw new Error(`The session does not show block ${since} yet`);
@@ -100,15 +100,20 @@ export interface WatchOptions<T> {
   take?: (events: StreamEvent[]) => boolean | void;
 }
 
+/** Whether a session is the one that a page was made for. It may have got more tokens since. */
+const isExpected = (now: Status, { hub, operator, network, tokens = [] }: NonNullable<OpenOptions["expect"]>) =>
+  now.hub === hub && now.operator === operator && (!network || now.network.passphrase === network.passphrase) &&
+  tokens.every((t) => now.tokens.some(({ symbol, stellar, engine }) => symbol === t.symbol && stellar === t.stellar && engine === t.engine));
+
 export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
 
 export interface OpenOptions {
   /** For a program that runs all day: its calls and streams do not keep the
    * session at full speed when nobody else is there. */
   background?: boolean;
-  /** What you know the session to be. Without it, deposits go wherever the gateway says, and a council
+  /** What you know the session to be, from its `status`. Without it, deposits go wherever the gateway says, and a council
    * protects only against an operator, not against someone who takes the gateway's address over. */
-  expect?: { hub: string; operator?: number };
+  expect?: Pick<Status, "hub" | "operator"> & Partial<Pick<Status, "network" | "tokens">>;
 }
 
 const FRESH_MS = 2000;
@@ -192,9 +197,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     isOff = true;
     throw e;
   });
-  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
+  if (expect && !isExpected(status, expect)) {
     isOff = true;
-    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
+    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub} on "${status.network.passphrase}", and not the session that was expected, or has other tokens`);
   }
   const client = await opening;
   const showFrom = readFrom(client);
@@ -213,22 +218,22 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   });
   const hub = openHub(status.network, status.hub);
 
-  const turn = (signal?: AbortSignal) => reach.turn(signal);
+  const turn = () => reach.turn();
   const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
     asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }), turn);
 
-  /** The streams of this page that are refused, as its network has too many open. */
-  const crowded = new Set<object>();
+  /** The streams of this page that are refused, and who has too many open. */
+  const crowded = new Map<object, Full>();
   /** Whom to tell so, each with what it heard last. */
-  const tellCrowded = new Map<(isCrowded: boolean) => void, boolean>();
+  const tellCrowded = new Map<(isCrowded: boolean, full?: Full) => void, Full | undefined>();
   function tell() {
     for (const [told, heard] of tellCrowded) {
       // Asked anew for each, as the one before may have stopped its stream.
-      const isCrowded = crowded.size > 0;
-      if (heard === isCrowded) continue;
-      tellCrowded.set(told, isCrowded);
+      const [full] = crowded.values();
+      if (heard === full) continue;
+      tellCrowded.set(told, full);
       try {
-        told(isCrowded);
+        told(!!full, full);
       } catch (e) {
         console.error("The app failed at what onCrowded told it:", e);
       }
@@ -236,8 +241,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   }
 
   function followed(options: FollowOptions) {
-    const crowd = (isCrowded: boolean) => {
-      if (isCrowded) crowded.add(crowd);
+    const crowd = (full?: Full) => {
+      if (full) crowded.set(crowd, full);
       else crowded.delete(crowd);
       tell();
     };
@@ -322,13 +327,16 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       }
       // A person has to read and approve it.
       const seconds = "address" in from ? 300 : 60;
-      const sign = async () => {
+      const takes = async () => {
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
-        if (now.hub !== status.hub || now.operator !== operator) throw new NotTaken("Another session runs here now. Open it before you deposit");
+        if (!isExpected(now, status)) throw new NotTaken("Another session runs here now. Open it before you deposit");
         if (now.closing) throw new NotTaken("This session is closing and takes no more deposits");
         hasRoom(now);
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
+      };
+      const sign = async () => {
+        await takes();
         const timeoutInSeconds = seconds + (await lateBy(openRpc(network)));
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
@@ -336,7 +344,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         return signFor(tx, from);
       };
       let xdr: string | undefined;
-      return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
+      // Asked again before it is sent, as the approval may take minutes, and one that is kept may be from before.
+      const stillTakes = () => takes().catch((e) => {
+        // Only turned away for a moment, which must not cost an approval.
+        throw e.message === CROWDED ? new Error(CROWDED) : e;
+      });
+      return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } }, undefined, undefined, stillTakes);
     },
 
     /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
@@ -347,7 +360,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));
       const lacks = known && lacksTrustline(status.network, known.stellar, to);
-      if (await needsMemo(status.network, to)) {
+      const hasMemo = (tries: number): Promise<boolean> => needsMemo(status.network, to).catch(async (cause) => {
+        if (tries === 1) throw new NotTaken("Stellar doesn't say whether this address can be paid, so nothing was sent. Try again in a moment", { cause });
+        await new Promise((done) => setTimeout(done, 1000));
+        return hasMemo(tries - 1);
+      });
+      if (await hasMemo(3)) {
         throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
       }
       if (known && await lacks) {
@@ -440,17 +458,19 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
      * may be on its way home instead: then `left` says when it got there, and this is false. */
     async arrived(delegation: bigint, left?: () => Promise<boolean>) {
       const ask = { client, address: engineAddress(status.port), args: { delegation } };
-      let here = false;
+      let [here, isLater] = [false, false];
       await until(left ? 500 : 100, async () => {
-        await reach.turn();
+        // The first look is for whoever waits, the others are a loop's.
+        if (isLater) await reach.turn();
+        isLater = true;
         here = Boolean((await FlybyPort.v0_1.delegation.view(ask)).value);
         return here || Boolean(await left?.());
       });
       return here;
     },
 
-    /** Wait for this before each look of a loop of your own. It takes no time while the session answers. While it doesn't, all loops of the page
-     * wait, and one question for all of them goes out about once a second. */
+    /** Wait for this before each look of a loop of your own. It takes no time while the session answers. While it doesn't, this waits up to
+     * a second for it and then throws, and one question goes out for all loops of the page. */
     turn,
 
     /** What a player holds. After a call or an event, pass its block as `since`. */
@@ -459,10 +479,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Streams new events of some contracts until the returned function is called. */
     follow: followed,
 
-    /** Tells once the visitor's network has too many streams open for this page to get its own, also if that is so already,
-     * and once it has it or follows nothing any more. Returns a function that ends that. */
-    onCrowded(told: (isCrowded: boolean) => void) {
-      tellCrowded.set(told, false);
+    /** Tells once too many streams are open for this page to get its own, on the visitor's network or in the whole session, also if that is
+     * so already, and once it has it or follows nothing any more. Returns a function that ends that. */
+    onCrowded(told: (isCrowded: boolean, full?: "network" | "session") => void) {
+      tellCrowded.set(told, undefined);
       tell();
       return () => { tellCrowded.delete(told); };
     },
@@ -473,10 +493,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     watch<T>({ contracts, read, show, take }: WatchOptions<T>) {
       let stopped = false;
       const again = oneAtATime(async () => {
-        for (;;) {
-          await reach.turn();
-          if (stopped) return;
+        while (!stopped) {
           try {
+            await reach.turn();
+            if (stopped) return;
             const state = await read();
             if (!stopped) show(state);
             return;
@@ -557,9 +577,7 @@ export async function findSession(on: Pick<Status, "network" | "hub">, app: stri
   const { operator } = held;
   const url = (await hub.url({ operator })).result;
   if (!url) throw new Error(`Operator ${operator} has the record, and has not said where it answers`);
-  const flyby = await openFlyby(url.replace(/\/+$/, ""), { ...options, expect: { hub: on.hub, operator } });
-  if (flyby.status.network.passphrase !== on.network.passphrase) throw new Error(`${url} is on another Stellar network`);
-  return flyby;
+  return openFlyby(url.replace(/\/+$/, ""), { ...options, expect: { hub: on.hub, operator, network: on.network } });
 }
 
 /** Asks again every so many milliseconds, for a minute and a half at most. An ask that fails is only one more try. */
@@ -583,6 +601,9 @@ export function engineAddress(base58: string) {
   return address;
 }
 
+/** Who has too many streams open. */
+type Full = "network" | "session";
+
 /** A line is given up on after this long without a word, and sooner at a gateway that tells twice a second that it goes on. */
 const SILENT_MS = 60_000;
 const BEATLESS_MS = 8000;
@@ -599,7 +620,7 @@ function follow(
   alone: () => boolean,
   showFrom: (block: bigint) => void,
   heardOf: (block: bigint, at: number) => void,
-  crowd: (isCrowded: boolean) => void,
+  crowd: (full?: Full) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
@@ -609,6 +630,9 @@ function follow(
   let goOn = () => {};
   page?.addEventListener("visibilitychange", () => (turn.abort(), goOn()), { signal: stop.signal });
   let refusals = 0;
+  let refusedWith = 0;
+  /** One more, or the first for this reason. */
+  const refusedFor = (status: number) => (refusals = status === refusedWith ? refusals + 1 : 1, refusedWith = status, refusals);
   let { returns } = reach;
   let longest = REFUSED_MS;
   // It may be another network, which refused nothing.
@@ -636,13 +660,13 @@ function follow(
   }
   async function ready() {
     const mine = turn;
-    while (mine === turn && !mine.signal.aborted) {
+    for (let isAgain = false; mine === turn && !mine.signal.aborted; isAgain = true) {
       try {
+        if (isAgain) await reach.turn(mine.signal);
         return await connected?.();
       } catch (e) {
         console.warn("Could not read the state again, trying once more:", e);
         await reach.rest(1000, mine.signal);
-        await reach.turn(mine.signal);
       }
     }
   }
@@ -654,7 +678,7 @@ function follow(
       // A lost network does not say so.
       const wait = () => {
         clearTimeout(silence);
-        silence = setTimeout((mine: AbortController) => mine.abort(), most, turn);
+        silence = setTimeout((mine: AbortController) => (reach.lost(), mine.abort()), most, turn);
       };
       try {
         await reach.turn(turn.signal);
@@ -673,14 +697,14 @@ function follow(
         if (answer.status === 429 && why.startsWith("Too many")) {
           longest = REFUSED_MS;
           // The first may only be a page before this one that has just closed.
-          if (++refusals > 1) crowd(true);
+          if (refusedFor(429) > 1) crowd("network");
         } else if (why.startsWith("This session is full")) {
           longest = FULL_MS;
-          refusals++;
+          if (refusedFor(503) > 1) crowd("session");
         } else if (answer.ok) {
           // Nothing else ends it, as a line that is lost in between.
           refusals = 0;
-          crowd(false);
+          crowd();
         }
         if (!answer.ok || !answer.body) throw new Error(why);
         // Not `for await`, which Safari learned late.
@@ -729,6 +753,8 @@ function follow(
           continue;
         }
         console.warn("Flyby stream lost, reconnecting:", e);
+        // Whoever comes back has refused nothing yet.
+        if (reach.isGone) refusals = 0;
       } finally {
         clearTimeout(silence);
         // One that failed on our side is still open at the gateway, which allows only so many.
@@ -744,7 +770,7 @@ function follow(
     stop.abort();
     turn.abort();
     goOn();
-    crowd(false);
+    crowd();
   };
 }
 

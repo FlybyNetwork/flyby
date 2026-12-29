@@ -28,6 +28,13 @@ test("it tells the numbers with the ledger they were seen in, and the newest com
   assert.equal(filters[0]!.topics[0]!.length, 3);
 });
 
+test("the newest commit is found also behind more than one answer of Stellar's", async () => {
+  const all = Array.from({ length: 450 }, (_, i) => commit(900 + Math.floor(i / 5), `tx${i}`));
+  const getEvents = async ({ cursor = "0", limit }: { cursor?: string; limit: number }) => ({ events: all.slice(Number(cursor), Number(cursor) + limit), cursor: String(Number(cursor) + limit) });
+  const found = await lateCommits((flyby as { status: never }).status, HOME, 1000, { getEvents } as unknown as rpc.Server);
+  assert.deepEqual(found.map(({ tx }) => tx), all.map(({ txHash }) => txHash));
+});
+
 test("the numbers are there also without a commit, or without an answer about it", async (t) => {
   t.mock.method(console, "warn", () => {});
   const none = { getEvents: async () => ({ events: [] }) } as unknown as rpc.Server;

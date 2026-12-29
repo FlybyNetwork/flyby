@@ -31,37 +31,43 @@ export class Reach {
     try {
       const answer = await question();
       // A proxy says so of a gateway that is gone, and a gateway of its engine. Any other refusal is an answer.
-      if (answer.status === 502 || answer.status === 504 || answer.status >= 520) this.#lost();
+      if (answer.status === 502 || answer.status === 504 || answer.status >= 520) this.lost();
       else this.#heard();
       return answer;
     } catch (e) {
-      if (!signal?.aborted || signal.reason?.name === "TimeoutError") this.#lost();
+      if (!signal?.aborted || signal.reason?.name === "TimeoutError") this.lost();
       throw e;
     }
   }
 
-  /** Waits until the session answers, if it didn't last time. */
+  /** Whether the last question had no answer. */
+  get isGone() {
+    return this.#pause > 0;
+  }
+
+  /** For a loop, before it asks. Takes no time while the session answers. Otherwise it waits up to a second for it, and then throws. */
   async turn(signal?: AbortSignal) {
-    if (this.#pause) await this.#within(this.#waiting, signal, () => this.#plan());
+    if (this.isGone) await this.#within(this.#waiting, MOST_MS, signal, () => this.#plan());
+    if (this.isGone) throw new Error("The session doesn't answer");
   }
 
   /** A pause between two looks, which ends once a session answers that was gone for a while. */
   async rest(ms: number, signal?: AbortSignal) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await this.#within(this.#resting, signal, (end) => (timer = setTimeout(end, ms)));
-    clearTimeout(timer);
+    await this.#within(this.#resting, ms, signal);
   }
 
-  /** Waits among `these` until it is let go or called off. */
-  async #within(these: Set<() => void>, signal: AbortSignal | undefined, begin: (end: () => void) => void) {
+  /** Waits among `these` until it is let go or called off, `ms` at most. */
+  async #within(these: Set<() => void>, ms: number, signal?: AbortSignal, begin = () => {}) {
     if (signal?.aborted) return;
-    let end = () => {};
+    let end = () => {}, timer: ReturnType<typeof setTimeout> | undefined;
     await new Promise<void>((done) => {
       end = done;
       these.add(end);
       signal?.addEventListener("abort", end);
-      begin(end);
+      timer = setTimeout(end, ms);
+      begin();
     });
+    clearTimeout(timer);
     these.delete(end);
     signal?.removeEventListener("abort", end);
   }
@@ -75,7 +81,8 @@ export class Reach {
     for (const end of this.#resting) end();
   }
 
-  #lost() {
+  /** A question or a line had no answer for too long. */
+  lost() {
     if (!this.#pause) [this.#pause, this.#next] = [FIRST_MS, performance.now() + FIRST_MS];
   }
 

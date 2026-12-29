@@ -71,17 +71,15 @@ export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: St
 }
 
 /** Waits until the session has the deposit that Stellar has in this transaction. */
-async function arrives({ client, turn, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
+async function arrives({ client, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
   const call = { client, address: engineAddress(port), args: undefined };
   let arrival: bigint | undefined;
   for (const end = Date.now() + 90_000; ; await new Promise((done) => setTimeout(done, 300))) {
     // The hub numbers what comes to a session, and the session takes it in that order. A server that is behind does not know it yet.
     const found = arrival === undefined ? await openRpc(network).getTransaction(hash) : undefined;
     if (found?.status === "SUCCESS") arrival = scValToNative(found.returnValue!) as bigint;
-    await turn();
-    // A look that fails is one of many.
-    const next = await FlybyPort.v0_1.nextArrival.view(call).catch((e) => void console.warn("Could not look for the deposit:", e));
-    if (next && arrival !== undefined && next.value > arrival) return me.changed(next.stateBlockHeight);
+    const { value, stateBlockHeight } = await FlybyPort.v0_1.nextArrival.view(call);
+    if (arrival !== undefined && value > arrival) return me.changed(stateBlockHeight);
     if (Date.now() > end) throw new Error("The deposit has not arrived");
   }
 }

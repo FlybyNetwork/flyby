@@ -105,6 +105,11 @@ export class Account {
   }
 
   /** The wallet's account, if the player chose one. */
+  /** For a loop of the page, before it asks: see `flyby.turn`. */
+  turn() {
+    return this.flyby.turn();
+  }
+
   get chosen() {
     return localStorage.getItem(this.chosenAt) ?? undefined;
   }
@@ -276,7 +281,6 @@ export class Account {
         say("Your test XLM takes longer than usual, up to two minutes");
       }
       await new Promise((done) => setTimeout(done, isSlow ? 500 : 50));
-      await this.flyby.turn();
     }
     this.had();
     return true;
@@ -367,7 +371,6 @@ export class Account {
         while ((await this.balance()) < this.least) {
           if (Date.now() > end) throw new Error("The deposit has not arrived");
           await new Promise((done) => setTimeout(done, 200));
-          await this.flyby.turn();
         }
         arrived = true;
       })();

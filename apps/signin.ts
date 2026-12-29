@@ -12,6 +12,7 @@ import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind
 import { patient, whyNoGift } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { whyNot as whyNotMoney } from "./why.ts";
 
 export interface SignedIn {
   address: string;
@@ -604,7 +605,9 @@ export function startSignIn(options: SignInOptions): SignIn {
         } catch (e) {
           console.warn(e);
           const [why, again] = whyNoGift(e);
-          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : e instanceof NotTaken ? `${why}. Try again ${again}.` : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          // Where the faucet gives none, it comes by a deposit, whose refusals have words of their own.
+          const refused = e instanceof NotTaken && (/deposit/.test(e.message) ? whyNotMoney(e) : `${why}. Try again ${again}.`);
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : refused || (navigator.onLine ? "It hasn't arrived yet." : "You're offline."));
         }
       }
       stop();

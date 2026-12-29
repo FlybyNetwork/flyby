@@ -25,7 +25,7 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
 const flyby = await openFlyby(values.gateway, { background: true });
-const { hub, operator } = flyby.status;
+const { hub, operator, network, tokens } = flyby.status;
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (kind: string, name: string) => join(values.dir, `${kind}-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */
@@ -69,7 +69,7 @@ let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
   let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
-  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
   keeper = await startKeeper(flyby, {
     file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,

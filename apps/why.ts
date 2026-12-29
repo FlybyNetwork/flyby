@@ -20,6 +20,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/needs a memo/, "Your account needs a note with each payment, and we can't add one. Log in with another account."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
+  [/whether this address can be paid/, "Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment."],
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],
   [/[Ff]riendbot/, "Stellar's test faucet didn't answer. Try again in a minute."],
   [/fee of over/, "Stellar is very busy and asks for a high fee, so nothing was sent. Try again later."],

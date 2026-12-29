@@ -31,7 +31,7 @@ for (const [name, value] of Object.entries(settings)) {
 }
 
 const flyby = await openFlyby(values.gateway, { background: true });
-const { hub, operator } = flyby.status;
+const { hub, operator, network, tokens } = flyby.status;
 mkdirSync(values.dir, { recursive: true, mode: 0o700 });
 // Two with one key would take back each other's offers.
 process.once("exit", holdFolder(values.dir, "maker"));
@@ -47,7 +47,7 @@ if (!values.app) {
   // The page reads this to find the book, and to tell our trades from everyone else's.
   const page = new URL("../public/", import.meta.url);
   mkdirSync(page, { recursive: true });
-  writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(maker.app), home: maker.home, maker: toBase58(maker.me), waysOut: [toBase58(Exchange.v0_1.cancel.entrypoint)] }));
+  writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, network, tokens, app: toBase58(maker.app), home: maker.home, maker: toBase58(maker.me), waysOut: [toBase58(Exchange.v0_1.cancel.entrypoint)] }));
 }
 log({ kind: "ready", app: toBase58(maker.app), maker: toBase58(maker.me) });
 const fill = () =>

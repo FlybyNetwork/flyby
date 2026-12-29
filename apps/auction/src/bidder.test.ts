@@ -108,6 +108,10 @@ test("a page opens its own bid once the session says that bidding is over, at on
   // Everyone can read what is refused, so nothing goes out early.
   now = 9_999n * ms;
   assert.equal(await bidder.tend(4n), 10_000n * ms);
+  t.mock.method(bidder, "turn", async () => { throw new Error("The session doesn't answer"); }, { times: 1 });
+  t.mock.method(bidder, "look", async () => assert.fail("It asked a session that is away"), { times: 1 });
+  await assert.rejects(bidder.tend(4n), /doesn't answer/);
+  t.mock.method(bidder, "look", async () => ({ sale, bid: left, reader: there }));
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   now = 10_000n * ms;
   assert.equal(await bidder.tend(4n), 11_000n * ms, "it looks again meanwhile, to know if the session was away");
