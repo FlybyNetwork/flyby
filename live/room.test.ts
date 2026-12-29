@@ -67,6 +67,23 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
   more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
+  more = { cashOuts, link: { ...link, longest: 300, read: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, an app has waited five minutes for a commit to land, what the session sends to Stellar was not read for five minutes$/);
+  // The results have seconds of their own, and nothing in them hides what comes after.
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 400 }, heard: 1 } };
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 0 }, heard: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, nothing was heard from Stellar for five minutes$/);
+  // All that a session can tell, in its order.
+  const whole = (seconds: number, heard: number) => ({
+    council: { threshold: 2, members: [{ url: "https://a.example", key: "7Qhn" }] }, tokens: [{ symbol: "XLM", stellar: "CDLZ", engine: "8uwD" }],
+    cashOuts: { waiting: 1, seconds, failed: 1, held: false, closed },
+    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing: 900, closeFrom: 900, closed: false }, newKeys: 900 },
+  });
+  more = whole(2, 1);
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = whole(300, 300);
+  assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout, nothing was heard from Stellar for five minutes$/);
   more = {};
   // It still tells what it can when it can't write.
   mkdirSync(file.replace("seen", "folder"));

@@ -13,12 +13,18 @@ gb=$(number freeGb) memory=$(number memory)
 [ -n "$gb" ] || { echo "now: $1 doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
-part() { printf '%s' "$status" | sed -n "s/.*\"$1\":{\([^}]*\)}.*/\1/p"; }
-late() { [ "$(part "$1" | sed 's/"closed".*//' | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0)" -ge "$SLOW" ]; }
+# Only its own fields, as those inside it have fields of the same names.
+part() { printf '%s' "$status" | awk -v name="\"$1\":{" '(i = index($0, name)) {
+  i += length(name)
+  for (depth = 1; depth && (c = substr($0, i, 1)) != ""; i++) { if (c == "}") depth--; if (depth == 1) printf "%s", c; if (c == "{") depth++ }
+}'; }
+late() { [ "$(part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0)" -ge "$SLOW" ]; }
 stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac
 late cashOuts seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
+late link longest && stuck="$stuck, an app has waited five minutes for a commit to land"
+late link read && stuck="$stuck, what the session sends to Stellar was not read for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=

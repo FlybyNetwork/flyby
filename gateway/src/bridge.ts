@@ -409,12 +409,15 @@ class Bridge {
       this.isReset = true;
     });
     if (!page) return;
-    this.isBehind = page.events.length === PAGE;
+    const isFull = page.events.length === PAGE;
+    this.isBehind ||= isFull;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);
-      if (event) await this.take(event);
+      // One that can't be taken in, as while there is no money for its storage, must not hide the requests behind it.
+      if (event) await this.take(event).catch((e) => { this.isBehind = true; throw e; });
     }
+    this.isBehind = isFull;
     this.heardAt = this.clock.now();
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
@@ -596,6 +599,7 @@ class Bridge {
     } catch (e) {
       // The port has it already: an offer landed after all.
       if (message(e) !== "WrongArrival") throw e;
+      this.extra.delete(arrival);
       report({ kind: "arrived", arrival });
       return false;
     }
@@ -684,11 +688,11 @@ class Bridge {
     const read = await readEvents(client, toStellar(port, tokens), from);
     // Before more comes in, and not where commits are sent, as that never pauses while enough apps are busy.
     const idle = [...this.queues].filter(([app, q]) => !this.open(app, q).some((b) => !isHeld(q, b)));
+    if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     for (const [app, q] of idle) {
       q.landedAt = this.clock.now();
       if (!q.bundles.length && !q.acting && q.ledger + AN_HOUR < this.landedIn) this.queues.delete(app);
     }
-    if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     // Going on would skip what its next blocks send, cash-outs included.
     if (read.tip < from - 1n) throw new Error(`The engine is at block ${read.tip}, but was read up to ${from - 1n}: its chain is an older copy`);
     // A kill can undo the newest block after its events were out, but none with one after it.

@@ -208,7 +208,7 @@ export async function startSession(options: SessionOptions) {
     const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
     // They tell of another copy too, so what Stellar has of them must be known.
     const made = await patiently(channelNumbers, options.onError);
-    const numbers = Numbers.open(dir, new Map(used), made, { getTransaction: (hash) => stellar.getTransaction(hash), channels: channelNumbers }, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const numbers = Numbers.open(dir, new Map(used), made, { getTransaction: (hash) => stellar.getTransaction(hash), used: () => numbersOf(stellar, [keys.owner, keys.payer, ...keys.channels].map((key) => key.publicKey())) }, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {

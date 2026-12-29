@@ -18,13 +18,13 @@ function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   t.after(() => rmSync(dir, { recursive: true }));
   /** What landed, by hash, and since when Stellar remembers. */
-  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0, channels: new Map<string, bigint>() }];
+  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0, used: new Map<string, bigint>() }];
   const server = {
     getTransaction: async (hash: string) => {
       stellar.asked++;
       return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, ledger: 77, oldestLedgerCloseTime: stellar.since, latestLedgerCloseTime: stellar.now };
     },
-    channels: async () => stellar.channels,
+    used: async () => stellar.used,
   } as unknown as Parameters<typeof Numbers.open>[3];
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
@@ -160,6 +160,24 @@ test("once something else used the owner's account, commits stop and payouts go 
   await numbers.sending(tx("G2", 6));
 });
 
+test("a transaction from the owner's own wallet stops commits until the operator says that it was theirs, and no payout", async (t) => {
+  const { tx, land, open, dir, stellar } = world(t);
+  const made = 9n << 32n;
+  stellar.used = new Map([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  const numbers = open([...stellar.used]);
+  await numbers.sending(tx("G3", Number(made + 1n)));
+  land(tx("G3", Number(made + 1n)));
+  // Our own order goes out, and is on Stellar before we hear of it.
+  await numbers.sending(tx("G1", 11));
+  stellar.used.set("G1", 11n).set("G3", made + 1n);
+  await numbers.sending(tx("G3", Number(made + 2n)));
+  land(tx("G1", 11), tx("G3", Number(made + 2n)));
+  stellar.used.set("G1", 12n).set("G3", made + 2n);
+  await assert.rejects(numbers.sending(tx("G3", Number(made + 3n))), /--take-over 12\b/);
+  await numbers.sending(tx("G2", 6));
+  await open([...stellar.used], dir, 12n).sending(tx("G3", Number(made + 3n)));
+});
+
 test("a copy whose last number another one took sends nothing from any account after a restart", async (t) => {
   const { tx, land, open, stellar } = world(t);
   stellar.now = 2000;
@@ -263,26 +281,34 @@ test("of two copies that send at the same moment, the one that lost sends nothin
   await still;
 });
 
-test("of two copies that send from accounts in turn, only the first one's next commit goes out", async (t) => {
+test("of two copies, the one that didn't send first sends nothing, from whichever account the other did", async (t) => {
   const { tx, land, open, dir, stellar } = world(t);
   const made = 9n << 32n;
-  const used = (): [string, bigint][] => [["G1", 10n], ["G2", 5n], ...stellar.channels];
-  stellar.channels = new Map([["G3", made], ["G4", made]]);
+  const used = (): [string, bigint][] => [["G1", 10n], ...stellar.used];
+  stellar.used = new Map([["G2", 5n], ["G3", made], ["G4", made]]);
   const send = async (numbers: Numbers, from: string, name: string) => {
-    const one = tx(from, Number(stellar.channels.get(from)! + 1n), name);
+    const one = tx(from, Number(stellar.used.get(from)! + 1n), name);
     await numbers.sending(one);
     land(one);
-    stellar.channels.set(from, BigInt(one.sequence));
+    stellar.used.set(from, BigInt(one.sequence));
   };
   const original = open(used());
   await send(original, "G3", "first");
-  const copy = join(dir, "copy");
-  mkdirSync(copy);
-  for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(copy, file));
-  const other = open(used(), copy);
-  await send(original, "G4", "second");
-  await assert.rejects(send(other, "G3", "of the copy"), /go on with that copy/);
-  await send(original, "G3", "third");
+  // The payer's too, as a commit of a copy that hasn't paid what the other did is of another history.
+  for (const [i, from] of ["G4", "G2"].entries()) {
+    const copy = join(dir, `copy${i}`);
+    mkdirSync(copy);
+    for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(copy, file));
+    const other = open(used(), copy);
+    await send(original, from, `after ${i}`);
+    await assert.rejects(send(other, "G3", "of the copy"), /go on with that copy/);
+    await send(original, "G3", `third ${i}`);
+  }
+  // One of our own that is on its way is no other copy's, whether Stellar has it yet or not.
+  await original.sending(tx("G2", 7, "a payout"));
+  await send(original, "G4", "beside it");
+  stellar.used.set("G2", 7n);
+  await send(original, "G3", "after it");
 });
 
 test("a transaction that Stellar has forgotten holds up nothing", async (t) => {

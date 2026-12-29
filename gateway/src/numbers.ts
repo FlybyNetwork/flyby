@@ -27,8 +27,8 @@ export interface Last {
 }
 type Server = Pick<rpc.Server, "getTransaction">;
 interface Accounts extends Server {
-  /** The numbers that Stellar has now from the accounts that send commits. */
-  channels(): Promise<Map<string, bigint>>;
+  /** The numbers that Stellar has now from all of them. */
+  used(): Promise<Map<string, bigint>>;
 }
 
 /** Those that send commits have a file of their own: a version from before them writes the other one anew without them. */
@@ -179,7 +179,11 @@ export class Numbers {
 
   async sending(tx: Transaction) {
     // Another copy may have used any of them, and not the one that this goes out from.
-    for (const [account, used] of await this.#server.channels()) this.add(account, used);
+    for (const [account, used] of await this.#server.used()) {
+      const own = this.#last.own[account];
+      if (!own) this.add(account, used);
+      else if (used > own.number) this.#stop(account, used);
+    }
     await this.#check(tx.source);
     const which = tx.source in this.#last.channels ? "channels" : "own";
     const number = BigInt(tx.sequence);

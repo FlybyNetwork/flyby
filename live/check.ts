@@ -75,7 +75,7 @@ else {
   console.log("ok", file.url, `and ${released.length} that stay`);
 }
 
-type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; longest?: number; heard: number; read?: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
@@ -83,7 +83,7 @@ const { block, hub, cashOuts, freeGb, memory = 0, link, council } = await height
 assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
-assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
+assert(link.seconds < 120 && link.heard < 60 && (link.longest ?? 0) < 300 && (link.read ?? 0) < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
 assert(!cashOuts.held, "Payouts are held: the hub's books have less than the session owes");
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);

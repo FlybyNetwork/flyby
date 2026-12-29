@@ -809,6 +809,22 @@ test("the link's health tells how long one app has waited while others land", as
   assert.deepEqual([seconds, longest], [0, 2]);
 });
 
+test("an app that is forgotten doesn't make it look as if commits land again", async () => {
+  const hub = new PretendHub();
+  hub.ledger = 1000;
+  hub.settled = async () => hub.ledger;
+  hub.calls.commit = async () => { throw new Error("lost on the way"); };
+  const b = open(hub, { bundles: [...acts(hub, "a", ["a"], 1), ...acts(hub, "b", ["b"], 1)] });
+  await clock.sleep(60_000);
+  assert(b.health().seconds >= 59);
+  hub.rollBack("a", 1n);
+  await until("it to be gone", () => b.health().waiting === 1, 700);
+  await clock.sleep(3000);
+  const { seconds } = b.health();
+  await b.stop();
+  assert(seconds >= 62, `${seconds}`);
+});
+
 test("a lost reply repeats no action while other records are held", async () => {
   const hub = new PretendHub();
   for (const d of [1n, 2n, 3n]) hub.give(app, d);
@@ -1162,6 +1178,8 @@ test("too many records of one contract go straight back, and get nothing that re
         throw new Error("no answer");
       }
       await clock.sleep(10);
+      // Its app has this one already, from before a restart.
+      if (arrival === 2000n) throw no(3);
       engine.release(arrival, 1n, address(8));
     },
   };
@@ -1179,15 +1197,16 @@ test("too many records of one contract go straight back, and get nothing that re
   hub.calls.commit = async (b, ...rest) => (sent.push(b), commit(b, ...rest));
   const b = open(hub, { offers: [...offers, others] }, engine, wallet, undefined, undefined, undefined, undefined, undefined, 100n);
   const back = () => b.events.filter((e) => e.kind === "arrived" && e.refused === "Too many records of its contract wait").length;
-  await until("those above its share", () => back() === 2000, 60);
+  await until("those above its share", () => back() === 1999, 60);
   assert(b.events.some((e) => e.kind === "arrived" && e.arrival === 5000n && !e.refused));
   await clock.sleep(20_000);
   // They have cost its share of the day's fees, and the rest of them wait. One that somebody wants back does not.
   const before = sent.length;
   assert(hub.records.size > 1000);
-  engine.release(4000n, 1n, address(8));
-  await until("the release", () => !hub.records.has(`${stranger}/4000`), 30);
-  assert(sent.slice(before).every((s) => s.commits.every((c) => c.delegation === 4000n || c.delegation <= 1000n)));
+  const wanted = [4000n, 2000n];
+  for (const one of wanted) engine.release(one, 1n, address(8));
+  await until("the releases", () => !wanted.some((one) => hub.records.has(`${stranger}/${one}`)), 30);
+  assert(sent.slice(before).every((s) => s.commits.every((c) => wanted.includes(c.delegation) || c.delegation <= 1000n)));
   assert(sent.every((s) => s.commits.every((c) => !("isExtra" in c))));
   await b.stop();
 });
@@ -2954,6 +2973,33 @@ test("a deposit of a token the session lacks does not hold up what comes after i
   await b.stop();
   assert.equal(next, 2n);
   assert(b.events.some((e) => e.kind === "stuck" && e.what === "deposit 1"));
+});
+
+test("a deposit that can't be taken in doesn't hide a request behind it", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: 10n }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32), app: APP } }));
+  const release = Buffer.from(FlybyApp.v0_1.flybyRelease.entrypoint);
+  const asked: number[] = [];
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      if (!release.equals(Buffer.from(invocation.entrypoint))) throw new Error("no money for storage");
+      asked.push(invocation.calldata.at(-1));
+    },
+  };
+  const hub = new PretendHub();
+  const log = [
+    { name: "Deposited", data: { arrival: 10n, token: app, player: new Uint8Array(32), amount: 5n } },
+    { name: "UndelegationRequested", data: { delegation: 7n } },
+  ];
+  hub.calls.hub.spec.eventTopicFilter = ((name: string) => name) as never;
+  hub.getEvents = (async ({ filters: [{ topics }] }: any) =>
+    ({ events: log.filter(({ name }) => topics.includes(name)).map((value) => ({ topic: [], value, ledger: 1 })), cursor: "2" })) as never;
+  hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
+  const b = open(hub, { delegated: 9n }, undefined, wallet);
+  await until("the asking", () => asked.length > 0, 20);
+  await b.stop();
+  assert.equal(asked[0], 7);
 });
 
 test("a request to hand a record back does not wait behind thousands of arrivals", async (t) => {
