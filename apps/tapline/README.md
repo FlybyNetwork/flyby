@@ -11,7 +11,7 @@ Stellar.
 | --- | --- |
 | `contract/` | The market, on a Flyby session: stakes, odds, payouts, the pool |
 | `stellar/` | Its contract on Stellar: takes over the totals and a hash of the prices, or refuses them |
-| `keeper/` | Opens and closes columns, settles taps, has the market report to Stellar |
+| `keeper/` | Opens and closes columns, settles taps, has the market report to Stellar, and notes each hour what the pool took in and paid out |
 | `src/` | The board (`main.ts`, `chart.ts`), the pages about odds and fair play, the practice round |
 | `backtest/` | How the odds were fitted and tested on past prices |
 
