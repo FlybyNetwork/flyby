@@ -321,6 +321,15 @@ test("a withdrawal has an account made that is not there yet, without the XLM fo
   assert.deepEqual([seen.sent, seen.gifts], [1, []]);
 });
 
+test("a log-in says why an account is refused where the browser can't note it", async () => {
+  const seen = stellar();
+  const mine = await device();
+  Object.assign(seen, { made: mine.signer, rule: { policies: [VERIFIER] } });
+  answer = await mine.answers();
+  mock.method(localStorage as { setItem(place: string, text: string): void }, "setItem", () => { throw new Error("full"); });
+  await assert.rejects(findPasskey(net, "App"), NotTheirs);
+});
+
 test("an account that this site made earlier is taken as it is on Stellar", async () => {
   const seen = stellar();
   seen.real = REAL;

@@ -30,7 +30,7 @@ export class NoAccount extends Error {}
 /** Somebody else may be able to spend from the passkey's account, so no money may go there. The session's own keys can still send it elsewhere. */
 export class NotTheirs extends Told {
   constructor(cause: string) {
-    super("Somebody else may be able to spend from your passkey's account on Stellar, so nothing is sent to it. If you have money here, withdraw it to another address of yours, under \"Your money\". Or log in another way.", { cause });
+    super("Somebody else may be able to spend from your passkey's account on Stellar, so nothing is sent to it. If you have money here and this app has \"Your money\", withdraw it there to another address of yours. Or log in another way.", { cause });
   }
 }
 /** For what goes to an account without asking Stellar about it first. */
@@ -223,13 +223,18 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
   const { credentialId: id, rawResponse } = await ask(kit.authenticatePasskey());
   const address = addressFor(net, kit, id);
   const known = (key: Uint8Array): Who => ({ address, how: "passkey", id, key: textOf(key) });
+  const notTheirs = (why: NotTheirs) => {
+    refuse(address);
+    // Without the note, this passkey would seem to have no account yet.
+    if (!isRefused(address)) throw why;
+  };
   const theirs = signerOn(net, address, id).catch((e) => {
     if (!(e instanceof NotTheirs)) throw e;
-    refuse(address);
+    notTheirs(e);
   });
   const [key, saved, signers] = await Promise.all([theirs, storage.get(id), signersOf(rawResponse.response)]);
   if (key && signers.some((one) => same(one, key))) return known(key);
-  if (key) refuse(address);
+  if (key) notTheirs(new NotTheirs("It belongs to another passkey"));
   // Never with a key that isn't theirs.
   if (isRefused(address)) return known(saved?.publicKey ?? signers[0]!);
   const keys = saved ? [saved.publicKey] : (seen.get(id) ?? []).filter((key) => signers.some((one) => same(one, key)));
