@@ -1,7 +1,7 @@
 // Bets on the session, by whoever signed in.
 
 import { engineAddress, type Flyby, gas, needsTokens, NotTaken, run, TOKEN } from "@flyby/sdk";
-import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Account } from "../../account.ts";
 import { past } from "../../past.ts";
@@ -63,10 +63,6 @@ export class Player extends Account {
       // An account made the call, so the answer is inside its own.
       return bet.decodeReturn(DefaultWallet.v0_1.execute.decodeReceipt(receipt).value[0]!);
     }));
-  }
-
-  #isGone(app: ContractAddress) {
-    return this.flyby.client.getContractDeployment({ address: app }).then(({ deployment }) => !deployment, () => false);
   }
 
   /** Only a call that surely wasn't taken is sent once more, with new session tokens to pay for it. */
@@ -155,8 +151,8 @@ export class Player extends Account {
           if (closed.value && (up || down)) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
           came += amount;
         } catch (e) {
-          // An earlier session's contract is gone with it. One that is there can fail to answer with the same error.
-          if (isThruputError(e, "contractViewFailed") && (await this.#isGone(app))) continue;
+          // An earlier session's contract is gone with it.
+          if (await this.isGone(app, e)) continue;
           if (!(e instanceof Error) || e.message !== "NothingToClaim") {
             isFailed = true;
             console.warn("Could not collect:", e);
