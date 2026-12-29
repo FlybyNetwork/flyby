@@ -2470,6 +2470,50 @@ test("the day of who cashes out often goes by Stellar's time, whatever the compu
   assert.deepEqual([take(), take()], ["ahead", undefined]);
 });
 
+test("a clock that is behind for a moment gives nobody more than their share of the day", (t) => {
+  const [set, HOUR] = [stopTime(t), 3_600_000];
+  for (const [most, hours] of [[1, 5 / 60], [5, 20], [5, 72]] as const) {
+    const payments = new Payments(owing([]), most, ledgerClock(Date.now()));
+    t.after(() => payments.close());
+    const holders = Array.from({ length: 10 }, (_, i) => `${i}`);
+    let total = 0n;
+    const round = () => {
+      let went = 0;
+      for (const to of holders) {
+        payments.owe([cashOut(to, ++total, 1n)]);
+        for (let out; (out = payments.next(false)); payments.paid(out)) went++;
+      }
+      return went;
+    };
+    const all = Array.from({ length: most + 1 }, round);
+    set(-hours * HOUR);
+    all.push(round());
+    set(hours * HOUR);
+    all.push(round());
+    assert.deepEqual(all, [...Array(most).fill(10), 0, 0, 0]);
+  }
+});
+
+test("who asks again during each payment goes last each time, also after an earlier version's clock ran ahead", (t) => {
+  const set = stopTime(t);
+  const file = owing([]);
+  let payments = new Payments(file);
+  set(3_600_000);
+  payments.owe([1, 2, 3, 4, 5].map((n) => cashOut(`${n}`, 1n)));
+  payments.close();
+  set(-3_600_000);
+  payments = new Payments(file, undefined, ledgerClock(Date.now()));
+  t.after(() => payments.close());
+  const order = [];
+  for (let total = 2n; order.length < 6; total++) {
+    const out = payments.next(false)!;
+    order.push(out.to);
+    if (out.to === "1") payments.owe([cashOut("1", total, 1n)]);
+    payments.paid(out);
+  }
+  assert.deepEqual(order, ["1", "2", "3", "4", "5", "1"]);
+});
+
 test("Stellar's time goes on evenly, and catches up with its ledgers after the computer slept", (t) => {
   const set = stopTime(t);
   const start = Date.now();

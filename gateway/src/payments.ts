@@ -319,7 +319,9 @@ export class Payments {
 
   /** For who comes now. Once a clock that ran ahead is set right, they would go before those who came until then. */
   #now() {
-    return Math.max(this.#clock.time(), Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0));
+    const last = Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0);
+    // One more, as of two with the same the one that was here first would go first, however often it comes back.
+    return last > this.#clock.time() ? last + 1 : this.#clock.time();
   }
 
   /** For how long the first has waited, by the clock that says more, as the computer's can be set back. Not if the hub was seen

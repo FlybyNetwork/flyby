@@ -664,7 +664,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { bring: method } = FlybyRandom.v0_1;
     const { sequence: _, ...ledger } = job.ledger!;
-    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, ledger }), method, RUN_MS));
+    const ok = await attempt(job, (pollMs) => run(o.wallet, method.invocation(o.random, gas(), { app, tag, ledger }), method, RUN_MS, pollMs));
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || ledgers.get(key) !== job) return;
     waiting.delete(ledgers, key);
