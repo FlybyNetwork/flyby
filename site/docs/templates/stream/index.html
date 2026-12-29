@@ -49,7 +49,7 @@ stream.paused = Some(now);</code></pre>
   <section id="end">
     <h2>Closing</h2>
     <ul>
-      <li>A <a href="/docs/timers/">timer</a> ends it on time. If that's late, anyone may call <code>close</code>, and nothing is earned for the delay.</li>
+      <li>A <a href="/docs/timers/">timer</a> ends it on time. If that's late, the page calls <code>close</code>, as anyone may, and nothing is earned for the delay.</li>
       <li>The payer can end it early on Stellar. The worker gets what was earned until the session acts on that, and the payer gets the rest.</li>
       <li>The record is released with the total.</li>
     </ul>
@@ -69,7 +69,7 @@ stream.paused = Some(now);</code></pre>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
       <li>An early end takes a few seconds. The page pauses the pay first, but only in the browser that opened the stream. From another one pay goes on until the session acts. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
       <li>Only one transaction in each block can change a stream. A payout is one too, and anyone can ask for one each time that 0.1 XLM is earned.</li>
-      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A stream opened beyond that gets none. After its end time anyone can close it.</li>
+      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A stream opened beyond that gets none. The payer's or the worker's page then closes it a few seconds after its time, also if it's opened later. Until then the money stays on the session. Nothing more is earned, and anyone can call <code>close</code>.</li>
       <li>The contract on Stellar lends each stream to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. The same session account can add more later.</li>

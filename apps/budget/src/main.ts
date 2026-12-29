@@ -644,8 +644,17 @@ function link(id: string, kind: string, address: string) {
 link("contract", "contract", contracts.home);
 $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
 
+/** The budgets that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
+const closed = new Set<bigint>();
+function closeLate() {
+  // By a clock that is fast its time would seem up.
+  if (!late() || !clock.isTold || closed.has(session!)) return;
+  closed.add(session!);
+  me.close(session!).then(again).catch(console.warn);
+}
+
 signIn.onChange(() => void lookFor());
-setInterval(draw, 250);
+setInterval(() => { draw(); closeLate(); }, 250);
 void askShop();
 const seeShop = () => { if (!document.hidden || isOn()) void askShop().then(collect); };
 setInterval(seeShop, 10_000);
