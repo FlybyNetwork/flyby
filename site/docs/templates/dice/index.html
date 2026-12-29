@@ -48,13 +48,12 @@ env.crypto().ed25519_verify(&amp;key, &amp;signed, &amp;signature);</code></pre>
   </section>
   <section id="lost">
     <h2>Losses</h2>
-    <p>A release in the middle of a game keeps the score and drops the pot. If the operator goes silent, <code>rollback</code> returns the last score that reached Stellar.</p>
+    <p>A release in the middle of a game keeps the score and drops the pot. If the operator goes silent, <code>rollback</code> returns the last score that reached Stellar, about an hour after the player asked. The page has a button for both calls. They need only Stellar, so the page shows them also if the session is gone when it opens.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
       <li>The operator signs what's in a record while it's lent, and Stellar can't check the rolls. So it could write a round that nobody played into a lent record, such as one of its own, and the table would show it.</li>
-      <li>The page starts only once the session answers. If the session is gone when you open it, the button that takes your score back isn't there. <code>rollback</code> still works from a Stellar tool, with the key that the browser keeps for the page.</li>
     </ul>
   </section>
   <section id="tests">
