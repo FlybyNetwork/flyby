@@ -120,7 +120,9 @@ const flips = (all: number, heads: number, staked: bigint) => Buffer.concat([byt
 const coins = await takes("5 coins, 2 of them heads", coin, { state: flips(5, 2, 10n * TOKEN) });
 await refuses("4 coins", coin, { state: flips(4, 2, 10n * TOKEN) }, coins);
 await refuses("6 coins, 1 of them heads", coin, { state: flips(6, 1, 12n * TOKEN) }, coins);
-await takes("6 coins, 3 of them heads, as the count goes home", coin, { state: flips(6, 3, 12n * TOKEN), release: true });
+const six = flips(6, 3, 12n * TOKEN);
+await takes("6 coins, 3 of them heads", coin, { state: six });
+await takes("The same count, as it goes home without another coin", coin, { state: six, release: true });
 
 say("\nRoulette, whose rule is that spins don't get fewer and the last round stays as it was until a newer one");
 const roulette = (await (await Roulette.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_roulette") })).signAndSend()).result;

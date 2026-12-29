@@ -1,48 +1,113 @@
-2026-12-29T21:11:33.909Z  Stellar testnet
-Hub CDDPNV6ULS2PHCU55XRB6N357V7N35IPH57VQFF6D442BTLY23Z5SPTQ, new, and byte for byte contracts/stellar/flyby_hub.wasm
+2026-12-29T23:40:09.466Z  Stellar testnet
+Hub CBLADL7TBVCIYX4XZUC6YEBD63KUDLDZL5YOW76RZ7ECL7NYQTI7AA4V, new, and byte for byte contracts/stellar/flyby_hub.wasm
 Operator 1, whose key signs every commit below
 
 A counter, whose rule is that it never goes down
 Its owner lends it to the operator, at 0
-  https://testnet.steexp.com/tx/b09a2bf99c58cfa2524ff11ce8c59ca890cfdc23ee0dcbf6d6adf0e032ff2923
+  https://testnet.steexp.com/tx/5a28dc23dab825a57028e47e7abaaeab6ec66a5aa0c0b3e4184c72b34b5c45ed
 A commit of 5
   accepted
-  https://testnet.steexp.com/tx/709c437da376b4650bb75c3e9678df65f585cd4f0a6c04eb5c86bfe2e59151a7
+  https://testnet.steexp.com/tx/e5390d508edba1486fcf662d333b0070c79fb532dc663962a4075ee2bf3c5dfd
 A commit of 3, signed by the operator
   refused: Refused
-  https://testnet.steexp.com/tx/50454941b03a86fc489cb1eefd956cdeba497eaddc65e13fd24f697d80bf9506
+  https://testnet.steexp.com/tx/1a4ce44d799affd6a398292d0e58cc6e59ea52a395bb4386e7e98c6275ea131a
 The same, together with a high score of 1,000,000
   refused: Refused
-  https://testnet.steexp.com/tx/245568b41d4b7c8a860560eec2ba883fd7987a2a4e6e064fa108015c8b740195
+  https://testnet.steexp.com/tx/7bd45de9bbbb6fbd2e2facc87d53b7d496094f566ca0345ea3bb5432ccb2dd02
   The high score is still 0
 3 as the count that goes home for good, signed by the operator
   refused: Refused
-  https://testnet.steexp.com/tx/e5c379a702064f9b4cacdebf8aabcc34af2059cb0edb25defa754ef33b14e9ee
+  https://testnet.steexp.com/tx/6871ab23733d3f7c372097ddc7538dc6442ed2f1e5e06c135ef2b79b0579a2e5
 A commit of 1,000,000 that nobody tapped, in a dry run only: the hub would take it, as no rule of the counter forbids it
 8, as the count that goes home
   accepted
-  https://testnet.steexp.com/tx/5fbe36dee0a922a34b1333b8e06d9b55048edc1b2d8355c3e103f3d30b9a0ae2
+  https://testnet.steexp.com/tx/2dcdf52761e49470dc8d908dae76c6a0104ead3eae9516fa88685ee46058b098
   The counter is home, at 8
+
+Dice, whose rule is that neither a score nor a best round goes down
+A score of 30, with a best round of 12
+  accepted
+  https://testnet.steexp.com/tx/80fb593e48c9ae074e7f8975d3521dbb3a3b0f092d41a9f3909461793c730b1a
+A score of 29
+  refused: Refused
+  https://testnet.steexp.com/tx/6fc9cde70396f257622a3b81ae296ca9a324d9534e16e157a66b452e86148235
+A best round of 11
+  refused: Refused
+  https://testnet.steexp.com/tx/6d45b11c2e5746783316b0d72f08e768e60e0bf92e3767fb42981cd470f644cb
+A score of 34, as it goes home
+  accepted
+  https://testnet.steexp.com/tx/5973590fac5e15b200e03d0260ea29f24a678f07e3837f642b5ba76ae5c00ac0
+
+Coin flip, whose rule is that each change brings more coins and takes no heads, tails or stakes away
+5 coins, 2 of them heads
+  accepted
+  https://testnet.steexp.com/tx/a2f952812a4d0c4f988a03ae594e1b0bc8324ea18c547f6d8131e14ee350f9e7
+4 coins
+  refused: Refused
+  https://testnet.steexp.com/tx/a3ac46d902712e6a3ce9cc3afd97a1d59b51e4cee2f174cd9ab9f4f82d8b9ce3
+6 coins, 1 of them heads
+  refused: Refused
+  https://testnet.steexp.com/tx/70601b561f424db90512e9ed8a941193054c436dba177a0126a378e54f8f0c68
+6 coins, 3 of them heads
+  accepted
+  https://testnet.steexp.com/tx/5399c9227d05c59dcb90eba21b17bb38619a132046cab521d17fe6ac9f769e3b
+The same count, as it goes home without another coin
+  accepted
+  https://testnet.steexp.com/tx/f68701b26ea9122c85f96c9a5eb287f820549fcbc79517fcee713ba8b9b721fa
+
+Roulette, whose rule is that spins don't get fewer and the last round stays as it was until a newer one
+2 spins, the last one in round 100 on 17
+  accepted
+  https://testnet.steexp.com/tx/b37a1e8607dd19777344a1e3a4f2f30f8952679913584dc5371729b5a0b131e3
+Round 100 again, but on 18
+  refused: Refused
+  https://testnet.steexp.com/tx/d4e8c870312b16f51195129218e0881beda2034df3dd335a2ba93245899cb97b
+Round 100 again, but with 36 XLM paid out
+  refused: Refused
+  https://testnet.steexp.com/tx/29bdb9f470409999528c41e972561bab8c5977bf60334b007d71f6bebb5fb2fb
+1 spin
+  refused: Refused
+  https://testnet.steexp.com/tx/5bceec8c8318ba9107639d6ab7546937db0ea4f1e5dd5a9de2a3c5bcaeab1727
+Round 101 on 0, as the table goes home
+  accepted
+  https://testnet.steexp.com/tx/b7157cce012c9e5c43f16219d55505ae4b5ccefa21bcd11e15f05160312b11c2
+
+The standings of Outgrow and Holdfast, whose rule is that no place gets a lower score
+20 players, with 40 to 21 wins
+  accepted
+  https://testnet.steexp.com/tx/5d7057dcaaa3a712caa8a86fab4b3a2093bd972416926fe9271705ba444062e0
+The same without the last
+  refused: Refused
+  https://testnet.steexp.com/tx/824b10a57eafaa550dff231da447ec1ec493c1037c62c96ce4a0bb71210c7ced
+The first with 39 wins
+  refused: Refused
+  https://testnet.steexp.com/tx/169a64c6a8ced6b657c2b16ef13693bdf57065e85f86a8d4f8882754f2e86cab
+No standings at all
+  refused: Refused
+  https://testnet.steexp.com/tx/f015518d1f196ada0db9d2cc3451416543accad54c0493c3ecfa60a8e0cbce8c
+The first with 41 wins, as the standings go home
+  accepted
+  https://testnet.steexp.com/tx/ce474504f7c46b294346d49ee637d8a001a6d5cf9ce8af3aac6083fa04029190
 
 A budget. Its owner signs that one program may pay a shop 1 XLM a minute and a second one 3 XLM, and both 6 XLM in all
 It is signed
-  https://testnet.steexp.com/tx/c149a28d1926ffa502d0f69d7ebe7c0c2a6b22cf38a67b5d4cb39b41c48b0740
+  https://testnet.steexp.com/tx/dbcdd4a0a1014281bb618e2b27cf907b4feb08d3165cae2edc641c9e4d58fe18
 A commit that the first program paid the shop 0.5 XLM
   accepted
-  https://testnet.steexp.com/tx/f2e20615eed05e2fa714fee9fdc688075a76e03955a53938560ae0dc78b98178
+  https://testnet.steexp.com/tx/439ecb581b8f1966f415d2e955ff7f80412af2097b7587b47ff81882cc657e89
 A commit that it paid the shop 6.0000001 XLM, signed by the operator
   refused: Refused
-  https://testnet.steexp.com/tx/f010f280435520a71570bef2366ca2c08b0494dce35889eb61d366509e4e436a
+  https://testnet.steexp.com/tx/d5a6a09083c5a24c3207649bf9484d0772007bbcbb66cdaef2d19069eba51407
 A commit that it paid 6 XLM all at once, soon after it was signed
   refused: Refused
-  https://testnet.steexp.com/tx/34c9d88668de9b20526ea67ba04f1732360bfa90f8cde7e4c8c8a9d5440ea389
+  https://testnet.steexp.com/tx/04bfab2ba325180c7110b273398241d949d7566c4953a81cba01f9f9444333bd
 A commit that the first paid 2 XLM and the second 5 XLM, which each may, but not both
   refused: Refused
-  https://testnet.steexp.com/tx/bc70eec4f3f9fa2c1d5c9f671cef2757b4c1be0ec6249339b7fdb38816048d8d
+  https://testnet.steexp.com/tx/8ac04dab0f3ec5599b409f0828c3c66c56c45f6f44d65b15383f08510ba25f53
 A commit that it paid someone else 0.5 XLM
   refused: Refused
-  https://testnet.steexp.com/tx/c2880918a20aac0420e1b700871917447d61cf7664c09f88085538805c2e5f42
+  https://testnet.steexp.com/tx/dcf312e2a41b60c16e732e1ca98c07098723db55cfea4dfb91b8de3ae3e34a38
 The end, with 1 XLM paid to the shop by each
   accepted
-  https://testnet.steexp.com/tx/7674c70338e97ecd4c575038a88f2edb23591563c271d281f62ed2e2288b8185
+  https://testnet.steexp.com/tx/606f7ea920d83bdf9b7971dc48f1dff6ac631062164bea8d9336a87fed19909e
   The budget is over, and its contract says that 2 XLM were spent
