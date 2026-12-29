@@ -26,20 +26,24 @@ test("money goes only to an account that can send it on, and to a passkey's only
       authenticatePasskey = () => (asked++, answers());
     },
   } });
-  const kept: Record<string, bigint> = { [person]: 3_000_000n, [contract]: 70_000_000n };
+  /** What the hub counts for the player's key, which can go anywhere, and what it holds for an address alone. */
+  let own = 0n;
+  const kept: Record<string, bigint> = {};
   const left: { to: string; rpc: string }[] = [];
-  let lost = "";
+  let lost = "", waits: Promise<void> | undefined;
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
       friendbot: async () => {},
       passkeyOf: () => there(),
       openHub: () => ({ standing: async () => ({ result: { closed: true, close_from: null }, simulation: { latestLedger: 9 } }) }),
-      dueTo: async (_: sdk.Left, { to }: { to?: string }) => [{ token: xlm, amount: (to && kept[to]) || 0n }],
-      leave: async ({ network }: sdk.Left, { to }: { to: string }) => {
+      dueTo: async (_: sdk.Left, { seed, to }: { seed?: Uint8Array; to?: string }) => [{ token: xlm, amount: (seed ? own : 0n) + ((to && kept[to]) || 0n) }],
+      leave: async ({ network }: sdk.Left, { seed, to }: { seed?: Uint8Array; to: string }) => {
         left.push({ to, rpc: network.rpcUrl });
         if (lost) throw new Error(lost);
-        const amount = kept[to]!;
+        await waits;
+        const amount = (seed ? own : 0n) + (kept[to] ?? 0n);
+        if (seed) own = 0n;
         kept[to] = 0n;
         return { paid: [{ token: xlm, amount }], failed: [] };
       },
@@ -69,6 +73,7 @@ test("money goes only to an account that can send it on, and to a passkey's only
   assert(go.disabled);
 
   // A contract that isn't there, isn't one passkey's, or that nobody hears of. Then one whose passkey isn't the one on this device.
+  own = 70_000_000n;
   await enter(contract);
   assert.equal(due.textContent, "The hub counts 7 XLM for you.");
   t.mock.method(console, "warn", () => {});
@@ -93,6 +98,7 @@ test("money goes only to an account that can send it on, and to a passkey's only
   answers = mine.answers;
 
   for (const [address, amount] of [[person, "0.3"], [contract, "7"]] as const) {
+    own = address === person ? 3_000_000n : 70_000_000n;
     await enter(address);
     assert.equal(due.textContent, `The hub counts ${amount} XLM for you.`);
     assert(!go.disabled);
@@ -104,20 +110,58 @@ test("money goes only to an account that can send it on, and to a passkey's only
   assert.deepEqual(left, [person, contract].map((to) => ({ to, rpc: sdk.NETWORKS.testnet.rpcUrl })));
 
   // One that an app refused, by this browser's list or by the one in the player's own file.
-  const own = { network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) };
-  kept[contract] = 1n;
+  const theirs = { network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) };
+  own = 1n;
   for (const [list, refused] of [[contract, undefined], [null, [contract]]] as const) {
     noted = list;
-    await choose(JSON.stringify({ ...own, refused }));
+    await choose(JSON.stringify({ ...theirs, refused }));
     assert(!go.disabled);
     await press();
     assert.match(says.textContent, /^Somebody else may be able to spend from this passkey account, so nothing is sent to it\./);
   }
   assert.equal(left.length, 2);
-  await choose(JSON.stringify(own));
+
+  // What the hub holds for that address alone goes there all the same, and asks for no passkey, with a word on whose it may be.
+  const NOT_ALONE = "Stellar doesn't say that one passkey alone can spend from this address. The hub keeps this for it alone, so it can go nowhere else.";
+  const before = there;
+  for (const [is, refused] of [[before, [contract]], [async () => { throw new sdk.NotOnePasskeys("Its rules were changed"); }, undefined]] as const) {
+    there = is;
+    [own, kept[contract]] = [0n, 30_000_000n];
+    await choose(JSON.stringify({ ...theirs, refused }));
+    await press();
+    assert.equal(says.textContent, `3 XLM went to your account. ${NOT_ALONE}`);
+    // Beside money that could go anywhere, only that goes.
+    [own, kept[contract]] = [10_000_000n, 30_000_000n];
+    await choose(JSON.stringify({ ...theirs, refused }));
+    await press();
+    assert.match(says.textContent, /^3 XLM went to your account\. The rest is still there\. /);
+    assert.equal(due.textContent, "The hub counts 1 XLM for you.");
+  }
+  there = before;
+  [own, kept[contract]] = [0n, 30_000_000n];
+  await choose(JSON.stringify(theirs));
+  await press();
+  assert.equal(says.textContent, "3 XLM went to your account.");
+  assert.deepEqual([left.length, asked], [7, 3]);
+  left.length = 2;
+
+  // While one press runs there is no second, whatever a look at Stellar finds meanwhile, and the file and the address stay.
+  own = 1n;
+  let goesOn = () => {};
+  waits = new Promise((done) => { goesOn = done; });
+  await enter(person);
+  const pressed = press();
+  await enter(person);
+  assert.deepEqual([go.disabled, file.disabled, to.readOnly], [true, true, true]);
+  await press();
+  goesOn();
+  await pressed;
+  waits = undefined;
+  assert.deepEqual([left.length, says.textContent, go.disabled, file.disabled, to.readOnly], [3, "0.0000001 XLM went to your account.", true, false, false]);
+  left.pop();
 
   // What an error says is for the console.
-  kept[person] = 1n;
+  own = 1n;
   lost = "socket hang up at 10.0.0.1";
   await enter(person);
   await press();

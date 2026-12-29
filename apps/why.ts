@@ -18,6 +18,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/OverCap/, "The session holds as much of this token as it may, so it can't take more. Try again later."],
   [/needs a memo/, "Your account needs a note with each payment, and we can't add one. Log in with another account."],
   [/account is locked/, "That account is locked: no key can move money out of it any more. Nothing was sent. Use another address."],
+  [/no account at this address/, "There's no account at that address yet, so nothing was sent. Use another address."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],

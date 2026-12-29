@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hash, StrKey } from "@stellar/stellar-sdk";
-import { dueTo, leaveMessage, NETWORKS, standIn } from "@flyby/sdk";
+import { contract, hash, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
+import { dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, standIn } from "@flyby/sdk";
 
 test("a player signs what the hub checks", () => {
   // The hub's own test has the same value.
@@ -26,4 +26,45 @@ test("a browser, which has no Buffer, can look up what is due to an address", as
   } finally {
     globalThis.Buffer = kept;
   }
+});
+
+test("what a key may send anywhere goes to no account that can't send it on, and what the hub holds for that address alone still does", async (t) => {
+  const [hub, token, wallet] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string], locked = Keypair.random().publicKey();
+  const session = { network: NETWORKS.testnet, hub, operator: 1, tokens: [token] }, seed = new Uint8Array(32).fill(7), payer = Keypair.random();
+  let [own, held, later, isThere] = [0n, 0n, 0n, true];
+  const sent: string[] = [];
+  t.mock.method(contract.AssembledTransaction, "build", async ({ method, args }: { method: string; args: { toXdr(): Uint8Array }[] }) => {
+    const isHeld = [wallet, locked].some((to) => Buffer.from(args[2]?.toXdr() ?? []).includes(Buffer.from(standIn(to))));
+    if (method === "standing") {
+      own += later;
+      return { result: { closed: true } };
+    }
+    if (method === "account") return { result: { deposited: isHeld ? held : own, result: 0n, paid: 0n } };
+    const amount = method === "leave" ? own : held;
+    return { result: { unwrap: () => amount }, signAndSend: async () => (sent.push(method), method === "leave" ? own = 0n : held = 0n, { result: { unwrap: () => amount } }) };
+  });
+  // A contract with other code than a passkey's account, or none at all.
+  t.mock.method(rpc.Server.prototype, "getContractData", async () => {
+    if (!isThere) throw Object.assign(new Error("not found"), { code: 404 });
+    return { lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableStellarAsset" }, storage: [] } } } } };
+  });
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => (
+    { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : [] }));
+  for (const [to, why] of [[wallet, /one passkey alone/], [locked, /account is locked/]] as const) {
+    own = 50n;
+    await assert.rejects(leave(session, { seed, to, payer }), why);
+    assert.deepEqual(sent.splice(0), []);
+    held = 30n;
+    const { paid, failed } = await leave(session, { seed, to, payer });
+    assert.deepEqual([paid, failed.length, sent.splice(0), own], [[{ token, amount: 30n }], 1, ["leave_to"], 50n]);
+    assert.match(failed[0]!.why, why);
+    // Also what is counted for the player only once the operator is closed.
+    [own, held, later] = [0n, 30n, 20n];
+    assert.deepEqual([(await leave(session, { seed, to, payer })).failed.length, sent.splice(0)], [1, ["leave_to"]]);
+    later = 0n;
+  }
+  await assert.rejects(leave(session, { seed, to: wallet, payer }), NotOnePasskeys);
+  [held, isThere] = [30n, false];
+  await assert.rejects(leave(session, { seed, to: wallet, payer }), /no account at this address/);
+  assert.deepEqual(sent, []);
 });
