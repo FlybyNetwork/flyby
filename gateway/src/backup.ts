@@ -17,7 +17,7 @@ const LIST = "copied.json";
 /** The lock belongs to a process, and the engine makes its spare copies of the index anew. */
 const isLeftOut = (path: string) => /^(lock\.db.*|index-.*|.*\.new|copied\.json)$/.test(path.split(sep)[0]!);
 
-/** After this long nothing that was sent can still land, also if a server of Stellar's is behind. */
+/** How long Stellar's server has to get past the time until which what was sent can land. It may be behind. */
 const SETTLED_MS = VALID_SECONDS * 1000 + 30_000;
 
 interface List {
@@ -106,7 +106,8 @@ async function landedIn(dir: string, ledger: Ledger, clock: typeof stopwatch) {
       if (last && used === last.number && (await wasOurs(last, ledger)) !== false) return void landed.add(account);
       throw new Error(`${account} has sent something that this folder doesn't know of`);
     }).map((one) => one.catch(failed)));
-    if (isBehind || (!unknown && !isOnItsWay) || clock.now() >= end) return { landed: [...landed], unknown };
+    if (isBehind || (!unknown && !isOnItsWay)) return { landed: [...landed], unknown };
+    if (clock.now() >= end) return { landed: [...landed], unknown: unknown ?? "what the session sent last may have landed, and this server hasn't got as far" };
   }
 }
 
@@ -198,7 +199,7 @@ export async function goBack(dir: string, ledger: Ledger, clock = stopwatch, mos
       throw new Error(`An earlier version can't go on here: what waits for Stellar and for apps is ${mb(size)} MB, and it can hold ${mb(most)} MB. Nothing was changed and nothing is lost: the session goes on with this version`);
     }
     const { unknown } = await landedIn(dir, ledger, clock);
-    if (unknown) throw new Error(`Stellar didn't confirm that ${dir} is the newest folder of its session, and an earlier version wouldn't notice if it isn't: ${unknown}. Nothing was changed`);
+    if (unknown) throw new Error(`Stellar didn't confirm that ${dir} is the newest folder of its session, and an earlier version wouldn't notice if it isn't: ${unknown}. Nothing was changed. --rpc names another server`);
     const waiting = new Waiting(paymentsFile(dir, saved));
     const waits = waiting.read(saved.progress);
     waiting.close();

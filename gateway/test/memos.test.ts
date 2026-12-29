@@ -9,6 +9,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { checkTaken } from "../src/member.ts";
 import { Memos } from "../src/memos.ts";
+import { bothClocks } from "./clocks.ts";
 import { ledger, serverOf } from "./ledgers.ts";
 
 const hashOf = (secret: Uint8Array) => new Uint8Array(createHash("sha256").update(secret).digest());
@@ -39,7 +40,7 @@ function stellar(newest: number, payments: [ledger: number, memo?: Uint8Array | 
       const events = payments.map(([sequence, memo, to], i) => ({ sequence, memo, to, nth: i + 1 })).filter(({ sequence, nth, to }) => isAsked(to) && sequence <= state.newest && (from.nth ? nth > from.nth : sequence >= from.ledger)).slice(0, page);
       const last = events.at(-1);
       return {
-        latestLedger: state.newest, cursor: events.length === page ? place(last!.sequence, last!.nth) : place(state.newest + 1, 0),
+        latestLedger: state.newest, latestLedgerCloseTime: String(at(state.newest) / 1000), cursor: events.length === page ? place(last!.sequence, last!.nth) : place(state.newest + 1, 0),
         events: events.map(({ sequence, memo }) => ({
           ledgerClosedAt: new Date(at(sequence)).toISOString(),
           value: memo === undefined ? nativeToScVal(1n, { type: "i128" }) : xdr.ScVal.scvMap([
@@ -54,8 +55,7 @@ function stellar(newest: number, payments: [ledger: number, memo?: Uint8Array | 
   return { memos, state };
 }
 
-test("a secret is found by its hash over pages, among other payments, and what comes later is read on", async (t) => {
-  t.mock.method(Date, "now", () => at(1000));
+test("a secret is found by its hash over pages, among other payments, and what comes later is read on", async () => {
   const payments: [number, (Uint8Array | string)?][] = [[100, secret(1)], [500, secret(2)], [500], [501, "for lunch"], [502, new Uint8Array(8)], [600, secret(3)], [600, secret(2)], [1002, secret(4)]];
   const { memos, state } = stellar(1000, payments);
   await memos.read(at(400));
@@ -73,7 +73,7 @@ test("a secret is found by its hash over pages, among other payments, and what c
 
 test("a time that Stellar has forgotten doesn't keep it from the rest", async (t) => {
   let now = at(1000);
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   const { memos, state } = stellar(3000, [[100, secret(1)], [500, secret(2)], [2900, secret(3)]]);
   [state.newest, state.oldest] = [1000, 300];
   await memos.read(at(50));
@@ -87,7 +87,7 @@ test("a time that Stellar has forgotten doesn't keep it from the rest", async (t
 
 test("a secret counts whether it went to the account that the operator has now or to the one before", async (t) => {
   let now = at(1000);
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   const other = Keypair.random().publicKey();
   const { memos, state } = stellar(2000, [[500, secret(1)], [990, secret(2), other], [1005, secret(3)], [1010, secret(4), other]]);
   state.newest = 1000;
@@ -101,8 +101,30 @@ test("a secret counts whether it went to the account that the operator has now o
   assert.deepEqual([1, 2, 3, 4].map((n) => memos.find(hashOf(secret(n)))?.at.length), [1, 1, 1, 1]);
 });
 
-test("a read ends when it is told to, though Stellar closes no ledger", async (t) => {
-  t.mock.method(Date, "now", () => at(1000));
+test("a new owner is asked for, and nothing is read twice, though the computer's clock is set meanwhile", async (t) => {
+  let now = at(1000);
+  t.mock.method(Date, "now", () => now);
+  const set = bothClocks(t);
+  const DAY = 86_400_000;
+  const other = Keypair.random().publicKey();
+  const { memos, state } = stellar(2000, [[500, secret(1)], [1015, secret(2), other]]);
+  state.newest = 1000;
+  set(DAY);
+  await memos.read(at(400));
+  set(-DAY);
+  [state.owner, state.newest, now] = [other, 1020, at(1020)];
+  await memos.read(at(1010));
+  assert.deepEqual(memos.find(hashOf(secret(2)))?.at, [at(1015)]);
+  set(-DAY);
+  now += 10_000;
+  await memos.read(at(1010));
+  const { length } = state.asked;
+  await memos.read(at(1012));
+  assert.equal(state.asked.length, length + 1);
+  assert.equal(typeof state.asked.at(-1), "string", "it goes on from where it was");
+});
+
+test("a read ends when it is told to, though Stellar closes no ledger", async () => {
   const { memos } = stellar(100, [[50, secret(1)]]);
   await assert.rejects(memos.read(at(101), AbortSignal.timeout(50)), /timeout/);
   await memos.read(at(40));

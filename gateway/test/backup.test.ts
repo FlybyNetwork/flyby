@@ -1,7 +1,11 @@
 // Copies of a session's folder, and which of them may be used. Needs nothing running.
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -223,6 +227,39 @@ test("a computer whose clock went ahead while the session ran waits as long for 
   landed.clear();
   since.ledger = 51;
   await restore();
+});
+
+test("a server that answers but stands still confirms nothing", async (t) => {
+  const { dir, copy, payer, used, landed, ledger, clock, save } = world(t);
+  const file = join(dir, "numbers.json");
+  const session = readFileSync(join(dir, "session.json"), "utf8");
+  write(file, { ...load(file), [payer]: { number: 4n, hashes: ["landed"], at: clock.time(), ledger: 50 } });
+  const { getTransaction } = ledger;
+  const still = Math.floor(clock.time() / 1000) - 5;
+  ledger.getTransaction = async () => ({ status: "NOT_FOUND", oldestLedger: 1, latestLedgerCloseTime: still }) as never;
+  const from = clock.now();
+  assert.match((await save()).unknown!, /hasn't got as far/);
+  assert(clock.now() - from <= 91_000);
+  await assert.rejects(goBack(dir, ledger, clock), /the newest folder.*hasn't got as far.*Nothing was changed.*--rpc/);
+  assert.equal(readFileSync(join(dir, "session.json"), "utf8"), session);
+  // Another one has it.
+  used.set(payer, 4n);
+  landed.add("landed");
+  ledger.getTransaction = getTransaction;
+  rmSync(copy, { recursive: true });
+  assert.equal((await save()).unknown, undefined);
+  await goBack(dir, ledger, clock);
+});
+
+test("a folder can be made ready for an earlier version by another Stellar server", async (t) => {
+  const { dir } = world(t);
+  const server = createServer((_, res) => void res.writeHead(503).end()).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const rpc = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const child = spawn(process.execPath, [new URL("../src/operator-main.ts", import.meta.url).pathname, "before-going-back", "--dir", dir, "--rpc", rpc], { stdio: "ignore" });
+  t.after(() => child.kill());
+  assert.equal(await Promise.race([once(server, "request").then(() => "asked"), once(child, "exit").then(() => "gave up")]), "asked");
 });
 
 test("a session goes on from its copy with what waited, and a copy made by hand of two moments starts nothing", async (t) => {

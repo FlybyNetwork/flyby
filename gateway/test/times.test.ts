@@ -14,7 +14,6 @@ const RIGHT: Record<string, [times: number, what: string]> = {
   "main.ts": [1, "its log"],
   "member-main.ts": [1, "its log"],
   "member.ts": [4, "the times in blocks, which the operator's computer wrote there"],
-  "memos.ts": [1, "how long ago it asked for the owner, only in memory"],
   "names.ts": [2, "the time that a player signed with a name, which is the player's own"],
   "prices.ts": [4, "the age of prices, and the start of a second"],
   "server.ts": [1, "told with names, for a page to compare with its own"],
