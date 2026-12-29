@@ -1,5 +1,6 @@
 #!/bin/sh
 # With ONLY_FROM set, a stranger gets no answer from any host of the live web server, and one of those named does.
+# One in MEMBERS_FROM gets the session, and no page.
 # Needs Docker.
 set -eu
 cd "$(dirname "$0")"
@@ -10,7 +11,7 @@ trap 'docker rm -f flyby-door >/dev/null 2>&1' EXIT
 ask() {
   docker rm -f flyby-door >/dev/null 2>&1 || true
   # The session is this same server, so that a call that gets past the door has an answer.
-  docker run -d --name flyby-door $names -e ONLY_FROM="$1" -e BEHIND=127.0.0.1 -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$PWD/region.Caddyfile:/etc/caddy/region.Caddyfile:ro" caddy:2 >/dev/null
+  docker run -d --name flyby-door $names -e ONLY_FROM="$1" -e MEMBERS_FROM="${3-}" -e BEHIND=127.0.0.1 -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$PWD/region.Caddyfile:/etc/caddy/region.Caddyfile:ro" caddy:2 >/dev/null
   until docker exec flyby-door nc -z 127.0.0.1 80 2>/dev/null; do sleep 0.2; done
   for h in $hosts; do
     for path in / /status /council/1/status /docs/reference/; do
@@ -18,11 +19,13 @@ ask() {
       want=$2
       # Asked from the containers' own network, where the gateway is.
       [ "$h $path" != "VITE_GATEWAY /council/1/status" ] || want=yes
-      [ "$got" = "$want" ] || { echo "$h$path answers: $got, with ONLY_FROM=$1" >&2; exit 1; }
+      [ -z "${3-}" ] || [ "$h" != VITE_GATEWAY ] || want=yes
+      [ "$got" = "$want" ] || { echo "$h$path answers: $got, with ONLY_FROM=$1 MEMBERS_FROM=${3-}" >&2; exit 1; }
     done
   done
 }
 ask 192.0.2.1/32 no
+ask 192.0.2.1/32 no 127.0.0.1/32
 ask 127.0.0.1/32 yes
 # Its session was not there. Now there is one that never stops talking, and those who asked hang up.
 gateway=$(echo "VITE_GATEWAY" | tr 'A-Z_' 'a-z-').test

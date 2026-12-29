@@ -160,6 +160,25 @@ test("signatures are kept again once the disk takes them again", async (t) => {
   await send(1, 0);
 });
 
+test("the signatures of old blocks go, and of no others", async (t) => {
+  const { kept, journal, from, send, make } = await engines(t);
+  const count = () => (kept.prepare("SELECT count(*) AS n FROM signature").get() as { n: number }).n;
+  // More blocks than it asks about at once, with calls on either side.
+  for (const [calls, blocks] of [[3, 2], [120, 110], [4, 1], [2, 1]] as const) {
+    await send(calls, 0);
+    await make(blocks);
+  }
+  await make(2);
+  while ((await journal.blocks(from + 114, 1)).length < 1) await sleep(50);
+  assert.equal(count(), 129);
+  await journal.forget(from + 1, from + 114);
+  assert.equal(count(), 2);
+  assert.equal((await journal.blocks(from + 114, 1))[0]!.calls.length, 2);
+  // As after a stop in the middle.
+  await journal.forget(from + 1, from + 114);
+  assert.equal(count(), 2);
+});
+
 test("blocks too long for one answer come in the next, none left out", async (t) => {
   const { second, journal, from, send, make } = await engines(t);
   const calls = [1, 9, 1, 5, 5, 1];
@@ -181,6 +200,38 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   assert.deepEqual(read.map((b) => b.calls.length), calls);
   assert(answers.length > 1, "all of it fit one answer");
   await runAgain(await connect(second.url), second.url, read);
+});
+
+test("no block makes an answer longer than a member reads", async (t) => {
+  // In the order of the block, small ones first: what is read at once must not grow with them.
+  const calls = [...Array(12).fill(100), ...Array(60).fill(999_000), ...Array(30).fill(100)].map((size, i) => ({ transactionHash: toBase58(new Uint8Array(32).fill(i + 1)), transactionXdr: `${i}:`.padEnd(size, "a") }));
+  const answers: Record<string, (params: any) => object> = {
+    getChainTip: () => ({ blockHeight: "3" }),
+    getBlockByHeight: ({ blockHeight }) => ({ blockHeight, blockTimepoint: "1", txsHash: "t", eventsHash: "e", storageHash: "s" }),
+    getTransactionsByBlock: ({ blockHeight }) => ({ transactions: blockHeight === "1" ? calls : [] }),
+    getTransactionInput: ({ transactionHash }) => calls.find((c) => c.transactionHash === transactionHash)!,
+  };
+  const engine = createServer(async (request, response) => {
+    response.end(JSON.stringify(JSON.parse(await text(request)).map(({ id, method, params }: any) => ({ jsonrpc: "2.0", id, result: answers[method]!(params) }))));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const root = mkdtempSync(join(tmpdir(), "flyby-long-"));
+  const journal = new Journal(join(root, "journal.db"), `http://127.0.0.1:${(engine.address() as AddressInfo).port}`);
+  t.after(async () => {
+    await journal.close();
+    engine.close();
+    engine.closeAllConnections();
+    rmSync(root, { recursive: true, force: true });
+  });
+  let longest = 0;
+  const ask = async (height: number, call?: number) => {
+    const blocks = await journal.blocks(height, 2, call);
+    longest = Math.max(longest, JSON.stringify(blocks).length);
+    return blocks;
+  };
+  const [first] = await whole(await ask(1), ask);
+  assert.deepEqual(first!.calls, calls.map((c) => c.transactionXdr));
+  assert(longest < 5_100_000, `an answer had ${longest} characters`);
 });
 
 test("Ctrl-C before a new block came keeps what the engine has, on a slow line too", { timeout: 120_000 }, async (t) => {

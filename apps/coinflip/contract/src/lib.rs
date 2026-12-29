@@ -15,12 +15,13 @@ use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
 use thruput_sdk::crypto::sha256;
-use thruput_sdk::storage::{Balance, Deletable, Map, Value};
+use thruput_sdk::storage::{Balance, Deletable, Map, RCQ, Value};
 use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MS;
 /// The smallest stake, in the token's smallest unit: one XLM.
 pub const LEAST: i128 = 10_000_000;
 /// The bank puts no more than this part of itself on one flip.
@@ -29,10 +30,25 @@ pub const SHARE: i128 = 10;
 pub const LOST_MS: u64 = 60_000;
 /// Whoever has not opened their secret this long after somebody asked for the end of an answered coin loses their stake.
 pub const OPEN_MS: u64 = 3_600_000;
-/// How often the timer looks at such a coin.
-pub const BEAT_MS: u32 = 10_000;
-/// Without a look for this long the session was away, and `OPEN_MS` begins again.
+/// One timer sees to all such coins, as an app can have 1,000 at most and a stranger could take them all. This is its tag.
+pub const TIMER: u64 = 0;
+pub const BEAT_MS: u32 = 1000;
+/// If it finds that it had no call for this long the session was away, and `OPEN_MS` begins again.
 pub const AWAY_MS: u64 = 30_000;
+/// But whoever has had this much time in all, without what the session was away, gets no more.
+pub const MOST_MS: u64 = 3 * OPEN_MS;
+/// The most coins that it ends in a call, which has to fit into a transaction. The others wait for the next one.
+pub const EACH_TICK: usize = 32;
+/// And the most that it looks at. It's more than can land in a second, as a coin that landed keeps its place until its hour is over.
+pub const LOOKS: usize = 500;
+/// And the most of these that get more time. A call can put 250 in one queue.
+pub const AGAIN: usize = 200;
+/// And the most seconds that it catches up on, after a time in which nothing ran.
+const CATCH_UP: u64 = 1000;
+/// So late, a call has lost many blocks to others that change the same as it. A quiet session makes one block in a second or two.
+const LATE: u64 = 5 * SECOND;
+/// Later than this, it was dropped.
+const DROPPED: u64 = 10 * SECOND;
 /// Stellar gets the count this often at most, while coins are flipped.
 pub const SAVE_MS: u64 = 60_000;
 const SIZE: usize = 64;
@@ -100,15 +116,29 @@ pub struct Flip {
     pub tag: u64,
 }
 
-/// The time left to open the secrets of a coin.
+/// How far the timer is.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timer {
+    /// The last second that it is done with.
+    pub done: u64,
+    /// When it last ran.
+    pub seen: TimePoint,
+    /// Since when the session is there. No hour began before that.
+    pub since: TimePoint,
+    /// How long it was there in all, in nanoseconds.
+    pub there: u64,
+}
+
+/// Somebody asked for the end of a coin.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wait {
-    /// When the coin was tossed, as its player's next one has the same tag.
-    pub flip: TimePoint,
-    /// When the timer last looked.
-    pub seen: TimePoint,
-    pub ends: TimePoint,
+    pub at: TimePoint,
+    /// As the timer had it then.
+    pub there: u64,
+    /// When somebody first found the hour over and the timer silent.
+    pub silent: Option<TimePoint>,
 }
 
 /// Everything a page shows.
@@ -177,8 +207,12 @@ pub struct Coinflip {
     seats: Map<(i128, bool), Value<Player>>,
     /// By `tag`.
     flips: Map<u64, Value<Flip>>,
-    /// By `tag`, once somebody asked for the end of a coin.
+    /// By `tag`, once somebody asked for the end of the coin in the air.
     waits: Map<u64, Value<Wait>>,
+    /// The coins that the timer looks at in each second, by `tag` and when they were tossed, as a player's next one has the same tag.
+    /// Any number can be put in the same one in one block.
+    due: Map<u64, RCQ<(u64, TimePoint)>>,
+    timer: Value<Timer>,
     /// Who tossed the coin in the air that somebody who waited is on, by the one who waited.
     met: Map<ContractAddress, Value<ContractAddress>>,
     count: Value<Count>,
@@ -286,6 +320,13 @@ fn seat_id(stake: i128, heads: bool) -> u64 {
     id.or_throw(CoinflipError::BadStake)
 }
 
+/// Another number in each block, that follows no beat. One that did could always leave out the same coin.
+fn shuffled() -> u64 {
+    const ODD: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mixed = (*get_block_height() as u64).wrapping_mul(ODD);
+    (mixed ^ (mixed >> 32)).wrapping_mul(ODD) >> 32
+}
+
 impl Coinflip {
     fn here(&self) -> Option<u64> {
         let here = self.here.try_get().none_if_missing().unwrap_or(false);
@@ -349,6 +390,9 @@ impl Coinflip {
             ..
         } = flip;
         self.flips.at_mut(&tag).delete_exclusive();
+        if self.waits.at(&tag).try_get().none_if_missing().is_some() {
+            self.waits.at_mut(&tag).delete_exclusive();
+        }
         self.hold(tag, &player.address, 0);
         if let Some(Player { address, .. }) = rival {
             self.hold(tag, &address, 0);
@@ -379,20 +423,41 @@ impl Coinflip {
         });
     }
 
-    /// The wait for the secrets of this coin, unless the session was away since the timer last looked.
-    fn wait(&self, flip: &Flip) -> Option<Wait> {
+    /// When the time to open the secrets of this coin is over, once somebody asked for its end. It never comes nearer, and also runs on
+    /// if the timer doesn't.
+    fn ends_at(&self, flip: &Flip, timer: &Timer) -> Option<TimePoint> {
         let wait = self.waits.at(&flip.tag).try_get().none_if_missing()?;
-        (wait.flip == flip.at && away_since(wait.seen, AWAY_MS).is_none()).then_some(wait)
+        let ends = *wait.at.max(timer.since) + OPEN_MS * MS;
+        let last =
+            *wait.at.max(timer.seen) + (MOST_MS * MS).saturating_sub(timer.there - wait.there);
+        Some(TimePoint::new(ends.min(last)))
     }
 
-    /// Gives a coin's players all of `OPEN_MS` from now.
-    fn wait_anew(&mut self, flip: &Flip) {
+    /// Has the timer look at a coin at `at`, or up to two seconds later.
+    fn look_at(&mut self, flip: &Flip, at: TimePoint) {
+        let next = *get_block_timepoint() / SECOND + 1;
+        let second = at.div_ceil(SECOND).max(next);
+        self.due.at_mut(&second).insert(&(flip.tag, flip.at));
+    }
+
+    /// Starts the timer, or starts it again if it was dropped, and says whether it did. Every call from outside comes here.
+    fn keep_timer(&mut self) -> bool {
         let now = get_block_timepoint();
-        self.waits.at_mut(&flip.tag).set_exclusive(&Wait {
-            flip: flip.at,
-            seen: now,
-            ends: TimePoint::new(*now + OPEN_MS * MS),
-        });
+        let tasks = self.config.get().tasks.client();
+        let task = tasks.task(&get_current_address(), TIMER);
+        if task.is_some_and(|task| *now <= *task.due + DROPPED) {
+            return false;
+        }
+        tasks.schedule(TIMER, BEAT_MS, u32::MAX);
+        if self.timer.try_get().none_if_missing().is_none() {
+            self.timer.set_exclusive(&Timer {
+                done: *now / SECOND,
+                seen: now,
+                since: now,
+                there: 0,
+            });
+        }
+        true
     }
 
     /// Ends a coin that the operator has answered, by what is open.
@@ -483,6 +548,7 @@ impl Coinflip {
 
     /// Adds to the bank. Nobody can take it out again.
     pub fn fund(&mut self, amount: i128) {
+        self.keep_timer();
         ensure(amount > 0, CoinflipError::BadStake);
         self.bank.increase(amount);
         let token = self.config.get().token;
@@ -494,6 +560,7 @@ impl Coinflip {
     /// Puts a stake on a side. If nobody waits with the same on the other one, the bank takes it at once, or with
     /// `waits` the caller waits for somebody who does.
     pub fn flip(&mut self, heads: bool, stake: i128, hash: [u8; 32], waits: bool) {
+        self.keep_timer();
         ensure(self.here().is_some(), CoinflipError::NotHere);
         ensure(stake >= LEAST, CoinflipError::BadStake);
         let address = get_caller();
@@ -540,6 +607,7 @@ impl Coinflip {
     /// Gives a stake that waits back to whoever put it there, who alone may ask. Once the coin has gone home anyone may, as nobody
     /// can come for it any more.
     pub fn leave(&mut self, heads: bool, stake: i128) {
+        self.keep_timer();
         let seat = self.seat(stake, heads);
         let player = seat.or_throw(CoinflipError::NobodyWaits).address;
         ensure(
@@ -559,6 +627,7 @@ impl Coinflip {
     /// Tosses a coin for two who wait with this stake on opposite sides, as they do if both came in the same block.
     /// Anyone may ask for it.
     pub fn meet(&mut self, stake: i128) {
+        self.keep_timer();
         ensure(self.here().is_some(), CoinflipError::NotHere);
         let [heads, tails] = [true, false].map(|heads| {
             let seat = self.seat(stake, heads);
@@ -590,6 +659,7 @@ impl Coinflip {
 
     /// Sends Stellar the flips it does not have yet, once play has stopped. Anyone may ask for it.
     pub fn save(&mut self) {
+        self.keep_timer();
         let delegation = self.here().or_throw(CoinflipError::NotHere);
         let count = self.count.get();
         // Without a write if nothing goes out, as every coin that lands needs the count too.
@@ -598,20 +668,21 @@ impl Coinflip {
         }
     }
 
-    /// When the players of this coin have to have opened their secrets, once that is set. `give_back` sets it, also after the
-    /// session was away.
+    /// When the players of this coin have to have opened their secrets, once `give_back` has set that. It's later if the session is away
+    /// before then.
     pub fn ends(&self, player: &ContractAddress) -> Option<TimePoint> {
         let flip = self.in_the_air(player)?;
-        self.wait(&flip).map(|wait| wait.ends)
+        self.ends_at(&flip, &self.timer.get())
     }
 
     /// Sees to the end of a coin that hasn't landed. Without an answer in time each side gets its stake back at once. With one,
     /// the players get `OPEN_MS` from now to open their secrets, and the timer ends the coin after that: whoever opened theirs
-    /// gets both, or the bank if it is the rival, and if neither did each gets their own. If all secrets are there it lands.
-    /// Anyone may ask for it.
+    /// gets both, or the bank if it is the rival, and if neither did each gets their own. If the timer doesn't, this does. If all
+    /// secrets are there it lands. Anyone may ask for it.
     pub fn give_back(&mut self, player: &ContractAddress) {
+        let is_back = self.keep_timer();
         let flip = self.in_the_air(player).or_throw(CoinflipError::NotLost);
-        let Config { random, tasks, .. } = self.config.get();
+        let random = self.config.get().random;
         let sealed = random.client().sealed(&get_current_address(), flip.tag);
         let sealed = sealed.or_throw(CoinflipError::NotLost);
         if sealed.answer.is_none() {
@@ -623,35 +694,88 @@ impl Coinflip {
         if sealed.number().is_some() {
             return self.settle(flip);
         }
-        ensure(self.wait(&flip).is_none(), CoinflipError::NotLost);
-        self.wait_anew(&flip);
-        tasks.client().schedule(flip.tag, BEAT_MS, u32::MAX);
+        let now = get_block_timepoint();
+        let timer = self.timer.get();
+        let Some(wait) = self.waits.at(&flip.tag).try_get().none_if_missing() else {
+            self.waits.at_mut(&flip.tag).set_exclusive(&Wait {
+                at: now,
+                there: timer.there,
+                silent: None,
+            });
+            return self.look_at(&flip, TimePoint::new(*now + OPEN_MS * MS));
+        };
+        if self.ends_at(&flip, &timer).is_some_and(|ends| now >= ends) {
+            let is_silent = away_since(timer.seen, AWAY_MS).is_some();
+            // The session may just be back, and then the timer says so within a second or two. One that is still silent later is broken.
+            let silent = wait.silent.filter(|silent| *silent >= timer.seen);
+            match silent {
+                _ if !is_silent => return self.settle(flip),
+                Some(silent) if away_since(silent, AWAY_MS).is_some() => return self.settle(flip),
+                Some(_) => {}
+                None => {
+                    let silent = Some(now);
+                    let mut slot = self.waits.at_mut(&flip.tag);
+                    return slot.set_exclusive(&Wait { silent, ..wait });
+                }
+            }
+        }
+        // A call that fails would undo the start of the timer.
+        ensure(is_back, CoinflipError::NotLost);
     }
 }
 
 #[contract]
 impl FlybyTick for Coinflip {
-    fn flyby_tick(&mut self, tag: u64) -> bool {
+    fn flyby_tick(&mut self, _tag: u64) -> bool {
         let tasks = self.config.get().tasks;
         ensure(tasks == get_caller(), CoinflipError::NotAllowed);
-        let wait = self.waits.at(&tag).get();
-        let flip = self.flips.at(&tag).try_get().none_if_missing();
-        // It may have landed, and its player's next coin be in the air.
-        let Some(flip) = flip.filter(|flip| flip.at == wait.flip) else {
-            self.waits.at_mut(&tag).delete_exclusive();
-            return false;
-        };
+        // Nothing here may fail, or the timer would be dropped, and with it all that wait for it.
         let now = get_block_timepoint();
-        if self.wait(&flip).is_none() {
-            self.wait_anew(&flip);
-        } else if now < wait.ends {
-            let wait = Wait { seen: now, ..wait };
-            self.waits.at_mut(&tag).set_exclusive(&wait);
-        } else {
-            self.waits.at_mut(&tag).delete_exclusive();
-            self.settle(flip);
-            return false;
+        let mut timer = self.timer.get();
+        let is_late = *now > *timer.seen + LATE;
+        match away_since(timer.seen, AWAY_MS) {
+            Some(_) => timer.since = now,
+            None => timer.there += *now - *timer.seen,
         }
+        timer.seen = now;
+        let until = (*now / SECOND).min(timer.done + CATCH_UP);
+        let (mut over, mut looks, mut again) = (Vec::new(), 0, 0);
+        while timer.done < until && over.len() < EACH_TICK && looks < LOOKS && again < AGAIN {
+            let (tag, at) = match self.due.at_mut(&(timer.done + 1)).try_consume() {
+                Ok(coin) => coin,
+                Err(e) if e.is_storage_missing() => {
+                    timer.done += 1;
+                    continue;
+                }
+                Err(_) => break,
+            };
+            looks += 1;
+            // It may have landed, and its player's next coin be in the air.
+            let flip = self.flips.at(&tag).try_get().none_if_missing();
+            let Some(flip) = flip.filter(|flip| flip.at == at) else {
+                continue;
+            };
+            match self.ends_at(&flip, &timer) {
+                Some(ends) if now < ends => {
+                    again += 1;
+                    self.look_at(&flip, ends);
+                }
+                Some(_) => over.push(flip),
+                None => {}
+            }
+        }
+        // This call is lost as a whole to one that changes the same in the same block, and runs again in the next one. Late after that,
+        // it goes on with one coin alone, with another in each block or with none, and the rest waits for the next second. So whoever is
+        // held up holds up no others.
+        let turn = shuffled() % (over.len() as u64 + 1);
+        for (i, flip) in (0..).zip(over) {
+            if is_late && i != turn {
+                self.look_at(&flip, now);
+            } else {
+                self.settle(flip);
+            }
+        }
+        self.timer.set_exclusive(&timer);
         true
     }
 }
@@ -669,6 +793,7 @@ impl FlybyApp for Coinflip {
         let config = self.config.get();
         ensure(config.port == get_caller(), CoinflipError::NotAllowed);
         ensure(*app == config.home, CoinflipError::Stranger);
+        self.keep_timer();
         ensure(self.here().is_none(), CoinflipError::NotHere);
         let count = Count::decode(&state).or_throw(CoinflipError::NotHere);
         self.coin.set_exclusive(&delegation);
@@ -684,6 +809,7 @@ impl FlybyApp for Coinflip {
             CoinflipError::NotAllowed,
         );
         ensure(self.here() == Some(delegation), CoinflipError::NotHere);
+        self.keep_timer();
         self.here.set_exclusive(&false);
         let count = self.count.get();
         // Exclusive, so a coin that lands in the same block is not missing on Stellar.
@@ -697,6 +823,7 @@ impl FlybyRandomApp for Coinflip {
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]) {
         let random = self.config.get().random;
         ensure(random == get_caller(), CoinflipError::NotAllowed);
+        self.keep_timer();
         let flip = self.flips.at(&tag).try_get().none_if_missing();
         self.land(flip.or_throw(CoinflipError::NotLost), value);
     }

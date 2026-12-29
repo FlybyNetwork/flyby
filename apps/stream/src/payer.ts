@@ -115,7 +115,7 @@ export class Payer extends Account {
   }
 
   /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. Gives
-   * all that was sent there by then, for any stream. */
+   * all that was sent there by then, for any stream, or nothing if the session has let go of all of this one's payouts. */
   async landed(id: bigint, to: string, coming: (amount: bigint) => void, hub: Pick<ReturnType<typeof openHub>, "paid"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
     const { client, status: { operator, tokens } } = this.flyby;
     const token = engineAddress(tokens[0]!.engine);
@@ -148,6 +148,7 @@ export class Payer extends Account {
     };
     // A page can be empty and not the last.
     while (!(await isDone()) && sent.nextCursor) sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
+    if (!last && sent.oldestIndexedBlockHeight > 1n) return;
     if (!last) throw new Error("The session does not show what it sent");
     coming(left);
     await this.flyby.paidOut(token, { events: [last.event] }, to);

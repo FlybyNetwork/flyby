@@ -1,0 +1,26 @@
+[package]
+name = "race"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+doctest = false
+test = false
+
+[[bin]]
+name = "race"
+path = "src/main.rs"
+required-features = ["entrypoints"]
+test = false
+bench = false
+
+[features]
+entrypoints = []
+
+[dependencies]
+thruput-sdk = { version = "=0.67.0", features = ["alloc"] }
+
+[workspace]

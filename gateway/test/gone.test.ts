@@ -1,0 +1,51 @@
+// What a session answers about events that its engine has let go, with a pretend engine that answers as ours does.
+
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { type AddressInfo } from "node:net";
+import { test } from "node:test";
+import { type Client, connect, NETWORKS, oldestKept } from "@flyby/sdk";
+import type { Pace } from "../src/pace.ts";
+import { type ServerOptions, startServer } from "../src/server.ts";
+
+const GONE = { code: -32013, message: "History unavailable", data: { kind: "historyUnavailable" } };
+
+const OPENING: Record<string, unknown> = {
+  getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "getEvents", "getServerLimits", "faucet_requestAirdrop"] },
+  getServerLimits: { maxSimulationGas: "100000000", maxSimulationCalldataBytes: "65536", maxEventsPerPage: 200, maxTransactionsPerPage: 200, maxCursorBytes: "1024" },
+  getNetworkInfo: { networkHash: "1".repeat(32) },
+};
+
+test("whoever asks for events that are gone is told where to go on", async (t) => {
+  const node = createServer(async (request, response) => {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(part);
+    const { id, method } = JSON.parse(Buffer.concat(parts).toString());
+    response.end(JSON.stringify({ jsonrpc: "2.0", id, ...(method in OPENING ? { result: OPENING[method] } : { error: GONE }) }));
+  }).listen(0, "127.0.0.1");
+  await once(node, "listening");
+  t.after(() => node.close());
+  const at = `http://127.0.0.1:${(node.address() as AddressInfo).port}`;
+  let oldest = 700;
+  const none = async () => undefined;
+  const options = {
+    host: "127.0.0.1", port: 9716, node: at, oldest: () => oldest, packs: { blocks: async () => [] }, state: none,
+    journal: { askChecked: async (url: string, body: string) => { const answer = await fetch(url, { method: "POST", body }); return { status: answer.status, text: await answer.text() }; } },
+    client: { getChainTip: async () => ({ blockHeight: 900n }) } as unknown as Client,
+    pace: { blockMs: () => 10, called: none, shown() {}, held() {}, alone: () => false, wanted() {}, resting: () => false } as unknown as Pace,
+    behindProxy: false, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: () => {},
+    status: { network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [], feeds: [], tasks: "", random: "", keys: "", blockMs: 10 },
+    room: () => ({}), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
+    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: {}, faucet: async () => false,
+  } as unknown as ServerOptions;
+  const server = await startServer(options);
+  t.after(() => server());
+  const client = await connect("http://127.0.0.1:9716/rpc");
+  const ask = () => client.getEvents({ filters: [{ addresses: [new Uint8Array(32) as never] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 5n } } })
+    .then(() => assert.fail("there were events"), (e: unknown) => oldestKept(e));
+  assert.equal(await ask(), 700n);
+  // A session that keeps all has another reason to answer so, and nothing to go on from.
+  oldest = 1;
+  assert.equal(await ask(), undefined);
+});

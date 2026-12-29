@@ -56,6 +56,10 @@ export function chip(bet: Bet, price?: number) {
 export const forgotten = (stakes: readonly (number | undefined)[]) =>
   `${stakes.length > 1 ? `${stakes.length} bets` : stakes[0] ? `A bet of ${written(stakes[0])} XLM` : "A bet"} ended while you were away. Your balance is up to date.`;
 
+/** Of bets that were sent without an answer, if too much has happened since to tell. */
+export const lostSight = (count: number) =>
+  `${count > 1 ? `${count} bets` : "A bet"} got no answer when you sent ${count > 1 ? "them" : "it"}, and that was too long ago for this page to tell what came of ${count > 1 ? "them" : "it"}. Your balance is up to date.`;
+
 /** How all these bets ended while nobody looked, in one sentence. */
 export function away(ended: readonly Pick<Bet, "state" | "stake">[]) {
   const sum = ended.reduce((all, { state, stake }) => all + (state === "won" ? gain(stake) : state === "lost" ? -stake : 0), 0);

@@ -59,6 +59,8 @@ const MOST_PROVING = 4;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
+/** After this many blocks without news, how far was read is saved too. */
+const SAVE_AFTER = 1000n;
 
 /** What the services still owe, so a restart does not have to read all history. */
 export interface Owed {
@@ -122,6 +124,9 @@ interface Seal {
   due: number;
   at?: number;
   missing: { place: bigint; hash: Uint8Array }[];
+  /** Its number is on the way to its app, and how often that was lost. */
+  handing?: boolean;
+  losses: number;
 }
 
 const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now() });
@@ -158,9 +163,10 @@ class Waiting {
   readonly #ranks = { known: new Ranks(), others: new Ranks() };
   readonly #apps = new Map<string, Set<{ from: Map<string, Job>; key: string }>>();
   readonly #places = new Map<Job, { from: Map<string, Job>; key: string }>();
-  readonly #dropped: (key: string, why: string, from: Map<string, any>) => void;
+  readonly #dropped: (key: string, why: string, from: Map<string, any>, isOut?: boolean) => void;
 
-  constructor(known: string[], dropped: (key: string, why: string, from: Map<string, any>) => void) {
+  /** `dropped` hears whether a call for it is out, which may still land. */
+  constructor(known: string[], dropped: (key: string, why: string, from: Map<string, any>, isOut?: boolean) => void) {
     for (const app of known) this.known.add(app);
     this.#dropped = dropped;
   }
@@ -188,8 +194,9 @@ class Waiting {
       const yields = from && ((comes && from === other.app) || places > mine + 1);
       if (!yields) return this.#dropped(key, crowded, to);
       const newest = [...this.#apps.get(from)!].at(-1)!;
+      const isOut = newest.from.get(newest.key)!.sending;
       this.delete(newest.from, newest.key);
-      this.#dropped(newest.key, crowded, newest.from);
+      this.#dropped(newest.key, crowded, newest.from, isOut);
     }
     const place = { from: to as Map<string, Job>, key };
     to.set(key, job);
@@ -223,10 +230,10 @@ export async function startServices(o: ServiceOptions) {
   }
   /** Whose loss was logged lately. */
   const said = new Set<string>();
-  const waiting = new Waiting(o.owed.apps ?? [], (key, why, from) => {
+  const waiting = new Waiting(o.owed.apps ?? [], (key, why, from, isOut) => {
     const app = appOf(key);
-    // It gets no answer, so nobody opens it.
-    if (from === requests) unseal(engineAddress(app), BigInt(key.slice(app.length + 1)));
+    // It gets no answer, so nobody opens it. If one is on the way, a look at it says so.
+    if (from === requests && !isOut) unseal(engineAddress(app), BigInt(key.slice(app.length + 1)));
     if (said.has(app) || said.size >= 100) return;
     said.add(app);
     o.onError(new Error(`Dropped ${key}: ${why}. More of the same app may follow, which is not said for a minute`));
@@ -334,9 +341,7 @@ export async function startServices(o: ServiceOptions) {
         const { tag, count, seed } = random.fields;
         const key = keyOf(app, tag);
         waiting.add(requests, key, { app, tag, count, seed, ...idle() });
-      } else if (random?.name === "RandomOpenEvent") {
-        if (random.fields.value) unseal(random.topics.app, random.fields.tag);
-      } else if (random) {
+      } else if (random && random.name !== "RandomOpenEvent") {
         const { app } = random.topics;
         const { tag } = random.fields;
         const key = keyOf(app, tag);
@@ -387,7 +392,7 @@ export async function startServices(o: ServiceOptions) {
   function keepSeal(app: ContractAddress, tag: bigint, wait = PUT_MS) {
     unseal(app, tag);
     const name = toBase58(app), its = seals.get(name) ?? new Map<bigint, Seal>();
-    seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [] }));
+    seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [], losses: 0 }));
     sealed++;
   }
   function unseal(app: ContractAddress, tag: bigint) {
@@ -404,14 +409,26 @@ export async function startServices(o: ServiceOptions) {
     return !!its && its.has(tag) && its.size > MOST_SEALS / seals.size;
   }
 
-  /** Gives apps the numbers whose last secret came from Stellar, one after the other for each: an app can keep such a call from running. */
+  /** Gives apps the numbers whose last secret came from Stellar, one after the other for each: an app can keep such a call from running.
+   * One that is lost goes out again after a later look, until the app has its number or refuses it. */
   const handing = new Map<string, Promise<void>>();
-  function hand(app: ContractAddress, call: () => Promise<unknown>) {
-    const name = toBase58(app), before = handing.get(name);
+  function hand(seal: Seal, call: () => Promise<unknown>) {
+    if (seal.handing) return;
+    seal.handing = true;
+    const { app, tag } = seal, name = toBase58(app), before = handing.get(name);
     const now = (async () => {
       await before;
-      if (!stopping.signal.aborted) await call();
-    })().catch(o.onError).finally(() => handing.get(name) === now && handing.delete(name));
+      if (stopping.signal.aborted) return;
+      try {
+        await call();
+      } catch (e) {
+        o.onError(e);
+        if (!refusal(e)) return void (seal.due = Date.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
+      } finally {
+        seal.handing = false;
+      }
+      if (seals.get(name)?.get(tag) === seal) unseal(app, tag);
+    })().finally(() => handing.get(name) === now && handing.delete(name));
     handing.set(name, now);
     work(() => now);
   }
@@ -419,14 +436,20 @@ export async function startServices(o: ServiceOptions) {
   /** Takes in the secrets that players put on Stellar. */
   async function takeSecrets() {
     const now = Date.now();
-    const all = [...seals.values()].flatMap((its) => [...its.values()].filter(({ due }) => due <= now));
+    const { open: give, put } = FlybyRandom.v0_1;
+    const by = (method: typeof give | typeof put, args: { app: ContractAddress; tag: bigint; place: bigint; secret: Uint8Array & { readonly length: 32 } }) => () =>
+      run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
+    const all = [...seals.values()].flatMap((its) => [...its.values()].filter(({ due, handing }) => due <= now && !handing));
     for (const some of groups(all.filter(({ at }) => at === undefined), READ_AT_ONCE)) {
       await Promise.all(some.map(async (seal) => {
         const { app, tag } = seal;
         const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
         const missing = value?.hashes.flatMap((hash, i) => (value.secrets[i] ? [] : [{ hash, place: BigInt(i) }])) ?? [];
-        if (!missing.length) unseal(app, tag);
-        else if (value!.answer) Object.assign(seal, { at: Number(value!.answer.at), missing });
+        // Pushed out by others, and the call that was out for it is over.
+        const isDropped = !value?.answer && !requests.has(keyOf(app, tag));
+        if (!value || isDropped) unseal(app, tag);
+        else if (!missing.length) hand(seal, by(give, { app, tag, place: 0n, secret: value.secrets[0]! as never }));
+        else if (value.answer) Object.assign(seal, { at: Number(value.answer.at), missing });
         else seal.due = now + PUT_MS;
       }));
     }
@@ -434,7 +457,6 @@ export async function startServices(o: ServiceOptions) {
     if (!open.length) return;
     // For no longer, as Stellar may close no ledgers, and a start and a stop wait for this.
     await o.memos.read(open.reduce((least, { at }) => Math.min(least, at!), Infinity), AbortSignal.any([stopping.signal, AbortSignal.timeout(MOST_READ_MS)]));
-    const { open: give, put } = FlybyRandom.v0_1;
     const found = open.flatMap((seal) => {
       const known = seal.missing.flatMap(({ hash, place }) => {
         const secret = o.memos.find(hash)?.secret as (Uint8Array & { readonly length: 32 }) | undefined;
@@ -444,15 +466,14 @@ export async function startServices(o: ServiceOptions) {
     });
     for (const some of groups(found, READ_AT_ONCE)) {
       await Promise.all(some.map(async ({ seal, known }) => {
-        const by = (method: typeof give | typeof put, args: (typeof known)[number]) => () => run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
+        Object.assign(seal, { at: undefined, due: now + PUT_MS });
         try {
           // First without the app, which could refuse its number or hold it up. So the secret counts as given in any case.
           for (const one of known) await by(put, one)();
-          if (known.length === seal.missing.length) hand(seal.app, by(give, known[0]!));
+          if (known.length === seal.missing.length) hand(seal, by(give, known[0]!));
         } catch (e) {
           o.onError(e);
         }
-        Object.assign(seal, { at: undefined, due: now + PUT_MS });
       }));
     }
   }
@@ -584,12 +605,18 @@ export async function startServices(o: ServiceOptions) {
   }
 
   let dirty = false;
+  /** How far the arrivals were read, beside `block`. */
+  let met = block;
+  let saved = block;
   const save = () => {
-    if (!dirty) return;
+    // Blocks without news count too, now and then: none from the saved one on may go.
+    const both = met < block ? met : block;
+    if (!dirty && both - saved < SAVE_AFTER) return;
     dirty = false;
+    saved = both;
     const name = (key: string) => ({ app: appOf(key), tag: key.slice(key.indexOf("/") + 1) });
     o.save({
-      block: String(block),
+      block: String(both),
       tasks: [...tasks.keys()].map(name),
       requests: [...requests].map(([key, r]) => ({ ...name(key), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
       ledgers: [...ledgers.keys()].map(name),
@@ -664,7 +691,11 @@ export async function startServices(o: ServiceOptions) {
   }, MEMOS_MS);
   let taking: Promise<void> | undefined;
   const arrivals = [ReceiveEvent.filter({ addresses: [o.port] })];
-  const stopMeeting = tail(o.client, () => arrivals, o.blockMs, (events) => {
+  const meetTo = (told: bigint) => {
+    if (told > met) met = told;
+    return arrivals;
+  };
+  const stopMeeting = tail(o.client, meetTo, o.blockMs, (events) => {
     for (const e of events) {
       const app = ReceiveEvent.decode(e.event)?.fields.engine_app;
       if (!app) continue;
@@ -673,7 +704,11 @@ export async function startServices(o: ServiceOptions) {
       dirty = true;
     }
   }, o.onError, block);
-  const stopTail = tail(o.client, () => allOf([o.tasks, o.random]), o.blockMs, takeAll, o.onError, block);
+  const readTo = (told: bigint) => {
+    if (told > block) block = told;
+    return allOf([o.tasks, o.random]);
+  };
+  const stopTail = tail(o.client, readTo, o.blockMs, takeAll, o.onError, block);
 
   return async () => {
     stopping.abort();

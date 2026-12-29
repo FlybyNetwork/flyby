@@ -9,11 +9,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { connect, deploy, fund, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { stateAfter } from "../src/results.ts";
+import { takeFirst } from "../src/session.ts";
+import { checkEngine, checkForCouncil, dropOrphan, FIRST_KEY, FORGETS, holdFolder, keepIndex, records, REPEATS, startNode } from "../src/node.ts";
+import { THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -28,6 +31,59 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   other();
   writeFileSync(join(dir, "lock.db"), "nonsense".repeat(1000));
   assert.throws(() => holdFolder(dir), /not a database/);
+});
+
+test("two engines of one operator begin with the same state, and the key that everyone knows is left with nothing", { timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-same-"));
+  const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
+  t.after(async () => {
+    await Promise.all(nodes.map((node) => node.stop()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const key = Ed25519Signer.fromSeed(randomBytes(32));
+  const firsts: string[] = [];
+  for (const [name, port] of [["one", 9658], ["two", 9660]] as const) {
+    mkdirSync(join(root, name));
+    const node = await startNode({ dir: join(root, name), operator: toBase58(key.publicKey.ed25519), port, blockMs: 10 });
+    nodes.push(node);
+    assert(node.hasFirstKey);
+    firsts.push(Buffer.from(await stateAfter(await connect(node.url), 1n)).toString("hex"));
+  }
+  assert.equal(firsts[0], firsts[1]);
+
+  const client = await connect(nodes[0]!.url);
+  const [ours, first] = [openWallet(client, key).account.address, openWallet(client, FIRST_KEY).account.address];
+  const has = async (address: ContractAddress) => (await client.getBalance({ address })).rawBalance;
+  const [mine, theirs] = [await has(ours), await has(first)];
+  assert(theirs > 1000n * TOKEN);
+  await takeFirst(client, ours);
+  assert(await has(first) < TOKEN);
+  assert(await has(ours) > mine + theirs - TOKEN);
+
+  // Anyone can send it more, which must not hold up a later start.
+  for (const some of [2n, 5n, 9n, 12n]) {
+    await fund(openWallet(client, key), first, some * TOKEN);
+    await takeFirst(client, ours);
+    assert(await has(first) <= 10n * TOKEN);
+  }
+});
+
+test("a session that let blocks go is not started by an engine that needs them all, and loses no record to repairs", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-gone-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const outbox = join(dir, "chain/events/indexer-outbox");
+  mkdirSync(outbox, { recursive: true });
+  for (let n = 5000; n <= 5005; n++) writeFileSync(join(outbox, `committed-${String(n).padStart(20, "0")}.outbox`), "");
+  dropOrphan(dir);
+  assert.equal(records(dir).count, 5);
+  // It made no other one in its place.
+  dropOrphan(dir);
+  assert.equal(records(dir).count, 5);
+
+  if (checkEngine() >= FORGETS) return t.skip("This engine can start it");
+  writeFileSync(join(dir, "chain/events/keep-from"), "5000");
+  const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
+  await assert.rejects(startNode({ dir, operator, port: 9662 }), /has let old blocks go/);
 });
 
 test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
@@ -178,12 +234,12 @@ test("the last of very many records is found without holding all their names", (
     writeFileSync(`${name(60_000)}.tmp..1.0`, "");
     // The most that outlived a collection. What the process takes from the system depends too much on the machine.
     const peak = (use: string) => {
-      const code = `import { readdirSync } from "node:fs"; import { GCProfiler } from "node:v8"; import { lastRecord } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))};
+      const code = `import { readdirSync } from "node:fs"; import { GCProfiler } from "node:v8"; import { records } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))};
         gc(); const before = process.memoryUsage().heapUsed, profiler = new GCProfiler(); profiler.start(); const last = ${use};
         console.log(JSON.stringify({ last, bytes: Math.max(...profiler.stop().statistics.map((s) => s.afterGC.heapStatistics.usedHeapSize)) - before }));`;
       return JSON.parse(execFileSync(process.execPath, ["--expose-gc", "--max-semi-space-size=1", "--input-type=module", "-e", code], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { last: string; bytes: number };
     };
-    const one = peak(`lastRecord(${JSON.stringify(dir)})`);
+    const one = peak(`records(${JSON.stringify(dir)}).last`);
     const all = peak(`readdirSync(${JSON.stringify(outbox)}).sort().findLast((f) => f.endsWith(".outbox"))`);
     assert.equal(one.last, "committed-00000000000000059999.outbox");
     assert.equal(all.last, one.last);
@@ -274,6 +330,17 @@ test("a first start that was cut short is made again, but never one that a sessi
   assert(existsSync(last));
 });
 
+test("the engine that a member's image and the operator page name is one that a council takes", () => {
+  const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+  const [image, page] = [read("live/member.Dockerfile"), read("site/docs/operator/index.html")];
+  const [, build] = /releases\/download\/engine-flyby\.(\d+)\//.exec(image)!;
+  assert(Number(build) >= REPEATS, `the image has flyby.${build}, and a council needs flyby.${REPEATS}`);
+  const patches = readdirSync(new URL("../../engine-patches/thruput/", import.meta.url)).sort().map((name) => read(`engine-patches/thruput/${name}`)).join("");
+  assert.equal([...patches.matchAll(/^\+const BUILD_NAME: &str = "flyby\.(\d+)";$/gm)].at(-1)?.[1], build, "engine-patches build another version");
+  assert.deepEqual([...new Set(page.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
+  assert(page.includes(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1]!), "the page has another hash");
+});
+
 test("an engine that hangs is over too, and another version is not started", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-hang-"));
   const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
@@ -286,6 +353,12 @@ test("an engine that hangs is over too, and another version is not started", asy
   writeFileSync(join(old, "hog-devnode"), "");
   assert.throws(() => checkEngine(old), /0\.48\.0/);
   assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
+  for (const [name, build] of [["", 0], ["-flyby.1", 1], ["-flyby.2", 2], ["-flyby.12", 12]] as const) {
+    writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x${name})'\n`, { mode: 0o755 });
+    assert.equal(checkEngine(old, true), build);
+  }
+  if (!process.env.FLYBY_ENGINE) assert.throws(() => checkForCouncil("testnet"), /flyby\.2 or newer/);
+  checkForCouncil("local");
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

@@ -31,7 +31,7 @@
 <section id="new-version">
 <h2>A new version of Thruput</h2>
 <p>A project keeps the engine, SDK and crates it was made with. Contracts run only on the engine they were built for, so a session that moves to a new one starts empty, and you build and deploy your session contract again. The <a href="/docs/changelog/">changelog</a> says when our public session does that, and whether your code has to change.</p>
-<p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. Then, on another session of the same hub, or with a new build of your session contract:</p>
+<p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. If the contract has only one, as in Roulette, name it as <code>record</code> in <code>deploy.ts</code>, and this stops with nothing deployed while it is away. Then, on another session of the same hub, or with a new build of your session contract:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --keep-stellar</code></pre>
 <p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it.</p>
 </section>

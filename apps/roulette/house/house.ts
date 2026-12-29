@@ -33,7 +33,8 @@ const FOREVER = 1n << 60n;
 const STOCK_MS = 60_000;
 /** The timer throws the ball at once. If it has not by now, it will not. */
 const LATE_MS = 1500;
-/** After a stop it looks for stuck balls in this many rounds: a bit more than the hour that one may wait for a ledger. */
+/** After a stop it looks for stuck balls in this many rounds: a bit more than the hour that one may wait for a ledger. Those before are
+ * cleared this many at a time. */
 const LOOK_BACK = 220;
 /** Bets that it clears in one call, and pages of a round's bets that it reads. */
 const PER_CALL = 50;
@@ -168,7 +169,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const cleared = new Set<number>();
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
-    const last = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), from = Math.max(saved.clear ?? 0, last - LOOK_BACK);
+    const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), from = saved.clear ?? newest - LOOK_BACK;
+    const last = Math.min(newest, from + LOOK_BACK);
     let stuck: number | undefined;
     for (let round = from; round <= last && !stopped; round++) {
       if (cleared.has(round)) continue;

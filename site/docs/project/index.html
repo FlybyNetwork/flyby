@@ -16,6 +16,18 @@
 <h2>Who runs it</h2>
 <p>We run the public session, in Europe, and clear it now and then. Holdfast has a second one in the US. You can <a href="/docs/operator/">run your own</a>, with its own hub, and your users then trust you.</p>
 </section>
+<section id="real">
+<h2>What's real, what's a stand-in</h2>
+<p>The hub, the apps' contracts and every transaction are on Stellar's testnet. Prices are real: Bitcoin's from Binance, XLM's from five exchanges, <a href="/docs/prices/">checked against two other sources</a>. These are stand-ins:</p>
+<ul>
+<li><b>Money:</b> XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.</li>
+<li><b>Players:</b> we run bots in %CELL%, Holdfast, Roulette, Coin flip and Sealed bids.</li>
+<li><b>Offers:</b> all of them on Exchange are our own market maker's until others come.</li>
+<li><b>Budget's shop:</b> a program of ours that sells free prices. The buyer runs in the page, unless you <a href="/docs/templates/budget/">run your own</a>.</li>
+<li><b>Lots in Sealed bids:</b> nothing is delivered.</li>
+<li><b>Holdfast's looks:</b> a copy of the repository shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought. The <a data-app="holdfast">live game</a> shows them.</li>
+</ul>
+</section>
 <section id="costs">
 <h2>What it costs</h2>
 <ul>
@@ -37,11 +49,38 @@
 </ul>
 <p>Private sessions, one session across several regions and a way to settle disputes aren't built either. <a href="/security/#unfinished">Known limits</a>.</p>
 </section>
+<section id="source">
+<h2>The code</h2>
+<p>Read these four files first:</p>
+<ul>
+<li><code>stellar/hub/src/lib.rs</code>, the hub: locks records, checks commits, holds deposits.</li>
+<li><code>engine/port/src/lib.rs</code>, the port, the hub's other half on the session.</li>
+<li><code>gateway/src/bridge.ts</code>, the bridge: carries records, commits and tokens between the two.</li>
+<li><code>gateway/src/member.ts</code>, a council member: runs every block again before it signs.</li>
+</ul>
+<p>In the folders:</p>
+<ul>
+<li><code>stellar</code>, <code>engine</code>, <code>gateway</code> and <code>sdk</code> are Flyby. <code>contracts</code> has the built contracts, and <code>engine-patches</code> our patches to Thruput's engine.</li>
+<li><code>apps</code> has the apps, the price oracle and what they share. <code>site</code> is this site, and <code>live</code> is how we serve it.</li>
+<li>Holdfast is about half of the code.</li>
+</ul>
+</section>
+<section id="tests">
+<h2>Tests</h2>
+<p><code>npm test</code> needs Docker for a private Stellar network. Stop your session first, as it uses the same ports. Port 8400 has to be free too.</p>
+<pre data-name="In the repository"><code>npm start -- --network local   # once, until every page is up, then Ctrl-C
+npm test                       # most of the TypeScript: what the apps share, each app, the gateway
+(cd stellar &amp;&amp; cargo test)     # the hub and the apps' Stellar contracts
+(cd engine &amp;&amp; cargo test)      # session contracts, the apps' rules
+npm run check:templates        # an app from every template. Needs what building contracts does</code></pre>
+<p><code>gateway/test/crash.test.ts</code> kills the gateway five times, then counts every token. In <code>gateway/test/council.test.ts</code> the operator lies.</p>
+</section>
 <section id="take-part">
 <h2>Take part</h2>
 <ul>
 <li><a href="https://github.com/FlybyNetwork/flyby/issues">Open an issue</a> for a bug, with the commit you're on and what the gateway printed.</li>
-<li>Send a change as a pull request, after the tests in the README.</li>
+<li>Send a change as a pull request, after <a href="#tests">the tests</a>. If you change a contract, commit what <code>npm run contracts</code> builds. CI checks that you did, but doesn't build it again.</li>
+<li>Don't open an issue for a hole that could cost somebody something. <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md">SECURITY.md</a> says how to report it.</li>
 <li><a href="/docs/council/">Join a council</a>. It only helps if different people run its members.</li>
 </ul>
 </section>

@@ -37,9 +37,12 @@ from Stellar before the flip, and notes the operator's part before it opens its 
 from Stellar by then, it says that it can't rule out another number.
 
 If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing, `give_back`
-starts an hour, and a timer of the contract looks every ten seconds. After that hour whoever opened theirs gets both, or the bank if
-it's the other side. If neither did, each gets their own. If the session was away for more than 30 seconds, the hour starts again,
-so nobody loses a stake while they couldn't open anything.
+starts an hour. After that hour whoever opened theirs gets both, or the bank if it's the other side. If neither did, each gets their
+own. If the session was away for more than 30 seconds, the hour starts again, so nobody loses a stake while they couldn't open
+anything. After three hours in which the session was there it's over in any case.
+
+One timer in the contract sees to all these coins, up to 32 a second, so nobody can take the timers that others need. If it was
+dropped, the next call starts it again. If it still doesn't come, `give_back` ends the coin once its hour is over.
 
 ## What you have to trust
 

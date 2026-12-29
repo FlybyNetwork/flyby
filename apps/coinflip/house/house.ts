@@ -5,7 +5,7 @@ import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN }
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { isThruputError, toBase58 } from "@thruputchain/client";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
 import { LOST_MS, lostAt, STAKES } from "../src/stakes.ts";
@@ -17,8 +17,9 @@ export const PURSE = 2000n * TOKEN;
 export const LOW = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
 const LOOK_MS = 5000;
-/** Seats are looked at for this many stakes at once. */
-const STAKES_A_LOOK = 50;
+/** Seats are looked at for this many stakes at once. An answer has 1,024 bytes at most, and contract/tests/coinflip.rs says that it holds
+ * these with both sides taken and a coin in the air. */
+const STAKES_A_LOOK = 7;
 /** As in contract/src/lib.rs. */
 const SAVE_MS = 60_000;
 /** The session's clock and ours may differ by this. */
@@ -106,11 +107,14 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if ((await view([])).is_open) return void (isEmptied = false);
     if (isEmptied) return;
     // A stake can be any sum, not only those on the page.
-    const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity);
-    const stakes = [...new Set(sat)];
+    let old: bigint[] = [];
+    // Once the session has let go of the first events, those on the page are asked for all the same.
+    const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity, undefined, undefined, () => { old = STAKES; });
+    const stakes = [...new Set([...old, ...sat])];
     let failed: unknown;
     for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
-      for (const { stake, heads } of (await view(stakes.slice(i, i + STAKES_A_LOOK))).seats) {
+      const seats = await view(stakes.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
+      for (const { stake, heads } of seats) {
         await run(wallet, leave.invocation(at.address, gas(), { heads, stake }), leave).catch((e) => { failed = e; });
       }
     }
@@ -124,23 +128,27 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function giveUp() {
     const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
     const late = Date.now() - LOST_MS - SPARE_MS;
+    let oldest = undefined as bigint | undefined;
     const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
-      // A house that was away for long still misses none. A new one leaves the oldest to their players.
-      down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }));
+      // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
+      down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }), undefined, (block) => { oldest = block; });
+    if (down && oldest !== undefined) {
+      const until = await beganAt(client, oldest);
+      // Both in the session's time, as `down` is. Coins from in between are left to their players.
+      if (until > down) {
+        report({ kind: "unseen", job: "lost", from: down, until });
+        down = until;
+      }
+    }
     const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
     let next = late, failed: unknown;
     for (const player of players.values()) {
       const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
       if (!flip || began(flip) >= late) continue;
-      // Somebody still has time to open their secret.
-      if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) {
-        next = Math.min(next, began(flip));
-        continue;
-      }
-      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => {
-        next = Math.min(next, began(flip));
-        failed = e;
-      });
+      // Also after the call, as that may only begin the hour in which somebody can open their secret.
+      next = Math.min(next, began(flip));
+      if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
+      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => (failed = e));
     }
     down = next;
     if (saved.down?.app !== app || down - saved.down.at > 60_000) {

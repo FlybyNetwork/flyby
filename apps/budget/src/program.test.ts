@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { ThruputError } from "@thruputchain/client";
 import { NoAnswer, NoTokens, NotTaken, TOKEN } from "@flyby/sdk";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -255,6 +256,17 @@ test("a program elsewhere finds its budget however much happened since, and goes
   assert.deepEqual([said.slice(0, 2), new Set(said.slice(2))], [["ready", "found 2"], new Set(["No answer"])]);
   // A hundred at once, and nearly a hundred more in the minute.
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
+});
+
+test("a program elsewhere says so if the session no longer shows money that came long ago, and goes on with what it shows", async () => {
+  const { client, said, work } = elsewhere({ 2: { left: 10n * TOKEN } }, [0n, 0n, 0n, 2n]), { getEvents } = client;
+  type Asked = { start?: { order: string; anchor: { blockHeight: bigint } } };
+  Object.assign(client, { getEvents: async (asked: Asked) => {
+    if (asked.start?.order === "ascending" && asked.start.anchor.blockHeight < 3n) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 3n } } } as never);
+    return getEvents(asked as never);
+  } });
+  await work(5000);
+  assert.deepEqual(said, ["A budget that got its money before this session's oldest block can't be found any more. Open a new one if yours is missing", "ready", "found 2"]);
 });
 
 test("budgets that can buy nothing, or little, hold up no other", async () => {

@@ -51,6 +51,8 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
 - The key to a player's dollars is kept by their browser. If its data is cleared before they withdraw, they are lost.
 - If no ball of a table ever landed and it goes back to Stellar, `last()` there gives nothing: neither the bank nor the stakes that
   players got back. They can still collect those on the session.
+- A player who left has their winnings paid out by our computer, but only at the table that is open now. What is left at one that was
+  replaced waits there until the player's own page collects it, or until somebody calls `clear` for it.
 
 This is an unaudited prototype on a test network. Use test money only.
 

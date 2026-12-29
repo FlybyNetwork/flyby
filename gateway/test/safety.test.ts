@@ -171,8 +171,8 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   await run(wallet(), payOut.invocation(xlm!.engine, gas(), { to: toEngine(seller.publicKey()), amount: 300n * TOKEN }));
   // The exit names only its receiver, and a limit of payouts counts by who paid.
   const ours = [{ stellar: token, engine: xlm!.engine }];
-  const { events } = await readEvents(session!.client, toStellar(engineAddress(about.port), ours), 1n);
-  const exits = await withPayers(session!.client, ours, sentIn(events, ours).exits, 1n);
+  const { events, upTo } = await readEvents(session!.client, toStellar(engineAddress(about.port), ours), 1n);
+  const exits = await withPayers(session!.client, ours, sentIn(events, ours).exits, 1n, upTo);
   assert.deepEqual(exits.map(({ to, payer }) => [to === seller.publicKey(), payer && Buffer.from(payer).equals(player)]),
     [...Array(exits.length - 1).fill([false, undefined]), [true, true]]);
   // It posts results as it starts, and then every five minutes.

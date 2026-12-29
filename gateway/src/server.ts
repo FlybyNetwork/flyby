@@ -1,15 +1,19 @@
 // The public side of a session: engine calls, live events, status and faucet.
 
+import { open as openFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, isAtWork, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
+import type { Call, Line } from "./line.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
+import type { Packs } from "./packs.ts";
 import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
@@ -64,6 +68,9 @@ const MAX_WATCHED_EACH = 50;
 const MAX_BLOCK_READS = 32;
 /** For a whole range too, or four times this would be all of them. */
 const MAX_BLOCK_READS_EACH = 8;
+/** Reads of the state at once, one from each place, and how long one may take. It can be many megabytes. */
+const MAX_STATES = 8;
+const STATE_MS = 600_000;
 /** A question about an unfinished call is held for only this many at once from one place. */
 export const MAX_HELD_EACH = 64;
 /** With an engine that does not tell of its blocks, each of them asks it over and over. */
@@ -118,7 +125,9 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
-/** And of one that it refused, never saw, or gave up. */
+/** What it says of events that it has let go. It doesn't say which are left. */
+const GONE = /"kind":"historyUnavailable"/;
+/** What it says of a call that it refused, never saw, or gave up. */
 const NOT_TAKEN = new Set(["unknown", "dropped", "recentFailure"]);
 const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
@@ -129,11 +138,19 @@ const KEEP_BYTES = 16_384;
 export const LIMITS: NonNullable<ServerOptions["limits"]> = { callsPerSecond: 400, faucetPerHour: giftsFor() };
 
 export interface ServerOptions {
+  /** Where members of the council call, and the keys of those who are to join it. */
+  line?: Line;
+  joining?: () => string[];
   port: number;
   host: string;
   /** The private node, and what keeps the signatures of the calls it is sent. */
   node: string;
   journal: Journal;
+  /** The first block whose events and receipts the engine still has, and where those before it are. */
+  oldest: () => number;
+  packs: Pick<Packs, "blocks">;
+  /** The file with what all contracts stored a while ago. */
+  state: () => Promise<{ name: string; path: string } | undefined>;
   client: Client;
   pace: Pace;
   status: Omit<Status, "block" | "freeGb" | "memory" | "full" | "cashOuts" | "link">;
@@ -191,7 +208,9 @@ export async function startServer(options: ServerOptions) {
   const exiting = allowance(EXITS, EXITS_BURST);
   const renames = allowance(RENAMES / 3600, RENAMES);
   const renamesFrom = allowance(RENAMES_EACH / 3600, RENAMES_EACH, here);
-  const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
+  const its = (options.status.council?.members ?? []).map(({ key }) => key);
+  /** Those who are to join run the session's blocks too, and as many as it has. */
+  const councilKeys = () => [...its, ...(options.joining?.() ?? [])];
   const held = tally();
   const asked = tally();
   const unready = tally();
@@ -202,6 +221,7 @@ export async function startServer(options: ServerOptions) {
   const streams = new Set<Stream>();
   const maxStreams = limits.streams ?? MAX_STREAMS;
   const readers = tally();
+  const states = new Set<string>();
   /** Counted once a second at most, as there can be a million. */
   let counted: { at: number; value: Status["cashOuts"] } | undefined;
   const cashOuts = () => {
@@ -377,16 +397,18 @@ export async function startServer(options: ServerOptions) {
   /** No commit or cash-out goes to Stellar while the council is behind, so visitors must not crowd it out. */
   async function member(from: string, request: IncomingMessage, query: string) {
     const header = request.headers[MEMBER];
+    const members = councilKeys();
     if (!header || !members.length || !proofs(from)) return;
     const hash = hashOf(query);
     if (!String(header).startsWith(hash)) return;
-    for (const [i, key] of members.entries()) if (await whatIsAsked(header, key)) return `${KNOWN}${i + 1}`;
+    for (const [i, key] of members.entries()) if (await whatIsAsked(header, StrKey.decodeEd25519PublicKey(key))) return `${KNOWN}${i + 1}`;
   }
 
   async function route(request: IncomingMessage, response: ServerResponse) {
     const url = URL.parse(request.url ?? "/", "http://gateway");
     const from = caller(request, options.behindProxy);
-    const who = (url?.pathname === "/blocks" && await member(from, request, url.search)) || from;
+    const isTheirs = url?.pathname === "/blocks" || (url?.pathname === "/council" && request.method === "POST");
+    const who = (isTheirs && await member(from, request, url.search)) || from;
     if (!calls(who)) throw new Refusal(429, "Too many calls");
     if (!url) throw new Refusal(400, "Not an address");
     const background = url.searchParams.has("background");
@@ -395,7 +417,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight)) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -415,7 +437,14 @@ export async function startServer(options: ServerOptions) {
         const left = new AbortController();
         whenGone(response, () => left.abort());
         try {
-          const blocks = await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
+          const oldest = options.oldest();
+          let blocks = from < oldest ? await options.packs.blocks(from, call) : await options.journal.blocks(from, MOST_BLOCKS, call, left.signal).catch((e) => {
+            if (from >= options.oldest()) throw e;
+            return [];
+          });
+          // They went while they were read, so that calls can be missing.
+          if (from >= oldest && from < options.oldest()) blocks = await options.packs.blocks(from, call);
+          if (from < options.oldest() && !blocks.length) throw new Refusal(410, `Block ${from} is older than this session keeps. The oldest that it has is ${options.oldest()}`);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           const answer = JSON.stringify(blocks);
@@ -426,6 +455,23 @@ export async function startServer(options: ServerOptions) {
           throw e;
         } finally {
           readers.add(who, -1);
+        }
+      }
+      case "GET /state": {
+        if (states.size >= MAX_STATES || states.has(rangeOf(who))) throw new Refusal(429, "Too many reads of the state at once");
+        states.add(rangeOf(who));
+        whenGone(response, () => states.delete(rangeOf(who)));
+        const state = await options.state();
+        if (!state) throw new Refusal(404, "The engine has written down no state yet. Begin with the first block");
+        const file = await openFile(state.path);
+        try {
+          const { size } = await file.stat();
+          calls(who, size / ANSWERED_A_CALL, true);
+          response.writeHead(200, { "content-type": "application/octet-stream", "content-length": size, "content-disposition": `attachment; filename="${state.name}"` });
+          // Its file stays readable while it is open, also once the engine has a newer one.
+          return void await pipeline(file.createReadStream(), response, { signal: AbortSignal.timeout(STATE_MS) }).catch(() => response.destroy());
+        } finally {
+          await file.close();
         }
       }
       case "GET /events":
@@ -472,6 +518,18 @@ export async function startServer(options: ServerOptions) {
         });
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
+      }
+      case "GET /council": {
+        const { threshold } = options.status.council ?? { threshold: 1 };
+        return json(who, response, { threshold, members: options.line?.shown(its) ?? [], joining: options.line?.shown(councilKeys().slice(its.length)) ?? [] });
+      }
+      case "POST /council": {
+        if (!options.line || !who.startsWith(KNOWN)) throw new Refusal(403, "Not a member");
+        const left = new AbortController();
+        whenGone(response, () => left.abort());
+        const answer = await options.line.take(await read(who, request) as unknown as Call, councilKeys(), left.signal);
+        if (!answer) throw new Refusal(403, "Not a member");
+        return json(who, response, answer);
       }
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
@@ -599,6 +657,11 @@ export async function startServer(options: ServerOptions) {
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
         : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
+      if (!again && options.oldest() > 1 && GONE.test(text)) {
+        const said = JSON.parse(text);
+        if (said.error?.data) said.error.data.oldestIndexedBlockHeight = String(options.oldest());
+        return JSON.stringify(said);
+      }
       if (!again) return text;
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));
@@ -751,6 +814,15 @@ export const GIFT = 20;
 const COUNTED = 6;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
+/** How many of the council are at work, and how many have stopped signing for a reason of the session's. */
+export function atWork(line: Line, keys: string[], block: number) {
+  const reports = keys.map((key) => line.report(key));
+  return {
+    on: reports.filter((r) => r && isAtWork(r, block)).length,
+    refusing: reports.filter((r) => r?.state === "stopped" || r?.state === "stuck").length,
+  };
+}
+
 /** Before the number of a member of the council. No address begins like this. */
 const KNOWN = "member ";
 /** Any program on this machine, when no proxy is said to stand before the gateway. */

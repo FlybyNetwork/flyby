@@ -23,8 +23,8 @@ const BASE: [u8; 32] = [
 
 /// A ledger has to close this long after the operator's part was out, as Stellar's clock may be a little ahead of ours.
 pub const AFTER_MS: u64 = 1000;
-/// And no later than this after that. Stellar closes no two ledgers less than five seconds apart, so only the first one can count, and
-/// nobody can wait for one they like better.
+/// And no later than this after that. Stellar's nodes time their ledgers five seconds apart or more, so only one fits in. That is how
+/// they run and no rule: of two that come closer, both could count.
 pub const WITHIN_MS: u64 = 5000;
 /// `ENVELOPE_TYPE_SCPVALUE`, which Stellar's validators put before what they sign.
 const SIGNED_AS: u32 = 4;

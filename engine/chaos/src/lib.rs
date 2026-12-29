@@ -5,8 +5,15 @@
 //! that, so it could not know what the secrets would lead to. It knows the steps of a ledger once that ledger closed,
 //! which is `AFTER_MS` and five seconds ahead or so.
 //!
+//! Which ledger a step takes follows from its time and from when Stellar's ledgers closed, never from when the keeper
+//! brings one: where the next one could count already, the steps wait for it.
+//! A ledger is known by the signature of one validator, who signs before all agree. So if two were proposed at once, which is
+//! rare, the keeper could bring the one that Stellar didn't take. Anybody can see that later, as Stellar has another one.
+//!
 //! A step has its time from the start, so one that is shown late is the same step. Only when none came for `LATE` is
-//! the time in between without a price, and the steps go on from where they were. Those gaps are counted.
+//! the time in between without a price, and the steps go on from where they were. The keeper can cause that by stopping,
+//! and it picks the ledger with which they go on, as it does for the very first step. Nothing is sold then, and the
+//! gaps are counted.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -45,8 +52,9 @@ const LEDGERS: u64 = KEPT / 4;
 
 /// A ledger counts from this long after it closed, so that it is here by then.
 pub const AFTER_MS: u64 = 2000;
-/// And for this long at most, until the next one is known: a little more than there is between two.
-pub const LASTS_MS: u64 = 5500;
+/// And for this long whatever comes next. Stellar's nodes aim for five seconds between two, and one that is sooner waits.
+/// From then on it counts only up to a next one that is here, so holding that back changes no step.
+pub const LASTS_MS: u64 = 5000;
 /// Two that closed this far apart may have had one between them, so none may follow the other.
 pub const APART_MS: u64 = 9000;
 /// The first ledger closes this long after the end of the chain was given, as Stellar's clock may be ahead of ours.
@@ -132,6 +140,8 @@ pub struct Second {
 pub struct StartEvent {
     pub end: [u8; 32],
     pub steps: u64,
+    /// The chain before it as it was left. All secrets that it showed follow from its last one.
+    pub before: Option<Walk>,
 }
 
 /// The price goes on after a time without one.
@@ -148,6 +158,8 @@ pub struct Chaos {
     stellar: Value<Validators>,
     walk: Value<Walk>,
     gaps: Value<Gaps>,
+    /// Chains that another one followed, by when they started.
+    left: Map<u64, Value<Walk>>,
     seconds: Map<u64, Value<Second>>,
     ledgers: Map<u64, Value<Taken>>,
 }
@@ -194,6 +206,11 @@ fn now_ms() -> u64 {
 /// The first step that a ledger counts for.
 fn counts_from(ledger: &Ledger) -> u64 {
     (ledger.closed_ms + AFTER_MS).div_ceil(STEP_MS)
+}
+
+/// The first step that the ledger after this one may count for.
+fn counts_until(ledger: &Ledger) -> u64 {
+    counts_from(ledger) + LASTS_MS / STEP_MS
 }
 
 impl Walk {
@@ -252,20 +269,19 @@ impl Chaos {
     }
 
     /// Gives the end of a new chain of so many secrets: what the first of them hashes to. The price starts anew. A chain
-    /// that is not used up can be left only after a silence, and counts as a gap.
+    /// that is not used up can be left only after a silence.
     pub fn start(&mut self, end: [u8; 32], steps: u64) {
         self.only_keeper();
         ensure(steps > LAST && steps <= MOST_STEPS, ChaosError::BadChain);
         let old = self.walking();
-        let now = now_ms() / STEP_MS;
-        if let Some(old) = old
+        let is_over = old
             .as_ref()
-            .filter(|old| old.since > 0 && old.shown < old.steps)
-        {
-            ensure(old.is_silent(now), ChaosError::TooEarly);
-            self.count_gap(old.slot + 1, now);
+            .is_none_or(|old| old.shown == old.steps || old.is_silent(now_ms() / STEP_MS));
+        ensure(is_over, ChaosError::TooEarly);
+        let (slot, taken) = old.as_ref().map_or((0, 0), |old| (old.slot, old.taken));
+        if let Some(old) = old.as_ref().filter(|old| old.shown > 0) {
+            self.left.at_mut(&old.started).set_exclusive(old);
         }
-        let (slot, taken) = old.map_or((0, 0), |old| (old.slot, old.taken));
         self.walk.set_exclusive(&Walk {
             secret: end,
             shown: 0,
@@ -277,7 +293,11 @@ impl Chaos {
             taken,
             next: None,
         });
-        log_event(&StartEvent { end, steps });
+        log_event(&StartEvent {
+            end,
+            steps,
+            before: old,
+        });
     }
 
     /// Brings the ledger that counts next. It has to be the one after the last, as far as its time tells.
@@ -333,7 +353,8 @@ impl Chaos {
                 from >= counts_from(&next) && from / STEPS > walk.slot / STEPS,
                 ChaosError::TooEarly,
             );
-            if walk.since > 0 {
+            // Also between two chains.
+            if walk.slot > 0 && from > walk.slot + 1 {
                 self.count_gap(walk.slot + 1, from);
             }
             walk.since = from;
@@ -347,14 +368,15 @@ impl Chaos {
         for secret in secrets.iter().rev() {
             walk.slot += 1;
             walk.shown += 1;
-            if let Some(next) = walk.next.filter(|next| walk.slot >= counts_from(next)) {
+            let until = counts_until(&taken.ledger);
+            let is_due = |next: &Ledger| walk.slot >= until.max(counts_from(next));
+            if let Some(next) = walk.next.filter(is_due) {
                 let from = walk.slot;
                 walk.next = None;
                 taken = self.take(&mut walk, next, from);
             }
-            let ends = taken.ledger.closed_ms + AFTER_MS + LASTS_MS;
             ensure(
-                walk.next.is_some() || walk.slot * STEP_MS < ends,
+                walk.next.is_some() || walk.slot < counts_until(&taken.ledger),
                 ChaosError::NoLedger,
             );
             let before = walk.price;
@@ -401,6 +423,11 @@ impl Chaos {
 
     pub fn walk(&self) -> Option<Walk> {
         self.walking()
+    }
+
+    /// An earlier chain as it was left, if it made any steps. All secrets that it showed follow from its last one.
+    pub fn left(&self, started: u64) -> Option<Walk> {
+        self.left.at(&started).try_get().none_if_missing()
     }
 
     /// The gaps that ended, and how many steps long they were together.

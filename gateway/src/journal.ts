@@ -3,12 +3,14 @@
 
 import { STATUS_CODES } from "node:http";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import {
   decodeDefaultWalletRequests, derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
   serializeTransaction, toBase58, transactionSignaturePreimage,
 } from "@thruputchain/client";
+import type { Row } from "./journal-writer.ts";
 import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
@@ -31,6 +33,9 @@ export const MOST_BLOCKS = 100;
 const MOST_CHARACTERS = 4_000_000;
 /** Calls read at first, as each may be a megabyte. */
 const FEW = 10;
+/** Blocks and signatures dropped at once. */
+const FORGOTTEN = 100;
+const MORE = 40;
 
 type Ask = [method: string, params: object];
 type Found = { id: number; result?: any; error?: { message: string; data?: { kind?: string } } };
@@ -145,9 +150,13 @@ export class Journal {
 
   #keep({ hash, signature }: Signed) {
     this.sent++;
+    return this.#put({ hash, signature });
+  }
+
+  #put(row: Row) {
     return new Promise<void>((done, failed) => {
       if (this.#broken) return failed(this.#broken);
-      this.#waiting.push({ row: { hash, signature }, done, failed });
+      this.#waiting.push({ row, done, failed });
       this.#write();
     });
   }
@@ -186,20 +195,37 @@ export class Journal {
     for (const [i, head] of made.entries()) {
       const calls: string[] = [];
       let next = i ? 0 : call;
-      for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? some * 4 : FEW) {
+      for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? MORE : FEW) {
         signal?.throwIfAborted();
         const part = await this.#signed(lists[i]!.slice(next, next + some), head.blockHeight === "1");
-        size += part.reduce((sum, call) => sum + call.length, 0);
-        calls.push(...part);
-        next += part.length;
+        for (const call of part) {
+          size += call.length;
+          // One goes in any case, or its block could never be read.
+          if (size > MOST_CHARACTERS && (blocks.length || calls.length)) break;
+          calls.push(call);
+          next++;
+        }
       }
       const isWhole = next >= lists[i]!.length;
-      if (blocks.length && (!isWhole || size > MOST_CHARACTERS)) break;
+      if (blocks.length && !isWhole) break;
       const { blockHeight, blockTimepoint: time, txsHash, eventsHash, storageHash } = head;
       blocks.push({ height: Number(blockHeight), time, txsHash, eventsHash, storageHash, calls, ...(isWhole ? {} : { more: next }) });
       if (!isWhole) break;
     }
     return blocks;
+  }
+
+  /** Drops the signatures of the blocks from `from` up to and without `to`, which nobody is given any more. */
+  async forget(from: number, to: number, signal?: AbortSignal) {
+    for (let at = from; at < to; at += FORGOTTEN) {
+      const heights = Array.from({ length: Math.min(FORGOTTEN, to - at) }, (_, i) => String(at + i));
+      const calls = (await this.#callsOf(heights)).flat();
+      for (let i = 0; i < calls.length || !i; i += FORGOTTEN) {
+        await Promise.all(calls.slice(i, i + FORGOTTEN).map((call) => this.#put({ hash: fromBase58(call, 32) })));
+        // Players' calls wait for the same disk and engine.
+        await sleep(20, undefined, { signal });
+      }
+    }
   }
 
   async close() {
@@ -256,7 +282,7 @@ function sends(body: unknown) {
 }
 
 type Signed = NonNullable<ReturnType<typeof signedIn>>;
-type Write = { row: Pick<Signed, "hash" | "signature">; done: () => void; failed: (why: unknown) => void };
+type Write = { row: Row; done: () => void; failed: (why: unknown) => void };
 
 const EXIT = FlybyToken.v0_1.exit.entrypoint;
 

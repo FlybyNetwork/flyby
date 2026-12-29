@@ -37,10 +37,13 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
+import type { Line } from "./line.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
-import { holdFolder, startNode } from "./node.ts";
+import { FIRST_KEY, holdFolder, KEEPS_ALL, newestState, startNode } from "./node.ts";
+import { startNewest } from "./newest.ts";
 import { Numbers } from "./numbers.ts";
+import { Packs } from "./packs.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
@@ -84,6 +87,8 @@ const ANSWER_MS = 10_000;
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
 const STORAGE = 1_000_000n * TOKEN;
+/** Too little to store anything of note. The engine refuses a transfer from an account with about 5, and anyone can send it some. */
+const FIRST_LEFT = 10n * TOKEN;
 
 /** In the order `status.feeds` lists them, which apps may rely on. */
 export const FEEDS: readonly string[] = ["BTC/USD", "XLM/USD"];
@@ -99,6 +104,8 @@ export interface SessionOptions {
   /** Where the members of the council answer, and how many must sign with the operator
    * among them. What the session was set up with, or the hub's keys were changed to since. */
   council?: { urls: string[]; threshold: number };
+  /** Where members call that have no address. */
+  line?: Line;
   /** Names of feeds to have besides our own. New ones are added to a session that runs already. */
   feeds?: string[];
   /** Where everyone can reach the gateway, which the hub then tells whoever looks for a record. */
@@ -107,6 +114,8 @@ export interface SessionOptions {
   caps?: Map<string, bigint>;
   /** Goes on from this number of the owner's account, which something other than this folder used. */
   takeOver?: bigint;
+  /** For how many hours of running it keeps each block. Without it, for as long as the session lasts. */
+  keepHours?: number;
   /** Take no more deposits until `caps` sets a limit again. All else goes on, so that everyone can leave. */
   closing?: boolean;
   /** The most stroops that one app's commits may cost in a day, and the most payouts that one holder gets. */
@@ -173,17 +182,19 @@ export async function startSession(options: SessionOptions) {
     throw e;
   }
   try {
+    if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
     await options.onEngine?.();
     const journal = new Journal(join(dir, "journal.db"), node.url);
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
+    if (node.hasFirstKey) await takeFirst(client, wallet.account.address);
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
     const isKnown = existsSync(file);
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
     // Operators write them by hand too.
-    for (const member of saved.council?.members ?? []) member.url = place(member.url);
+    for (const member of saved.council?.members ?? []) if (member.url) member.url = place(member.url);
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
@@ -343,9 +354,9 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    // Named like `payments`, but it can be made again from the engine.
+    // Named like `payments`, but it can be made again from the engine while that has all blocks.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys });
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, line: options.line, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys });
     /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
@@ -441,9 +452,25 @@ export async function startSession(options: SessionOptions) {
       saved.isNew = undefined;
       saver.save(toText(saved));
     }
+    const packs = new Packs(join(dir, "blocks"));
+    const newest = startNewest({
+      dir,
+      hours: options.keepHours,
+      tip: async () => Number((await client.getChainTip()).blockHeight),
+      unread: () => {
+        const { progress, owed }: Saved = load(file);
+        return Math.min(Number(progress.block), Number(owed.block));
+      },
+      copied: node.copied,
+      count: async (height) => (books ? Number(await books.count(BigInt(height))) : height),
+      pack: (from, to, signal) => packs.add(from, to, (at, count, call) => journal.blocks(at, count, call, signal)),
+      forget: (from, to, signal) => journal.forget(from, to, signal),
+      onError: options.onError,
+    });
     const stop = async () => {
       stopped = true;
       clearInterval(filling);
+      await newest.stop();
       stock?.stop();
       coins?.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
@@ -459,6 +486,9 @@ export async function startSession(options: SessionOptions) {
       client,
       wallet,
       journal,
+      oldest: newest.oldest,
+      packs,
+      state: () => newestState(dir),
       hub,
       operator: saved.operator,
       account: toBase58(keys.engine.publicKey.ed25519),
@@ -532,6 +562,16 @@ export function raised(symbol: string, { passphrase }: StellarNetwork, cap: bigi
 
 async function balanceOf(client: Client, token: ContractAddress, addr: ContractAddress) {
   return (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }))).value;
+}
+
+/** Leaves nothing with the key that everyone knows, before anyone else can reach the engine. */
+export async function takeFirst(client: Client, to: ContractAddress) {
+  const first = openWallet(client, FIRST_KEY);
+  const left = async () => (await client.getBalance({ address: first.account.address })).rawBalance;
+  for (let tries = 0; await left() > FIRST_LEFT; tries++) {
+    if (tries === 5) throw new Error("The tokens of the engine's first account can't be taken");
+    await fund(first, to, await left() - TOKEN / 2n);
+  }
 }
 
 /** Everyone's records and timers use up our contracts' storage. */

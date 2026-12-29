@@ -247,6 +247,17 @@ test("what players left on a round is cleared a minute later, once, and a ball i
   assert.deepEqual(it.said.filter(({ kind }) => kind === "retrying"), []);
 });
 
+test("after a long stop it goes back to the first round that isn't cleared, and does part of the way at a time", async (t) => {
+  const it = await house(t, late, { clear: ROUND - 1000 }, { balls: { [ROUND - 1000]: LANDED } });
+  it.placed[ROUND - 1000] = [[20, 17]];
+  await it.house.act();
+  assert.deepEqual(it.calls.filter((call) => call.startsWith("clear")), [`clear ${ROUND - 1000} by 1: 20 on 17`]);
+  const { clear } = it.saved();
+  assert(clear > ROUND - 1000 && clear < ROUND - 500, `${ROUND - clear}`);
+  for (let i = 0; i < 5; i++) await it.house.act();
+  assert(it.saved().clear > ROUND - 10);
+});
+
 test("it reads its bets again when blocks land while it reads them, and says nothing of it", async (t) => {
   const it = await house(t, late, { bets: [{ app: APP, round: ROUND - 2, player: 0 }], next: ROUND + 1 }, { balls: { [ROUND - 2]: LANDED } });
   it.bets.set(`${ROUND - 2}/2`, Array.from({ length: SPOTS }, (_, spot) => (spot === 5 ? DOLLAR : 0n)));

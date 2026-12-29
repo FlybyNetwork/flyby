@@ -151,8 +151,9 @@ export class Bets {
   }
 
   /** What the session has of this player's open squares, for whoever may have missed something: more or less than is shown.
-   * What was tapped since `asked` may not be in it yet. Returns whether something is gone. */
-  restore(squares: Square[], asked: number, isWhole: boolean) {
+   * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns whether something is
+   * gone, and whether something is only older than that. */
+  restore(squares: Square[], asked: number, isWhole: boolean, from = 0) {
     const newest = Math.max(...squares.map(({ column }) => column));
     const known = new Map(squares.map((square) => [keyOf(square.column, square.row), square]));
     for (const [key, { column, row, stake, payout, waiting }] of known) {
@@ -178,14 +179,17 @@ export class Bets {
       if (!mark.waits.some(({ came }) => came)) mark.came = undefined;
       sum(mark);
     }
-    let gone = false;
+    let [isGone, isOld] = [false, false];
     if (isWhole) for (const [key, mark] of this.mine) {
       const { state, counts, came, opened, column } = mark;
       // One long past is not asked for.
       const isCovered = !mark.dropped && (state === "open" || state === "hit" || !!came) && (opened ?? came!) < asked - 2000 && !(column < newest - 24);
-      if (isCovered && !known.has(key) && (counts.stake || came)) (gone = true), this.drop(mark);
+      if (!isCovered || known.has(key) || !(counts.stake || came)) continue;
+      if (column < from) isOld = true;
+      else isGone = true;
+      this.drop(mark);
     }
-    return gone;
+    return { isGone, isOld };
   }
 
   /** What the market's keeper should have done by now, and anyone may do; `now` is the session's time in milliseconds. */

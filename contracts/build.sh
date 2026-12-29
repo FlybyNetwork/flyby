@@ -15,7 +15,7 @@ if [ $# -gt 0 ]; then
   for app; do [ -d "apps/$app/contract" ] || { echo "apps/$app has no contract" >&2; exit 1; }; done
   engine="" apps=$* stellar=""
 else
-  engine="port token counter feed chaos tasks random keys"
+  engine="port token counter feed tasks random keys"
   apps=$(cd apps && ls -d */contract | cut -d/ -f1)
   stellar="hub counter guard worth standings"
 fi

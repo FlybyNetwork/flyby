@@ -1,0 +1,33 @@
+cli: name the build that can let old blocks go
+
+A session that let blocks go must never be started by an engine that needs all
+of them, so whoever starts one has to know which kind it is: the version now
+ends in "flyby.3". This goes with the patches 22 and 23 of hogd. Without those
+two leave it out as well.
+
+diff --git a/crates/cli/src/app.rs b/crates/cli/src/app.rs
+index ac47b14..f4d10dd 100644
+--- a/crates/cli/src/app.rs
++++ b/crates/cli/src/app.rs
+@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
+ 
+ /// Ends the version, so that who starts this program knows what it can do:
+ /// blocks on demand and `flyby_next`.
+-const BUILD_NAME: &str = "flyby.2";
++const BUILD_NAME: &str = "flyby.3";
+ 
+ #[derive(Parser)]
+ #[command(name = "thruput", about = "Thruput smart contract development tools")]
+diff --git a/crates/cli/tests/cli_integration_test.rs b/crates/cli/tests/cli_integration_test.rs
+index 7afe1c2..643bbfc 100644
+--- a/crates/cli/tests/cli_integration_test.rs
++++ b/crates/cli/tests/cli_integration_test.rs
+@@ -1055,7 +1055,7 @@ fn version_flag_works() {
+     assert_eq!(
+         stdout,
+         format!(
+-            "thruput {} (commit {commit}) flyby.2\n",
++            "thruput {} (commit {commit}) flyby.3\n",
+             expected.crate_version()
+         )
+     );

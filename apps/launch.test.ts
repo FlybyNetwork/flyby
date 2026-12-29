@@ -25,12 +25,18 @@ const flyby = {
 };
 let stale = false;
 let canDeploy = false;
+/** What the hub says of the one record. */
+let held: { operator: number; engine_app: Uint8Array } | undefined;
+const openHub = () => ({ record: async () => ({ result: held }) });
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, openHub, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
 async function again(saved: object, result: () => unknown = () => null, ...flags: string[]) {
+  return set(saved, {}, result, ...flags);
+}
+async function set(saved: object, more: object, result: () => unknown, ...flags: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
   const [file, out] = [join(dir, `app-${PORT}.json`), join(dir, "app.json")];
   const seeds = { stellar: "11".repeat(32), engine: "22".repeat(32) };
@@ -42,6 +48,7 @@ async function again(saved: object, result: () => unknown = () => null, ...flags
     await launch({
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
       join: async () => ({ signAndSend: async () => ({ get result() { return result(); } }) }),
+      ...more,
     } as unknown as App<Home>);
     return JSON.parse(readFileSync(out, "utf8"));
   } finally {
@@ -88,7 +95,7 @@ test("a deployment says that it takes a while, and a start with nothing to deplo
 });
 
 /** Sets an app up on this session that was on another one before, whose hub was `hub`. */
-async function moved(hub: string, joins: unknown[] = []) {
+async function moved(hub: string, joins: unknown[] = [], more: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
   const out = join(dir, "app.json");
   writeFileSync(join(dir, "app-before.json"), JSON.stringify({ stellar: "33".repeat(32), engine: "44".repeat(32), hash: built, home: HOME, app: toBase58(address(1)), funded: true, joined: true }));
@@ -102,6 +109,7 @@ async function moved(hub: string, joins: unknown[] = []) {
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
       deploy: () => { throw new Error("a new contract on Stellar"); },
       join: async (_: Home, to: unknown) => (joins.push(to), { signAndSend: async () => ({ result: null }) }),
+      ...more,
     } as unknown as App<Home>);
     return { page: JSON.parse(readFileSync(out, "utf8")), saved: JSON.parse(readFileSync(join(dir, `app-${PORT}.json`), "utf8")) };
   } finally {
@@ -125,4 +133,31 @@ test("a contract on Stellar stays with --keep-stellar, and is told of the new on
 
 test("a contract that goes by another hub can't be kept", async () => {
   await assert.rejects(moved(`C${"B".repeat(55)}`), /exit/);
+});
+
+test("a contract on Stellar whose only record is still lent to another one is not kept, and nothing is deployed", async (t) => {
+  canDeploy = true;
+  t.after(() => { held = undefined; });
+  const said: string[] = [];
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  const only = { record: "table" }, joins: unknown[] = [];
+  // To the session it was on before, and to a contract of this one that was replaced.
+  for (const operator of [2, 1]) {
+    held = { operator, engine_app: address(1) };
+    await assert.rejects(moved(HOME, joins, only), /exit/);
+    assert.match(said.pop()!, /still on the session of operator \d, with \w+, .*Nothing was deployed\. Have the owner call close/);
+  }
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  const saved = { hash: "of other code", joined: true };
+  await assert.rejects(set(saved, only, () => null, "--keep-stellar"), /exit/);
+  assert.match(said.pop()!, /is still on the session, with/);
+  assert.deepEqual([saved.hash, (saved as { app?: string }).app], ["of other code", toBase58(address(1))]);
+  assert.deepEqual(joins, []);
+  // Where it is with the contract that goes on, nothing is in the way, and nothing is lent again.
+  const never = () => { throw new Error("joined"); };
+  assert.equal((await set({ hash: built }, only, never)).app, toBase58(address(1)));
+  assert.equal((await set({ hash: "of other code" }, only, never)).old, true);
+  held = undefined;
+  await moved(HOME, joins, only);
+  assert.equal(joins.length, 1);
 });

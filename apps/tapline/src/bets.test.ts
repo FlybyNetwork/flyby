@@ -254,11 +254,11 @@ test("what the session has of a square is what it shows, whatever was missed or 
   bets.restore([has(2.1, 7, 0)], 1000, true);
   assert.equal(shows()[3], 1, "the history may not have it yet");
   wait(5000);
-  assert.equal(bets.restore([has(2.1, 7, 0)], 6000, true), false);
+  assert.equal(bets.restore([has(2.1, 7, 0)], 6000, true).isGone, false);
   assert.deepEqual(shows(), [2.1, 7, 2.1, 0], "it was the news of an old one");
 
-  assert.equal(bets.restore([], 6000, false), false, "others' taps may hide it");
-  assert.equal(bets.restore([], 6000, true), true, "a restart undid it");
+  assert.equal(bets.restore([], 6000, false).isGone, false, "others' taps may hide it");
+  assert.equal(bets.restore([], 6000, true).isGone, true, "a restart undid it");
   assert.equal(bets.has(C, SQUARE), false);
 });
 
@@ -268,9 +268,21 @@ test("a square that the session does not have goes only if the session had it, a
   bets.restore([{ column: C - 60, row: 2, stake: 1, payout: 3, waiting: 0 }], 1000, true);
   bets.open(placed(3));
   wait(5000);
-  assert.equal(bets.restore([{ column: C, row: 4, stake: 1, payout: 3, waiting: 0 }], 6000, true), true);
+  assert.equal(bets.restore([{ column: C, row: 4, stake: 1, payout: 3, waiting: 0 }], 6000, true).isGone, true);
   assert.deepEqual([1, 3, 4].map((row) => bets.has(C, row)), [true, false, true]);
   assert(bets.has(C - 60, 2), "further back than the history goes");
+});
+
+test("a square from before what the session still has is not called undone", () => {
+  const { bets, wait } = page();
+  for (const column of [C - 2, C - 1, C, C + 1]) bets.open(placed(1, me, column));
+  wait(5000);
+  const has = { column: C + 1, row: 1, stake: 1, payout: 3, waiting: 0 };
+  assert.deepEqual(bets.restore([has], 6000, true, C), { isGone: true, isOld: true });
+  assert.deepEqual([C - 2, C - 1, C, C + 1].map((column) => bets.has(column, 1)), [false, false, false, true]);
+  bets.open(placed(2, me, C - 1));
+  wait(5000);
+  assert.deepEqual(bets.restore([has], 11_000, true, C), { isGone: false, isOld: true });
 });
 
 test("what is on its way is counted in whole units", () => {

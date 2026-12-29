@@ -27,8 +27,18 @@ fn world() -> World {
 
 impl World {
     fn open(&self) -> u64 {
+        self.open_from(1)
+    }
+
+    fn open_from(&self, least: i128) -> u64 {
         self.house
-            .open(&self.seller, &self.title("A lamp"), &1, &LEAST, &10_000)
+            .open(&self.seller, &self.title("A lamp"), &least, &LEAST, &10_000)
+    }
+
+    /// What the hub says the seller got on the session.
+    fn paid(&self, amount: i128) {
+        let xlm = self.chain.deployer().with_stellar_asset([0; 4]);
+        (self.hub).paid_out(&xlm.deployed_address(), &self.seller, amount);
     }
 
     fn title(&self, title: &str) -> String {
@@ -89,7 +99,7 @@ fn every_honest_end_passes_the_check() {
             for buyer in &buyers {
                 let title = w.title("A lamp");
                 let id = w.house.open(&w.seller, &title, &least, &top, &10_000);
-                let kept = (least / 10).saturating_mul(149);
+                let kept = (least / 10).max(1).saturating_mul(149);
                 assert!(w.end(id, &w.sold_and_kept(buyer, price, kept)));
                 let lot = w.house.lot(&id);
                 assert_eq!((lot.price, lot.kept), (price, kept));
@@ -201,27 +211,90 @@ fn only_its_seller_takes_a_lot_back() {
 #[test]
 fn a_seller_never_gets_both_the_lot_and_its_price() {
     let w = world();
-    let title = w.title("A lamp");
-    let lamp = (w.house).open(&w.seller, &title, &100, &LEAST, &10_000);
-    let vase = w.open();
-    let xlm = w.chain.deployer().with_stellar_asset([0; 4]);
-    let paid = |amount| w.hub.paid_out(&xlm.deployed_address(), &w.seller, amount);
+    let (lamp, vase) = (w.open_from(100), w.open());
     // What was kept of bids is the seller's as well.
     let sold = w.sold_and_kept(&Address::generate(&w.chain), 470, 30);
     assert!(w.end(lamp, &sold));
     w.house.cancel(&vase);
     w.hub.close();
     // For the lamp, and for the vase too.
-    paid(501);
+    w.paid(501);
     assert_eq!(w.house.try_rollback(&vase), Err(Ok(Error::MaybePaid)));
     assert!(!w.house.lot(&vase).over);
     // For the lamp only.
-    paid(500);
+    w.paid(500);
     w.house.rollback(&vase);
     assert_eq!(w.house.lot(&vase).buyer, None);
     // The lamp is its buyer's.
     assert!(w.house.try_rollback(&lamp).is_err());
     assert_eq!(w.house.lot(&lamp).price, 470);
+}
+
+/// Anybody can pay a seller something on a session.
+#[test]
+fn a_payment_below_the_lowest_price_locks_no_lot() {
+    let w = world();
+    let (lamp, vase) = (w.open_from(500), w.open_from(400));
+    w.house.cancel(&lamp);
+    w.house.cancel(&vase);
+    w.hub.close();
+    for paid in [i128::MAX, 501, 500] {
+        w.paid(paid);
+        assert_eq!(w.house.try_rollback(&lamp), Err(Ok(Error::MaybePaid)));
+    }
+    w.paid(499);
+    w.house.rollback(&lamp);
+    assert_eq!(w.house.lot(&lamp).buyer, None);
+    // For this one it may be the price.
+    assert_eq!(w.house.try_rollback(&vase), Err(Ok(Error::MaybePaid)));
+    w.paid(1);
+    w.house.rollback(&vase);
+}
+
+/// A sale can reach Stellar without its money, and the money of another lot without its sale.
+#[test]
+fn a_posted_price_keeps_its_lot_also_if_another_sale_is_not_in_the_results() {
+    let w = world();
+    let (sold, lamp) = (w.open_from(1), w.open_from(5));
+    let buyer = Address::generate(&w.chain);
+    assert!(w.end(sold, &w.sold(&buyer, 8)));
+    w.house.cancel(&lamp);
+    w.hub.close();
+    // The lamp's price and nothing else, which is less than its lowest price above the 8.
+    for price in [10, 12, 9] {
+        w.paid(price);
+        assert_eq!(w.house.try_rollback(&lamp), Err(Ok(Error::MaybePaid)));
+    }
+}
+
+/// What the docs give as a limit: the seller has the lot and its price, and misses as much or more of another sale.
+#[test]
+fn a_posted_price_is_not_noticed_behind_a_dearer_sale_that_is_not_in_the_results() {
+    let w = world();
+    let (dearer, lamp) = (w.open_from(1), w.open_from(5));
+    let buyer = Address::generate(&w.chain);
+    assert!(w.end(dearer, &w.sold(&buyer, 8)));
+    w.house.cancel(&lamp);
+    w.hub.close();
+    // The lamp's price.
+    w.paid(6);
+    w.house.rollback(&lamp);
+    assert_eq!(w.house.lot(&lamp).buyer, None);
+}
+
+/// The other one.
+#[test]
+fn after_a_sale_for_more_than_the_lowest_price_any_payment_locks_a_lot() {
+    let w = world();
+    let (sold, lamp) = (w.open_from(1), w.open_from(5));
+    let buyer = Address::generate(&w.chain);
+    assert!(w.end(sold, &w.sold(&buyer, 100)));
+    w.house.cancel(&lamp);
+    w.hub.close();
+    w.paid(101);
+    assert_eq!(w.house.try_rollback(&lamp), Err(Ok(Error::MaybePaid)));
+    w.paid(100);
+    w.house.rollback(&lamp);
 }
 
 #[test]

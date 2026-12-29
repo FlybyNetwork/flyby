@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { toBase58 } from "@thruputchain/client";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
 import { flyby_engine, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Posting } from "../src/posting.ts";
-import { Books, type Change, countTo, idOf, pick } from "../src/results.ts";
+import { Books, type Change, countTo, idOf, openBooks, pick } from "../src/results.ts";
 import { Refused } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
@@ -52,6 +52,34 @@ function open(t: TestContext, name = "results.db") {
 /** With what this session's own events say came from Stellar. */
 const poster = (books: Books, hub: PretendResults, block = () => books.height, everyMs = 0) => new Posting(asOpen(books, block), hub, block, async () => new Uint8Array(32), everyMs);
 
+test("a damaged count is put aside, as a session that let blocks go can't make it again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-results-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "results.db");
+  for (const damaged of ["first ", "second "]) {
+    writeFileSync(file, damaged.repeat(1000));
+    const books = openBooks("http://127.0.0.1:1", file, []);
+    assert.equal(await books.number(), 0n);
+    await books.stop();
+    assert.equal(readFileSync(`${file}.damaged`, "utf8"), "first ".repeat(1000));
+  }
+});
+
+test("a count that lacks blocks that are gone says what to do", async (t) => {
+  const { books } = open(t);
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable" } } } as never);
+  let oldest = 5000n;
+  const getEvents = async ({ start }: { start: { order: string } }) => {
+    if (start.order === "ascending") throw gone;
+    return { events: [], oldestIndexedBlockHeight: oldest };
+  };
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), /put that file back from the newest backup/);
+  // The engine says the same of a place that it has not come to yet.
+  oldest = 1n;
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), gone);
+  assert.equal(books.height, 0n);
+});
+
 test("what came from Stellar and went back there is no result", (t) => {
   const { add, result } = open(t);
   add(mint(ANN, 100n), mint(BEN, 50n), send(ANN, BEN, 30n), exit(BEN, 80n));
@@ -89,6 +117,26 @@ test("what a contract pays out is its recipient's, and a word for them left stan
   assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(37.5), usd(2.5), 0n, 0n]);
   add(hold(HOUSE, address(9), 1n, 0n));
   assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(30), usd(10), 0n, 0n]);
+});
+
+test("nothing that contracts say takes from what a Stellar address was paid", (t) => {
+  const { add, result } = open(t);
+  let seed = 11;
+  const draw = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  const [seller, payers] = [address(9), [ANN, BEN, HOUSE]];
+  add(...payers.map((one) => mint(one, usd(1000))));
+  let [paid, more] = [0n, 0];
+  for (let i = 0; i < 1500; i++) {
+    const [one, id, amount] = [payers[draw(3)]!, BigInt(draw(3)), BigInt(draw(30)) * UNIT / 10n];
+    const what = draw(6);
+    if (what === 0 && amount) add(send(one, seller, amount), exit(seller, amount)), (paid += amount);
+    else if (what === 1) add(times(one, id, draw(4)));
+    else if (what === 2) add(send(one, payers[draw(3)]!, amount));
+    else add(hold(one, draw(2) ? seller : payers[draw(3)]!, id, amount));
+    assert(result(seller) >= paid);
+    more += Number(result(seller) > paid);
+  }
+  assert(more > 100 && more < 1500, `${more}`);
 });
 
 test("a word for all under an id counts for what was said before it", (t) => {

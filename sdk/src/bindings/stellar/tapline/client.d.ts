@@ -19,12 +19,13 @@ export interface Client {
      */
     totals(options?: MethodOptions): Promise<AssembledTransaction<Totals | null>>;
     /**
-     * Takes the record back from a session that did not answer `close`. If a price is too far off, the totals from before stay.
+     * Takes the record back from a session that did not answer `close`. If the hub has less or a price is too far off, the totals from before stay.
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them: the market
-     * moves, and the other oracles may fail, so asking for it here could keep the record from coming home.
+     * The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them, as the market
+     * moves and the other oracles may fail, nor what the hub has, as somebody who took theirs out can be paid before the
+     * totals get here. Either could keep the record from coming home.
      */
     flyby_check(args: {
         key: Uint8Array;
@@ -40,7 +41,7 @@ export interface Client {
         data: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
-     * The hub asked `flyby_check` before. If a price is too far off, the record comes home and the totals from before stay.
+     * The hub asked `flyby_check` before. If the hub has less or a price is too far off, the record comes home and the totals from before stay.
      */
     flyby_undelegate(args: {
         key: Uint8Array;

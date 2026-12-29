@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
@@ -66,6 +66,8 @@ interface Saved {
   verdict?: Verdict;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
+  /** What was open as of that block, each with its own: the session may let go of the events that tell it. */
+  open?: { taps: { column: string; row: string; player: string; height: string; block: number }[]; columns: [number, number][] };
 }
 
 export interface KeeperOptions {
@@ -97,8 +99,13 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   /** All that a player tapped on a square. `hit` once a price touched it, `waits` is when this heard of each that is not decided
    * yet, oldest first, and `counts` once one does. `read` is the block it was last read from the contract at. */
   const taps = new Map<string, OpenTap & { height: bigint; block: number; waits: number[]; counts?: boolean; hit?: boolean; read?: number; last?: number }>();
+  for (const { column, row, player, height, block } of saved.open?.taps ?? []) {
+    const tap = { column: BigInt(column), row: BigInt(row), player: engineAddress(player) };
+    // Until it is read from the contract it is taken to count, so that no event of a tap there ends it.
+    taps.set(tapKey(tap), { ...tap, height: BigInt(height), block, waits: [], counts: true });
+  }
   /** Open columns, and the block each opened in. */
-  const columns = new Map<number, number>();
+  const columns = new Map<number, number>(saved.open?.columns);
   const busy = new Set<string>();
   /** Taps whose decision is under way, and those that a call failed for. */
   const [deciding, failed] = [new WeakSet<object>(), new WeakSet<object>()];
@@ -243,7 +250,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
                 anchor: { kind: "atHeight", blockHeight: BigInt(saved.block ?? 0) },
               },
             },
-      );
+      ).catch((e) => {
+        const oldest = Number(oldestKept(e) ?? 0);
+        if (oldest > (saved.block ?? 0)) {
+          if (saved.block) report({ kind: "unseen", from: saved.block, until: oldest });
+          saved.block = oldest;
+        }
+        throw e;
+      });
       for (const { event, blockHeight } of page.events) {
         heard = Math.max(heard, Number(blockHeight));
         reached(blockHeight);
@@ -263,7 +277,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
    * kill, answers can come before the stream is back and all is read again. */
   let newest = 0;
   let heard = 0;
-  let next: { block: number; seen: number } | undefined;
+  let next: { block: number; seen: number; taps: (OpenTap & { height: bigint; block: number })[]; columns: [number, number][] } | undefined;
   const reached = (block: number | bigint) => (newest = Math.max(newest, Number(block)));
   let caughtUp = false;
   let streams = 0;
@@ -338,10 +352,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (caughtUp && heard) {
       if (next && heard > next.seen) {
         saved.block = next.block;
+        saved.open = {
+          taps: next.taps.map(({ column, row, player, height, block }) => ({ column: String(column), row: String(row), player: toBase58(player), height: String(height), block })),
+          columns: next.columns,
+        };
         next = undefined;
       }
       const open = [...[...taps.values()].map((t) => t.block), ...columns.values()];
-      next ??= { block: Math.min(heard, ...open), seen: newest };
+      next ??= { block: Math.min(heard, ...open), seen: newest, taps: [...taps.values()], columns: [...columns] };
     }
   }, ROUND_MS);
   const saver = setInterval(store, 5000);

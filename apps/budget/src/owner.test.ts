@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
 import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { isWaiting, Owner } from "./owner.ts";
@@ -281,11 +281,22 @@ test("the rest is seen to arrive also if the session tells of the end a moment l
   assert.deepEqual(asked, Array(3).fill({ order: "ascending", anchor: { kind: "atHeight", blockHeight: 9n } }));
 });
 
+test("a budget that ended before the oldest block there is isn't waited for", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { flyby } = session();
+  let asked = 0;
+  Object.assign(flyby.client, { getEvents: async () => {
+    asked++;
+    throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 10n } } } as never);
+  } });
+  assert.deepEqual([await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }), asked], ["too old", 1]);
+});
+
 test("if the session no longer tells how it ended, the wait for the rest ends too", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "warn", () => {});
   const { flyby } = session();
-  let [seen, receipt, asked]: [boolean | undefined, object | null, number] = [undefined, null, 0];
+  let [seen, receipt, asked]: [boolean | "too old" | undefined, object | null, number] = [undefined, null, 0];
   Object.assign(flyby, { paidOut: async () => {
     asked++;
     throw new Error("Stellar does not show the cash-out yet");

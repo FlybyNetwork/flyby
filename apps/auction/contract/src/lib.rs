@@ -31,7 +31,8 @@ pub const LEAST: i128 = 10_000_000;
 /// How long bids can be opened. It is over sooner once all of them are. Without the opener a lot opens one a block for the
 /// bidders' pages, and 150 of them take a slow machine more than half of this.
 pub const OPENING_MS: u64 = 30_000;
-/// This part of the lowest price is lost with a bid that turns out to be none, or filling a lot with them would be free.
+/// This part of the lowest price, and at least one unit, is lost with a bid that turns out to be none, or filling a lot with them
+/// would be free.
 pub const FORFEIT: i128 = 10;
 /// A bid sealed for the opener's old key until so long after it got a new one is nobody's fault.
 pub const NEW_KEY_MS: u64 = 10_000;
@@ -306,6 +307,12 @@ impl Auction {
         });
     }
 
+    /// Says that this much of what was kept is the seller's, who could not take it out otherwise if the operator went silent.
+    fn hold_kept(&self, auction: u64, seller: &StellarAddress, amount: i128) {
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).hold_for(auction, &seller.stand_in(), amount);
+    }
+
     /// Counts an opened bid. Whoever is outbid gets everything back at once. Of equal
     /// bids, the first one sealed buys.
     fn count(
@@ -399,6 +406,9 @@ impl Auction {
         }
         if due > 0 {
             FlybyTokenClient::new(&token).pay_out(&sale.seller, due);
+        }
+        if sale.kept > 0 {
+            self.hold_kept(auction, &sale.seller, 0);
         }
         sale.over = true;
         sale.is_off = !is_sold;
@@ -523,6 +533,7 @@ impl Auction {
         let mut sale = self.opening(auction);
         let mut roster = self.roster(auction);
         let since = self.reader().map(|r| *r.since + NEW_KEY_MS * MS);
+        let before = sale.kept;
         for Opened {
             bidder,
             amount,
@@ -538,9 +549,13 @@ impl Auction {
                 self.count(auction, &mut sale, bidder, &bid, *amount);
             } else {
                 let is_known = since.is_some_and(|since| *bid.at >= since);
-                let kept = if is_known { sale.least / FORFEIT } else { 0 };
+                let part = (sale.least / FORFEIT).max(1);
+                let kept = if is_known { part } else { 0 };
                 self.give_back(auction, bidder, &mut sale, kept);
             }
+        }
+        if sale.kept > before {
+            self.hold_kept(auction, &sale.seller, sale.kept);
         }
         self.go_on(auction, sale, roster);
     }
@@ -605,7 +620,7 @@ impl FlybyApp for Auction {
         tasks.schedule(delegation, BEAT_MS, u32::MAX);
     }
 
-    /// The seller called it off on Stellar, so everyone gets everything back. That
+    /// The seller called it off on Stellar, so everyone gets their bid back. What was kept of false ones stays the seller's. That
     /// the seller asked is the operator's word: nothing here can check it.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;

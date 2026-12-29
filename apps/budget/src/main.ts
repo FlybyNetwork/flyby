@@ -79,7 +79,7 @@ let paid: { id: bigint; at: number }[] = [];
 /** How far back the page counts payments. */
 const RECENT_S = 5;
 /** The budgets that are over, by their number on the session, and whether Stellar has paid back the rest. */
-const returned = new Map<bigint, "on its way" | "arrived" | "not seen">();
+const returned = new Map<bigint, "on its way" | "arrived" | "not seen" | "too old">();
 /** Those that spent more than was signed, as Stellar says, and those it was asked about. */
 const broken = new Set<bigint>(), checked = new Set<bigint>();
 
@@ -147,7 +147,8 @@ const { on, say, draw } = buttons(() => [
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
-    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
+    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account."
+    : returned.get(session!) === "too old" ? " That was longer ago than this session keeps, so look at your account to see it there." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !isElsewhere() || (isEmpty && isTheirs());
@@ -630,7 +631,8 @@ async function heard(id: bigint) {
 /** Says once Stellar has paid back the rest of the last one. */
 async function follow(id: bigint, over: NonNullable<typeof now>) {
   returned.set(id, "on its way");
-  returned.set(id, await me.returned(id, over) ? "arrived" : "not seen");
+  const how = await me.returned(id, over);
+  returned.set(id, how === "too old" ? how : how ? "arrived" : "not seen");
 }
 /** Asks Stellar whether what it spent is within what they signed. */
 async function compare(place: Place) {

@@ -6,7 +6,9 @@ import { test, type TestContext } from "node:test";
 import { type Flyby, TOKEN } from "@flyby/sdk";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Coinflip, coinflip } from "../src/coinflip.ts";
+import { buildNamedCodecs, resolveCodec } from "@thruputchain/client/contract";
+import { serializeCxs } from "@thruputchain/xdr";
+import { Coinflip, coinflip, spec } from "../src/coinflip.ts";
 import { LOST_MS } from "../src/stakes.ts";
 import { LOW, PURSE, startHouse } from "./house.ts";
 
@@ -26,17 +28,22 @@ interface World {
   tossed?: { player: { address: Uint8Array }; at: bigint }[];
   /** When the operator gave its part, by player. */
   answers?: Record<number, number>;
-  /** Whose hour to open their secret runs. */
-  hours?: number[];
+  /** Until when somebody has time to open their secret, by player. */
+  hours?: Record<number, number>;
   up?: number[];
   isOpen?: boolean;
   /** Empty pages before the coins. */
   pages?: number;
+  /** When the session's oldest block began, if it let older ones go. */
+  oldest?: number;
   /** What it answers, or the bytes of that. */
   count?: { flips: bigint; sent: bigint; saved: bigint } | Uint8Array;
 }
 
-const { view } = Coinflip.v0_1.count;
+const { count: { view }, look: { view: lookAt } } = Coinflip.v0_1;
+/** What a call can return, in bytes. */
+const MOST_BYTES = 1024;
+const looks = resolveCodec(spec.interfaces[0]!.methods.find(({ name }) => String(name).includes("look"))!.return_type, buildNamedCodecs(spec.type_defs));
 /** A house on a pretended session, with what an earlier run left in its file. */
 async function house(t: TestContext, left: object, world: World) {
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -48,15 +55,22 @@ async function house(t: TestContext, left: object, world: World) {
   t.mock.method(Coinflip.v0_1.bank, "view", async () => ({ value: world.banked }));
   t.mock.method(Coinflip.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => calls.push(`fund ${amount / TOKEN}`));
   const { look, meet, giveBack, leave, ends, count, save } = Coinflip.v0_1;
-  t.mock.method(look, "view", async ({ args: { player, stakes } }: { args: { player: Uint8Array; stakes: bigint[] } }) => ({ value: {
-    is_open: world.isOpen ?? true, most: 0n, seats: (world.seats ?? []).filter(({ stake }) => stakes.includes(stake)),
-    flip: world.tossed?.filter((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!)).map((flip) => ({ ...flip, tag: BigInt(player[0]!) }))[0] ?? null,
-  } }));
+  // Its answers go through the bytes that the contract gives, and like the engine it gives none that are too many.
+  t.mock.method(look, "view", async (asked: Parameters<typeof lookAt>[0]) => {
+    const { player, stakes } = asked.args, tossed = world.tossed?.find((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!));
+    const seen = {
+      is_open: world.isOpen ?? true, most: 0n, seats: (world.seats ?? []).filter(({ stake }) => stakes.includes(stake)),
+      flip: tossed ? { ...tossed, player: { ...tossed.player, hash: address(1) }, rival: null, stake: TOKEN, heads: true, tag: BigInt(player[0]!) } : null,
+    };
+    const returnData = serializeCxs(seen, looks);
+    if (returnData.length > MOST_BYTES) throw new Error(`The answer has ${returnData.length} bytes`);
+    return lookAt({ ...asked, client: { simulateInvocation: async () => ({ output: { result: "return", returnData }, stateBlockHeight: 1n, gasUsed: 0n, events: [] }) } } as never);
+  });
   t.mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: { args: { tag: bigint } }) => {
     const at = world.answers?.[Number(tag)];
     return { value: { answer: at ? { at: BigInt(at) } : null } };
   });
-  t.mock.method(ends, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: world.hours?.includes(player[0]!) ? 1n : null }));
+  t.mock.method(ends, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: world.hours?.[player[0]!] ? BigInt(world.hours[player[0]!]!) * 1_000_000n : null }));
   t.mock.method(count, "view", async (asked: Parameters<typeof view>[0]) => {
     calls.push("count");
     if (!(world.count instanceof Uint8Array)) return { value: world.count ?? null };
@@ -80,11 +94,12 @@ async function house(t: TestContext, left: object, world: World) {
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
       // The newest page has nothing of this coin's, and is not the last.
       getEvents: async ({ cursor, filters }: { cursor?: string; filters: unknown[] }) => {
-        if (filters[0] === "seats") return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null };
+        if (filters[0] === "seats") return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
         const events = page < last ? [] : (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n }));
-        return { events, nextCursor: page < last ? String(page + 1) : null };
+        return { events, nextCursor: page < last ? String(page + 1) : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
       },
+      getBlockByHeight: async () => ({ blockTimepoint: BigInt(world.oldest!) * 1_000_000n }),
     },
     status: { random: toBase58(address(5)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
@@ -97,7 +112,7 @@ async function house(t: TestContext, left: object, world: World) {
     faucet: async () => calls.push("faucet"),
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
-  const reports: { job?: string; why?: string }[] = [];
+  const reports: { job?: string; why?: string; kind?: string }[] = [];
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
   t.after(stop);
   await stop.opened;
@@ -138,6 +153,12 @@ test("once the coin has gone home, whoever waits gets their stake back, whatever
   assert.deepEqual((await house(t, {}, { ...calm, seats, sat, runs: true })).calls, []);
   const gone = { ...calm, seats, sat, isOpen: false };
   assert.deepEqual((await house(t, {}, { ...gone, runs: true })).calls, ["leave heads 5", "leave tails 7", "leave heads 7"]);
+  // Also if the session has let go of the event that tells of it, for a stake that is on the page.
+  assert.deepEqual((await house(t, {}, { ...gone, seats: [seat(1, true, 5n)], sat: [], oldest: Date.now(), runs: true })).calls, ["leave heads 5"]);
+  // Any number of them, on both sides.
+  const many = Array.from({ length: 60 }, (_, i) => [seat(1, true, BigInt(100 + i)), seat(2, false, BigInt(100 + i))]).flat();
+  const all = await house(t, {}, { ...gone, seats: many, runs: true });
+  assert.deepEqual([all.calls.length, new Set(all.calls).size, all.reports], [120, 120, []]);
   // One that fails holds up no other, and is told.
   const failing = await house(t, {}, gone);
   assert.deepEqual([failing.calls.length, failing.reports.map(({ job }) => job)], [3, ["seats"]]);
@@ -160,10 +181,15 @@ test("the hour for somebody's secret is begun once, and the coin looked for agai
   const waits = await house(t, {}, { ...calm, tossed, up: [1], answers });
   assert.deepEqual([waits.calls, waits.reports], [[], []]);
   assert.ok(waits.saved().down.at <= Date.now() - LOST_MS - 5000);
-  const begun = await house(t, {}, { ...calm, tossed, up: [2], answers, hours: [2] });
+  const begun = await house(t, {}, { ...calm, tossed, up: [2], answers, hours: { 2: Date.now() - LOST_MS } });
   assert.deepEqual([begun.calls, begun.reports], [[], []]);
   assert.ok(begun.saved().down.at <= Date.now() - 3_700_000);
   assert.ok(saved().down.at <= Date.now() - 3_700_000);
+  // The contract's timer ends it. If that doesn't come, the house does.
+  const over = await house(t, {}, { ...calm, tossed, up: [2], answers, hours: { 2: Date.now() - LOST_MS - 5000 }, runs: true });
+  assert.deepEqual([over.calls, over.reports], [["give back 2"], []]);
+  // It was a call that went through, and the coin is still there.
+  assert.ok(over.saved().down.at <= Date.now() - 3_700_000);
 });
 
 test("a house that was away for long looks back to where it was, and a new one only so far", async (t) => {
@@ -176,6 +202,17 @@ test("a house that was away for long looks back to where it was, and a new one o
   assert.ok(saved().down.at <= Date.now() - 8_000_000);
   // Another coin's place says nothing of this one.
   assert.deepEqual((await house(t, { down: { app: "other", at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
+});
+
+test("a house that was away for longer than the session keeps says from when on it saw no coins", async (t) => {
+  const down = Date.now() - 9_000_000, oldest = Date.now() - 5_000_000;
+  const away = { down: { app: APP, at: down } };
+  const { calls, reports, saved } = await house(t, away, { ...calm, oldest });
+  assert.deepEqual([calls, reports], [[], [{ kind: "unseen", job: "lost", from: down, until: oldest }]]);
+  assert.ok(saved().down.at > oldest);
+  // It was back in time, or was never there before.
+  assert.deepEqual((await house(t, away, { ...calm, oldest: down })).reports, []);
+  assert.deepEqual((await house(t, {}, { ...calm, oldest })).reports, []);
 });
 
 test("Stellar gets the last flips once nobody plays", async (t) => {
