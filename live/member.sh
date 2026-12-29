@@ -23,6 +23,7 @@ apt-get update -q > /dev/null
 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o DPkg::Lock::Timeout=600 install -yq $wanted > /dev/null
 
 if [ ! -f "$img" ]; then
+  [ ! -L "$img" ] || no "$img leads to $(readlink "$img"), which isn't there"
   free=$(df -BG --output=avail /srv | tail -1 | tr -dc 0-9)
   GB=${GB:-$((free - 20))}
   [ "$GB" -ge 20 ] || no "Only $free GB of disk are free"
@@ -35,7 +36,8 @@ if [ ! -f "$img" ]; then
 fi
 # It stays root's: if the disk is missing at a start, the member can't begin again with an empty folder and a new key.
 mkdir -p "$disk"
-grep -q "^$img " /etc/fstab || echo "$img $disk xfs loop,noatime,nofail 0 0" >> /etc/fstab
+# Ubuntu's weekly trim would give what is still empty back to the server.
+grep -q " $disk " /etc/fstab || echo "$img $disk xfs loop,noatime,nofail,X-fstrim.notrim 0 0" >> /etc/fstab
 systemctl daemon-reload
 mountpoint -q "$disk" || mount "$disk"
 chown 1000:1000 "$disk"
