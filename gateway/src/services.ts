@@ -230,13 +230,7 @@ export async function startServices(o: ServiceOptions) {
   let sendingOthers = 0;
   const bytes = allowance(BYTES_EACH, BURST_EACH);
   const bytesOfAll = allowance(BYTES_EACH * APPS, BURST_EACH * APPS);
-  /** Whether the app may have a call that takes this much. What it logged is `done`. */
-  function keeps(app: string, size: number, done = false) {
-    const cost = o.isLow?.() ? size * SCARCE : size;
-    if (!bytes(app, cost, done)) return false;
-    bytesOfAll("all", cost, true);
-    return true;
-  }
+  const costOf = (size: number) => (o.isLow?.() ? size * SCARCE : size);
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -382,7 +376,8 @@ export async function startServices(o: ServiceOptions) {
     sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
       const { receipt } = await call(other ? POLL_OTHERS_MS : undefined);
-      keeps(app, receipt.events.reduce((sum, { topics, data }) => topics.reduce((sum, topic) => sum + topic.length, sum + data.length), 0), true);
+      // The app's alone to pay, or a few that log much would stop the calls of all.
+      bytes(app, costOf(receipt.events.reduce((sum, { topics, data }) => topics.reduce((sum, topic) => sum + topic.length, sum + data.length), 0)), true);
       job.failures = job.refusals = 0;
       return true;
     } catch (e) {
@@ -453,11 +448,23 @@ export async function startServices(o: ServiceOptions) {
     const busy = (key: string) => (isKnown(key)
       ? out(key) >= Math.min(MOST_SENDING, (MOST_SENDING_ALL - working.size) / PART)
       : out(key) >= MOST_SENDING || sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
+    const cost = costOf(CALL_BYTES);
+    // Those with a record have a total of their own, so that no number of others uses it up.
+    const groupOf = (key: string) => (isKnown(key) ? "known" : "others");
+    const spent = new Set(["known", "others"].filter((group) => bytesOfAll.secondsTo(group, cost) > 0));
+    const pays = new Map<string, boolean>();
+    /** Whether the app has bytes left for a call. */
+    const canPay = (key: string) => {
+      const app = appOf(key);
+      const can = pays.get(app) ?? (!spent.has(groupOf(key)) && bytes.secondsTo(app, cost) <= 0);
+      pays.set(app, can);
+      return can;
+    };
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
     const ready = (jobs: Map<string, Job>) => {
       // Without a copy of the list, as this is done for each block and most of them wait for hours.
       const found: [string, Job][] = [];
-      for (const [key, j] of jobs) if (j.due <= now && !j.sending && !busy(key)) found.push([key, j]);
+      for (const [key, j] of jobs) if (j.due <= now && !j.sending && !busy(key) && canPay(key)) found.push([key, j]);
       return found;
     };
     // The longest wait first, or an app's fast timers would take all of its places.
@@ -472,14 +479,15 @@ export async function startServices(o: ServiceOptions) {
       return { key, app, job, nth, last: served.get(app) ?? 0, other: Number(!isKnown(key)) };
     }).sort((a, b) => a.other - b.other || a.nth - b.nth || a.last - b.last);
     if (served.size > MOST_ALL) served.clear();
-    const spent = new Set<string>();
     for (const { key, app, job } of inTurn) {
-      if (working.size >= MOST_SENDING_ALL || !bytesOfAll("all", 0)) break;
-      if (spent.has(app) || busy(key)) continue;
-      if (!keeps(app, CALL_BYTES)) {
-        spent.add(app);
+      if (working.size >= MOST_SENDING_ALL) break;
+      const group = groupOf(key);
+      if (spent.has(group) || busy(key) || bytes.secondsTo(app, cost) > 0) continue;
+      if (!bytesOfAll(group, cost)) {
+        spent.add(group);
         continue;
       }
+      bytes(app, cost, true);
       served.set(app, ++serving);
       const ticking = tasks.get(key);
       if (ticking !== job) work(() => fulfil(job as Request));

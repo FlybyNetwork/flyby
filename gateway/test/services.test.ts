@@ -224,6 +224,36 @@ test("an app whose timers log without end is slowed down, more so when little ro
   }
 });
 
+test("any number of apps whose timers log without end slow down no other app", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const event = { topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const honest = address(99);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 9999n, due: 0n } } } },
+  });
+  // With a record from Stellar all of them, or none.
+  for (const isKnown of [true, false]) for (const [isLow, loud] of [[false, 13], [true, 13], [true, 1]] as const) {
+    const louds = Array.from({ length: loud }, (_, n) => address(100 + n));
+    let ran = 0;
+    const call = async ({ invocation }: any) => {
+      if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+      await sleep(20);
+      return { receipt: { events: Array(1000).fill(event) } };
+    };
+    const news = [...louds.flatMap((app) => Array.from({ length: 32 }, (_, tag) => timer(app, tag, 50n))), timer(honest, 0, 100n)];
+    const apps = isKnown ? [...louds, honest].map((app) => toBase58(app)) : [];
+    const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call, 5, async () => {}, undefined, undefined, () => isLow).starting;
+    await until(() => ran > 0);
+    const before = ran;
+    await sleep(3000);
+    const now = ran - before;
+    await stop();
+    assert(now >= 15, `${now} of 30, with ${loud} others`);
+  }
+});
+
 test("strangers' timers that never run leave places for everyone else's", async (t) => {
   t.after(() => mock.restoreAll());
   views(() => ({ task: null, at: 0n }));
