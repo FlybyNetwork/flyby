@@ -290,7 +290,7 @@ const LEDGERS = 10;
 /** About how long there is between two. */
 const LEDGER_MS = 5000;
 
-export const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
+const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
 
 /** The first ledger that closed after this time, in milliseconds, and that one of these validators signed, or any if none are named. Waits for it if there
  * is none yet, and throws if Stellar's server no longer has the ones around that time. */
