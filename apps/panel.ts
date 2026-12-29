@@ -216,6 +216,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       draw();
       void readHere();
       void readThere();
+      // Another tab may have come first, and the page behind this one still shows what it had.
+      changed();
     }
   }
   const stillOpen = () => {

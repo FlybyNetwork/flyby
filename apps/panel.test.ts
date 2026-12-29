@@ -34,7 +34,7 @@ const { startMoney } = await import("./panel.ts");
 const { Purse } = await import("./purse.ts");
 
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
-async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], ...more }: { who?: object; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown> } = {}) {
+async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], ...more }: { who?: object; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown>; changed?: () => void } = {}) {
   stellar = fresh();
   const { flyby } = session();
   flyby.status.tokens[0]!.stellar = XLM;
@@ -184,6 +184,16 @@ test("only an amount that they have is sent", async () => {
   assert.equal(page.field("money-amount").value, "100");
   await go(page);
   assert.deepEqual(page.went.map(({ amount }) => amount), [100n * TOKEN]);
+});
+
+test("after a withdrawal that failed the page reads what there is now, as another tab may have taken it", async () => {
+  let reads = 0;
+  const page = await open({ changed: () => void reads++ });
+  page.type("money-amount", "5");
+  page.held.XLM = 0n;
+  reads = 0;
+  await go(page);
+  assert.deepEqual([page.went, reads], [[], 1]);
 });
 
 test("two presses send it once", async () => {
