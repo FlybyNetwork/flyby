@@ -24,7 +24,7 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 /// Orders kept on each side; past that, the one that promises the least goes. A promise counts
-/// for half at 0.1% from the best price, for a third at 0.2%, and so on.
+/// for half at 0.1% from the feed's price, for a third at 0.2%, and so on.
 /// The whole book has to fit the 4096 bytes of one storage entry.
 pub const DEPTH: usize = 32;
 /// Open orders one account may have. They have to fit the 1024 bytes a call can
@@ -43,6 +43,8 @@ const SECOND: u64 = 1_000_000_000;
 pub const SAVE_S: u64 = 60;
 /// Units in a whole token, of either kind: Stellar gets prices for one of the base token.
 const WHOLE: i128 = 10_000_000;
+/// One quote token in the feed's prices.
+const FEED_UNIT: u128 = 100_000_000;
 /// Four numbers of 8 bytes and ten of 16.
 const STATE: usize = 192;
 
@@ -72,6 +74,16 @@ pub struct Config {
     pub lot: u64,
     /// Lots in the smallest order.
     pub least: u64,
+    /// The pair's price: which offers a full side keeps goes by it.
+    pub feed: Address<FlybyFeedClient>,
+}
+
+impl Config {
+    /// The feed's newest price as the book counts it, however old.
+    fn market(&self) -> Option<u64> {
+        let price = self.feed.client().quote()?.price;
+        u64::try_from(price as u128 * self.lot as u128 / FEED_UNIT).ok()
+    }
 }
 
 /// Where the record of the market is from.
@@ -332,7 +344,14 @@ impl Book {
         }
     }
 
-    fn place(&mut self, me: &ContractAddress, new: &NewOrder, now: u64, dues: &mut Dues) -> Placed {
+    fn place(
+        &mut self,
+        me: &ContractAddress,
+        new: &NewOrder,
+        now: u64,
+        config: &Config,
+        dues: &mut Dues,
+    ) -> Placed {
         let mut placed = Placed {
             id: self.next,
             traded: 0,
@@ -405,17 +424,18 @@ impl Book {
                 lots: left,
                 until: new.until,
             };
-            self.rest(new.buy, order, now, dues);
+            self.rest(new.buy, order, now, config, dues);
         }
         placed
     }
 
     /// Leaves an order on offer. A side that is then too full gives up the order that
-    /// promises the least, of equal ones the worse price, then the newer. A thousandth away
-    /// from the best price a promise counts half, two thousandths away a third, and so on: small
-    /// orders at the best price must not push out all others, nor large ones a little behind it.
+    /// promises the least, of equal ones the worse price, then the newer. A thousandth behind the
+    /// feed's price a promise counts half, two thousandths behind a third, and so on: small orders
+    /// near it must not push out all others, nor large ones a little behind. It is not measured from
+    /// the best order, as a tiny one at an absurd price would then make all others look far away.
     /// Whoever has more than their share there loses one of their own, or one that is over.
-    fn rest(&mut self, buy: bool, order: Order, now: u64, dues: &mut Dues) {
+    fn rest(&mut self, buy: bool, order: Order, now: u64, config: &Config, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
             Ordering::Equal => true,
@@ -434,17 +454,23 @@ impl Book {
             return;
         }
         // Counted in the token it holds: anyone can ask a high price for little.
-        let best = side
-            .iter()
-            .find(|o| !over(o.until, now))
-            .map_or(1, |o| o.price);
+        let market = config.market().filter(|&price| price > 0);
+        let behind = |price: u64| {
+            let Some(market) = market else { return 0 };
+            let off = if buy {
+                market.saturating_sub(price)
+            } else {
+                price.saturating_sub(market)
+            };
+            off as i128 * 10_000 / market as i128
+        };
         let promise = |o: &Order| {
             let held = match (over(o.until, now), buy) {
                 (true, _) => 0,
                 (_, true) => worth(o.price, o.lots),
                 (_, false) => o.lots as i128,
             };
-            held * 10_000 / (10 + (o.price.abs_diff(best) as i128 * 10_000 / best as i128))
+            held * 10_000 / (10 + behind(o.price))
         };
         let me = side[ahead].owner;
         let is_within = side.iter().filter(|o| o.owner == me).count() <= SHARE;
@@ -558,6 +584,7 @@ impl Exchange {
         quote: &Address<ERC20Client>,
         lot: u64,
         least: u64,
+        feed: &Address<FlybyFeedClient>,
         link: &Link,
     ) {
         ensure(
@@ -577,6 +604,7 @@ impl Exchange {
             quote: *quote,
             lot,
             least,
+            feed: *feed,
         });
         self.link.set_exclusive(link);
         self.book.set_exclusive(&Book {
@@ -660,7 +688,7 @@ impl Exchange {
             );
             ensure(order.lots >= config.least, ExchangeError::OrderTooSmall);
             ensure(order.lots <= MOST_LOTS, ExchangeError::OrderTooLarge);
-            placed.push(book.place(&me, order, now, &mut dues));
+            placed.push(book.place(&me, order, now, &config, &mut dues));
         }
         let open = book.open.bids.iter().chain(&book.open.asks);
         let mine: Vec<_> = open.filter(|o| o.owner == me).collect();

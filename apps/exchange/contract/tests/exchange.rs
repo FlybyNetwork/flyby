@@ -38,6 +38,10 @@ fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
 }
 
+fn feed() -> FlybyFeedClient {
+    FlybyFeedClient::new(&who("feed"))
+}
+
 fn link() -> Link {
     Link {
         port: Address::new(who("port")),
@@ -86,6 +90,7 @@ impl Market {
     fn with(names: &[&'static str]) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
         let token = flyby_token::register_mock_contract(&env);
         token.deploy_contract_to(&who("base"));
         token.deploy_contract_to(&who("quote"));
@@ -108,6 +113,7 @@ impl Market {
         };
         m.run("owner", || {
             port().initialize(&who("operator"));
+            feed().initialize(&who("operator"));
             base().initialize(&who("owner"));
             quote().initialize(&who("owner"));
             app().initialize(
@@ -115,6 +121,7 @@ impl Market {
                 &Address::new(who("quote")),
                 LOT as u64,
                 5,
+                &Address::new(who("feed")),
                 &link(),
             );
         })
@@ -144,6 +151,14 @@ impl Market {
         let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
         self.said.hear(&result, &[who("base"), who("quote")]);
         result
+    }
+
+    /// The feed says that the pair is worth this much, as the book counts it.
+    fn worth(&self, price: u64) {
+        let price = price * 100_000_000 / LOT as u64;
+        let push = move || feed().push(price, 0, u64::MAX);
+        self.run("operator", push).assert_success();
+        self.env.advance_block();
     }
 
     /// Places orders in a block of their own.
@@ -460,6 +475,7 @@ fn a_full_side_of_equal_orders_keeps_the_best_prices() {
 #[test]
 fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let m = Market::new();
+    m.worth(999);
     let large: Vec<_> = (0..5)
         .flat_map(|i| [sell(1000 + i, 50), buy(500 - i, 60)])
         .collect();
@@ -484,7 +500,7 @@ fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let before = m.held("dave");
     assert_eq!(m.place("dave", sell(1_000_000, 50)).open, 0);
     assert_eq!(m.held("dave"), before);
-    // A thousandth from the best price, it has to be twice as large.
+    // A thousandth from the feed's price, it has to be twice as large.
     assert_eq!(m.place("dave", sell(1000, 9)).open, 0);
     assert_eq!(m.place("dave", sell(1000, 11)).open, 11);
     assert!(m.check().asks.iter().all(|o| o.id != newest));
@@ -551,6 +567,7 @@ fn an_order_whose_time_is_over_does_not_trade_and_its_owner_gets_it_back() {
 #[test]
 fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
+    m.worth(1005);
     m.send(
         "alice",
         vec![buy(1000, 5), buy(995, 5), sell(1010, 5), sell(1015, 5)],
@@ -576,10 +593,51 @@ fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     assert_eq!(near(&book.asks), [(1010, 5), (1015, 5)]);
 }
 
+/// With nobody on the other side nothing trades with them, however absurd their price.
+#[test]
+fn tiny_orders_at_an_absurd_price_push_nobody_out() {
+    let crowd = ["bob", "carol", "dave", "erin"];
+    // Without a price, with a new one, and with old ones that are a hundredth off.
+    for market in [None, Some(11_430), Some(11_300), Some(11_550)] {
+        let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
+        if let Some(price) = market {
+            m.worth(price);
+            m.at(m.now() + 3_600);
+        }
+        for (honest, absurd) in [
+            (
+                sell(11_430, 1_000),
+                [1, 1_000, 5_700, 11_400].map(|price| sell(price, 5)),
+            ),
+            (
+                buy(11_400, 1_000),
+                [100_000, 50_000, 22_860, 11_430].map(|price| buy(price, 5)),
+            ),
+        ] {
+            m.send("alice", vec![honest; MINE], true).assert_success();
+            for tiny in absurd {
+                for name in crowd {
+                    m.send(name, vec![tiny.clone(); MINE / 2], true)
+                        .assert_success();
+                }
+                let book = m.check();
+                let side = [book.asks, book.bids].concat();
+                assert_eq!(side.len(), DEPTH);
+                let hers = side.iter().filter(|o| o.owner == who("alice")).count();
+                assert_eq!(hers, MINE);
+            }
+            for name in crowd.into_iter().chain(["alice"]) {
+                m.send(name, vec![], true).assert_success();
+            }
+        }
+    }
+}
+
 /// Or whoever has a little more than the others could have the side to themselves, at a worse price.
 #[test]
 fn orders_a_little_behind_the_best_price_do_not_push_out_those_at_it() {
     let m = Market::new();
+    m.worth(10_000);
     let near: Vec<_> = (0..5).map(|i| sell(10_000 + 10 * i, 10)).collect();
     m.send("alice", near, false).assert_success();
     for name in ["bob", "carol"] {
@@ -670,7 +728,8 @@ fn it_is_set_up_once_and_only_soundly() {
     let set_up = |quote: &'static str, lot| {
         m.run("mallory", move || {
             let (base, quote) = (Address::new(who("base")), Address::new(who(quote)));
-            app().initialize(&base, &quote, lot, 1, &link());
+            let feed = Address::new(who("feed"));
+            app().initialize(&base, &quote, lot, 1, &feed, &link());
         })
     };
     set_up("quote", 1).fails(ExchangeError::AlreadyInitialized);
@@ -685,6 +744,7 @@ fn it_is_set_up_once_and_only_soundly() {
                 &Address::new(who(quote)),
                 lot,
                 1,
+                &Address::new(who("feed")),
                 &link(),
             );
         });
