@@ -110,12 +110,12 @@
       <section>
         <h2>Session or Stellar</h2>
         <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single shop often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money.</p>
-        <p>What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
+        <p>What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the money is on a session until the budget ends, and it takes the operator's signature to get it back.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
         <ul>
-          <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, and <a href="http://localhost:5172/security/#money">what's left of the money</a> about a day after asking. For that you need the file that “Your money” saves and the account that opened the budget. What was spent in the last few minutes may still count as yours.</li>
+          <li>One operator runs the session. Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, you can take the record back on Stellar, and <a href="http://localhost:5172/security/#money">what's left of the money</a> about a day after asking. For that you need the file that “Your money” saves and the account that opened the budget. What was spent in the last few minutes may still count as yours.</li>
           <li>Stellar gets only the sum from the operator. It can't check the single payments, whom they went to, or that the sum is true.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
           <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>

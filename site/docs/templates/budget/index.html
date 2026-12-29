@@ -6,7 +6,7 @@
   <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
   <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
   <p>On the page, a small program buys Bitcoin's price from a shop, one second for 0.01 test XLM, one purchase after another. You could use it for an agent or a subscription.</p>
-  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
+  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the money is on a session until the budget ends, and it takes the operator's signature to get it back.</p>
   <section id="terms">
     <h2>Terms</h2>
     <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. One of them is <code>total</code>, the most that can be put in. Above that the session refuses money with <code>TooMuch</code>. Another is <code>from</code>, the only session account that can add money. If anyone could, a stranger could hold up the payments with many small additions, as each block has one place for a change of a budget.</p>
@@ -88,7 +88,7 @@ rate.min(budget.total)</code></pre>
       <li>The contract on Stellar lends each budget to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. More can follow up to <code>total</code>.</li>
-      <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, and <a href="/security/#money">what's left of the money</a> about a day after asking.</li>
+      <li>Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, the owner can take the record back on Stellar, and <a href="/security/#money">what's left of the money</a> about a day after asking.</li>
     </ul>
   </section>
 </article>
