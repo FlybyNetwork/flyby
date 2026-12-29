@@ -632,6 +632,22 @@ test("a server that doesn't know an account which was theirs before is asked to 
   assert.equal(seen.sent, 1);
 });
 
+test("a tab that sleeps while it makes the account holds up no other for longer than twenty seconds", async () => {
+  const seen = stellar(), mine = await device(), who = await made(mine);
+  let wake = () => {};
+  const sleeps = navigator.locks.request(`passkey-${who.address}`, () => new Promise<void>((done) => { wake = done; }));
+  const waits: number[] = [];
+  const limit = mock.method(AbortSignal, "timeout", (ms: number) => (waits.push(ms), AbortSignal.abort(new DOMException("No answer in time", "TimeoutError"))));
+  for (const how of [takesPayment, ready]) await assert.rejects(how(net, "App", who), /^Error: Another tab is still getting your account on Stellar ready, so nothing was sent/);
+  assert.deepEqual([waits, seen.sent], [[20_000, 20_000], 0]);
+  limit.mock.restore();
+  wake();
+  await sleeps;
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = mine.signer, { status: "PENDING" }));
+  assert.equal(await pays(who), 0);
+  assert.equal(seen.sent, 1);
+});
+
 test("a withdrawal has an account made that is not there yet, without the XLM for fees", async () => {
   const seen = stellar();
   const mine = await device();

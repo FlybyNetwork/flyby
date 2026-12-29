@@ -266,6 +266,18 @@ async function isMade(net: StellarNetwork, who: Who) {
   return true;
 }
 
+/** One tab at a time gets an account ready. A browser may let that one sleep, so the others don't wait for ever. */
+async function alone<T>(address: string, work: () => Promise<T>): Promise<T> {
+  let isIn = false;
+  return navigator.locks.request(`passkey-${address}`, { signal: AbortSignal.timeout(LONGEST_MS) }, () => {
+    isIn = true;
+    return work();
+  }).catch((e) => {
+    if (isIn) throw e;
+    throw new Told("Another tab is still getting your account on Stellar ready, so nothing was sent. Close that tab, or try again in a moment.", { cause: e });
+  });
+}
+
 /** A passkey's account, ready to sign. It is made on Stellar if it is not there yet, once however many ask. Whose it is gets looked at
  * each time, as it may have been changed since. Rejects with `NotTheirs` from the first time that Stellar says so, in all apps. The passkey is asked
  * for a proof only with `asks`, which is called just before and says why, so only a press gives it. */
@@ -276,7 +288,7 @@ export async function ready(net: StellarNetwork, name: string, who: Who, asks?: 
   if (before && (await before.then(() => true, () => false)) && !wasSeen(address, FRESH_MS) && !(await isMade(net, who)) && opened.get(address) === before) opened.delete(address);
   let one = opened.get(address);
   if (!one) {
-    one = navigator.locks.request(`passkey-${address}`, () => open(net, name, who));
+    one = alone(address, () => open(net, name, who));
     opened.set(address, one);
     one.catch(() => opened.delete(address));
   }
@@ -299,7 +311,7 @@ export async function takesPayment(net: StellarNetwork, name: string, who: Who, 
     throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
   });
   if (isThere) return;
-  await navigator.locks.request(`passkey-${who.address}`, async () => {
+  await alone(who.address, async () => {
     if (await isMade(net, who)) return;
     await make(net, name, who, payerOn(net));
     if (!(await isMade(net, who))) throw new Error(`Stellar does not show ${who.address} yet`);
