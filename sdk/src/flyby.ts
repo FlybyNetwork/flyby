@@ -10,7 +10,6 @@ import {
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
-/** What a gateway says about the session it runs. Engine addresses are base58. */
 /** What a council's member says of itself, and signs with its key. */
 export interface CouncilReport {
   hub?: string;
@@ -34,6 +33,7 @@ export interface CouncilReport {
   ours?: boolean;
 }
 
+/** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
   network: StellarNetwork;
   hub: string;

@@ -14,6 +14,8 @@
     "new": "node new.ts",
     "prewitness": "node old-node.cjs",
     "witness": "node gateway/src/witness-main.ts",
+    "premember": "node old-node.cjs",
+    "member": "node gateway/src/member-main.ts",
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",

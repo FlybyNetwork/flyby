@@ -466,6 +466,173 @@
         }
       }
     },
+    "/council": {
+      "get": {
+        "operationId": "getCouncil",
+        "summary": "Who signs with the operator, and what each of them says",
+        "responses": {
+          "200": {
+            "description": "Its members in the order that the hub knows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "threshold",
+                    "members",
+                    "joining"
+                  ],
+                  "properties": {
+                    "threshold": {
+                      "type": "integer",
+                      "description": "How many must sign, the operator included"
+                    },
+                    "members": {
+                      "type": "array",
+                      "description": "From signer 1 on",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "on"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Its key on the hub"
+                          },
+                          "said": {
+                            "type": "string",
+                            "description": "JSON that it wrote itself, a CouncilReport of the SDK"
+                          },
+                          "by": {
+                            "type": "string",
+                            "description": "The SHA-256 of `said` in hex, a dot, and its key's Ed25519 signature of `flyby question <that hash>` in base64"
+                          },
+                          "on": {
+                            "type": "boolean",
+                            "description": "The gateway heard from it in the last ten seconds"
+                          },
+                          "ago": {
+                            "type": "integer",
+                            "description": "How many seconds ago it was heard last"
+                          }
+                        }
+                      }
+                    },
+                    "joining": {
+                      "type": "array",
+                      "description": "Those whom an announced change brings in",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "on"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Its key on the hub"
+                          },
+                          "said": {
+                            "type": "string",
+                            "description": "JSON that it wrote itself, a CouncilReport of the SDK"
+                          },
+                          "by": {
+                            "type": "string",
+                            "description": "The SHA-256 of `said` in hex, a dot, and its key's Ed25519 signature of `flyby question <that hash>` in base64"
+                          },
+                          "on": {
+                            "type": "boolean",
+                            "description": "The gateway heard from it in the last ten seconds"
+                          },
+                          "ago": {
+                            "type": "integer",
+                            "description": "How many seconds ago it was heard last"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "callCouncil",
+        "summary": "For members only: says how one is, and hears what it is asked",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "said",
+                  "by",
+                  "have",
+                  "answers"
+                ],
+                "properties": {
+                  "said": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "have": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the operator asks, held for up to half a second",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "start"
+                  ],
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "n": {
+                      "type": "integer"
+                    },
+                    "ask": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is not on the council"
+          }
+        }
+      }
+    },
     "/names": {
       "get": {
         "operationId": "getNames",

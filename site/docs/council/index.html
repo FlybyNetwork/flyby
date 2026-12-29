@@ -3,6 +3,44 @@
 <article>
   <h1>A council</h1>
   <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
+  <section id="run">
+    <h2>Run a member</h2>
+    <p>This starts a member for our public session in Europe, on Linux, or on Windows with Docker Desktop. It needs an Intel or AMD processor:</p>
+    <pre data-name="In a terminal, with Docker"><code>docker run -d --name flyby-member --restart unless-stopped -v flyby-member:/data $(docker build -q -f live/member.Dockerfile https://github.com/FlybyNetwork/flyby.git) --session https://session.flyby.network --by "Your name"</code></pre>
+    <p>The first time takes a few minutes. Then read what it says:</p>
+    <pre data-name="In the same terminal"><code>docker logs -f flyby-member</code></pre>
+    <ol>
+      <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
+      <li>It runs every block since the session began, which can take hours.</li>
+      <li>The operator <a href="#change">adds the key</a>. The log then says <code>Watching and signing</code>, and the <a href="/status/#councils">status page</a> shows your member.</li>
+    </ol>
+    <ul>
+      <li>It opens no port and needs no address, as it calls the session itself.</li>
+      <li>It takes up to 2&nbsp;GB of memory, one processor core at busy times, and disk for the session's history. SIZES</li>
+      <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
+      <li>If your computer restarts, it goes on by itself. It may be off for up to seven days. After that it can't catch up, and the operator puts a new one in its place.</li>
+      <li>To update it, run <code>docker rm -f flyby-member</code> and then the first command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
+      <li>For the session in the US, take <code>https://session-us.flyby.network</code> and another name in all three places. One member watches one session.</li>
+    </ul>
+    <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>
+    <pre data-name="In the repository"><code>npm ci && npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
+    <p>That installs Thruput's release, which is too slow for a busy session on most disks. <a href="#disk">What makes it faster</a></p>
+  </section>
+  <section id="who">
+    <h2>Who has to agree</h2>
+    <p>The operator can run members too. How much that leaves to trust depends on how many others there are. With three members of the operator's own:</p>
+    <table class="few">
+      <thead><tr><th>Others</th><th>Members</th><th>Must sign</th><th>What the others can do</th><th>May be off</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>3</td><td>3</td><td>There are none</td><td>0</td></tr>
+        <tr><td>1</td><td>4</td><td>3</td><td>See a wrong result and say so. The operator's three are enough without it</td><td>1</td></tr>
+        <tr><td>2</td><td>5</td><td>4</td><td>Stop it: one of them has to agree</td><td>1</td></tr>
+        <tr><td>3</td><td>6</td><td>4</td><td>Stop it: one of them has to agree</td><td>2</td></tr>
+        <tr><td>4</td><td>7</td><td>5</td><td>Stop it: two of them have to agree</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. From the second on, commits and cash-outs wait if all the others are off.</p>
+  </section>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <ul>
@@ -17,12 +55,9 @@
   </section>
   <section id="start-one">
     <h2>Setup</h2>
-    <p>Each member runs this on its own machine, which needs Node and Rust, and <code>npm ci</code> once before. It makes a key, installs the engine if it's missing, and waits for the session:</p>
-    <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
-  --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
-    <p>The operator names them, but not itself, when it first opens the session:</p>
+    <p>Each member <a href="#run">starts first</a>, with the address the session will have, and prints its key. <code>--rpc</code> names the Stellar server that it asks. The operator names the keys, but not its own, when it first opens the session:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
-  --council https://a.example,https://b.example,https://c.example,https://d.example</code></pre>
+  --council GA…,GB…,GC…,GD…</code></pre>
     <p>How many have to sign:</p>
     <table class="few">
       <thead><tr><th>Members</th><th>Must sign</th><th>May be away</th><th>Threshold</th></tr></thead>
@@ -32,6 +67,7 @@
         <tr><td>3</td><td>3</td><td>0</td><td>4</td></tr>
         <tr><td>4</td><td>3</td><td>1</td><td>4</td></tr>
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
+        <tr><td>6</td><td>4</td><td>2</td><td>5</td></tr>
       </tbody>
     </table>
     <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members, or the only one there is.</p>
@@ -40,11 +76,29 @@
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
       <li>Someone new can only join in a session's first seven days, as a member checks every deposit from the start and Stellar forgets them after that. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
-      <li>Give the gateway and its members <code>https</code> addresses. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
+      <li>Give the gateway an <code>https</code> address. A member can have one too, with <code>--host</code> and <code>--port</code>, and the operator then names that instead of its key. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
       <li>The operator can <a href="/docs/operator/#new-keys">replace keys</a>, if as many sign as for a payment. With up to three members that's all of them, so a member's lost key can't be replaced. Sign that only for an operator you've talked to: whoever stole its key can ask too.</li>
       <li>Read the keys and the threshold on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
+  </section>
+  <section id="change">
+    <h2>Change who sits on it</h2>
+    <p>The operator does this while the session runs. It takes about a day, as the hub gives everyone that long to leave.</p>
+    <ol>
+      <li>Propose it. <code>--add</code> and <code>--drop</code> together put one in the other's place:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts propose --add GE… --drop GB…</code></pre></li>
+      <li>It prints a command for the members. As many as have to sign a payment must agree, and so must everyone who is on the new council. Each runs it, reads who joins and leaves, says yes, and sends back the line it prints. In Docker that is:
+        <pre data-name="A member"><code>docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJ…</code></pre>
+        Say yes only if the operator told you about it in a way you trust. Whoever stole its key could ask too.</li>
+      <li>Give the lines to <code>gather</code>. With enough of them it announces the change on the hub, and says from when it counts:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts gather eyJ… eyJ…</code></pre></li>
+      <li>A new member runs the session's blocks meanwhile. The status page shows it as joining.</li>
+      <li>After that day, and within six more, stop the gateway, finish, and start it again without <code>--council</code>:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts finish</code></pre>
+        It refuses if someone hasn't agreed or a new member hasn't caught up. If it's stopped halfway, run it again.</li>
+    </ol>
+    <p>One member can always be dropped if the others are enough to sign. One that joins later than seven days after the session began can't check its first deposits, and gets stuck.</p>
   </section>
   <section id="at-work">
     <h2>One at work</h2>

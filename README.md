@@ -76,8 +76,11 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 
 ## Trust
 
-- One operator runs a session. On the public one that's us, and we sign alone.
-- Stellar checks its signature, not its work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
+- One operator runs a session. On the public one that's us. A [council](https://flyby.network/docs/council/) can sign with it: members run every
+  block again, and refuse if theirs comes out differently. The [status page](https://flyby.network/status/#councils) says who sits on it now, and
+  which members are our own. Without one, or with enough of our own, we can settle alone.
+- [Run a member](https://flyby.network/docs/council/#run) with one command. It needs no open port.
+- Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it.
 - Deposited tokens can't leave without the operator.
 - If it goes silent, the contracts of all our apps but [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records
@@ -88,7 +91,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 
 ### Unfinished
 
-- The public session has no [council](https://flyby.network/docs/council/), whose members would run every block again and sign too.
+- Nobody outside our team sits on the public session's council yet.
 - A session's history is never trimmed. It grows by [about 2 GB a day](evidence/at-rest.txt) idle, and far more in use.
 - The operator learns random values first, and could [use that](https://flyby.network/security/#operator).
 - None of our apps settles by the [price guard](https://flyby.network/docs/prices/#guard) yet.
@@ -136,8 +139,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 ## The code
 
-The core is 2,935 lines in four files: [the hub](stellar/hub/src/lib.rs) (832), [the port](engine/port/src/lib.rs) (201),
-[the bridge](gateway/src/bridge.ts) (901) and [a council member](gateway/src/member.ts) (1001).
+The core is 2,971 lines in four files: [the hub](stellar/hub/src/lib.rs) (832), [the port](engine/port/src/lib.rs) (201),
+[the bridge](gateway/src/bridge.ts) (901) and [a council member](gateway/src/member.ts) (1037).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something

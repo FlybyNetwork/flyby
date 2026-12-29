@@ -56,13 +56,17 @@
           deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
           still post wrong prices, hold random values back, run the clock late and release records early.
         </p>
+        <p><b>Our public session now:</b> <span data-council>your browser is asking it.</span> <a href="/status/#councils">Each member, whose it is and what it does</a></p>
         <p>
-          The public session has none yet, so there Stellar asks for one signature, and it's ours. You can check that: the hub's
-          <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants, and each commit on Stellar lists who signed it.
-          The <a href="/status/">status page</a> says it too.
+          You needn't believe the page: the hub's <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants,
+          and each commit on Stellar lists who signed it. Whose key it is, only the people who run the members can tell you.
         </p>
         <p>
-          Until then you can check it without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
+          <a href="/docs/council/#run">Run a member yourself</a>. With enough members run by others, we can't settle anything without them.
+          <a href="/docs/council/#who">How many that takes</a>
+        </p>
+        <p>
+          You can also check a session without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
           machine, and compares each commit and cash-out on Stellar with the result. That doesn't stop a wrong one, it shows it afterwards. Tokens
           paid out wrongly don't come back. It has to read Stellar from the session's start, and Stellar's servers keep that for about seven days.
         </p>
@@ -149,5 +153,6 @@ npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
+    <script type="module" src="/src/council-now.ts"></script>
   </body>
 </html>
