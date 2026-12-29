@@ -1,5 +1,4 @@
 $ python3 evidence/rounds.py FOLDER
-2026-09-25 to 2026-12-24: of 100 rounds, how many ended where they started
-10 seconds: 11.1 over all days, 8.0 on the median day, 47.3 on 2026-09-26, the most
-12 seconds: 9.6 over all days, 6.6 on the median day, 44.8 on 2026-09-26, the most
-30 seconds: 4.7 over all days, 1.8 on the median day, 32.3 on 2026-09-26, the most
+2026-09-25 to 2026-12-24: of 100 bets, how many ended where they started
+10 seconds: 13.3 over all days, 9.8 on the median day, 41.9 on 2026-10-17, the most
+30 seconds: 5.5 over all days, 2.4 on the median day, 29.3 on 2026-10-03, the most

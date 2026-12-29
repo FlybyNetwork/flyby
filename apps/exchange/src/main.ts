@@ -7,6 +7,8 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { patient } from "../../patient.ts";
 import { past } from "../../past.ts";
 import { able, choices, guesses, whyNot } from "../../buttons.ts";
+import { Told } from "../../money.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { clockGap } from "../../clock.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -22,6 +24,7 @@ import { type Candle, earlier, finder, followed, inParallel, joined, keptRanges,
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
 import { Exchange, exchange } from "./exchange.ts";
+import { follower } from "./follow.ts";
 import { agoOf, type Kept, readKept, rowsOf } from "./kept.ts";
 import { FEED, fromFeed, LEAST, LOT, LOTS_PER_XLM } from "./market.ts";
 import { startSounds } from "./sounds.ts";
@@ -125,7 +128,10 @@ function say(head: string, text: string, { detail = "", time = false } = {}) {
   $("head").className = time ? "time" : "";
   $("notice").textContent = text;
   $("detail").textContent = detail;
+  inView.show();
 }
+
+const inView = follower($("state"), "#send, #deposit, #more, #holds button");
 
 /** Shows an order as sent. The frames count its time. */
 function sending(text: string) {
@@ -134,6 +140,8 @@ function sending(text: string) {
   $("head").className = "time sent";
   $("notice").textContent = text;
   $("detail").textContent = "";
+  $("state").hidden = false;
+  inView.show();
 }
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -397,11 +405,8 @@ function showForm() {
   }
   chart.wake();
 }
-$("ticket").onsubmit = (e) => {
-  e.preventDefault();
-  // The number pad's own button only closes it.
-  const field = document.activeElement;
-  if (field instanceof HTMLInputElement && matchMedia("(pointer: coarse)").matches && (e as SubmitEvent).submitter !== $("send")) return field.blur();
+onlyCloses(typedPrice, typedAmount);
+$("send").onclick = () => {
   const { order, cost } = draft();
   if (order) void press(order, cost);
 };
@@ -468,6 +473,7 @@ async function supply(money: typeof signIn.money) {
 async function pressedBefore() {
   const text = signIn.wanted();
   if (text === undefined) return;
+  inView.begin();
   const order: NewOrder = JSON.parse(text);
   buy = order.buy;
   markSide(buy ? "Buy" : "Sell");
@@ -561,7 +567,9 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
 const early = { order: false, cancel: false };
 function sayEarly(what: keyof typeof early) {
   // An order on its way has the place to itself.
-  if (early[what] && (what === "order" || !placing)) $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
+  if (!early[what] || (what === "cancel" && placing)) return;
+  $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
+  inView.show();
 }
 
 function why(e: unknown): [head: string, text: string] {
@@ -728,6 +736,8 @@ function drawMine() {
       guess.begin();
       await trader!.cancel(order.id).then(() => say(`${Math.round(performance.now() - from)} ms`, `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`, { time: true }), (e) => {
         console.warn(e);
+        // One that worked is gone from the list, and the page stays, as the next press may be another cancel.
+        inView.begin();
         say(...why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
         back();
@@ -1092,7 +1102,7 @@ async function open() {
       console.error(e);
       say(
         "Not cashed out",
-        e instanceof NotTaken || e instanceof WalletError ? whyNot(e) : !isSending
+        e instanceof NotTaken || e instanceof WalletError || e instanceof Told ? whyNot(e) : !isSending
           ? "Your account isn't ready yet, so nothing was sent. Try again."
           : refusal(e)
           ? "The session refused the cash-out. Your balance is untouched."

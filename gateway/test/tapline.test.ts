@@ -25,7 +25,7 @@ import { PRICE as UNIT, postPrices, type PriceSource } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
 import { assetContract } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
-import { shows } from "./shows.ts";
+import { shows, steady } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -51,7 +51,7 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
 }
 
 test("a bet is taken, paid, and can be checked against the hash of its prices on Stellar", async (t) => {
-  const { client, wallet } = session;
+  const { wallet } = session, client = steady(session.client);
   const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
   const feed = session.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine;
   const home = session.hub.options.contractId;
@@ -135,7 +135,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
 });
 
 test("totals that Stellar refuses are heard of, and the owner's smallest withdrawal has them sent anew", async () => {
-  const { client, wallet } = session;
+  const { wallet } = session, client = steady(session.client);
   const dollar = session.tokens.find(({ symbol }) => symbol === "TESTUSD")!.engine;
   const feed = session.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine;
   const { initialize, fund: fill, keep, report, isTold, withdraw } = Tapline.v0_1;

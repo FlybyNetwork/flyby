@@ -197,6 +197,13 @@ export async function payRent(
   await submit(server, net.passphrase, key, Operation.extendFootprintTtl({ extendTo: most }), undefined, undefined, sending, footprint);
 }
 
+/** Whether Stellar has a contract. Throws if the server doesn't say, while `getAccount` calls that "not found" too. */
+export async function isThere(server: Pick<rpc.Server, "getLedgerEntries">, contractId: string) {
+  const { entries, latestLedger } = await server.getLedgerEntries(new Contract(contractId).getFootprint());
+  if (!latestLedger) throw new Error("Stellar's server gave an answer without a ledger");
+  return entries.length > 0;
+}
+
 export interface HubCalls {
   hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
   operator: number;

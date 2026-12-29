@@ -60,3 +60,13 @@ DIST=/tmp/board node apps/tapline/boards.check.mjs
 
 One operator runs the session and posts the prices, and the odds can be beaten. Read
 [fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).
+
+- **XLM's odds are for test money.** In 47 recorded hours, tapping every square gave back 87 of every 100 staked. That's the average.
+  Tapping only the two squares beside the price just before sales end gave back 99, give or take 2, and one day can go either way
+  ([output](../../evidence/odds-xlm-beside.txt)). At these odds the board isn't safe for real money.
+- **XLM's price** is an average of five exchanges. A large trade on one can move it by a row, and an offer that nobody takes can move it
+  a little.
+- **A long gap in the prices costs the pool, on average.** If more than two of a column's five seconds have no price, untouched stakes come back, and
+  squares touched before are still paid.
+- **The total held** that goes to Stellar is all the test dollars the market has. Those sent straight to its address count too, though they
+  aren't in the pool and nobody can take them out.

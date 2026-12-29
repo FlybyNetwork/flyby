@@ -1,12 +1,10 @@
-//! Predict: will the price be higher in twelve seconds? Everyone stakes on up
-//! or down, and the side that is right wins from the other as much as it put up
-//! itself. The contract takes no side; a bot in `house` can even them out. Its
-//! Stellar half is `apps/predict/stellar`.
+//! Predict: will the price be higher in ten seconds? A bet starts at once, at the feed's newest price, and the bank takes
+//! the other side in the same call: whoever is right gets the stake twice. Its Stellar half is `apps/predict/stellar`.
 //!
-//! The clock makes the rounds, and the feed's history decides them: whoever ends a
-//! round, and however late, the result is the same.
+//! A bet ends as it began, at the newest price: the timer reads it a moment after the end. If nobody does so in time, the
+//! feed's history decides, and then the result is the same whoever settles the bet, and however late.
 //!
-//! The tokens held always cover every stake that is not claimed yet.
+//! The tokens held always cover the bank and twice every open stake.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -20,31 +18,45 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
-/// Round `n` takes stakes from `n` times this after 1970, and then runs for as long again. Stakes and an answer to them need
-/// some seconds before `CLOSED_MS`, and whoever has seen the last result some to choose. A minute is a whole number of rounds.
-pub const ROUND_MS: u64 = 12_000;
-/// Stakes stop this long before a round starts to run. The price of a second can be from two
-/// seconds before it, and be of a source that was silent for half a second more.
-pub const CLOSED_MS: u64 = 4_000;
 const SECOND_MS: u64 = 1_000;
-/// How long the feed may be silent before a round has no price. A short silence must not give stakes
-/// back, or whoever is losing could cause one. The operator, who can cause any, could choose the moment.
-pub const WAIT: u64 = 30;
-/// The feed forgets a price after a week. Before that starts, a round has no result any more:
-/// else whoever ends it would choose the moment, and with it the price that is left.
+/// How long a bet runs.
+pub const RUN_MS: u64 = 10_000;
+/// A bet ends at the newest price only for so long after its end. Anyone can settle it then, so in a longer time somebody
+/// could choose the moment.
+pub const PROMPT_MS: u64 = 100;
+/// No bet starts or ends at a price that is older than this.
+pub const STALE_MS: u64 = 700;
+/// So many seconds from the end of a bet on are looked through for a price if its timer was late. If none has one, the stake goes back.
+pub const WAIT: u64 = 5;
+/// The feed forgets a price after a week. Before that starts, a bet has no result any more: else whoever settles it
+/// would choose the moment, and with it the price that is left.
 pub const FORGOTTEN: u64 = 604_800 - 2 * WAIT;
-/// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
-pub const LEAST: i128 = 1_000_000;
-/// Small enough that no share of a pot can overflow.
-pub const MOST: i128 = 1 << 50;
+/// The smallest stake, 1 XLM: the contract pays for the storage of each one while it is open, and the session runs only so
+/// many timers for it, which should cost something to use up.
+pub const LEAST: i128 = 10_000_000;
+/// The bank puts no more than this part of what is free on one bet,
+pub const SHARE: i128 = 10;
+/// and no more than this part of all that it has on the open bets of one side, which mostly win or lose together.
+pub const SIDE: i128 = 4;
+/// Open bets of one player.
+pub const MOST_OPEN: usize = 20;
+/// So many of them fit into the 1,024 bytes that a call can return.
+pub const LISTED: usize = 10;
+/// One call ends so many bets at most, for it not to run out of gas.
+pub const AT_ONCE: usize = 10;
+/// Stellar gets the record this often at most. A little less than a bet runs, as its timer's second tick has to be able to
+/// send, and comes early if the first one was late.
+pub const SAVE_MS: u64 = 9_000;
+/// One tick to settle a bet, one to tell Stellar, and some more in case they were late.
+const TICKS: u32 = 5;
 
-/// What Stellar keeps: how many rounds had stakes, went up and went down, 8 bytes each, then what the market holds and
-/// what it owes for stakes, 16 bytes each, then the newest rounds, newest first. Zeros stand for one there is not yet.
-pub const STATE: usize = HEAD + KEPT * ROUND;
+/// What Stellar keeps: how many bets ended, were won and were lost, 8 bytes each, then what the market holds and what it
+/// has set aside for open bets, 16 bytes each, then the newest bets that ended, newest first. Zeros stand for one there is not yet.
+pub const STATE: usize = HEAD + KEPT * BET;
 const HEAD: usize = 56;
 pub const KEPT: usize = 10;
-/// Its number, both prices, both pots and the outcome.
-const ROUND: usize = 57;
+/// Its id, when it ended, both prices, the stake and the side.
+const BET: usize = 49;
 
 #[contract_exception]
 pub enum PredictError {
@@ -53,13 +65,20 @@ pub enum PredictError {
     /// The market came from a contract other than this one's on Stellar.
     Stranger = 3,
     /// The market is not on the session, or is here already.
-    WrongMarket = 4,
-    /// The round takes no stakes: not yet, or no longer.
-    Closed = 5,
-    BadAmount = 6,
-    /// The round has no result yet.
-    NotOver = 7,
-    NothingToClaim = 8,
+    NotHere = 4,
+    /// The feed's newest price is too old for a bet to start at.
+    NoPrice = 5,
+    TooSmall = 6,
+    /// It is more than the bank puts on one bet.
+    TooLarge = 7,
+    /// It is more than the bank puts on all open bets of this side.
+    SideFull = 8,
+    /// This player has as many open bets as one can have.
+    TooMany = 9,
+    /// The bet has no result yet.
+    NotOver = 10,
+    /// There is no such bet, or it was settled.
+    NoBet = 11,
 }
 
 #[contract_type]
@@ -73,66 +92,73 @@ pub struct Config {
     pub feed: Address<FlybyFeedClient>,
 }
 
-/// Round `open` takes stakes while the one before it runs.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Market {
-    /// The delegation it runs on.
+pub struct Bet {
+    /// Later bets have higher ones.
     pub id: u64,
-    pub open: u64,
-    /// The price the running round started from, if there was one.
-    pub start: Option<u64>,
-}
-
-#[contract_type]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Up = 0,
-    Down = 1,
-    /// Everyone gets their stake back.
-    Void = 2,
-}
-
-#[contract_type]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Closed {
-    pub outcome: Outcome,
-    /// Zero for a price that was missing.
+    pub player: ContractAddress,
+    pub up: bool,
+    pub stake: i128,
+    /// The price that it started at.
     pub start: u64,
-    pub end: u64,
-    /// What was staked on each side.
-    pub up: i128,
-    pub down: i128,
+    /// When it started and when it ends, in Unix milliseconds.
+    pub since: u64,
+    pub ends: u64,
 }
 
-impl Closed {
-    /// What a player gets who had this much on up and on down. Only what the other side
-    /// matches is at risk, so a tiny stake against a large one can win only a tiny sum.
-    pub fn due(&self, up: i128, down: i128) -> i128 {
-        let (right, wrong, won, lost) = match self.outcome {
-            Outcome::Void => return up + down,
-            Outcome::Up => (self.up, self.down, up, down),
-            Outcome::Down => (self.down, self.up, down, up),
-        };
-        let matched = right.min(wrong);
-        won + won * matched / right + lost * (wrong - matched) / wrong
+impl Bet {
+    /// What the player gets for this price at the end, which is zero if there was none.
+    pub fn pays(&self, end: u64) -> i128 {
+        if end == 0 || end == self.start {
+            self.stake
+        } else if (end > self.start) == self.up {
+            2 * self.stake
+        } else {
+            0
+        }
     }
 }
 
-#[derive(Event, Clone, Debug)]
-pub struct StakeEvent {
-    #[topic]
-    pub round: u64,
-    pub player: ContractAddress,
-    pub up: bool,
-    pub amount: i128,
+/// Everything a page shows.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub is_open: bool,
+    /// The most that the bank takes on each side now.
+    pub most_up: i128,
+    pub most_down: i128,
+    /// This player's oldest open bets, oldest first: `LISTED` at most.
+    pub bets: Vec<Bet>,
+}
+
+/// When Stellar was last sent the record, in milliseconds, how many bets had ended in it, and which bet's timer comes again
+/// to send what is new since, and when: one for all, as the session runs only so many timers for an app.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub at: u64,
+    pub bets: u64,
+    pub by: u64,
+    pub next: u64,
 }
 
 #[derive(Event, Clone, Debug)]
-pub struct ClosedEvent {
+pub struct BetEvent {
     #[topic]
-    pub round: u64,
-    pub closed: Closed,
+    pub player: ContractAddress,
+    pub bet: Bet,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct SettleEvent {
+    #[topic]
+    pub player: ContractAddress,
+    pub bet: Bet,
+    /// The price at the end, and zero if there was none.
+    pub end: u64,
+    /// Twice the stake for a win, nothing for a loss, and the stake if it came back.
+    pub paid: i128,
 }
 
 #[thruput_sdk::storage]
@@ -143,44 +169,21 @@ pub struct Predict {
     market: Value<u64>,
     /// False once the market has gone home.
     here: Value<bool>,
-    /// By round and side. Balances, so any number of stakes fit in one block.
-    pots: Map<(u64, bool), Balance>,
-    stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
-    /// From a round's first stake on. Empty until the round has ended.
-    closed: Map<u64, Value<Closed>>,
-    /// The rounds with stakes that had not ended when the last of them got its first: three at most, or six while the
-    /// feed is silent, unless the session stood still. Only first stakes write it, so that one and the end of a round fit in one block.
-    begun: Value<Vec<u64>>,
-    /// What all stakes that are not claimed yet can still take out.
-    owed: Balance,
-    /// What Stellar has or soon will, always at its full length, so that no round's end needs new storage.
+    /// What is on no bet.
+    bank: Balance,
+    /// The open stakes on up and on down. The bank has set aside as much for each side.
+    staked: Map<bool, Balance>,
+    bets: Map<u64, Value<Bet>>,
+    /// The ids of a player's open bets.
+    open: Map<ContractAddress, Value<Vec<u64>>>,
+    newest: Value<u64>,
+    /// What Stellar has or soon will, always at its full length, so that no bet's end needs new storage.
     last: Value<State>,
+    sent: Value<Sent>,
 }
 
 fn now_ms() -> u64 {
     *get_block_timepoint() / MS
-}
-
-/// Nobody can win when a side is empty or the price did not move.
-fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
-    if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
-        Outcome::Void
-    } else if end > start {
-        Outcome::Up
-    } else {
-        Outcome::Down
-    }
-}
-
-fn encode(round: u64, closed: &Closed) -> [u8; ROUND] {
-    let mut bytes = [0; ROUND];
-    bytes[..8].copy_from_slice(&round.to_be_bytes());
-    bytes[8..16].copy_from_slice(&closed.start.to_be_bytes());
-    bytes[16..24].copy_from_slice(&closed.end.to_be_bytes());
-    bytes[24..40].copy_from_slice(&closed.up.to_be_bytes());
-    bytes[40..56].copy_from_slice(&closed.down.to_be_bytes());
-    bytes[56] = closed.outcome as u8;
-    bytes
 }
 
 fn number(bytes: &[u8], at: usize) -> u64 {
@@ -189,7 +192,17 @@ fn number(bytes: &[u8], at: usize) -> u64 {
 
 fn state(bytes: &[u8]) -> State {
     let state = bytes.try_into().ok();
-    state.or_throw(PredictError::WrongMarket)
+    state.or_throw(PredictError::NotHere)
+}
+
+fn encode(bet: &Bet, end: u64) -> [u8; BET] {
+    let mut bytes = [0; BET];
+    for (place, n) in bytes.chunks_mut(8).zip([bet.id, bet.ends, bet.start, end]) {
+        place.copy_from_slice(&n.to_be_bytes());
+    }
+    bytes[32..48].copy_from_slice(&bet.stake.to_be_bytes());
+    bytes[48] = u8::from(bet.up);
+    bytes
 }
 
 impl Predict {
@@ -198,53 +211,56 @@ impl Predict {
         here.then(|| self.market.get())
     }
 
-    /// The middle of the prices in the first second that has any, from the one at `ms` on.
-    /// None while it is not over, and 0 once there was none for too long.
-    fn price(&self, ms: u64) -> Option<u64> {
-        let feed = self.config.get().feed.client();
-        let mut from = ms / SECOND_MS;
-        let age = (now_ms() / SECOND_MS).saturating_sub(from);
+    fn token(&self) -> ERC20Client {
+        self.config.get().token.client()
+    }
+
+    fn open_of(&self, player: &ContractAddress) -> Vec<u64> {
+        let open = self.open.at(player).try_get().none_if_missing();
+        open.unwrap_or_default()
+    }
+
+    /// All open stakes. The bank has set aside as much for them.
+    fn staked_in_all(&self) -> i128 {
+        self.staked.at(&true).get() + self.staked.at(&false).get()
+    }
+
+    /// The most that the bank puts on one bet, and what is left of what it puts on this side.
+    fn most(&self, up: bool) -> (i128, i128) {
+        let bank = self.bank.get();
+        let side = (bank + self.staked_in_all()) / SIDE - self.staked.at(&up).get();
+        (bank / SHARE, side.max(0))
+    }
+
+    /// The feed's newest price, unless it is too old.
+    fn newest_price(&self) -> Option<u64> {
+        let quote = self.config.get().feed.client().quote()?;
+        (now_ms().saturating_sub(*quote.at / MS) <= STALE_MS).then_some(quote.price)
+    }
+
+    /// The price that a bet ends at, which is 0 if there was none for too long. None while there is none yet.
+    ///
+    /// For `PROMPT_MS` it is the newest one. From then on it is the middle of the second that the bet ends in, or of the
+    /// first one after it that has a price: the feed keeps no more of a second than its lowest and highest.
+    fn end_price(&self, ends: u64) -> Option<u64> {
+        let late = now_ms().checked_sub(ends)?;
+        if late <= PROMPT_MS {
+            return self.newest_price();
+        }
+        let (from, now) = (ends / SECOND_MS, now_ms() / SECOND_MS);
+        let age = now - from;
         if age >= FORGOTTEN {
             return Some(0);
         }
-        let mut left = age.min(WAIT);
-        if left == 0 {
-            return None;
-        }
-        let middle = |r: Range| r.low + (r.high - r.low) / 2;
-        if let Some(range) = feed.range(from, 1) {
-            return Some(middle(range));
-        }
-        if feed.range(from, left as u32).is_none() {
-            return (left == WAIT).then_some(0);
-        }
-        while left > 1 {
-            let half = left / 2;
-            if feed.range(from, half as u32).is_some() {
-                left = half;
-            } else {
-                from += half;
-                left -= half;
-            }
-        }
-        feed.range(from, 1).map(middle)
+        let feed = self.config.get().feed.client();
+        let range = (from..now.min(from + WAIT)).find_map(|second| feed.range(second, 1));
+        range
+            .map(|r| r.low + (r.high - r.low) / 2)
+            .or((age >= WAIT).then_some(0))
     }
 
-    /// How a round went that was ended. It is ended once, whatever comes after.
-    fn ended(&self, round: u64) -> Option<Closed> {
-        let closed = self.closed.at(&round).try_get().none_if_missing();
-        closed.filter(|c| c.up + c.down > 0)
-    }
-
-    /// Writes down how a round ended, also for Stellar.
-    fn end(&mut self, round: u64, closed: Closed) {
-        self.closed.at_mut(&round).set_exclusive(&closed);
-        for (side, pot) in [(true, closed.up), (false, closed.down)] {
-            if pot > 0 {
-                self.pots.at_mut(&(round, side)).delete_exclusive();
-            }
-        }
-        log_event(&ClosedEvent { round, closed });
+    /// Writes down how a bet ended, for Stellar.
+    fn note(&mut self, bet: &Bet, end: u64, paid: i128) {
         let last = self.last.get();
         let mut bytes = last.as_slice().to_vec();
         let mut count = |at: usize| {
@@ -252,40 +268,130 @@ impl Predict {
             bytes[at..at + 8].copy_from_slice(&more.to_be_bytes());
         };
         count(0);
-        match closed.outcome {
-            Outcome::Up => count(8),
-            Outcome::Down => count(16),
-            Outcome::Void => {}
+        if paid > bet.stake {
+            count(8);
+        } else if paid == 0 {
+            count(16);
         }
-        let token = self.config.get().token;
-        let held = token.client().get_balance_of(&get_current_address());
-        bytes[24..40].copy_from_slice(&held.to_be_bytes());
-        bytes[40..56].copy_from_slice(&self.owed.get().to_be_bytes());
-        // Rounds can be ended out of order.
-        let newer = (0..KEPT).take_while(|i| number(&bytes, HEAD + i * ROUND) > round);
-        let at = HEAD + newer.count() * ROUND;
+        // Bets can be settled out of order.
+        let newer = (0..KEPT).take_while(|i| number(&bytes, HEAD + i * BET) > bet.id);
+        let at = HEAD + newer.count() * BET;
         if at < STATE {
-            bytes.copy_within(at..STATE - ROUND, at + ROUND);
-            bytes[at..at + ROUND].copy_from_slice(&encode(round, &closed));
+            bytes.copy_within(at..STATE - BET, at + BET);
+            bytes[at..at + BET].copy_from_slice(&encode(bet, end));
         }
+        self.keep(bytes);
+    }
+
+    /// Keeps the record, with what the market holds and has set aside now. Exclusive, so none of two bets is missing in it.
+    fn keep(&mut self, mut bytes: Vec<u8>) {
+        let held = self.token().get_balance_of(&get_current_address());
+        bytes[24..40].copy_from_slice(&held.to_be_bytes());
+        bytes[40..56].copy_from_slice(&self.owed().to_be_bytes());
         self.last.set_exclusive(&state(&bytes));
     }
 
-    /// Ends a round that is over, if nobody did yet, and gives its result.
-    fn settle(&mut self, round: u64) -> Option<Closed> {
-        let closed = self.result(round)?;
-        if self.ended(round).is_none() {
-            self.end(round, closed);
-            if let Some(market) = self.here() {
-                let port = self.config.get().port;
-                port.client().commit(market, self.last.get());
+    /// Sends Stellar what it does not have yet, and says whether this bet's timer has to come again for it.
+    fn send(&mut self, id: u64) -> bool {
+        let Some(market) = self.here() else {
+            return false;
+        };
+        let (last, sent, now) = (self.last.get(), self.sent.get(), now_ms());
+        let bets = number(last.as_slice(), 0);
+        if bets == sent.bets {
+            return false;
+        }
+        if now < sent.next && id != sent.by {
+            return false;
+        }
+        if now < sent.at + SAVE_MS {
+            let next = now + RUN_MS;
+            self.sent.set_exclusive(&Sent {
+                by: id,
+                next,
+                ..sent
+            });
+            return true;
+        }
+        self.sent.set_exclusive(&Sent {
+            at: now,
+            bets,
+            by: 0,
+            next: 0,
+        });
+        self.config.get().port.client().commit(market, last);
+        false
+    }
+
+    /// Sets a bet's timer, for ten seconds from now.
+    fn come_again(&self, id: u64) {
+        let tasks = self.config.get().tasks;
+        tasks.client().schedule(id, RUN_MS as u32, TICKS);
+    }
+
+    /// Ends this player's bets that are over. Whatever writes the list of them does this, or players could keep the timer
+    /// from it, bet by bet, until they like the price.
+    fn end_due(&mut self, player: &ContractAddress) {
+        let mut left = AT_ONCE;
+        for id in self.open_of(player) {
+            let bet = self.bets.at(&id).get();
+            // Later ones end later.
+            if now_ms() < bet.ends {
+                break;
+            }
+            if let Some(end) = self.end_price(bet.ends) {
+                self.end(bet, end);
+                left -= 1;
+            }
+            if left == 0 {
+                break;
             }
         }
-        Some(closed)
+    }
+
+    /// Ends this bet, and what else is over of its player.
+    fn finish(&mut self, bet: Bet) {
+        let end = self.end_price(bet.ends);
+        self.end(bet, end.or_throw(PredictError::NotOver));
+        self.end_due(&bet.player);
+    }
+
+    fn end(&mut self, bet: Bet, end: u64) {
+        let Bet {
+            id,
+            player,
+            up,
+            stake,
+            ..
+        } = bet;
+        let paid = bet.pays(end);
+        self.bets.at_mut(&id).delete_exclusive();
+        let mut open = self.open_of(&player);
+        open.retain(|one| *one != id);
+        let mut slot = self.open.at_mut(&player);
+        if open.is_empty() {
+            slot.delete_exclusive();
+        } else {
+            slot.set_exclusive(&open);
+        }
+        self.staked.at_mut(&up).decrease(stake);
+        self.bank.increase(2 * stake - paid);
+        if paid > 0 {
+            self.token().transfer(&player, paid);
+        }
+        log_event(&SettleEvent {
+            player,
+            bet,
+            end,
+            paid,
+        });
+        if self.here().is_some() {
+            self.note(&bet, end, paid);
+        }
     }
 }
 
-#[contract(throws = PredictError, emits(StakeEvent, ClosedEvent))]
+#[contract(throws = PredictError, emits(BetEvent, SettleEvent))]
 impl Predict {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -295,116 +401,86 @@ impl Predict {
         self.config.set_exclusive(config);
     }
 
-    pub fn market(&self) -> Option<Market> {
-        let open = now_ms() / ROUND_MS;
-        let start = self.price(open * ROUND_MS).filter(|price| *price > 0);
-        self.here().map(|id| Market { id, open, start })
-    }
-
-    /// What is staked on up and on down in a round that is not over.
-    pub fn pots(&self, round: u64) -> (i128, i128) {
-        let side = |up| self.pots.at(&(round, up)).get();
-        (side(true), side(false))
-    }
-
-    /// How a round with stakes went, from the moment that it is over.
-    pub fn result(&self, round: u64) -> Option<Closed> {
-        let ended = self.ended(round);
-        if ended.is_some() {
-            return ended;
+    /// What there is for `player`, with open bets whose ids are above `after`. To read on, give it the last id it told.
+    pub fn look(&self, player: &ContractAddress, after: u64) -> Look {
+        let [most_up, most_down] = [true, false].map(|up| {
+            let (one, side) = self.most(up);
+            one.min(side)
+        });
+        let open = self.open_of(player).into_iter();
+        let open = open.filter(|id| *id > after).take(LISTED);
+        Look {
+            is_open: self.here().is_some(),
+            most_up,
+            most_down,
+            bets: open.map(|id| self.bets.at(&id).get()).collect(),
         }
-        let (up, down) = self.pots(round);
-        if up + down == 0 {
-            return None;
-        }
-        let ends = (round + 2) * ROUND_MS;
-        let end = self.price(ends)?;
-        let start = self.price(ends - ROUND_MS)?;
-        Some(Closed {
-            outcome: outcome(start, end, up, down),
-            start,
-            end,
-            up,
-            down,
-        })
     }
 
-    /// What a player has on up and on down in a round, and has not claimed.
-    pub fn stake_of(&self, round: u64, player: &ContractAddress) -> (i128, i128) {
-        let side = |up| self.stakes.at(&(round, up)).at(player).get();
-        (side(true), side(false))
+    /// What the bank has on no bet.
+    pub fn bank(&self) -> i128 {
+        self.bank.get()
     }
 
-    /// Stakes on the open round.
-    pub fn stake(&mut self, round: u64, up: bool, amount: i128) {
-        ensure(self.here().is_some(), PredictError::WrongMarket);
-        // Any number of stakes can write the same, but none fits in a block with the release, which has to know of all.
-        self.here.set(&true);
-        let now = now_ms();
-        let open = round == now / ROUND_MS && now % ROUND_MS < ROUND_MS - CLOSED_MS;
-        ensure(open, PredictError::Closed);
-        ensure((LEAST..=MOST).contains(&amount), PredictError::BadAmount);
+    /// What is set aside for open bets: their stakes, and as much from the bank.
+    pub fn owed(&self) -> i128 {
+        2 * self.staked_in_all()
+    }
+
+    /// Adds to the bank. Nobody can take it out again.
+    pub fn fund(&mut self, amount: i128) {
+        ensure(amount > 0, PredictError::TooSmall);
+        self.bank.increase(amount);
+        self.token()
+            .transfer_from(&get_caller(), &get_current_address(), amount);
+    }
+
+    /// Bets that the price will be higher in ten seconds, or lower.
+    pub fn bet(&mut self, up: bool, amount: i128) -> Bet {
+        ensure(self.here().is_some(), PredictError::NotHere);
+        ensure(amount >= LEAST, PredictError::TooSmall);
+        let start = self.newest_price().or_throw(PredictError::NoPrice);
         let player = get_caller();
-        let mut closed = self.closed.at_mut(&round);
-        match closed.try_get().none_if_missing() {
-            // The market went home during this round, and came back.
-            Some(closed) => ensure(closed.up + closed.down == 0, PredictError::Closed),
-            None => {
-                // Its place is taken now, so that the round can end even if storage runs out.
-                closed.set(&Closed {
-                    outcome: Outcome::Void,
-                    start: 0,
-                    end: 0,
-                    up: 0,
-                    down: 0,
-                });
-                let mut begun = self.begun.get();
-                begun.retain(|one| self.pots(*one) != (0, 0));
-                begun.push(round);
-                self.begun.set_exclusive(&begun);
-                let ends = (round + 2) * ROUND_MS + SECOND_MS;
-                let tasks = self.config.get().tasks;
-                tasks.client().schedule(round, (ends - now) as u32, 1);
-            }
-        }
-        self.pots.at_mut(&(round, up)).increase(amount);
-        self.stakes
-            .at_mut(&(round, up))
-            .at_mut(&player)
-            .increase(amount);
-        self.owed.lazy_increase(amount);
-        let token = self.config.get().token;
-        token
-            .client()
-            .transfer_from(&player, &get_current_address(), amount);
-        log_event(&StakeEvent {
-            round,
+        self.end_due(&player);
+        let (one, side) = self.most(up);
+        ensure(amount <= one, PredictError::TooLarge);
+        ensure(amount <= side, PredictError::SideFull);
+        let mut open = self.open_of(&player);
+        ensure(open.len() < MOST_OPEN, PredictError::TooMany);
+
+        let now = now_ms();
+        // By the clock, so that they go on rising in a contract that takes over from this one.
+        let newest = self.newest.try_get().none_if_missing().unwrap_or(0);
+        let id = now.max(newest + 1);
+        let bet = Bet {
+            id,
             player,
             up,
-            amount,
-        });
+            stake: amount,
+            start,
+            since: now,
+            ends: now + RUN_MS,
+        };
+        self.newest.set_exclusive(&id);
+        self.bets.at_mut(&id).set_exclusive(&bet);
+        open.push(id);
+        self.open.at_mut(&player).set_exclusive(&open);
+        self.bank.decrease(amount);
+        self.staked.at_mut(&up).increase(amount);
+        self.come_again(id);
+        self.token()
+            .transfer_from(&player, &get_current_address(), amount);
+        log_event(&BetEvent { player, bet });
+        bet
     }
 
-    /// Pays the caller what a round owes them, and deletes their stake. One that is
-    /// owed nothing can be deleted too, so that it does not take up storage.
-    pub fn claim(&mut self, round: u64) {
-        let closed = self.settle(round).or_throw(PredictError::NotOver);
-        let player = get_caller();
-        let (up, down) = self.stake_of(round, &player);
-        ensure(up + down > 0, PredictError::NothingToClaim);
-        for (side, mine) in [(true, up), (false, down)] {
-            if mine > 0 {
-                self.stakes
-                    .at_mut(&(round, side))
-                    .at_mut(&player)
-                    .delete_exclusive();
-            }
-        }
-        let due = closed.due(up, down);
-        if due > 0 {
-            self.owed.lazy_decrease(due);
-            let token = self.config.get().token;
-            token.client().transfer(&player, due);
+    /// Ends a bet that is over and pays it, as the timer does. Anyone may ask for it, should the timer not come.
+    pub fn settle(&mut self, id: u64) {
+        let bet = self.bets.at(&id).try_get().none_if_missing();
+        self.finish(bet.or_throw(PredictError::NoBet));
+        if self.send(id) {
+            // Its own timer may be lost.
+            self.come_again(id);
         }
     }
 }
@@ -422,52 +498,48 @@ impl FlybyApp for Predict {
         let config = self.config.get();
         ensure(config.port == get_caller(), PredictError::NotAllowed);
         ensure(*app == config.home, PredictError::Stranger);
-        ensure(self.here().is_none(), PredictError::WrongMarket);
-        let is_new = lent.as_slice().is_empty();
-        ensure(is_new || lent.len() == STATE, PredictError::WrongMarket);
+        ensure(self.here().is_none(), PredictError::NotHere);
+        let is_new = lent.is_empty();
+        ensure(is_new || lent.len() == STATE, PredictError::NotHere);
         let lent = if is_new { state(&[0; STATE]) } else { lent };
+        let bets = number(lent.as_slice(), 0);
         self.market.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
+        self.sent.set_exclusive(&Sent {
+            at: 0,
+            bets,
+            by: 0,
+            next: 0,
+        });
         self.last.set_exclusive(&lent);
-        self.begun.set_exclusive(&Vec::new());
     }
 
-    /// The market goes home when its owner asks for it on Stellar. Rounds that are not over
-    /// are void, so everyone can still claim their stake here.
+    /// The market goes home when its owner asks for it on Stellar. Open bets still end here and are paid, but Stellar
+    /// does not hear of them.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
         ensure(
             get_caller() == port.client().operator(),
             PredictError::NotAllowed,
         );
-        ensure(self.here() == Some(delegation), PredictError::WrongMarket);
+        ensure(self.here() == Some(delegation), PredictError::NotHere);
         self.here.set_exclusive(&false);
-        for round in self.begun.get() {
-            if self.ended(round).is_some() {
-                continue;
-            }
-            let (up, down) = self.pots(round);
-            let closed = self.result(round).unwrap_or(Closed {
-                outcome: Outcome::Void,
-                start: 0,
-                end: 0,
-                up,
-                down,
-            });
-            self.end(round, closed);
-        }
+        let last = self.last.get();
+        self.keep(last.as_slice().to_vec());
         port.client().release(delegation, self.last.get());
     }
 }
 
 #[contract]
 impl FlybyTick for Predict {
-    /// Ends a round when it is over. Should this never come, the first claim does the same.
-    fn flyby_tick(&mut self, round: u64) -> bool {
+    /// Settles a bet when it is over. Should this never come, anyone can.
+    fn flyby_tick(&mut self, id: u64) -> bool {
         let tasks = self.config.get().tasks;
         ensure(tasks == get_caller(), PredictError::NotAllowed);
-        // It comes again while the last price does not.
-        ensure(self.settle(round).is_some(), PredictError::NotOver);
-        false
+        // Of one without a result yet this fails, and comes again.
+        if let Some(bet) = self.bets.at(&id).try_get().none_if_missing() {
+            self.finish(bet);
+        }
+        self.send(id)
     }
 }

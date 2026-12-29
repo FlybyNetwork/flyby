@@ -29,7 +29,8 @@
   "link": { "waiting": 2, "seconds": 3, "refused": 0, "heard": 1 }
 }</code></pre><p>Addresses starting with C are on Stellar, the others on the session, in base58. <a href="/docs/reference/typescript/#Status">What each field means</a>. Some show up only when they apply:</p>
 <ul>
-<li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as Stellar holds less than the session owes.</li>
+<li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as the hub's books have less than the session owes.</li>
+<li><code>"reset": true</code>, in <code>link</code>: Stellar's network has begun again, as a test network does now and then, and the session's hub is gone.</li>
 <li><code>"noTrustline": 1</code> and <code>"tooLittle": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, and how many would open an account with less than 1 XLM.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>

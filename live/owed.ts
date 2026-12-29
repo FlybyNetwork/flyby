@@ -1,6 +1,7 @@
 // Compares what each app's contract holds with what it owes. It only reads, and the names are the ones in compose.yaml:
 // VITE_GATEWAY=https://… VITE_TAPLINE=… and so on for each app node live/owed.ts
 // A contract that was replaced is checked too if it is named: node live/owed.ts stream=<its address>
+// Up or down's contract that had rounds is `rounds`.
 import assert from "node:assert/strict";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { type ContractAddress, type ContractViewRequest, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
@@ -13,6 +14,7 @@ import { exchange, Exchange } from "../apps/exchange/src/exchange.ts";
 import { past } from "../apps/past.ts";
 import { due as wonOf } from "../apps/predict/src/bet.ts";
 import { predict, Predict } from "../apps/predict/src/predict.ts";
+import { rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
 import { due as paidOf, most, pays } from "../apps/roulette/src/table.ts";
 import { stream, Streams } from "../apps/stream/src/stream.ts";
@@ -93,13 +95,30 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
   },
 
   async predict(address) {
-    const stakes = once(await all(address, "StakeEvent", predict.v0_1.StakeEvent), (e) => `${e.round} ${toBase58(e.player)}`);
-    const rounds = once(stakes.map((e) => e.round as bigint));
-    const closed = await each(rounds.map((round) => Predict.v0_1.result.viewRequest({ address, args: { round } })));
-    const results = new Map(rounds.map((round, i) => [round, closed[i]]));
+    const [bets, ended] = await Promise.all([all(address, "BetEvent", predict.v0_1.BetEvent), all(address, "SettleEvent", predict.v0_1.SettleEvent)]);
+    const done = new Set(ended.map((e) => e.bet.id as bigint));
+    return {
+      parts: [
+        { ask: Predict.v0_1.bank.viewRequest({ address, args: undefined }), owes: lumens, stays: true },
+        ...bets.filter((e) => !done.has(e.bet.id)).map(({ player, bet }) => ({
+          ask: Predict.v0_1.look.viewRequest({ address, args: { player, after: bet.id - 1n } }),
+          // The stake, and as much from the bank.
+          owes: ({ bets: [first] }: { bets: { id: bigint }[] }) => lumens(first?.id === bet.id ? 2n * bet.stake : 0n),
+          isDue: true,
+        })),
+      ],
+      says: Predict.v0_1.owed.viewRequest({ address, args: undefined }),
+    };
+  },
+
+  async rounds(address) {
+    const stakes = once(await all(address, "StakeEvent", rounds.v0_1.StakeEvent), (e) => `${e.round} ${toBase58(e.player)}`);
+    const numbers = once(stakes.map((e) => e.round as bigint));
+    const closed = await each(numbers.map((round) => Rounds.v0_1.result.viewRequest({ address, args: { round } })));
+    const results = new Map(numbers.map((round, i) => [round, closed[i]]));
     return {
       parts: stakes.map(({ round, player }) => ({
-        ask: Predict.v0_1.stakeOf.viewRequest({ address, args: { round, player } }),
+        ask: Rounds.v0_1.stakeOf.viewRequest({ address, args: { round, player } }),
         owes: ([up, down]) => lumens(results.get(round) ? wonOf(results.get(round), [up, down]) : up + down),
       })),
       // Each claim rounds down twice.

@@ -12,7 +12,8 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   });
   const heard: (() => void)[] = [];
   const page = { hidden: false, addEventListener: (kind: string, run: () => void) => kind === "visibilitychange" && heard.push(run) };
-  Object.assign(globalThis, { document: page, matchMedia: () => ({ matches: false }) });
+  let frame = (_now: number) => {};
+  Object.assign(globalThis, { document: page, matchMedia: () => new EventTarget(), requestAnimationFrame: (run: typeof frame) => (frame = run) });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let answer = (): Response => Response.json({ block: 1 });
   let went = 0;
@@ -21,7 +22,8 @@ test("a page that was refused, not answered or hidden says nothing of the way it
     went += 40;
     return answer();
   });
-  const { onSession, way } = await import("./pulse.ts");
+  const { onBlock, onSession, way } = await import("./pulse.ts");
+  const { still } = await import("./still.ts");
   const passed = () => new Promise((done) => setImmediate(done));
   const ask = async (times: number) => {
     for (; times; times--) {
@@ -35,7 +37,24 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   await ask(3);
   assert.equal(way.text(100), measured);
 
+  const shown: string[] = [];
+  onBlock((block) => shown.push(block));
+  let block = 1;
   const well = answer;
+  answer = () => Response.json({ block: (block += 100) });
+  const seen = async () => {
+    await ask(1);
+    frame(went);
+    return shown.length;
+  };
+  const before = await seen();
+  still.isPaused = true;
+  assert.equal(await seen(), before, "Pause stops the number too");
+  still.isPaused = false;
+  assert.equal(await seen(), before + 1);
+  answer = well;
+  await ask(3);
+
   const fails: [string, () => Response][] = [
     ["429", () => new Response("Too many calls", { status: 429 })],
     ["503", () => new Response("", { status: 503 })],

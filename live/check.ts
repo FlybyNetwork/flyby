@@ -84,10 +84,21 @@ assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
 assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
-assert(!cashOuts.held, "Payouts are held: Stellar has less than the session owes");
+assert(!cashOuts.held, "Payouts are held: the hub's books have less than the session owes");
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
+// The gateway compares only the hub's books with what it owes.
+if (!existsSync(new URL("../node_modules/@flyby/sdk", import.meta.url))) console.log("no", "comparison of the hub's tokens with its books, without the repository's packages");
+else {
+  const { holdings } = await import("./holdings.ts");
+  const { tokens, isAll } = await holdings((await height()) as never);
+  for (const { symbol, books, has } of tokens) {
+    assert(has >= books, `The hub has ${has} ${symbol}, and its books say ${books}`);
+    console.log("ok", symbol, "is in the hub");
+  }
+  if (!isAll) console.log("no", "comparison with the whole of the hub's books: it has over 100 operators, and only the first 100 were counted");
+}
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
   assert.equal(state, "watching", url);

@@ -258,7 +258,7 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   aside { overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
   aside > * { padding: 0.75rem 1rem; }
   /* Less room on a short screen, or the amount would be behind the buttons at the bottom. */
-  #state { order: -1; min-height: min(5.2rem, 100dvh - 42rem); padding-block: 0.6rem; }
+  #state { order: -1; min-height: min(5.2rem, 100dvh - 42rem); padding-block: 0.6rem; scroll-margin-bottom: calc(7.65rem + env(safe-area-inset-bottom)); }
   #ticket { border-top: 1px solid var(--line); }
   /* Under the field, as the buttons at the bottom do not move. */
   #short { order: 1; }
@@ -286,5 +286,6 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   #send { order: 2; position: sticky; z-index: 2; bottom: 0.6rem; margin-bottom: 0.6rem; box-shadow: 0 0 0 0.6rem var(--bg); }
   #terms { order: 1; }
   #rule { order: 3; padding-top: 0.6rem; }
+  #state { scroll-margin-bottom: 4.2rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }

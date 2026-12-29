@@ -7,8 +7,8 @@ import { postPrices } from "../src/prices.ts";
 /** A session at rest whose prices are posted and watched as in main.ts, and the time in it. */
 function resting(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_400 });
-  const it = { hears: true, takes: true, posts: 0 };
-  const source = { latest: () => (it.hears ? { price: 100, at: Date.now() } : undefined), stop: () => {} };
+  const it = { hears: true, takes: true, isDoubted: false, posts: 0 };
+  const source = { latest: () => (it.hears ? { price: 100, at: Date.now(), isDoubted: it.isDoubted } : undefined), stop: () => {} };
   let at: number | undefined;
   const join = async () => {
     it.posts++;
@@ -47,6 +47,19 @@ test("a source that dies while the session rests is told of within eleven second
   assert.deepEqual(said, ["warning: BTC/USD is not posted"]);
   await pass(300);
   it.hears = true;
+  await pass(2);
+  assert.deepEqual(said, ["warning: BTC/USD is not posted", "note: BTC/USD is posted again"]);
+});
+
+test("a source that warns of its own price is told of like a silent one, and so is the end of it", async (t) => {
+  const { it, said, pass } = resting(t);
+  await pass(20);
+  it.isDoubted = true;
+  await pass(9);
+  assert.deepEqual(said, []);
+  await pass(2);
+  assert.deepEqual(said, ["warning: BTC/USD is not posted"]);
+  it.isDoubted = false;
   await pass(2);
   assert.deepEqual(said, ["warning: BTC/USD is not posted", "note: BTC/USD is posted again"]);
 });

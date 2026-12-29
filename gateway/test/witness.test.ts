@@ -15,6 +15,7 @@ import { Seen, startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
+import { freePorts } from "./ports.ts";
 import { registered } from "./registered.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
@@ -733,7 +734,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   mkdirSync(join(dir, "engine/chain"), { recursive: true });
   writeFileSync(kept, "");
   writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
-  const port = 9770;
+  const port = await freePorts(4);
   const child = spawn(process.execPath, [MAIN, "--session", url, "--to", "4000", "--dir", dir, "--port", String(port), "--rpc", stellar],
     { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FLYBY_ENGINE: engine } });
   let said = "";
@@ -758,16 +759,16 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (none)'\n", { mode: 0o755 });
   // Not every program answers.
   const other = createSocketServer(() => {});
-  await new Promise<void>((done) => other.listen(9771, "127.0.0.1", done));
+  await new Promise<void>((done) => other.listen(port + 1, "127.0.0.1", done));
   t.after(() => other.close());
   lagMs = 0;
   for (const main of [MAIN, join(import.meta.dirname, "../src/member-main.ts")]) {
-    for (const [port, what] of [[9771, /EADDRINUSE/], [9770, /Port 9771 is taken/], [9772, /FLYBY_ENGINE names .*old, which has no thruput .* Build it again/]] as const) {
-      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", "testnet", "--port", String(port), "--rpc", stellar],
+    for (const [at, what] of [[port + 1, /EADDRINUSE/], [port, new RegExp(`Port ${port + 1} is taken`)], [port + 2, /FLYBY_ENGINE names .*old, which has no thruput .* Build it again/]] as const) {
+      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", "testnet", "--port", String(at), "--rpc", stellar],
         { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: old } });
       const all = (await Promise.all([text(stdout), text(stderr)])).join("");
       assert.match(all, what);
-      if (main === MAIN && port !== 9772) assert.match(all, /COULDN'T CHECK: .* Name another one with --port/);
+      if (main === MAIN && at !== port + 2) assert.match(all, /COULDN'T CHECK: .* Name another one with --port/);
     }
   }
 });
@@ -783,7 +784,7 @@ test("a stop ends the install of the engine, which begins once the ports are fre
   let begins!: () => void;
   const begun = new Promise<void>((done) => (begins = done));
   const member = await startMember({
-    session: url, dir, host: "127.0.0.1", port: 9774, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" }, isWitness: true,
+    session: url, dir, host: "127.0.0.1", port: await freePorts(2), stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" }, isWitness: true,
     install: (signal) => new Promise((_, failed) => {
       begins();
       signal.addEventListener("abort", () => failed(signal.reason));

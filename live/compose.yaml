@@ -1,7 +1,7 @@
 # The public site on a machine of its own, with these names pointing to it:
 # docker compose -f live/compose.yaml up -d --build
 # and after a change to a Caddyfile: docker compose -f live/compose.yaml up -d --force-recreate web
-# With CLOSING=--closing in front, the session takes no more deposits, for good.
+# With CLOSING=--closing in front, the session takes no more deposits until CAP sets a limit again. Each token needs its own.
 # With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.

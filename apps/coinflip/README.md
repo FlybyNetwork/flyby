@@ -45,6 +45,7 @@ page can't rule out another value.
 - Against a person, both seeds are in the value. The operator could be the other player and try seeds until you lose, or tell
   whoever joins how the coin will land. So the proof never calls such a flip the only one possible. A seed that is hidden
   until somebody has joined would prevent it, but whoever waits would have to keep the page open.
+- What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 
 ## Run it
 

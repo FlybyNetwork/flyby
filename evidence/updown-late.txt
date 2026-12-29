@@ -1,0 +1,22 @@
+28 December 2026, our public session, read from a Mac: a sample of the runs of all apps' timers, spread evenly over 105 minutes, with
+people on the pages part of the time. No load was made for it. We restarted the session twice in that time, once with a hard kill. The
+sample alone doesn't show how many timers that made late, so the last lines have every timer that was due then.
+
+$ node evidence/updown-late.mjs https://session.flyby.network 105
+2026-12-28T21:16:32.499Z to 2026-12-28T23:01:45.113Z
+Timers late by, with quick blocks: 1039, median 22 ms, 99 of 100 within 36, at worst 60
+  later than 50 ms: 1
+  later than 100 ms: 0
+  later than 200 ms: 0
+Timers late by, with slow blocks: 350, median 20 ms, 99 of 100 within 37, at worst 12156
+  later than 50 ms: 3
+  later than 100 ms: 1
+  later than 200 ms: 1
+Prices, apart by: 60399, median 102 ms, 99 of 100 within 375, at worst 12873
+  more than 500 ms: 488
+  more than 700 ms: 371
+  more than 1000 ms: 158
+Timers that were due while no price came for over two seconds, of 13887 runs in all
+  2026-12-28T21:27:32.683Z, 12873 ms: late by 12156, 9429, 9389, 156, 102, 45, 38, 36, 20 ms
+  2026-12-28T21:28:05.461Z, 8476 ms: late by 5458, 4458, 105, 69, 65, 38, 19 ms
+  2026-12-28T22:50:05.108Z, 2304 ms: late by 18 ms

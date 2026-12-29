@@ -61,16 +61,17 @@ onSession((s, crowded) => {
   else {
     const { waiting, seconds, held } = cashOuts;
     const again = refusedText(cashOuts);
-    if (held) show("cashouts", false, `Paused, as Stellar holds less than it should. ${waiting.toLocaleString("en")} waiting`);
+    if (held) show("cashouts", false, `Paused, as the hub's books have less than the session owes. ${waiting.toLocaleString("en")} waiting`);
     else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
   }
   if (!link) show("link", null, "It doesn't say");
   else {
-    const { waiting, seconds, refused, heard } = link;
+    const { waiting, seconds, refused, heard, reset } = link;
     // One app's fault, which holds up nobody else.
     const own = refused ? `. ${refused === 1 ? "1 record is" : `${refused.toLocaleString("en")} records are`} refused by their own app` : "";
-    show("link", seconds < SLOW_S && heard < SLOW_S,
-      heard >= SLOW_S ? `Nothing heard from Stellar for ${heard} s`
+    show("link", !reset && seconds < SLOW_S && heard < SLOW_S,
+      reset ? "Stellar's network has begun again, and this session's hub is gone with all in it"
+      : heard >= SLOW_S ? `Nothing heard from Stellar for ${heard} s`
       : seconds >= SLOW_S ? `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`
       : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
   }
@@ -121,7 +122,7 @@ async function money() {
     short = lacks ? short + 1 : 0;
     if (lacks && short === 1) return;
     const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
-    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} held on Stellar for ${whole(t.owed)} in the session`;
+    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} in the hub's books for ${whole(t.owed)} in the session`;
     // The engine has let go of these, and only the operator knows for how much.
     const { waiting, failed } = status.cashOuts;
     const many = waiting + failed;

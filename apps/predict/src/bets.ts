@@ -1,0 +1,60 @@
+// A bet: from the price of its press, for ten seconds, up or down.
+
+/** So long each one runs, as in contract/src/lib.rs. */
+export const RUNS_MS = 10_000;
+
+export interface Price { at: number; price: number }
+export interface Bet {
+  /** The session's number for it. None while it is sent, or in practice. */
+  id?: bigint;
+  up: boolean;
+  /** In whole XLM or points, as shown. */
+  stake: number;
+  /** The price it began at, in dollars. The level is drawn there, and it decides. */
+  start: number;
+  /** When it began and when it ends, in milliseconds on the session. */
+  at: number;
+  ends: number;
+  state: "sending" | "open" | "won" | "lost" | "back";
+  /** The price that decided it. */
+  end?: number;
+  /** When this page saw it begin, end, or turn out not to have been taken, to move and fade it. */
+  seen: number;
+  ended?: number;
+  dropped?: number;
+  /** Said beside how it ended. */
+  why?: string;
+}
+
+/** Where a bet stands at this price: 1 if it wins, -1 if it loses, 0 if the price is the same. */
+export const standing = ({ up, start }: Pick<Bet, "up" | "start">, price: number) => Math.sign(price - start) * (up ? 1 : -1);
+export const stateAt = (bet: Pick<Bet, "up" | "start">, price: number) => (["lost", "back", "won"] as const)[standing(bet, price) + 1]!;
+
+/** The price that decides a bet which ends then: the one in force at that moment, where the line stands at the end mark. */
+export const deciding = (prices: readonly Price[], ends: number) => prices.findLast(({ at }) => at <= ends)?.price;
+
+/** So long the session may take to end a bet before the page says no more how it stands. */
+const WAITS_MS = 300;
+/** The price that tells how a bet stands, or none once its result is late: that is the session's to say. */
+export const seenAt = (bet: Bet, prices: readonly Price[], now: number) =>
+  now < bet.ends ? prices.at(-1)?.price : now < bet.ends + WAITS_MS ? deciding(prices, bet.ends) : undefined;
+
+export const written = (sum: number) => sum.toLocaleString("en", { maximumFractionDigits: 2 });
+/** What its chip says. `price` is missing while no prices come. */
+export function chip(bet: Bet, price?: number) {
+  const { state, stake, up, why } = bet, sum = written(stake);
+  const how = state === "won" ? 1 : state === "lost" ? -1 : state === "open" && price !== undefined ? standing(bet, price) : 0;
+  if (state === "back") return { how, text: `${why ? `${why}, ` : ""}${sum} back` };
+  return { how, text: how ? `${how > 0 ? "+" : "−"}${sum}` : `${up ? "▲" : "▼"} ${sum}` };
+}
+
+/** That bets ended too long ago to find out how. A stake is missing if this page never knew it. */
+export const forgotten = (stakes: readonly (number | undefined)[]) =>
+  `${stakes.length > 1 ? `${stakes.length} bets` : stakes[0] ? `A bet of ${written(stakes[0])} XLM` : "A bet"} ended while you were away. Your balance is up to date.`;
+
+/** How all these bets ended while nobody looked, in one sentence. */
+export function away(ended: readonly Pick<Bet, "state" | "stake">[]) {
+  const sum = ended.reduce((all, { state, stake }) => all + (state === "won" ? stake : state === "lost" ? -stake : 0), 0);
+  const said = sum ? `you ${sum > 0 ? "won" : "lost"} ${written(Math.abs(sum))} XLM` : ended.length === 1 ? "your bet came back" : "you got back what you bet";
+  return `While you were away, ${ended.length > 1 ? `${ended.length} bets ended. In all, ` : ""}${said}.`;
+}

@@ -22,7 +22,7 @@ let isShownAgain = () => {};
 let found = async () => Response.json({ guard: "GUARD", worth: "TX" });
 Object.assign(globalThis, {
   document: { hidden: false, getElementById: part, createElement: () => new Part(), addEventListener: (_: string, heard: () => void) => (isShownAgain = heard) },
-  matchMedia: () => ({}),
+  matchMedia: () => new EventTarget(),
   setInterval() {},
   fetch: () => found(),
 });

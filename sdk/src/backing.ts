@@ -7,7 +7,7 @@ type Session = Pick<Status, "network" | "hub" | "operator" | "tokens">;
 
 export interface Backing {
   symbol: string;
-  /** What the hub on Stellar holds for this session. */
+  /** What the hub's books on Stellar hold for this session. */
   held: bigint;
   /** What all accounts in the session have together, which is never more. */
   owed: bigint;

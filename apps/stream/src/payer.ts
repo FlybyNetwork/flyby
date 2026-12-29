@@ -6,6 +6,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import { broke } from "../../broke.ts";
+import { ours } from "../../ours.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund as fundCalls } from "../../storage.ts";
@@ -66,7 +67,8 @@ export class Payer extends Account {
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
     // It is signed, also if this answer comes from a server of Stellar's that has yet to hear of it.
-    const { session } = await home.stream({ payer: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
+    const { session, operator } = await home.stream({ payer: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
+    ours(this.flyby, operator, "stream");
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer: who.address }));
     await this.flyby.arrived(session).catch(unsure);
     return session;

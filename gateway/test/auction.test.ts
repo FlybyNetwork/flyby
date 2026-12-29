@@ -23,6 +23,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { steady } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -39,7 +40,7 @@ after(async () => {
 });
 
 test("150 people who bid at once all get in, and their bids open by themselves or by their pages", async (t) => {
-  const { client } = session;
+  const client = steady(session.client);
   const xlm = session.tokens.find(({ symbol }) => symbol === "XLM")!.engine;
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());

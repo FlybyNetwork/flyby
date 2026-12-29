@@ -29,18 +29,20 @@ export class Depth {
   private middle = Number.NaN;
   private curve: number[] = [];
   private pointer?: number;
-  private isByKeys = false;
+  /** A key was pressed since the last one was read out. A change of the book is no reason to say it again. */
+  private isAsked = false;
 
   constructor(canvas: HTMLCanvasElement, read: (reading?: Reading, isByKeys?: boolean) => void) {
     this.pane = new Pane(canvas);
     this.read = read;
     const point = (e: PointerEvent) => {
       this.pointer = (e.clientX - canvas.getBoundingClientRect().left) / canvas.clientWidth;
-      this.isByKeys = false;
+      this.isAsked = false;
       this.pane.wake();
     };
     const leave = () => {
       this.pointer = undefined;
+      this.isAsked = false;
       this.pane.wake();
     };
     canvas.addEventListener("pointermove", point);
@@ -52,7 +54,7 @@ export class Depth {
       if (!by || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       this.pointer = Math.min(0.99, Math.max(0.01, (this.pointer ?? 0.5) + by));
-      this.isByKeys = true;
+      this.isAsked = true;
       this.pane.wake();
     });
   }
@@ -144,6 +146,7 @@ export class Depth {
       pen.fill();
     }
     pane.tag(label(price), x, bottom + 12, colours.raised, colours.ink, true);
-    this.read({ buy, lots, cost: meet(buy ? asks : bids, lots).cost }, this.isByKeys);
+    this.read({ buy, lots, cost: meet(buy ? asks : bids, lots).cost }, this.isAsked);
+    this.isAsked = false;
   }
 }

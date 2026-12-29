@@ -19,6 +19,7 @@ import { Exchange } from "../../apps/exchange/src/exchange.ts";
 import { LEAST, LOT } from "../../apps/exchange/src/market.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
+import { whole } from "../src/whole.ts";
 import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
@@ -64,7 +65,7 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   t.after(stop);
 
   const traders = [0, 1].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32))));
-  const held = async (of: number, what = base) => (await ERC20.v0_1.getBalanceOf.view({ client, address: what, args: { addr: traders[of]!.account.address } })).value;
+  const held = async (of: number, what = base) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: what, args: { addr: traders[of]!.account.address } }))).value;
   for (const [i, wallet] of traders.entries()) {
     await fund(session.wallet, wallet.account.address, 20n * TOKEN);
     await until("dollars", async () => (await held(i, quote)) >= 100n * TOKEN || (await session.giveDollars(wallet.account.address).catch(() => {}), false));
@@ -74,7 +75,7 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
 
   const order = (buy: boolean, price: bigint, lots: bigint, rest: boolean) => ({ orders: [{ buy, price, lots, rest, until: 0n }], replace: false });
   const send = async (of: number, args: ReturnType<typeof order>) => answers((await run(traders[of]!, place.invocation(app, gas(), args), place)).receipt)[0]!;
-  await until("the record", async () => (await kept.view({ ...at, args: undefined })).value.record);
+  await until("the record", async () => (await whole(() => kept.view({ ...at, args: undefined }))).value.record);
   await send(0, order(false, 11_430n, 5_000n, true));
   assert.equal((await send(1, order(true, 11_430n, 1_000n, false))).traded, 1_000n);
   const mine = await send(1, order(true, 11_000n, 200n, true));
@@ -102,5 +103,5 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   assert.equal(last.volume, 5n * TOKEN);
   await run(traders[1]!, cancel.invocation(app, gas(), { order: mine.id }), cancel);
   assert.equal((await send(1, order(true, 11_430n, 100n, false))).traded, 100n);
-  await shows(async () => (await depth.view({ ...at, args: undefined })).value, { bids: [], asks: [{ price: 11_430n, lots: 3_400n }] });
+  await shows(async () => (await whole(() => depth.view({ ...at, args: undefined }))).value, { bids: [], asks: [{ price: 11_430n, lots: 3_400n }] });
 });

@@ -107,7 +107,7 @@ async function trade(visit: number) {
 const shown = () => ["xlm", "dollars", "all"].map((id) => element(id).textContent);
 const press = (id: string) => (element(id).onclick as () => void)();
 const place = (start: string) => Object.keys(localStorage).find((key) => key.startsWith(start))!;
-const submit = () => (element("ticket").onsubmit as (e: object) => void)({ preventDefault() {} });
+const submit = () => press("send");
 /** The two buttons for more. */
 const off = () => element("more").ariaDisabled === "true" && element("bring").hidden;
 const ONE = ["1,000.00", "0.00", "$100.00"];

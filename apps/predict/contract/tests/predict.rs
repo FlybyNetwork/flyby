@@ -6,13 +6,13 @@ use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
-/// Stakes in these tests count in the smallest one there is, 0.1 XLM.
-const ONE: i128 = 1_000_000;
+/// Stakes in these tests count in the smallest one there is, 1 XLM.
+const ONE: i128 = 10_000_000;
 const FUND: i128 = 1000;
-const ROUND: u64 = ROUND_MS;
-const PLAYERS: [&str; 3] = ["alice", "bob", "carol"];
-/// Deliveries number everything that arrives, so the market is the fourth.
-const ID: u64 = 4;
+/// Everyone who has `FUND` when a test starts. The house puts all of it into the bank.
+const PEOPLE: [&str; 4] = ["alice", "bob", "carol", "house"];
+/// Deliveries number everything that arrives, so the market is the fifth.
+const ID: u64 = 5;
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -40,21 +40,30 @@ struct Game {
 }
 
 impl Game {
-    /// The market arrived at 0 ms, when round 1 starts to take stakes, and everyone has 1,000.
+    /// The market is here from 0 ms on, a whole second, with a bank of 1,000 and a price of 500.
     fn new() -> Self {
         Self::funded(TestEnvironment::no_cost(), 0)
     }
 
     /// The same, with this much for the market's contract to pay its storage from.
     fn funded(env: TestEnvironmentHandle, tokens: i64) -> Self {
+        let g = Self::without_bank(env, tokens);
+        g.run("house", || game().fund(FUND * ONE)).assert_success();
+        g.push(500);
+        g.env.advance_block();
+        g
+    }
+
+    fn without_bank(env: TestEnvironmentHandle, tokens: i64) -> Self {
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
         ::predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
-        for name in [
-            "operator", "port", "token", "tasks", "feed", "alice", "bob", "carol",
-        ] {
+        for name in ["operator", "port", "token", "tasks", "feed"]
+            .into_iter()
+            .chain(PEOPLE)
+        {
             env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
         }
         // Not by the real clock, as a busy machine is slow.
@@ -65,37 +74,31 @@ impl Game {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
             feed().initialize(&who("operator"));
-            game().initialize(&Config {
-                port: Address::new(who("port")),
-                home: HOME,
-                tasks: Address::new(who("tasks")),
-                token: Address::new(who("token")),
-                feed: Address::new(who("feed")),
-            });
+            game().initialize(&config());
         })
         .assert_success();
         g.env.advance_block();
         g.run("operator", || port().add_token(&XLM, &who("token")))
             .assert_success();
         g.env.advance_block();
-        for (n, name) in PLAYERS.into_iter().enumerate() {
+        for (n, name) in PEOPLE.into_iter().enumerate() {
             g.run("operator", move || {
                 port().credit(n as u64 + 1, &XLM, &who(name), FUND * ONE)
             })
             .assert_success();
             g.env.advance_block();
             g.run(name, || {
-                token().adjust_allowance(&who("predict"), FUND * ONE)
+                token().adjust_allowance(&who("predict"), 100 * FUND * ONE)
             })
             .assert_success();
         }
         let now = g
             .run("operator", get_block_timepoint)
             .assert_return_as::<TimePoint>();
-        let round = ROUND * 1_000_000;
-        g.start = (*now / round + 1) * round;
+        g.start = (*now / 10_000_000_000 + 1) * 10_000_000_000;
         g.at(0);
         g.receive(ID).assert_success();
+        g.env.advance_block();
         g
     }
 
@@ -112,20 +115,17 @@ impl Game {
             .advance_block_at(TimePoint::new(self.start + ms * 1_000_000));
     }
 
-    fn balance(&self, name: &'static str) -> i128 {
+    fn balance(&self, name: &str) -> i128 {
+        let name = who(name);
         let held: i128 = self
-            .run("operator", move || token().get_balance_of(&who(name)))
+            .run("operator", move || token().get_balance_of(&name))
             .assert_return_as();
         assert_eq!(held % ONE, 0);
         held / ONE
     }
 
     fn receive(&self, arrival: u64) -> TransactResult {
-        self.receive_from(arrival, HOME)
-    }
-
-    fn receive_from(&self, arrival: u64, app: StellarAddress) -> TransactResult {
-        self.lend(arrival, app, Vec::new())
+        self.lend(arrival, HOME, Vec::new())
     }
 
     fn lend(&self, arrival: u64, app: StellarAddress, state: Vec<u8>) -> TransactResult {
@@ -142,74 +142,102 @@ impl Game {
         })
     }
 
-    /// Rounds in these tests count from the one that is open at 0 ms.
-    fn number(&self, round: u64) -> u64 {
-        self.start / 1_000_000 / ROUND + round - 1
+    fn release(&self, id: u64) -> TransactResult {
+        self.run("operator", move || {
+            FlybyAppClient::new(&who("predict")).flyby_release(id)
+        })
     }
 
-    fn price(&self, ms: u64, price: u64) {
-        self.at(ms);
+    fn push(&self, price: u64) {
         self.run("operator", move || feed().push(price, 0, u64::MAX))
             .assert_success();
     }
 
-    /// The price when a round starts to run and when it ends, and the timer after that.
-    fn play(&self, round: u64, start: u64, end: u64) -> TransactResult {
-        self.price(round * ROUND + 10, start);
-        self.price((round + 1) * ROUND + 10, end);
-        self.at((round + 1) * ROUND + 1000);
-        self.tick(round)
+    /// A price at this time, and then the next block, which sees it.
+    fn price(&self, ms: u64, price: u64) {
+        self.at(ms);
+        self.push(price);
+        self.env.advance_block();
     }
 
-    fn tick(&self, round: u64) -> TransactResult {
-        let tag = self.number(round);
-        let ticked = self.run("operator", move || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), tag)
-        });
+    fn try_bet(&self, name: &str, up: bool, amount: i128) -> TransactResult {
+        self.run(name, move || game().bet(up, amount * ONE))
+    }
+
+    fn bet(&self, name: &str, up: bool, amount: i128) -> Bet {
+        let bet = self.try_bet(name, up, amount).assert_return_as();
+        self.env.advance_block();
+        bet
+    }
+
+    /// When a bet ends, in this test's time.
+    fn end_of(&self, bet: &Bet) -> u64 {
+        bet.ends - self.start / 1_000_000
+    }
+
+    /// The timer comes in the first block that it can, with this as the newest price.
+    fn end(&self, bet: &Bet, price: u64) -> TransactResult {
+        self.price(self.end_of(bet) - 1, price);
+        self.tick(bet)
+    }
+
+    /// Anyone can run the timer.
+    fn try_tick(&self, bet: &Bet) -> TransactResult {
+        let id = bet.id;
+        self.run("carol", move || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id)
+        })
+    }
+
+    fn tick(&self, bet: &Bet) -> TransactResult {
+        let ticked = self.try_tick(bet);
         self.env.advance_block();
         ticked
     }
 
-    fn stake(&self, name: &str, round: u64, up: bool, amount: i128) -> TransactResult {
-        let round = self.number(round);
-        self.run(name, move || game().stake(round, up, amount * ONE))
+    fn try_settle(&self, bet: &Bet) -> TransactResult {
+        let id = bet.id;
+        self.run("carol", move || game().settle(id))
     }
 
-    /// Someone new stakes, with money from Bob.
-    fn enter(&self, name: &str, round: u64, up: bool) -> TransactResult {
-        let player = who(name);
-        self.run("bob", move || token().transfer(&player, ONE))
-            .assert_success();
+    fn settle(&self, bet: &Bet) -> TransactResult {
+        let settled = self.try_settle(bet);
         self.env.advance_block();
-        self.run(name, || token().adjust_allowance(&who("predict"), ONE))
-            .assert_success();
-        self.env.advance_block();
-        self.stake(name, round, up, 1)
+        settled
     }
 
-    fn claim(&self, name: &str, round: u64) -> TransactResult {
-        let round = self.number(round);
-        let claimed = self.run(name, move || game().claim(round));
-        self.env.advance_block();
-        claimed
+    fn task(&self, bet: &Bet) -> Option<Task> {
+        let id = bet.id;
+        self.run("operator", move || {
+            FlybyTasksClient::new(&who("tasks")).task(&who("predict"), id)
+        })
+        .assert_return_as()
     }
 
-    fn result(&self, round: u64) -> Option<Closed> {
-        let round = self.number(round);
-        self.run("operator", move || game().result(round))
+    fn look(&self, name: &str) -> Look {
+        self.look_after(name, 0)
+    }
+
+    fn look_after(&self, name: &str, after: u64) -> Look {
+        let name = who(name);
+        self.run("operator", move || game().look(&name, after))
             .assert_return_as()
     }
 
-    fn outcome(&self, round: u64) -> Option<Outcome> {
-        self.result(round).map(|closed| closed.outcome)
+    fn bank(&self) -> i128 {
+        let bank: i128 = self.run("operator", || game().bank()).assert_return_as();
+        assert_eq!(bank % ONE, 0);
+        bank / ONE
     }
+}
 
-    fn market(&self) -> Option<Market> {
-        self.run("operator", || game().market()).assert_return_as()
-    }
-
-    fn balances(&self) -> [i128; 3] {
-        PLAYERS.map(|name| self.balance(name))
+fn config() -> Config {
+    Config {
+        port: Address::new(who("port")),
+        home: HOME,
+        tasks: Address::new(who("tasks")),
+        token: Address::new(who("token")),
+        feed: Address::new(who("feed")),
     }
 }
 
@@ -217,29 +245,48 @@ fn fails(result: TransactResult, with: PredictError) {
     assert_eq!(result.assert_abort_as::<PredictError>(), with);
 }
 
+/// The bets that a call settled, with the price at the end and what was paid.
+fn ends_in(result: &TransactResult) -> Vec<(Bet, u64, i128)> {
+    let events = result.filter_events::<SettleEvent>(&who("predict"));
+    events
+        .iter()
+        .map(|e| (e.payload().bet, e.payload().end, e.payload().paid))
+        .collect()
+}
+
+/// Of these, the price and what was paid in tenths of an XLM.
+fn settled(result: &TransactResult) -> Vec<(u64, i128)> {
+    let ends = ends_in(result).into_iter();
+    ends.map(|(_, end, paid)| (end, paid / ONE)).collect()
+}
+
 /// What is told to Stellar.
+#[derive(Debug, PartialEq)]
 struct Told {
-    /// How many had stakes, and how many of them went up and down.
+    /// How many bets ended, were won and were lost.
     counts: [u64; 3],
-    /// What the market holds and owes, in tenths of an XLM.
+    /// What the market holds and has set aside, in tenths of an XLM.
     money: [i128; 2],
-    /// Newest first, with both prices and the outcome.
-    rounds: Vec<(u64, [u64; 2], u8)>,
+    /// Newest first: the id, when it ended, both prices, the stake and the side.
+    bets: Vec<([u64; 4], i128, u8)>,
 }
 
 fn told(result: &TransactResult) -> Vec<Told> {
     let read = |state: &[u8]| {
         assert_eq!(state.len(), STATE);
         let number = |at: usize| u64::from_be_bytes(state[at..at + 8].try_into().unwrap());
-        let amount = |at: usize| i128::from_be_bytes(state[at..at + 16].try_into().unwrap());
-        let rounds = (0..KEPT)
-            .map(|i| 56 + i * 57)
+        let amount = |at: usize| i128::from_be_bytes(state[at..at + 16].try_into().unwrap()) / ONE;
+        let bets = (0..KEPT)
+            .map(|i| 56 + i * 49)
             .take_while(|at| number(*at) > 0);
         Told {
             counts: [0, 8, 16].map(number),
             money: [24, 40].map(amount),
-            rounds: rounds
-                .map(|at| (number(at), [8, 16].map(|i| number(at + i)), state[at + 56]))
+            bets: bets
+                .map(|at| {
+                    let numbers = [0, 8, 16, 24].map(|i| number(at + i));
+                    (numbers, amount(at + 32), state[at + 48])
+                })
                 .collect(),
         }
     };
@@ -249,852 +296,750 @@ fn told(result: &TransactResult) -> Vec<Told> {
         .collect()
 }
 
-/// The newest round in each word to Stellar.
-fn commits(result: &TransactResult) -> Vec<u64> {
-    told(result).iter().map(|told| told.rounds[0].0).collect()
-}
-
 #[test]
-fn the_side_that_is_right_wins_what_it_matched() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("bob", 1, true, 300).assert_success();
-    g.stake("carol", 1, false, 100).assert_success();
-    g.price(ROUND + 10, 500);
-    assert_eq!(
-        g.market().unwrap(),
-        Market {
-            id: ID,
-            open: g.number(2),
-            start: None
-        }
-    );
-    g.at(ROUND + 1000);
-    assert_eq!(g.market().unwrap().start, Some(500));
-    g.price(2 * ROUND + 10, 501);
-    g.at(2 * ROUND + 500);
-    fails(g.claim("alice", 1), PredictError::NotOver);
-    g.at(2 * ROUND + 999);
-    assert_eq!(g.outcome(1), None);
-    g.at(2 * ROUND + 1000);
-    assert_eq!(commits(&g.tick(1)), [g.number(1)]);
-    assert_eq!(g.outcome(1), Some(Outcome::Up));
-    // Carol's stake was matched in full, and is lost. Her claim only deletes it.
-    for name in PLAYERS {
-        g.claim(name, 1).assert_success();
-        fails(g.claim(name, 1), PredictError::NothingToClaim);
-    }
-    assert_eq!(g.balances(), [1025, 1075, 900]);
-    assert_eq!(g.balance("predict"), 0);
-}
-
-#[test]
-fn a_last_second_stake_on_the_empty_side_can_win_only_as_much_as_it_risks() {
-    for (end, balances) in [(499, [999, 1001, 1000]), (501, [1001, 999, 1000])] {
-        let g = Game::new();
-        g.at(1000);
-        g.stake("alice", 1, true, 900).assert_success();
-        g.at(ROUND - CLOSED_MS - 1);
-        g.stake("bob", 1, false, 1).assert_success();
-        g.play(1, 500, end).assert_success();
-        g.claim("alice", 1).assert_success();
-        g.claim("bob", 1).assert_success();
-        assert_eq!(g.balances(), balances);
-        assert_eq!(g.balance("predict"), 0);
-    }
-}
-
-/// Whatever is staked, a round pays out what came in, and nobody risks more than was matched.
-#[test]
-fn a_round_pays_all_it_holds_and_never_more() {
-    let mut seed = 7u64;
-    let mut random = |most: i128| {
-        seed = seed
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (seed >> 33) as i128 % most + 1
-    };
-    for n in 0..2000 {
-        let most = [3, 1000, MOST][n % 3];
-        let ups: Vec<i128> = (0..random(4)).map(|_| random(most)).collect();
-        let downs: Vec<i128> = (0..random(4)).map(|_| random(most)).collect();
-        let (up, down) = (ups.iter().sum::<i128>(), downs.iter().sum::<i128>());
-        let matched = up.min(down);
-        for outcome in [Outcome::Up, Outcome::Down, Outcome::Void] {
-            let closed = Closed {
-                outcome,
-                start: 1,
-                end: 2,
-                up,
-                down,
-            };
-            let paid_up: i128 = ups.iter().map(|&mine| closed.due(mine, 0)).sum();
-            let paid_down: i128 = downs.iter().map(|&mine| closed.due(0, mine)).sum();
-            let lost = (up + down) - (paid_up + paid_down);
-            // Less than one unit for each stake is lost to rounding.
-            assert!(
-                (0..(ups.len() + downs.len()) as i128).contains(&lost),
-                "{lost} of {up} and {down}"
-            );
-            let (won, risked) = match outcome {
-                Outcome::Up => (paid_up - up, down - paid_down),
-                Outcome::Down => (paid_down - down, up - paid_up),
-                Outcome::Void => (0, 0),
-            };
-            assert!(won <= matched && risked < matched + 4);
-            for &mine in &ups {
-                assert!(
-                    outcome == Outcome::Down || (mine..=2 * mine).contains(&closed.due(mine, 0))
-                );
-            }
-            for &mine in &downs {
-                assert!(outcome == Outcome::Up || (mine..=2 * mine).contains(&closed.due(0, mine)));
-            }
-        }
-    }
-}
-
-#[test]
-fn a_lower_price_pays_the_other_side() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("carol", 1, false, 50).assert_success();
-    g.play(1, 500, 499).assert_success();
-    g.claim("carol", 1).assert_success();
-    assert_eq!(g.balances(), [900, 1000, 1050]);
-    assert_eq!(g.balance("predict"), 50);
-    g.claim("alice", 1).assert_success();
-    assert_eq!(g.balances(), [950, 1000, 1050]);
-    assert_eq!(g.balance("predict"), 0);
-}
-
-#[test]
-fn a_second_with_two_prices_counts_as_the_middle() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("carol", 1, false, 100).assert_success();
-    g.price(ROUND + 10, 200);
-    g.price(ROUND + 500, 100);
-    g.price(2 * ROUND + 10, 140);
-    g.at(2 * ROUND + 1000);
-    g.tick(1).assert_success();
-    let closed = g.result(1).unwrap();
-    assert_eq!(
-        (closed.start, closed.end, closed.outcome),
-        (150, 140, Outcome::Down)
-    );
-}
-
-#[test]
-fn a_round_that_decides_nothing_gives_everything_back() {
-    // One side only, a price that stood still, and one missing at the start or at the end.
-    for (both, start, end) in [
-        (false, 500, 600),
-        (true, 600, 600),
-        (true, 0, 600),
-        (true, 500, 0),
+fn whoever_is_right_gets_the_stake_twice_at_the_moment_it_ends() {
+    for (up, end, paid) in [
+        (true, 501, 20),
+        (true, 499, 0),
+        (false, 499, 20),
+        (false, 501, 0),
+        (true, 500, 10),
+        (false, 500, 10),
     ] {
         let g = Game::new();
-        g.at(1000);
-        g.stake("alice", 1, true, 100).assert_success();
-        g.env.advance_block();
-        if both {
-            g.stake("bob", 1, false, 300).assert_success();
-        }
-        for (ms, price) in [(ROUND, start), (2 * ROUND, end)] {
-            if price > 0 {
-                g.price(ms + 10, price);
-            }
-        }
-        g.at(2 * ROUND + WAIT * 1000);
-        g.tick(1).assert_success();
-        assert_eq!(g.outcome(1), Some(Outcome::Void));
-        g.claim("alice", 1).assert_success();
-        assert_eq!(g.claim("bob", 1).is_success(), both);
-        assert_eq!(g.balances(), [FUND; 3]);
+        g.price(1234, 500);
+        let bet = g.bet("alice", up, 10);
+        assert_eq!((bet.player, bet.up), (who("alice"), up));
+        assert_eq!((bet.stake, bet.start), (10 * ONE, 500));
+        assert_eq!((g.end_of(&bet), bet.ends - bet.since), (11_235, RUN_MS));
+        assert_eq!(g.look("alice").bets, [bet]);
+        assert_eq!((g.balance("alice"), g.bank()), (990, 990));
+        assert_eq!(g.balance("predict"), 1010);
+        // What the price does in between decides nothing.
+        g.price(6000, 900);
+        g.price(8000, 100);
+        assert_eq!(settled(&g.end(&bet, end)), [(end, paid)]);
+        assert_eq!(g.balance("alice"), 990 + paid);
+        assert_eq!((g.bank(), g.balance("predict")), (1010 - paid, 1010 - paid));
+        assert_eq!(g.look("alice").bets, []);
     }
 }
 
-/// Or whoever is losing could hold up the session for that second, and take their stake back.
 #[test]
-fn a_round_whose_last_second_has_no_price_ends_with_the_next() {
-    for gap in [1, 2, 7, WAIT - 1] {
-        let g = Game::new();
-        g.at(1000);
-        g.stake("alice", 1, true, 100).assert_success();
-        g.env.advance_block();
-        g.stake("bob", 1, false, 100).assert_success();
-        g.price(ROUND + 10, 500);
-        g.price(2 * ROUND - 2000, 900);
-        g.at(2 * ROUND + gap * 1000);
-        assert_eq!(g.outcome(1), None);
-        fails(g.claim("alice", 1), PredictError::NotOver);
-        g.price(2 * ROUND + gap * 1000 + 500, 400);
-        g.price(2 * ROUND + (gap + 1) * 1000 + 500, 800);
-        g.tick(1).assert_success();
-        assert_eq!(
-            (g.outcome(1), g.result(1).unwrap().end),
-            (Some(Outcome::Down), 400)
+fn each_bet_runs_from_its_own_price() {
+    let g = Game::new();
+    let first = g.bet("alice", true, 10);
+    g.price(3000, 520);
+    let second = g.bet("alice", true, 10);
+    g.price(4000, 510);
+    let third = g.bet("bob", false, 10);
+    assert_eq!([first.start, second.start, third.start], [500, 520, 510]);
+    assert!(first.id < second.id && second.id < third.id);
+    assert_eq!(g.look("alice").bets, [first, second]);
+    assert_eq!(settled(&g.end(&first, 505)), [(505, 20)]);
+    assert_eq!(g.look("alice").bets, [second]);
+    assert_eq!(settled(&g.end(&second, 519)), [(519, 0)]);
+    assert_eq!(settled(&g.end(&third, 509)), [(509, 20)]);
+}
+
+#[test]
+fn a_bet_starts_only_at_a_price_that_is_not_too_old() {
+    let g = Game::without_bank(TestEnvironment::no_cost(), 0);
+    g.run("house", || game().fund(FUND * ONE)).assert_success();
+    g.env.advance_block();
+    fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
+    g.price(1000, 500);
+    g.at(1701);
+    fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
+    g.at(4000);
+    g.push(501);
+    // A block sees the price of the one before it.
+    fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
+    g.at(4700);
+    assert_eq!(g.bet("alice", true, 1).start, 501);
+}
+
+/// A bank of 1,000 puts 100 on one bet and 250 on one side.
+#[test]
+fn the_bank_takes_so_much_on_a_bet_and_on_a_side() {
+    let g = Game::new();
+    let most = |g: &Game| {
+        let look = g.look("alice");
+        (look.most_up / ONE, look.most_down / ONE)
+    };
+    for amount in [LEAST - 1, 0, -5, i128::MIN] {
+        fails(
+            g.run("alice", move || game().bet(true, amount)),
+            PredictError::TooSmall,
         );
-        g.claim("bob", 1).assert_success();
-        assert_eq!(g.balances(), [900, 1100, 1000]);
     }
-}
-
-/// The clock and the feed decide a round, so a session that stalls or a timer that is late
-/// or never comes cannot make it longer, or change who won.
-#[test]
-fn a_late_end_changes_nothing() {
-    let play = |late: u64, timer: bool| {
-        let g = Game::new();
-        g.at(1000);
-        g.stake("alice", 1, true, 100).assert_success();
-        g.env.advance_block();
-        g.stake("bob", 1, false, 100).assert_success();
-        g.price(ROUND + 10, 500);
-        g.price(2 * ROUND + 10, 501);
-        // Whoever waited for this price would have liked the round to last.
-        g.price(2 * ROUND + 5000, 400);
-        g.at(2 * ROUND + 5000 + late);
-        let ends = if late < FORGOTTEN * 1000 - ROUND {
-            Outcome::Up
-        } else {
-            Outcome::Void
-        };
-        assert_eq!(g.outcome(1), Some(ends));
-        if timer {
-            g.tick(1).assert_success();
-        }
-        let first = g.claim("alice", 1);
-        assert_eq!(commits(&first).len(), !timer as usize);
-        g.claim("bob", 1).assert_success();
-        assert_eq!(g.balance("predict"), 0);
-        (g.result(1), g.balances())
-    };
-    let (closed, balances) = play(0, true);
-    assert_eq!((closed.unwrap().start, closed.unwrap().end), (500, 501));
-    assert_eq!(balances, [1100, 900, 1000]);
-    for (late, timer) in [
-        (ROUND, true),
-        (3 * ROUND, true),
-        (0, false),
-        (86_400_000, false),
-    ] {
-        assert_eq!(play(late, timer), (closed, balances));
+    for amount in [100 * ONE + 1, i128::MAX] {
+        fails(
+            g.run("alice", move || game().bet(true, amount)),
+            PredictError::TooLarge,
+        );
     }
-    // Then the feed forgets the start, and a while later the end. Everyone gets their stake back.
-    for late in [FORGOTTEN * 1000 - ROUND, 2 * FORGOTTEN * 1000] {
-        let (closed, balances) = play(late, false);
-        assert_eq!(closed.unwrap().outcome, Outcome::Void);
-        assert_eq!(balances, [1000, 1000, 1000]);
-    }
+    assert_eq!(most(&g), (100, 100));
+    g.bet("alice", true, 100);
+    assert_eq!((most(&g), g.bank()), ((90, 90), 900));
+    g.bet("bob", true, 90);
+    // It has 250 for a side, whoever bet and whatever the other side has.
+    assert_eq!((most(&g), g.bank()), ((60, 81), 810));
+    fails(g.try_bet("carol", true, 61), PredictError::SideFull);
+    let last = g.bet("carol", true, 60);
+    fails(g.try_bet("carol", true, 1), PredictError::SideFull);
+    assert_eq!(most(&g), (0, 75));
+    g.bet("carol", false, 75);
+    assert_eq!(g.balance("predict"), 1000 + 100 + 90 + 60 + 75);
+    // All that ends makes room again. The bank wins these 60.
+    g.end(&last, 400).assert_success();
+    assert_eq!((most(&g), g.bank()), ((75, 79), 1060 - 100 - 90 - 75));
 }
 
 #[test]
-fn a_round_ended_late_does_not_replace_a_newer_one_on_stellar() {
-    let g = Game::new();
-    for round in [1, 2] {
-        g.at((round - 1) * ROUND + 1000);
-        g.stake("alice", round, true, 100).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 100).assert_success();
-    }
-    g.price(ROUND + ROUND * 2 / 3, 500);
-    assert_eq!(commits(&g.play(2, 500, 501)), [g.number(2)]);
-    let told = told(&g.claim("alice", 1)).remove(0);
-    assert_eq!(told.counts, [2, 1, 0]);
-    // The older one takes its place below. Its price stood still.
-    assert_eq!(
-        told.rounds,
-        [
-            (g.number(2), [500, 501], Outcome::Up as u8),
-            (g.number(1), [500, 500], Outcome::Void as u8)
-        ]
-    );
-}
-
-#[test]
-fn stellar_is_told_of_the_latest_rounds_and_of_all_the_money() {
-    let g = Game::new();
-    let rounds = KEPT as u64 + 2;
-    let end = |round: u64| {
-        g.price((round + 1) * ROUND + 10, 500 + round);
-        g.at((round + 1) * ROUND + 1000);
-        let tag = g.number(round);
-        g.run("operator", move || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), tag)
-        })
-    };
-    let mut staked = 0;
-    for round in 1..=rounds {
-        // In the block in which the round two before ends, if there is one, and neither waits for the other.
-        let ended = (round > 2).then(|| end(round - 2));
-        if ended.is_none() {
-            g.at((round - 1) * ROUND + 1000);
-        }
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 30).assert_success();
-        if let Some(ended) = ended {
-            let told = told(&ended).remove(0);
-            assert_eq!((told.counts[0], told.money), (round - 2, [staked * ONE; 2]));
-            let kept: Vec<u64> = (1..round - 1)
-                .rev()
-                .take(KEPT)
-                .map(|n| g.number(n))
-                .collect();
-            assert_eq!(told.rounds.iter().map(|r| r.0).collect::<Vec<_>>(), kept);
-        }
-        staked += 40;
-    }
-    // What was claimed is no longer held or owed.
-    g.claim("alice", 1).assert_success();
-    g.claim("bob", 1).assert_success();
-    let told = told(&end(rounds - 1)).remove(0);
-    assert_eq!(told.counts, [rounds - 1, rounds - 2, 0]);
-    assert_eq!(told.money, [(staked - 40) * ONE; 2]);
-}
-
-#[test]
-fn what_three_winners_cannot_share_evenly_stays_held_and_owed() {
-    let g = Game::new();
-    g.at(1000);
-    for (name, up) in [
-        ("alice", true),
-        ("bob", true),
-        ("carol", true),
-        ("alice", false),
-    ] {
-        g.stake(name, 1, up, 1).assert_success();
-        g.env.advance_block();
-    }
-    g.play(1, 500, 501).assert_success();
-    for name in PLAYERS {
-        g.claim(name, 1).assert_success();
-    }
-    // It tells of the money when a round ends, and the release ends this one.
-    g.stake("bob", 3, true, 1).assert_success();
-    g.env.advance_block();
-    let released = g.run("operator", || {
-        FlybyAppClient::new(&who("predict")).flyby_release(ID)
-    });
-    // Each winner got 1,000,000 back and a third of as much.
-    assert_eq!(told(&released).remove(0).money, [ONE + 1; 2]);
-}
-
-#[test]
-fn a_round_older_than_all_that_are_kept_is_counted_and_replaces_none() {
-    let g = Game::new();
-    let newer: Vec<_> = (1..=KEPT as u64).map(|n| 1 + 2 * n).collect();
-    let stake = |round: u64| {
-        g.at((round - 1) * ROUND + 2000);
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-    };
-    stake(1);
-    g.price(ROUND + 10, 500);
-    g.price(2 * ROUND + 10, 501);
-    for round in &newer {
-        stake(*round);
-        g.play(*round, 500 + round, 501 + round).assert_success();
-    }
-    let late = g.claim("alice", 1);
-    late.assert_success();
-    let told = told(&late).remove(0);
-    let all = newer.len() as u64 + 1;
-    assert_eq!(told.counts, [all, all, 0]);
-    let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
-    let newest: Vec<_> = newer.iter().rev().map(|n| g.number(*n)).collect();
-    assert_eq!(kept, newest);
-}
-
-/// The money it tells of moves with every bet and claim, and that must not hold up the end of a round.
-#[test]
-fn a_round_ends_in_a_block_with_bets_and_claims() {
-    let g = Game::new();
-    for round in [1, 2] {
-        g.at((round - 1) * ROUND + 1000);
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-        g.price(round * ROUND + 10, 500 + round);
-    }
-    g.at(2 * ROUND + 1000);
-    g.tick(1).assert_success();
-    g.price(3 * ROUND + 10, 600);
-    g.at(3 * ROUND + 1000);
-    let [first, second, open] = [1, 2, 4].map(|n| g.number(n));
-    g.run("alice", move || game().claim(first)).assert_success();
-    g.run("carol", move || game().stake(open, true, ONE))
-        .assert_success();
-    let ended = g.run("operator", move || {
-        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), second)
-    });
-    ended.assert_success();
-    // The money is what it was as the block began: before alice took 20 and carol staked 1.
-    let told = told(&ended).remove(0);
-    assert_eq!((told.counts, told.money), ([2, 2, 0], [40 * ONE; 2]));
-    g.env.advance_block();
-    assert_eq!(g.balance("predict"), 21);
-}
-
-#[test]
-fn a_market_that_comes_back_counts_on() {
-    let g = Game::new();
-    for (round, end) in [(1, 501), (4, 400)] {
-        g.at((round - 1) * ROUND + 1000);
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-        g.play(round, 500, end).assert_success();
-        if round == 4 {
+fn a_bank_that_runs_low_takes_no_bets_and_owes_nothing_it_lacks() {
+    let g = Game::without_bank(TestEnvironment::no_cost(), 0);
+    g.price(500, 500);
+    fails(g.try_bet("alice", true, 1), PredictError::TooLarge);
+    fails(g.run("house", || game().fund(0)), PredictError::TooSmall);
+    g.run("house", || game().fund(30 * ONE)).assert_success();
+    // Alice is right every time.
+    let mut won = 0;
+    for n in 0.. {
+        g.price(1000 + n * 20_000, 500);
+        let result = g.try_bet("alice", true, 1);
+        if !result.is_success() {
+            fails(result, PredictError::TooLarge);
             break;
         }
-        let released = g.run("operator", || {
-            FlybyAppClient::new(&who("predict")).flyby_release(ID)
-        });
-        let sent = released.filter_events::<CommitEvent>(&who("port"));
-        let home = sent[0].payload().state.as_slice().to_vec();
-        g.env.advance_block();
-        let short = home[..57].to_vec();
-        fails(g.lend(ID + 1, HOME, short), PredictError::WrongMarket);
-        g.lend(ID + 1, HOME, home).assert_success();
+        let bet: Bet = result.assert_return_as();
+        assert_eq!(settled(&g.end(&bet, 501)), [(501, 2)]);
+        won += 1;
     }
-    g.at(6 * ROUND + 1000);
-    g.stake("alice", 7, true, 10).assert_success();
-    let told = told(&g.play(7, 500, 500)).remove(0);
-    assert_eq!(told.counts, [3, 1, 1]);
-    let kept: Vec<_> = told.rounds.iter().map(|r| r.0).collect();
-    assert_eq!(kept, [7, 4, 1].map(|n| g.number(n)));
+    assert_eq!((won, g.bank(), g.balance("predict")), (21, 9, 9));
+    assert_eq!(g.balance("alice"), FUND + 21);
 }
 
-/// Stellar has to know of every stake that the session took before the market left.
 #[test]
-fn no_stake_and_release_fit_in_one_block() {
-    for (before, up) in [(false, true), (true, true), (true, false)] {
-        for is_stake_first in [true, false] {
-            let g = Game::new();
-            let release = || {
-                g.run("operator", || {
-                    FlybyAppClient::new(&who("predict")).flyby_release(ID)
-                })
-            };
-            g.at(1000);
-            if before {
-                g.stake("alice", 1, true, 10).assert_success();
+fn a_player_has_twenty_open_bets_at_most() {
+    let g = Game::new();
+    let bets: Vec<Bet> = (0..MOST_OPEN)
+        .map(|n| g.bet("alice", n % 2 == 0, 1))
+        .collect();
+    fails(g.try_bet("alice", true, 1), PredictError::TooMany);
+    // They come in parts, as a call can't return them all.
+    let mut seen: Vec<Bet> = Vec::new();
+    loop {
+        let more = g
+            .look_after("alice", seen.last().map_or(0, |bet| bet.id))
+            .bets;
+        if more.is_empty() {
+            break;
+        }
+        assert_eq!(more.len(), LISTED);
+        seen.extend(more);
+    }
+    assert_eq!(seen, bets);
+    g.bet("bob", true, 1);
+    // Another one makes room by itself, once the first is over.
+    g.price(g.end_of(&bets[0]) - 2, 500);
+    fails(g.try_bet("alice", true, 1), PredictError::TooMany);
+    g.env.advance_block();
+    g.bet("alice", true, 1);
+}
+
+/// For a tenth of a second it is the newest price, and from then on what the feed has of that second, whoever asks.
+#[test]
+fn an_end_reads_the_newest_price_and_a_late_one_the_history() {
+    let g = Game::new();
+    g.price(1300, 500);
+    let [first, second, third] = ["alice", "bob", "carol"].map(|name| g.bet(name, true, 10));
+    let ends = g.end_of(&first);
+    assert_eq!(ends, 11_301);
+    g.at(ends - 1);
+    g.push(510);
+    let early = g.try_tick(&first);
+    assert_eq!(early.assert_abort_as::<TaskError>(), TaskError::NotDue);
+    fails(g.try_settle(&first), PredictError::NotOver);
+    g.at(ends);
+    assert_eq!(settled(&g.settle(&first)), [(510, 20)]);
+    g.price(ends + 50, 480);
+    g.at(g.end_of(&second) + 100);
+    assert_eq!(settled(&g.tick(&second)), [(480, 0)]);
+    g.at(g.end_of(&third) + 101);
+    fails(g.try_settle(&third), PredictError::NotOver);
+    fails(g.try_tick(&third), PredictError::NotOver);
+    g.at(11_999);
+    fails(g.try_tick(&third), PredictError::NotOver);
+    g.at(12_000);
+    assert_eq!(settled(&g.tick(&third)), [(495, 0)]);
+}
+
+#[test]
+fn a_late_end_is_the_same_whoever_asks_and_whenever() {
+    let play = |late: u64, by_hand: bool| {
+        let g = Game::new();
+        g.price(1300, 500);
+        let bet = g.bet("alice", true, 10);
+        let ends = g.end_of(&bet);
+        g.price(ends - 1, 510);
+        g.price(ends + 100, 480);
+        g.price(ends + 600, 460);
+        // This is of the next second.
+        g.price(ends + 1000, 900);
+        g.at(ends + late);
+        settled(&if by_hand {
+            g.settle(&bet)
+        } else {
+            g.tick(&bet)
+        })
+    };
+    for by_hand in [true, false] {
+        // The lowest was 460, and the highest 510.
+        for late in [1002, 3000, 60_000, 86_400_000, (FORGOTTEN - 12) * 1000] {
+            assert_eq!(play(late, by_hand), [(485, 0)]);
+        }
+        // Before the feed forgets that second, there is no result any more.
+        for late in [FORGOTTEN * 1000, 2 * FORGOTTEN * 1000] {
+            assert_eq!(play(late, by_hand), [(0, 10)]);
+        }
+    }
+}
+
+/// Else a player could choose between the newest price and the middle of the second before.
+#[test]
+fn a_bet_that_ends_as_a_second_turns_has_one_result_at_a_time() {
+    let g = Game::new();
+    g.price(1998, 500);
+    let bet = g.bet("alice", true, 10);
+    assert_eq!(g.end_of(&bet), 11_999);
+    g.price(11_500, 600);
+    g.price(11_997, 400);
+    g.at(12_099);
+    assert_eq!(settled(&g.settle(&bet)), [(400, 0)]);
+}
+
+/// A bet, and the timer or a hand on another bet of the same player: each writes the list that the timer needs.
+#[test]
+fn nobody_holds_off_the_end_of_their_own_bet() {
+    for way in 0..3 {
+        let g = Game::new();
+        let small = g.bet("alice", false, 1);
+        let large = g.bet("alice", true, 90);
+        g.price(g.end_of(&large) - 1, 490);
+        let result = match way {
+            0 => g.try_bet("alice", true, 1),
+            1 => g.try_tick(&small),
+            _ => g.try_settle(&small),
+        };
+        // The timer waits for the next block, but there is nothing left to wait for.
+        assert!(!g.try_tick(&large).is_success());
+        assert_eq!(settled(&result), [(490, 2), (490, 0)]);
+        g.price(g.end_of(&large) + 40, 510);
+        assert_eq!(settled(&g.tick(&large)), []);
+        assert_eq!(g.balance("alice"), FUND - 90 + 1 - i128::from(way == 0));
+    }
+}
+
+/// Bets that wait for the history, and more of them than one call ends, keep no other one waiting for long.
+#[test]
+fn many_bets_that_are_over_do_not_hide_another() {
+    let g = Game::new();
+    g.price(1300, 500);
+    let small: Vec<Bet> = (0..12).map(|_| g.bet("alice", true, 1)).collect();
+    g.price(1600, 500);
+    let large = g.bet("alice", true, 50);
+    // The small ones are too late for the newest price, and their second isn't over.
+    g.price(g.end_of(&large) - 1, 490);
+    let result = g.try_bet("alice", true, 1);
+    assert_eq!(settled(&result), [(490, 0)]);
+    g.at(12_000);
+    let some = settled(&g.settle(&small[5]));
+    assert_eq!(some.len(), 1 + AT_ONCE);
+    g.bet("alice", true, 1);
+    // What is left are the bets that have just begun.
+    assert_eq!(g.look("alice").bets.len(), 2);
+}
+
+#[test]
+fn a_silent_feed_makes_a_bet_wait_and_then_gives_it_back() {
+    let start = || {
+        let g = Game::new();
+        g.price(1000, 500);
+        let bet = g.bet("alice", true, 10);
+        assert_eq!(g.end_of(&bet), 11_001);
+        // Too long before the end to be its price.
+        g.price(8_999, 700);
+        g.at(11_002);
+        fails(g.try_tick(&bet), PredictError::NotOver);
+        (g, bet)
+    };
+    for after in [11_900, 12_500, 15_900] {
+        let (g, bet) = start();
+        g.price(after, 499);
+        let second = after / 1000 * 1000;
+        g.at(second + 999);
+        fails(g.try_tick(&bet), PredictError::NotOver);
+        g.at(second + 1000);
+        assert_eq!(settled(&g.tick(&bet)), [(499, 0)]);
+    }
+    let (g, bet) = start();
+    g.at(15_999);
+    fails(g.try_settle(&bet), PredictError::NotOver);
+    g.price(16_000, 499);
+    assert_eq!(settled(&g.settle(&bet)), [(0, 10)]);
+    assert_eq!((g.balance("alice"), g.bank()), (1000, 1000));
+}
+
+#[test]
+fn a_bet_is_paid_once() {
+    let g = Game::new();
+    let bet = g.bet("alice", true, 10);
+    let other = g.bet("bob", true, 10);
+    fails(g.run("alice", || game().settle(12)), PredictError::NoBet);
+    g.price(g.end_of(&bet) - 1, 501);
+    g.at(g.end_of(&other));
+    assert_eq!(settled(&g.try_tick(&bet)), [(501, 20)]);
+    // The engine lets one end into a block, and the others into later ones.
+    assert!(!g.try_tick(&bet).is_success());
+    assert!(!g.try_tick(&other).is_success());
+    g.env.advance_block();
+    assert_eq!(settled(&g.tick(&other)), [(501, 20)]);
+    g.at(g.end_of(&other) + RUN_MS);
+    fails(g.try_settle(&bet), PredictError::NoBet);
+    // Its timer comes a second time, to tell Stellar.
+    let again = g.tick(&other);
+    assert_eq!((settled(&again), told(&again).len()), (vec![], 1));
+    assert_eq!((g.balance("alice"), g.balance("bob")), (1010, 1010));
+    assert_eq!((g.bank(), g.balance("predict")), (980, 980));
+}
+
+#[test]
+fn a_bet_and_a_gift_to_the_bank_keep_no_end_waiting() {
+    let g = Game::new();
+    let bet = g.bet("alice", true, 10);
+    g.price(g.end_of(&bet) - 1, 501);
+    g.run("carol", || game().fund(ONE)).assert_success();
+    g.try_bet("bob", true, 5).assert_success();
+    g.try_tick(&bet).assert_success();
+    // Of two bets, one waits for the next block.
+    assert!(!g.try_bet("carol", true, 5).is_success());
+    g.env.advance_block();
+    g.bet("carol", true, 5);
+    assert_eq!((g.bank(), g.balance("predict")), (981, 1001));
+}
+
+/// Many players at random, next to a count of what each of them should have.
+#[test]
+fn every_token_is_the_banks_or_somebodys_after_every_step() {
+    let mut together = 0;
+    for seed in 1..=6u64 {
+        let mut dice = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut roll = move |sides: u64| {
+            dice ^= dice << 13;
+            dice ^= dice >> 7;
+            dice ^= dice << 17;
+            dice % sides
+        };
+        let g = Game::new();
+        let names = ["alice", "bob", "carol"];
+        let (mut has, mut bank) = ([FUND; 3], FUND);
+        let mut open: Vec<(usize, Bet)> = Vec::new();
+        let (mut now, mut price) = (100, 500);
+        // Refused, and those that ended with a win, a loss and the stake back.
+        let (mut refused, mut ends) = (0, [0; 3]);
+        for _ in 0..250 {
+            now += 2 + roll(900);
+            if roll(20) == 0 {
+                // The feed is silent for some time.
+                now += 4000;
+                g.at(now);
+            } else {
+                price = price + roll(5) - 2;
+                g.price(now, price);
+                now += 1;
+            }
+            let mut ended = Vec::new();
+            if roll(3) > 0 {
+                let (who, up, amount) = (roll(3) as usize, roll(2) == 0, 1 + roll(70) as i128);
+                let result = g.try_bet(names[who], up, amount);
                 g.env.advance_block();
-            }
-            // Stakes fit in one block with each other.
-            if is_stake_first {
-                g.stake("bob", 1, up, 10).assert_success();
-                if before {
-                    g.stake("carol", 1, up, 10).assert_success();
-                }
-                assert!(!release().is_success());
-                g.env.advance_block();
-            }
-            let released = release();
-            released.assert_success();
-            if !is_stake_first {
-                assert!(!g.stake("bob", 1, up, 10).is_success());
-            }
-            let held = 10 * i128::from(before)
-                + if is_stake_first {
-                    10 + 10 * i128::from(before)
+                now += 1;
+                if result.is_success() {
+                    ended.extend(ends_in(&result));
+                    open.push((who, result.assert_return_as()));
+                    has[who] -= amount;
+                    bank -= amount;
                 } else {
-                    0
+                    refused += 1;
+                }
+            }
+            // Some timers are late, and some never come.
+            let over = open
+                .iter()
+                .position(|(_, bet)| g.end_of(bet) <= now && roll(3) == 0);
+            if let Some((_, bet)) = over.map(|i| open[i]) {
+                let by_hand = roll(4) == 0;
+                let done = if by_hand {
+                    g.settle(&bet)
+                } else {
+                    g.tick(&bet)
                 };
-            if held > 0 {
-                let last = told(&released).remove(0);
-                assert_eq!((last.counts, last.money), ([1, 0, 0], [held * ONE; 2]));
+                now += 1;
+                if done.is_success() {
+                    ended.extend(ends_in(&done));
+                    assert!(open.iter().any(|(_, one)| one.id == bet.id));
+                }
             }
-            g.env.advance_block();
-            for name in ["alice", "bob", "carol"] {
-                g.claim(name, 1);
+            together += usize::from(ended.len() > 1);
+            for (bet, end, paid) in ended {
+                // Each is one that was open, and ends once.
+                let at = open.iter().position(|(_, one)| *one == bet).unwrap();
+                let (who, _) = open.remove(at);
+                let (stake, paid) = (bet.stake / ONE, paid / ONE);
+                let (right, kind) = if end == 0 || end == bet.start {
+                    (stake, 2)
+                } else if (end > bet.start) == bet.up {
+                    (2 * stake, 0)
+                } else {
+                    (0, 1)
+                };
+                assert_eq!(paid, right);
+                ends[kind] += 1;
+                has[who] += paid;
+                bank += 2 * stake - paid;
             }
-            assert_eq!(g.balances(), [1000, 1000, 1000]);
+            let stakes: i128 = open.iter().map(|(_, bet)| bet.stake / ONE).sum();
+            assert_eq!(g.bank(), bank);
+            let owed: i128 = g.run("operator", || game().owed()).assert_return_as();
+            assert_eq!(owed, 2 * stakes * ONE);
+            assert_eq!(g.balance("predict"), bank + 2 * stakes);
+            assert_eq!(names.map(|name| g.balance(name)), has);
         }
-    }
-}
-
-/// The session stood still while they ran, so no timer came.
-#[test]
-fn a_market_that_goes_home_takes_older_rounds_along() {
-    let g = Game::new();
-    for (round, end) in [(1, 500), (2, 501)] {
-        g.at((round - 1) * ROUND + 1000);
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-        g.price(round * ROUND + 10, end);
-    }
-    g.price(3 * ROUND + 10, 400);
-    g.at(8 * ROUND + 1000);
-    g.stake("carol", 9, true, 5).assert_success();
-    g.env.advance_block();
-    let released = g.run("operator", || {
-        FlybyAppClient::new(&who("predict")).flyby_release(ID)
-    });
-    released.assert_success();
-    let home = released.filter_events::<CommitEvent>(&who("port"));
-    let home = home[0].payload().state.as_slice().to_vec();
-    let last = told(&released).remove(0);
-    assert_eq!(last.counts, [3, 1, 1]);
-    let kept: Vec<_> = last.rounds.iter().map(|r| (r.0, r.2)).collect();
-    assert_eq!(kept, [(g.number(9), 2), (g.number(2), 1), (g.number(1), 0)]);
-    g.env.advance_block();
-    // A late claim changes nothing that Stellar has.
-    g.lend(ID + 1, HOME, home).assert_success();
-    g.env.advance_block();
-    for (name, round) in [("alice", 1), ("alice", 2), ("bob", 2), ("carol", 9)] {
-        let claimed = g.claim(name, round);
-        claimed.assert_success();
-        assert!(told(&claimed).is_empty());
-    }
-    assert_eq!(g.balances(), [1000, 1000, 1000]);
-    g.at(10 * ROUND + 1000);
-    g.stake("alice", 11, true, 10).assert_success();
-    let next = told(&g.play(11, 500, 500)).remove(0);
-    assert_eq!(next.counts, [4, 1, 1]);
-}
-
-#[test]
-fn stakes_are_for_the_round_that_the_clock_has_open() {
-    let g = Game::new();
-    let last = ROUND - CLOSED_MS;
-    g.at(last - 1);
-    g.stake("alice", 1, true, 100).assert_success();
-    fails(g.stake("alice", 2, true, 100), PredictError::Closed);
-    let open = g.number(1);
-    for amount in [ONE - 1, 0, -1, MOST + 1] {
-        let stake = move || game().stake(open, true, amount);
-        fails(g.run("alice", stake), PredictError::BadAmount);
-    }
-    for ms in [last, ROUND - 1, ROUND] {
-        g.at(ms);
-        fails(g.stake("bob", 1, true, 100), PredictError::Closed);
-    }
-    fails(g.claim("alice", 1), PredictError::NotOver);
-    g.stake("bob", 2, true, 100).assert_success();
-}
-
-#[test]
-fn a_bot_that_answers_too_late_leaves_the_stake_uncovered_and_it_comes_back() {
-    let g = Game::new();
-    let last = ROUND - CLOSED_MS;
-    g.at(last - 1);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.at(last);
-    fails(g.stake("bob", 1, false, 100), PredictError::Closed);
-    g.play(1, 500, 400).assert_success();
-    assert_eq!(g.outcome(1), Some(Outcome::Void));
-    g.claim("alice", 1).assert_success();
-    assert_eq!(g.balances(), [FUND; 3]);
-}
-
-/// Each takes stakes while the one before runs and the one before that ends.
-#[test]
-fn three_rounds_in_a_row_each_pay_by_their_own_prices() {
-    let g = Game::new();
-    let prices = [500, 510, 490, 495];
-    for round in 1..=4 {
-        let from = (round - 1) * ROUND;
-        if round > 1 {
-            g.price(from + 10, prices[round as usize - 2]);
+        assert!(
+            refused > 0 && ends.iter().all(|n| *n > 3),
+            "{refused} and {ends:?}"
+        );
+        // Every last one ends.
+        g.at(now + 60_000);
+        for (_, bet) in open {
+            // Another one of the same player may have ended it.
+            g.settle(&bet);
         }
-        g.at(from + 1000);
-        if round > 2 {
-            let ended = g.tick(round - 2);
-            ended.assert_success();
-            assert_eq!(commits(&ended), [g.number(round - 2)]);
-        }
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-        assert_eq!(g.market().unwrap().open, g.number(round));
+        assert_eq!(
+            names.map(|name| g.look(name).bets),
+            [vec![], vec![], vec![]]
+        );
+        assert_eq!(g.bank(), g.balance("predict"));
+        let all: i128 = names.iter().map(|name| g.balance(name)).sum();
+        assert_eq!(all + g.bank(), 4 * FUND);
     }
-    g.price(4 * ROUND + 10, prices[3]);
-    // Its first stake came within a millisecond, and the timer counts whole ones.
-    g.at(4 * ROUND + 1001);
-    assert_eq!(commits(&g.tick(3)), [g.number(3)]);
+    assert!(together > 0, "No call ended two bets");
+}
+
+/// Stellar hears of every bet, and once in nine seconds at most.
+#[test]
+fn stellar_is_told_of_the_newest_bets_and_of_all_the_money() {
+    let g = Game::new();
+    let first = g.bet("alice", true, 10);
+    g.price(500, 500);
+    let second = g.bet("bob", true, 20);
+    g.price(3000, 500);
+    let third = g.bet("carol", false, 30);
+    let read = |bet: &Bet, end: u64| {
+        let numbers = [bet.id, bet.ends, bet.start, end];
+        (numbers, bet.stake / ONE, u8::from(bet.up))
+    };
     assert_eq!(
-        [1, 2, 3, 4].map(|round| g.outcome(round)),
-        [
-            Some(Outcome::Up),
-            Some(Outcome::Down),
-            Some(Outcome::Up),
-            None
-        ]
+        told(&g.end(&first, 501)),
+        [Told {
+            counts: [1, 1, 0],
+            money: [990 + 50, 100],
+            bets: vec![read(&first, 501)],
+        }]
     );
-    for round in 1..=3 {
-        g.claim("alice", round).assert_success();
-        g.claim("bob", round).assert_success();
-    }
-    // Both still have 10 in the fourth.
-    assert_eq!(g.balances(), [FUND, FUND - 20, FUND]);
-    assert_eq!(g.balance("predict"), 20);
-}
-
-/// The feed is silent from before the second round starts until after it ends, but not for `WAIT`.
-#[test]
-fn a_silence_longer_than_a_round_gives_that_round_back_and_no_other() {
-    let g = Game::new();
-    for round in 1..=3 {
-        g.at((round - 1) * ROUND + 1000);
-        g.stake("alice", round, true, 10).assert_success();
-        g.env.advance_block();
-        g.stake("bob", round, false, 10).assert_success();
-        if round == 1 {
-            g.price(ROUND + 10, 500);
-        }
-    }
-    g.at(3 * ROUND + 1000);
-    assert_eq!([1, 2, 3].map(|round| g.outcome(round)), [None; 3]);
-    // The first price after it ends the first round, and both starts and ends the second.
-    g.price(3 * ROUND + 2000, 600);
-    g.price(4 * ROUND + 10, 700);
-    g.at(4 * ROUND + 1000);
-    for round in 1..=3 {
-        g.tick(round).assert_success();
-    }
+    // It has nothing more to tell.
+    assert_eq!(g.task(&first), None);
+    assert_eq!(told(&g.end(&second, 499)), []);
+    assert_eq!(told(&g.end(&third, 500)), []);
+    // One timer comes again, and tells of both.
+    assert_eq!(g.task(&third), None);
+    let task = g.task(&second).unwrap();
+    let again = (*task.due - g.start) / 1_000_000;
+    assert_eq!(again, g.end_of(&second) + RUN_MS);
+    g.at(again);
     assert_eq!(
-        [1, 2, 3].map(|round| g.outcome(round).unwrap()),
-        [Outcome::Up, Outcome::Void, Outcome::Up]
+        told(&g.tick(&second)),
+        [Told {
+            counts: [3, 1, 1],
+            money: [1010, 0],
+            bets: vec![read(&third, 500), read(&second, 499), read(&first, 501)],
+        }]
     );
-    let start = g.result(3).unwrap().start;
-    assert_eq!(start, 600);
-    for round in 1..=3 {
-        g.claim("alice", round).assert_success();
-        g.claim("bob", round).assert_success();
-    }
-    assert_eq!(g.balances(), [FUND + 20, FUND - 20, FUND]);
-    assert_eq!(g.balance("predict"), 0);
+    assert_eq!(g.task(&second), None);
 }
 
-/// Even if a silent source's price were posted for two seconds more.
+/// The timer of a bet that somebody settles by hand may be lost, so it is set anew to tell Stellar.
 #[test]
-fn no_round_starts_at_a_price_from_before_stakes_closed() {
+fn an_end_by_hand_is_told_to_stellar_too() {
     let g = Game::new();
-    let last = ROUND - CLOSED_MS;
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.at(last - 1);
-    g.stake("bob", 1, false, 100).assert_success();
-    g.price(last - 1 + 2000, 500);
-    g.price(ROUND, 600);
-    g.price(2 * ROUND, 700);
-    g.at(2 * ROUND + 1000);
-    assert_eq!(g.result(1).unwrap().start, 600);
+    let first = g.bet("alice", true, 1);
+    g.price(4000, 500);
+    let second = g.bet("bob", true, 1);
+    assert_eq!(told(&g.end(&first, 501)).len(), 1);
+    let now = g.end_of(&second) + 50;
+    g.price(now - 1, 501);
+    let ended = g.settle(&second);
+    assert_eq!((settled(&ended), told(&ended)), (vec![(501, 2)], vec![]));
+    let due = (*g.task(&second).unwrap().due - g.start) / 1_000_000;
+    assert_eq!(due, now + RUN_MS);
+    g.at(due);
+    assert_eq!(told(&g.tick(&second))[0].counts[0], 2);
+    assert_eq!(g.task(&second), None);
+}
+
+/// Of many bets in a row, one timer at a time comes again. Should it get lost, that of a later bet does.
+#[test]
+fn one_timer_tells_stellar_and_another_takes_over_if_it_is_lost() {
+    let g = Game::new();
+    let bet = |n: u64| {
+        g.price(1000 + n * 4000, 500);
+        g.bet(["alice", "bob"][n as usize % 2], true, 1)
+    };
+    let mut bets = vec![bet(0), bet(1), bet(2)];
+    let none: [u64; 0] = [];
+    let counted = |told: Vec<Told>| told.iter().map(|one| one.counts[0]).collect::<Vec<_>>();
+    // They end four seconds apart, the first at 11 seconds.
+    assert_eq!(counted(told(&g.end(&bets[0], 501))), [1]);
+    bets.push(bet(3));
+    assert_eq!(counted(told(&g.end(&bets[1], 501))), none);
+    bets.push(bet(4));
+    assert_eq!(counted(told(&g.end(&bets[2], 501))), none);
+    assert_eq!([1, 2].map(|i| g.task(&bets[i]).is_some()), [true, false]);
+    bets.push(bet(5));
+    // It is long enough for this one to send, but another timer is on its way, and is late.
+    assert_eq!(counted(told(&g.end(&bets[3], 501))), none);
+    assert_eq!(g.task(&bets[3]), None);
+    // That one never came, so this one takes over.
+    assert_eq!(counted(told(&g.end(&bets[4], 501))), [5]);
+    assert_eq!(counted(told(&g.tick(&bets[1]))), none);
+    assert_eq!(counted(told(&g.end(&bets[5], 501))), none);
+    let last = g.task(&bets[5]).unwrap();
+    g.at((*last.due - g.start) / 1_000_000);
+    assert_eq!(counted(told(&g.tick(&bets[5]))), [6]);
+}
+
+#[test]
+fn a_late_bet_takes_its_place_among_the_newest_or_is_only_counted() {
+    let g = Game::new();
+    let of = |n| match n {
+        0 => "bob",
+        KEPT => "carol",
+        _ => "alice",
+    };
+    let bets: Vec<Bet> = (0..KEPT + 2).map(|n| g.bet(of(n), n % 2 == 0, 1)).collect();
+    g.price(12_000, 501);
+    g.at(30_000);
+    // The second to last is settled late, and the very first after all others.
+    let late = [KEPT, 0];
+    // One call ends all of alice's.
+    assert_eq!(settled(&g.settle(&bets[5])).len(), KEPT);
+    for i in late {
+        g.settle(&bets[i]).assert_success();
+    }
+    let released = told(&g.release(ID)).remove(0);
+    assert_eq!(released.counts, [12, 6, 6]);
+    let ids: Vec<u64> = released.bets.iter().map(|bet| bet.0[0]).collect();
+    let newest: Vec<u64> = bets.iter().rev().take(KEPT).map(|bet| bet.id).collect();
+    assert_eq!(ids, newest);
+}
+
+#[test]
+fn a_market_that_goes_home_takes_no_bets_and_still_ends_the_open_ones() {
+    let g = Game::new();
+    let [done, open, late] = ["alice", "bob", "carol"].map(|name| g.bet(name, true, 10));
+    g.end(&done, 501).assert_success();
+    fails(
+        g.run("alice", || {
+            FlybyAppClient::new(&who("predict")).flyby_release(ID)
+        }),
+        PredictError::NotAllowed,
+    );
+    let released = g.release(ID);
+    // Else its end could be missing on Stellar, so it waits for the next block.
+    assert!(!g.try_tick(&open).is_success());
+    let home = told(&released).remove(0);
+    assert_eq!((home.counts, home.money), ([1, 1, 0], [970 + 40, 40]));
+    g.env.advance_block();
+    let look = g.look("bob");
+    assert_eq!((look.is_open, look.bets), (false, vec![open]));
+    fails(g.try_bet("alice", true, 1), PredictError::NotHere);
+    let ticked = g.tick(&open);
+    assert_eq!((settled(&ticked), told(&ticked)), (vec![(501, 20)], vec![]));
+    assert_eq!(g.task(&open), None);
+    // It comes back as it left, and counts on.
+    let state = released.filter_events::<CommitEvent>(&who("port"));
+    let state = state[0].payload().state.as_slice().to_vec();
+    g.lend(ID + 1, HOME, state).assert_success();
+    g.price(g.end_of(&late) + 5000, 499);
+    let now = told(&g.settle(&late)).remove(0);
+    assert_eq!((now.counts, now.money), ([2, 2, 0], [970, 0]));
+    assert_eq!(now.bets.len(), 2);
+    assert!(g.bet("alice", true, 1).id > late.id);
 }
 
 #[test]
 fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
     let g = Game::new();
-    let tick = || FlybyTickClient::new(&who("predict")).flyby_tick(1);
+    let id = g.bet("alice", true, 10).id;
+    let tick = move || FlybyTickClient::new(&who("predict")).flyby_tick(id);
     fails(g.run("alice", tick), PredictError::NotAllowed);
     let forged = || {
-        let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = (
-            [].as_slice().try_into().unwrap(),
-            [].as_slice().try_into().unwrap(),
-        );
+        let empty: [u8; 0] = [];
+        let key = b"market".as_slice().try_into().unwrap();
+        let state = empty.as_slice().try_into().unwrap();
+        let data = empty.as_slice().try_into().unwrap();
         FlybyAppClient::new(&who("predict")).flyby_receive(ID + 1, &HOME, key, state, data)
     };
     fails(g.run("alice", forged), PredictError::NotAllowed);
+    fails(
+        g.run("alice", || game().initialize(&config())),
+        PredictError::AlreadyInitialized,
+    );
 }
 
 #[test]
 fn there_is_one_market_and_it_is_its_own() {
     let g = Game::new();
+    fails(g.receive(ID + 1), PredictError::NotHere);
+    fails(g.release(ID + 1), PredictError::NotHere);
+    g.release(ID).assert_success();
     g.env.advance_block();
-    let release = |id: u64| move || FlybyAppClient::new(&who("predict")).flyby_release(id);
-    fails(g.receive(ID + 1), PredictError::WrongMarket);
-    fails(
-        g.run("operator", release(ID + 1)),
-        PredictError::WrongMarket,
-    );
-    g.run("operator", release(ID)).assert_success();
-    g.env.advance_block();
-    fails(
-        g.receive_from(ID + 1, StellarAddress::Contract([9; 32])),
-        PredictError::Stranger,
-    );
-    fails(g.run("operator", release(ID)), PredictError::WrongMarket);
+    fails(g.release(ID), PredictError::NotHere);
+    let stranger = StellarAddress::Contract([9; 32]);
+    fails(g.lend(ID + 1, stranger, Vec::new()), PredictError::Stranger);
+    // What the contract with rounds kept is no market here.
+    fails(g.lend(ID + 1, HOME, vec![0; 626]), PredictError::NotHere);
     g.receive(ID + 1).assert_success();
 }
 
+/// A bet that ended leaves nothing, so the market never runs out by being used.
 #[test]
-fn the_timer_comes_once_the_second_that_decides_is_over() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    let round = g.number(1);
-    let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("predict"), round);
-    let task = g
-        .run("operator", task)
-        .assert_return_as::<Option<Task>>()
-        .unwrap();
-    assert_eq!(
-        (*task.due / 1_000_000, task.left),
-        ((round + 2) * ROUND + 1000, 1)
-    );
-}
-
-#[test]
-fn one_claim_in_a_block() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("bob", 1, false, 100).assert_success();
-    g.price(ROUND, 500);
-    g.price(2 * ROUND, 600);
-    g.at(2 * ROUND + 1000);
-    let round = g.number(1);
-    // The first claim ends the round, so another has to wait for the next block.
-    g.run("alice", move || game().claim(round)).assert_success();
-    assert!(!g.run("alice", move || game().claim(round)).is_success());
-    assert!(!g.run("bob", move || game().claim(round)).is_success());
-    g.env.advance_block();
-    g.claim("bob", 1).assert_success();
-    assert_eq!(g.balances(), [1100, 900, 1000]);
-}
-
-#[test]
-fn a_market_that_goes_home_leaves_every_stake_to_claim() {
-    let g = Game::new();
-    g.at(1000);
-    g.stake("alice", 1, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("bob", 1, false, 100).assert_success();
-    g.price(ROUND, 500);
-    g.at(ROUND + 1000);
-    g.stake("alice", 2, true, 100).assert_success();
-    g.env.advance_block();
-    g.stake("bob", 2, false, 100).assert_success();
-    // Round 1 is over, and its timer has not come yet.
-    g.price(2 * ROUND, 501);
-    g.at(2 * ROUND + 1000);
-    g.stake("carol", 3, false, 100).assert_success();
-    g.env.advance_block();
-    let release = || FlybyAppClient::new(&who("predict")).flyby_release(ID);
-    fails(g.run("alice", release), PredictError::NotAllowed);
-    let released = g.run("operator", release);
-    // Round 3 is the last that anyone had a stake in.
-    assert_eq!(commits(&released), [g.number(3)]);
-    g.env.advance_block();
-    assert_eq!(g.market(), None);
-    fails(g.stake("alice", 3, true, 1), PredictError::WrongMarket);
-    assert_eq!(
-        [1, 2, 3].map(|n| g.outcome(n)),
-        [Outcome::Up, Outcome::Void, Outcome::Void].map(Some)
-    );
-    // The timer of a round ends quietly, and nothing reaches Stellar.
-    assert!(commits(&g.tick(1)).is_empty());
-    // Back while round 3 would still take stakes: that one is over.
-    g.receive(ID + 1).assert_success();
-    g.env.advance_block();
-    assert_eq!(g.market().unwrap().id, ID + 1);
-    fails(g.stake("alice", 3, true, 1), PredictError::Closed);
-    for (name, round) in [
-        ("alice", 1),
-        ("bob", 1),
-        ("alice", 2),
-        ("bob", 2),
-        ("carol", 3),
-    ] {
-        g.claim(name, round).assert_success();
+fn bets_that_ended_take_no_storage() {
+    let g = Game::funded(TestEnvironment::default(), 400_000);
+    for n in 0..200 {
+        g.price(1000 + n * 11_000, 500);
+        let bet = g.bet("alice", true, 1);
+        g.end(&bet, 500).assert_success();
     }
-    assert_eq!(g.balances(), [1100, 900, 1000]);
-    g.at(3 * ROUND);
-    g.stake("alice", 4, true, 1).assert_success();
 }
 
-/// It goes over the rounds that had not ended, and those before are off its list.
+/// Strangers can use up what the contract has for storage, but not what a bet needs to end.
 #[test]
-fn a_release_costs_the_same_however_many_rounds_there_were() {
-    let gas = |rounds: u64| {
-        let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
-        for round in (0..rounds).map(|n| 1 + 2 * n) {
-            g.at((round - 1) * ROUND + 2000);
-            g.stake("alice", round, true, 1).assert_success();
-            g.env.advance_block();
-            g.play(round, 500, 501).assert_success();
+fn an_open_bet_ends_even_if_storage_ran_out() {
+    let g = Game::funded(TestEnvironment::default(), 300_000);
+    let bet = g.bet("alice", true, 10);
+    let mut more: Vec<Bet> = Vec::new();
+    loop {
+        let name = ["bob", "carol"][more.len() % 2];
+        let result = g.try_bet(name, more.len() % 4 < 2, 1);
+        g.env.advance_block();
+        if !result.is_success() {
+            break;
         }
-        g.run("operator", || {
+        more.push(result.assert_return_as());
+        assert!(more.len() < 2 * MOST_OPEN, "It never runs out");
+    }
+    assert!(!more.is_empty());
+    assert_eq!(settled(&g.end(&bet, 501)), [(501, 20)]);
+    g.at(60_000);
+    for bet in more {
+        // Another one of the same player may have ended it.
+        g.settle(&bet);
+    }
+    assert_eq!(
+        ["bob", "carol"].map(|name| g.look(name).bets),
+        [vec![], vec![]]
+    );
+    assert_eq!(g.bank(), g.balance("predict"));
+}
+
+/// More players than one tenth of a second has blocks of 10 ms. Each block takes one end.
+#[test]
+fn of_fifteen_players_whose_bets_end_together_the_last_go_by_the_history() {
+    let g = Game::new();
+    let names: Vec<String> = (0..15).map(|n| format!("player {n}")).collect();
+    for name in &names {
+        g.env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
+        let to = who(name);
+        g.run("alice", move || token().transfer(&to, 10 * ONE))
+            .assert_success();
+        g.env.advance_block();
+        g.run(name, || token().adjust_allowance(&who("predict"), 10 * ONE))
+            .assert_success();
+    }
+    g.price(1300, 500);
+    let mut open: Vec<Bet> = names.iter().map(|name| g.bet(name, true, 1)).collect();
+    // The newest price wins. The middle of the second, with this lowest one, loses.
+    g.price(11_100, 480);
+    g.price(11_300, 510);
+    let mut ended = Vec::new();
+    for block in 0..80 {
+        g.at(11_315 + block * 10);
+        let ticks: Vec<_> = open.iter().map(|bet| g.try_tick(bet)).collect();
+        let ends: Vec<_> = ticks
+            .iter()
+            .filter(|t| t.is_success())
+            .flat_map(ends_in)
+            .collect();
+        assert!(ends.len() <= 1);
+        for (bet, end, paid) in ends {
+            open.retain(|one| *one != bet);
+            ended.push((end, paid / ONE));
+        }
+    }
+    let prompt = ended.iter().filter(|one| **one == (510, 2)).count();
+    let late = ended.iter().filter(|one| **one == (495, 0)).count();
+    // The blocks from 11,315 to 11,415 ms. The last bet's tenth of a second is over at 11,416.
+    assert_eq!((prompt, late, open.len()), (11, 4, 0));
+}
+
+#[test]
+fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
+    let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+    let bets: Vec<Bet> = (0..=AT_ONCE).map(|_| g.bet("alice", true, 1)).collect();
+    g.price(g.end_of(&bets[AT_ONCE]) - 1, 501);
+    let id = bets[0].id;
+    let result = g.run("carol", move || {
+        let before = gas_remaining();
+        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
+        before - gas_remaining()
+    });
+    assert_eq!(settled(&result).len(), 1 + AT_ONCE);
+    let gas = result.assert_return_as::<u64>();
+    println!("{gas} for {} ends", 1 + AT_ONCE);
+    // A call has 25 million.
+    assert!(gas < 5_000_000, "{gas}");
+}
+
+#[test]
+fn an_end_costs_little_however_many_bets_are_open() {
+    let gas = |others: usize| {
+        let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+        let bet = g.bet("alice", true, 1);
+        for _ in 0..others {
+            g.bet("alice", false, 1);
+        }
+        g.price(g.end_of(&bet) - 1, 501);
+        let id = bet.id;
+        g.run("carol", move || {
             let before = gas_remaining();
-            FlybyAppClient::new(&who("predict")).flyby_release(ID);
+            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
             before - gas_remaining()
         })
         .assert_return_as::<u64>()
     };
-    assert_eq!(gas(12), gas(KEPT as u64 + 20));
-}
-
-/// Its result stays for good, and a new market has 210 tokens of 10,000,000 units: enough for 105,000 rounds at this most.
-#[test]
-fn a_round_that_everyone_claimed_leaves_little_in_storage() {
-    let rounds = |tokens: i64| {
-        let g = Game::funded(TestEnvironment::default(), tokens);
-        for n in 0.. {
-            let round = 1 + 2 * n;
-            g.at((round - 1) * ROUND + 2000);
-            let first = g.stake("alice", round, true, 1).is_success();
-            g.env.advance_block();
-            if !first || !g.stake("bob", round, false, 1).is_success() {
-                return n as i64;
-            }
-            g.play(round, 500, 501).assert_success();
-            g.claim("alice", round).assert_success();
-            g.claim("bob", round).assert_success();
-        }
-        unreachable!()
-    };
-    let each = 400_000 / (rounds(800_000) - rounds(400_000));
-    assert!(each < 20_000, "{each} units a round");
-}
-
-/// Strangers can use up what the contract has for storage, but not what a round needs to end.
-#[test]
-fn a_round_with_stakes_ends_without_any_new_storage() {
-    for release in [false, true] {
-        let g = Game::funded(TestEnvironment::default(), 400_000);
-        g.at(1000);
-        g.stake("alice", 1, true, 10).assert_success();
-        g.at(ROUND);
-        let mut stakes = 0;
-        // Whoever comes last may be too late, but only for the next round.
-        loop {
-            g.env.advance_block();
-            let name = format!("stranger{stakes}");
-            if !g.enter(&name, 2, stakes % 2 == 0).is_success() {
-                break;
-            }
-            stakes += 1;
-            assert!(stakes < 100, "It never runs out");
-        }
-        assert!(stakes > 0);
-        g.env.advance_block();
-        let ended = if release {
-            g.run("operator", || {
-                FlybyAppClient::new(&who("predict")).flyby_release(ID)
-            })
-        } else {
-            g.at(2 * ROUND + WAIT * 1000);
-            g.tick(1)
-        };
-        ended.assert_success();
-        g.env.advance_block();
-        assert!(g.outcome(1).is_some());
-        g.claim("alice", 1).assert_success();
-        assert_eq!(g.balance("alice"), FUND);
-    }
+    let (one, many) = (gas(0), gas(MOST_OPEN - 1));
+    println!("{one} alone, {many} with {MOST_OPEN} open");
+    assert!(many < one * 3 / 2, "{one} and {many}");
 }

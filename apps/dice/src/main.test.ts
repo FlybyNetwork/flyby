@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
+import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
 
@@ -1118,4 +1118,20 @@ test("before anything is kept the page says so, and the link to what brought a b
   await look();
   assert.deepEqual(seen(), ["80", "kept on Stellar", "at/HOME"]);
   [state, lies, isAway, kept.best] = [was, undefined, false, best];
+});
+
+test("a press that nobody can pay for ends at once, and the ways out work again", async () => {
+  const was = state;
+  [state, lies, isAway] = [undefined, { ...left, score: 9n, best: 9n, turns: 1n, round: 3n, pot: 6n }, true];
+  await load("unpaid");
+  for (const [e, says] of [[new FaucetEmpty(), /faucet is empty/], [new TypeError("Failed to fetch"), /isn't answering/]] as const) {
+    given = Promise.reject(e);
+    await press("bank");
+    assert.match(text("notice"), says);
+    assert.deepEqual([part("#home").disabled, part("#bank").disabled, text("pot")], [false, false, "6"]);
+  }
+  given = undefined;
+  await press("bank");
+  assert.match(text("notice"), /6 banked/);
+  [state, lies, isAway] = [was, undefined, false];
 });

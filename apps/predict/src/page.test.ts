@@ -3,47 +3,42 @@ import { mock, test } from "node:test";
 import { register } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
-import { StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
-import { Player } from "./player.ts";
-import { ANSWER_MS, CLOSED_MS, ROUND_MS } from "./seat.ts";
+import type { Bet } from "./bets.ts";
+import { BetEvent, isFrom, Player, SettleEvent } from "./player.ts";
+import type { Settled, Told } from "./table.ts";
+import { Told as Says } from "../../money.ts";
 
-const { TOKEN } = sdk;
+const { NoAnswer, NotTaken, TOKEN } = sdk;
 const app = toBase58(address(1));
-type Element = { textContent: string; click: () => Promise<void>; value: string; children: Element[] };
+type Element = { textContent: string; hidden: boolean; className: string; click: () => Promise<void>; children: Element[] };
 let elements = new Map<string, Element>();
-/** Remembers its text, and calls what was given for a click. */
+/** Remembers its text and what is in it, and calls what was given for a click. */
 function element(): Element {
   let clicked = async (_: object) => {};
   const children: Element[] = [];
   const it = anything({
-    textContent: "", value: "5", ariaDisabled: "false", checkVisibility: () => true, dataset: {}, style: anything(),
+    textContent: "", hidden: false, ariaDisabled: "false", checkVisibility: () => true, dataset: {}, style: anything(), children,
     addEventListener: (kind: string, pressed: typeof clicked) => { if (kind === "click") clicked = pressed; },
-    click: () => clicked({ preventDefault() {} }),
-    children, replaceChildren: (...all: Element[]) => void children.splice(0, children.length, ...all), append: (one: Element) => void children.push(Object.assign(one, { remove: () => children.splice(children.indexOf(one), 1) })),
+    click: () => clicked({ preventDefault() {} }), remove() {},
+    replaceChildren: (...all: Element[]) => void children.splice(0, children.length, ...all),
+    append: (...all: Element[]) => void children.push(...all), prepend: (...all: Element[]) => void children.unshift(...all),
   });
   return it;
 }
-let listens: (() => void)[] = [];
-const seen = () => { for (const does of listens) does(); };
-/** What the page does again and again. */
-let ticks: (() => void)[] = [];
-/** What the server has of our computer's program. */
-let house: object = {};
-const found = async (): Promise<object> => ({ ok: true, status: 200, json: async () => house });
-let look = found;
+/** What the page does again and again, and with each frame. */
+let [ticks, frame] = [[] as (() => void)[], (_: number) => {}];
 const page = anything({
-  addEventListener: (kind: string, does: () => void) => { if (kind === "visibilitychange") listens.push(does); },
-  createElement: element,
-  hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() },
+  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: () => [],
   getElementById: (id: string) => elements.get(id) ?? (elements.set(id, element()), elements.get(id)),
-}) as { hidden: boolean };
+});
 Object.assign(globalThis, {
   document: page, sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {}, window: globalThis,
   location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
-  matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, getComputedStyle: () => anything(), setInterval: (does: () => void) => ticks.push(does),
-  addEventListener() {}, fetch: () => look(),
+  matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => anything(), addEventListener() {},
+  requestAnimationFrame: (does: typeof frame) => { frame = does; return 0; }, setInterval: (does: () => void) => ticks.push(does),
 });
 register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
   return url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context);
@@ -52,430 +47,587 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.method(console, "warn", () => {});
 const later = setTimeout;
-modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => later(...given).unref());
+let visits = 0;
+let waits: number[] = [];
+modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => {
+  const [does, ms] = given as unknown as [() => void, number], page = visits;
+  waits.push(ms ?? 0);
+  // A page of an earlier test is closed.
+  return later(() => { if (page === visits) does(); }, ms).unref();
+});
 let flyby: sdk.Flyby;
-modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
-
-/** What Stellar has of the market. */
-let onStellar: { market?: object; commit?: object } = {};
-modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => onStellar } });
+modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => ({}) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+/** What the browser remembers as told. */
+const toldNow = () => (JSON.parse(localStorage.getItem(`predict-told-${app}-${toBase58(address(2))}`) ?? "[]") as string[]).map(BigInt);
+const going = async () => "95 XLM is on its way.";
+let leaves = going;
+let arrives: (...what: string[]) => void;
+modules.module("../../cash.ts", { namedExports: { cashOut: (...given: unknown[]) => ((arrives = given[3] as typeof arrives), leaves()) } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
-/** What was pressed before the page started over. */
-let wanted: string | undefined;
+modules.module("../../arrival.ts", { namedExports: { countUp: (at: Element, to: bigint) => { at.textContent = String(Number(to) / 1e7); } } });
+let now = 0;
+modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => now, heard() {} }) } });
+let side = true;
+const press = (up: boolean) => { side = up; void elements.get("chart")!.click(); };
+let drawn: { bets: Bet[]; isOn: boolean; isLive: boolean } = { bets: [], isOn: false, isLive: false };
+modules.module("./board.ts", { namedExports: {
+  isGone: () => false,
+  Board: class { clicked() { return side; } draw(scene: typeof drawn) { drawn = scene; } },
+} });
+let who: object | undefined;
 let stays: () => string | undefined;
-let moneyAgain = async () => {};
-const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
-modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (given: { stays: typeof stays }) => {
+let brought = 0;
+let changed: () => void = () => {};
+modules.module("../../signin.ts", { namedExports: { startSignIn: (given: { stays: typeof stays }) => {
   ({ stays } = given);
   // "Log out" can be pressed before the session has answered.
   assert.equal(stays(), undefined);
-  return { who, need: async () => who, money: async () => {}, moneyAgain: () => moneyAgain(), wanted: () => wanted, onChange() {} };
+  return { get who() { return who; }, need: async () => who, moneyAgain: async () => void brought++, onChange: (does: typeof changed) => { changed = does; } };
 } } });
 
-type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void };
-const open = BigInt(Math.floor(Date.now() / ROUND_MS));
-let visits = 0;
+type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
+const T0 = 1_000_000;
+/** A contract's refusal as the SDK gives it. */
+const refusal = (name: string) => new Error(name, { cause: Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } }) });
 
-/** Opens the page as somebody who has signed in, with bets of 5 XLM on these rounds. Each is over or not, and paid so much. */
-async function visit(rounds: Record<string, number | "runs">) {
-  elements = new Map();
-  [listens, ticks] = [[], []];
-  const made = session();
-  flyby = made.flyby;
+/** Opens the page as somebody with 100 XLM who has signed in, or as nobody. */
+async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "", isUnread = false } = {}) {
+  [elements, ticks, now, brought, who] = [new Map(), [], T0, 0, isIn ? { address: "G", how: "wallet" } : undefined];
+  flyby = session().flyby;
   Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
-  const at = { fails: false, open, rounds };
-  let again = async () => {};
-  Object.assign(flyby, {
-    watch: ({ read, show }: Watch) => ({ again: (again = async () => show(await read())) }), follow() {},
-  });
+  const told = (id: bigint, up = true, stake = 5n, start = 48_000): Told => ({ id, up, stake: stake * TOKEN, start: BigInt(start) * 100_000_000n, since: BigInt(now), ends: BigInt(now) + 10_000n });
+  const at = {
+    market: { is_open: true, most_up: 100n * TOKEN, most_down: 100n * TOKEN, bets: open.map((id) => told(id)) }, has: 100n * TOKEN, approved: true,
+    past: { settled: [] as Settled[], isWhole: true }, came: { came: 0n, left: 0n, isWaiting: false, isFailed: false },
+    sent: [] as [boolean, bigint][], settles: [] as bigint[], answer: async (up: boolean, stake: bigint) => told(BigInt(T0 + at.sent.length), up, stake / TOKEN),
+  };
+  let given: Watch;
+  Object.assign(flyby, { watch: (all: Watch) => { given = all; return { again: async () => given.show(await given.read()) }; } });
   const has = (method: keyof Player, does: unknown) => mock.method(Player.prototype, method, does as never);
-  const place = `predict-rounds-${app}-${toBase58(address(2))}`;
-  const bet = (round: bigint) => at.rounds[String(round - open)];
-  has("market", async () => ({ id: 1n, open: at.open, start: 1n }));
-  has("approved", async () => true);
-  has("balance", async () => { if (at.fails) throw new Error("No answer"); return 100n * TOKEN; });
-  has("stakes", async (round: bigint) => ({ pots: [bet(round) === "runs" ? 5n * TOKEN : 0n, 0n], mine: [bet(round) === undefined ? 0n : 5n * TOKEN, 0n] }));
-  // Up won what it matched, or down did.
-  has("result", async (round: bigint) => {
-    const paid = bet(round);
-    return typeof paid === "number" ? { outcome: paid ? 0n : 1n, start: 1n, end: 2n, up: 5n * TOKEN, down: 5n * TOKEN } : undefined;
+  has("look", async () => at.market);
+  has("balance", async () => at.has);
+  has("approved", async () => at.approved);
+  has("collect", async () => at.came);
+  has("ended", async (ids: bigint[], sent: number[]) => ({ ...at.past, settled: at.past.settled.filter(({ bet }) => ids.includes(bet.id) || (sent.some((time) => isFrom(time, bet.id)) && !toldNow().includes(bet.id))) }));
+  has("settle", async (id: bigint) => void at.settles.push(id));
+  has("bet", async (up: boolean, amount: bigint) => {
+    at.sent.push([up, amount / TOKEN]);
+    const bet = await at.answer(up, amount);
+    // As the session has it from then on.
+    at.has -= amount;
+    at.market = { ...at.market, bets: [...at.market.bets, bet] };
+    return bet;
   });
-  has("stake", async (round: bigint) => {
-    at.rounds[String(round - open)] = "runs";
-    localStorage.setItem(place, JSON.stringify([...new Set([...JSON.parse(localStorage.getItem(place) ?? "[]"), String(round)])]));
-  });
-  has("claim", async ({ round }: { round: bigint; app: ContractAddress }) => void delete at.rounds[String(round - open)]);
-  localStorage.setItem(place, JSON.stringify(Object.keys(rounds).map((round) => String(open + BigInt(round)))));
+  mock.method(flyby_engine.v0_1.PriceEvent, "decode", ((e: { price?: number }) => e.price && { fields: { at: BigInt(now) * 1_000_000n, price: BigInt(e.price) * 100_000_000n } }) as never);
+  mock.method(BetEvent, "decode", ((e: { bet?: Told }) => e.bet && { topics: { player: address(2) }, fields: { bet: e.bet } }) as never);
+  mock.method(SettleEvent, "decode", ((e: { settled?: Settled; whose?: number }) => e.settled && { topics: { player: address(e.whose ?? 2) }, fields: e.settled }) as never);
+  if (kept.length) localStorage.setItem(`predict-open-${app}-${toBase58(address(2))}`, JSON.stringify(kept.map(String)));
+  if (sent) localStorage.setItem(`predict-sent-${app}-${toBase58(address(2))}`, sent);
   await import(`./main.ts?visit=${++visits}`);
+  const take = (...events: object[]) => { if (given.take(events) !== false) void given.read().then(given.show); };
+  take({ price: 48_000 });
   await wait(20);
-  return { at, again: () => again(), notice: () => elements.get("notice")!.textContent, ended: () => (elements.get("ended")?.children ?? []).map((one) => one.textContent).join("\n") };
+  if (!isUnread) await given!.read().then(given!.show);
+  const text = (id: string) => elements.get(id)?.textContent ?? "";
+  const over = (bet: Told, paid: bigint, end = 48_001): object => {
+    at.market = { ...at.market, bets: at.market.bets.filter(({ id }) => id !== bet.id) };
+    at.has += paid * TOKEN;
+    return { settled: { bet, end: BigInt(end) * 100_000_000n, paid: paid * TOKEN } };
+  };
+  return {
+    at, told, take, over, text, again: async () => given.show(await given.read()), read: () => given.read(), show: (all: unknown) => given.show(all),
+    has: () => Number(text("has")), notice: () => text("notice"), latest: () => (elements.get("latest")?.children ?? []).map((one) => one.textContent),
+    bets: () => (frame(0), drawn.bets.map(({ state, dropped, why }) => (dropped === undefined ? state : why ?? "not taken"))),
+    tick: () => { for (const does of ticks) does(); },
+  };
 }
 
-test("bets that ended while nobody looked are told in one sum, also when the first read around them fails", async () => {
-  const { at, again, ended } = await visit({});
-  at.fails = true;
-  // They ended elsewhere: one won 5, one lost 5, one lost 5.
-  Object.assign(at.rounds, { "-5": 10, "-4": 0, "-3": 0 });
-  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-5n, -4n, -3n].map((n) => String(open + n))));
-  await assert.rejects(again(), /No answer/);
-  assert.equal(ended(), "");
-  at.fails = false;
-  await again();
-  assert.equal(ended(), "While you were away, 3 rounds with your bets ended. In all, you lost 5 XLM");
-});
-
-test("a bet from a replaced contract is told without a time, as its rounds may have had another length", async () => {
-  const { at, again, ended } = await visit({}), before = toBase58(address(9));
-  // Rounds took 30 seconds there, and this one ran two minutes ago. Counted in rounds of 12, that would be in 1992.
-  const round = BigInt(Math.floor(Date.now() / 30_000) - 4);
-  for (const [paid, says] of [[10, "While you were away, you won 5 XLM"], [0, "While you were away, you lost 5 XLM"]] as const) {
-    at.rounds[String(round - open)] = paid;
-    localStorage.setItem(`predict-rounds-${before}-${toBase58(address(2))}`, JSON.stringify([String(round)]));
-    localStorage.removeItem(`predict-ended-${toBase58(address(2))}`);
-    await again();
-    assert.equal(ended().split("\n").at(-1), says);
-  }
-});
-
-test("one that ended while they watched and one from before are one message, and nothing is told twice", async () => {
-  const { at, again, ended } = await visit({ "-1": "runs" });
-  await again();
-  at.open = open + 2n;
-  Object.assign(at.rounds, { "-1": 10, "-7": 0 });
-  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-1n, -7n].map((n) => String(open + n))));
-  await again();
-  assert.equal(ended(), "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
-  await again();
-  assert.equal(elements.get("ended")!.children.length, 1);
-});
-
-test("whoever watched a bet, on the round that ran or on the next, was not away when both end at once", async () => {
-  const { at, again, ended } = await visit({ "-1": "runs", 0: "runs" });
-  await again();
-  at.open = open + 3n;
-  Object.assign(at.rounds, { "-1": 10, 0: 10 });
-  await again();
-  assert.equal(ended(), "2 rounds with your bets ended. In all, you won 10 XLM");
-});
-
-test("how a bet ended while the page is hidden is told once they look at it again, also if they had watched it", async () => {
-  for (const [round, does, says] of [["-5", 0, /^While you were away, you lost 5 XLM on /], ["-1", "runs", /^You won 5 XLM on /]] as const) {
-    const { at, again, ended } = await visit(does === "runs" ? { [round]: does } : {});
-    await again();
-    at.open = open + 2n;
-    at.rounds[round] = does === "runs" ? 10 : does;
-    localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([String(open + BigInt(round))]));
-    page.hidden = true;
-    await again();
-    seen();
-    await wait(5);
-    assert.equal(ended(), "");
-    // Another tab, or this one opened anew, still has it to tell.
-    assert.ok(localStorage.getItem(`predict-ended-${toBase58(address(2))}`)?.includes(String(open + BigInt(round))));
-    page.hidden = false;
-    seen();
-    await wait(5);
-    assert.match(ended(), says);
-  }
-});
-
-test("how a bet ended stays in sight, whatever a button says after it", async () => {
-  const { at, again, notice, ended } = await visit({ "-1": "runs" });
-  mock.method(Player.prototype, "approved", async () => false);
-  await again();
-  // It ends while money is asked for, which then doesn't come.
-  at.open = open + 2n;
-  at.rounds["-1"] = 0;
-  moneyAgain = async () => { await again(); throw new Error("Refused"); };
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  await elements.get("stakeup")!.click();
-  mock.restoreAll();
-  assert.match(ended(), /^You lost 5 XLM on /);
-  assert.match(notice(), /^That didn't work/);
-});
-
-test("news stays, with what follows it, until the next bet, which leaves the newest", async () => {
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  const { at, again, ended } = await visit({ "-1": "runs" });
-  await again();
-  at.rounds["-5"] = 0;
-  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-1n, -5n].map((n) => String(open + n))));
-  await again();
-  at.rounds["-1"] = 10;
-  await again();
-  assert.match(ended(), /^While you were away, you lost 5 XLM on .*\nYou won 5 XLM on [^\n]*$/);
-  await elements.get("stakeup")!.click();
-  assert.match(ended(), /^You won 5 XLM on [^\n]*$/);
-});
-
-test("a bet on a round that is over but undecided counts, and nobody gets money for the next one meanwhile", async () => {
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  const { at, again, notice } = await visit({ "-2": "runs" });
-  mock.method(Player.prototype, "balance", async () => 0n);
-  mock.method(Player.prototype, "approved", async () => false);
-  let asked = 0;
-  moneyAgain = async () => void asked++;
-  await again();
-  assert.equal(stays(), "5 XLM in bets");
-  assert.match(elements.get("tip")!.textContent, /^Press Up or Down/);
-  await elements.get("stakeup")!.click();
-  assert.equal(notice(), "Your XLM is in bets. Bet again once they're decided.");
-  at.rounds["-2"] = 0;
-  await again();
-  assert.equal(stays(), undefined);
-  assert.match(elements.get("tip")!.textContent, /^You have no test XLM/);
-  await elements.get("stakeup")!.click();
-  assert.equal(asked, 1);
-});
-
-test("whoever comes back after a while isn't told that our bot is gone before the page has looked", async () => {
-  let now = Number(open) * ROUND_MS + 1000;
-  mock.method(Date, "now", () => now);
-  mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
-  const offered = () => elements.get("ifup")!.textContent;
-  house = { app, bot: toBase58(address(6)), at: now };
-  const { at, again } = await visit({});
-  await again();
-  assert.equal(offered(), "5 gets 10 if it rises");
-  page.hidden = true;
-  now += 60_000;
-  at.open += BigInt(60_000 / ROUND_MS);
-  for (const does of ticks) does();
+test("every press is one stake, shown at once, and paid by what the session says", async () => {
+  const { at, take, over, has, bets, latest } = await visit();
+  const answers: (() => void)[] = [];
+  const { answer } = at;
+  at.answer = async (up, stake) => { const bet = await answer(up, stake); await new Promise<void>((done) => answers.push(done)); return bet; };
+  press(true);
+  assert.deepEqual([at.sent, has(), bets()], [[[true, 5n]], 95, ["sending"]], "before any answer");
+  press(false);
+  assert.deepEqual([at.sent, has()], [[[true, 5n], [false, 5n]], 90]);
   await wait(5);
-  house = { ...house, at: now };
-  page.hidden = false;
-  seen();
-  assert.equal(offered(), "Checking what this pays");
+  for (const does of answers) does();
   await wait(20);
-  assert.equal(offered(), "5 gets 10 if it rises");
-  // Its program stopped while they were gone.
-  page.hidden = true;
-  now += 60_000;
-  at.open += BigInt(60_000 / ROUND_MS);
-  page.hidden = false;
-  seen();
+  assert.deepEqual([at.sent.length, has(), bets()], [2, 90, ["open", "open"]]);
+  const [one, two] = at.market.bets;
+  now += 10_030;
+  take(over(one!, 10n));
+  take(over(two!, 0n));
+  assert.deepEqual([bets(), latest()], [["won", "lost"], ["−5", "+5"]]);
   await wait(20);
-  assert.equal(offered(), "5 comes back unless somebody bets on down");
-  house = {};
+  assert.equal(has(), 100);
+  assert.equal(at.sent.length, 2);
 });
 
-test("only an answer says that our bot is gone, and a look that failed or is from before the page rested is none", async () => {
-  let now = Number(open) * ROUND_MS + 1000;
-  mock.method(Date, "now", () => now);
-  mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
-  const offered = () => elements.get("ifup")!.textContent;
-  const until = async (text: string) => { for (let i = 0; i < 400 && (ticks[0]!(), offered()) !== text; i++) await wait(5); assert.equal(offered(), text); };
-  const [checking, covered, alone] = ["Checking what this pays", "5 gets 10 if it rises", "5 comes back unless somebody bets on down"];
-  house = { app, bot: toBase58(address(6)), at: now };
-  const { at, again } = await visit({});
+test("a press that gets no answer is not sent again, nor called not taken, and shows up if it did land", async () => {
+  const { at, told, again, has, bets, notice } = await visit();
+  at.answer = async () => { throw new NoAnswer("lost"); };
+  press(true);
+  await wait(20);
+  assert.deepEqual([at.sent.length, bets(), has()], [1, ["No answer"], 100]);
+  assert.match(notice(), /^No answer yet\. It may still have gone through/);
+  at.market.bets = [told(9n)];
+  at.has = 95n * TOKEN;
   await again();
-  assert.equal(offered(), covered);
-  const rest = (ms: number) => {
-    page.hidden = true;
-    seen();
-    now += ms;
-    at.open += BigInt(ms / ROUND_MS);
-    page.hidden = false;
-    seen();
-  };
-  for (const fails of [async () => { throw new TypeError("Failed to fetch"); }, async () => ({ ok: false, status: 502 })]) {
-    look = fails;
-    rest(60_000);
+  assert.deepEqual([at.sent.length, bets(), has()], [1, ["No answer", "open"], 95]);
+});
+
+test("a refused bet comes off the board, the money is back, and the reason is in plain words", async () => {
+  for (const [why, says] of [[new NotTaken("The gateway said no"), /nothing was sent/], [refusal("SideFull"), /^Our bank has as much on that side/], [refusal("NoPrice"), /^The price was a moment late, so nothing was bet/]] as const) {
+    const { at, has, bets, notice } = await visit();
+    at.answer = async () => { throw why; };
+    press(true);
+    assert.equal(has(), 95);
     await wait(20);
-    assert.equal(offered(), checking);
-    [house, look] = [{ ...house, at: now }, found];
-    await until(covered);
+    assert.deepEqual([at.sent.length, bets(), has()], [1, ["not taken"], 100], why.message);
+    assert.match(notice(), says);
   }
-  // This one is on its way while the page rests, and brings what was so before.
-  let bring = (_: object) => {};
-  look = () => new Promise<object>((done) => { bring = done; });
-  for (const does of ticks) does();
-  const old = { ...house };
-  rest(60_000);
-  look = async () => { throw new TypeError("Failed to fetch"); };
-  bring({ ok: true, status: 200, json: async () => old });
-  await wait(20);
-  assert.equal(offered(), checking);
-  // The server has no such file, or gives a page for it.
-  for (const none of [{ ok: false, status: 404 }, { ok: true, status: 200, json: async () => JSON.parse("<!doctype html>") }]) {
-    look = async () => none;
-    await until(alone);
-    look = async () => { throw new TypeError("Failed to fetch"); };
-    rest(60_000);
-    await wait(20);
-    assert.equal(offered(), checking);
-  }
-  [house, look] = [{}, found];
 });
 
-test("the page counts on our bot for 45 seconds after its last sign of life, and until a second before bets have to be in", async () => {
-  const from = Number(open) * ROUND_MS;
-  let now = from + 1000;
-  mock.method(Date, "now", () => now);
-  mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
-  house = { app, bot: toBase58(address(6)), at: from };
-  const { at, again } = await visit({});
-  await again();
-  const offered = (ms: number) => {
-    now = from + ms;
-    ticks[0]!();
-    return elements.get("ifup")!.textContent;
-  };
-  const [covered, alone] = ["5 gets 10 if it rises", "5 comes back unless somebody bets on down"];
-  assert.deepEqual([-100, 100].map((ms) => offered(ROUND_MS - CLOSED_MS - ANSWER_MS + ms)), [covered, alone]);
-  // The round has closed, and it has all of the next one to answer.
-  assert.equal(offered(ROUND_MS - CLOSED_MS + 100), covered);
-  assert.match(elements.get("tip")!.textContent, /^The next round to bet on is /);
-  const later = Math.floor(45_000 / ROUND_MS);
-  at.open += BigInt(later);
-  now = from + later * ROUND_MS + 1000;
-  await again();
-  assert.deepEqual([44_900, 45_100].map(offered), [covered, alone]);
-  house = {};
-});
-
-test("the link to a commit goes once Stellar has a newer record and its commit isn't found", async () => {
-  const market = { played: 1n, ups: 1n, downs: 0n, held: 0n, owed: 0n, rounds: [] };
-  onStellar = { market, commit: { tx: "aa", at: new Date() } };
-  await visit({});
-  const saved = async () => {
-    for (const does of ticks) does();
+test("nothing is sent that the page knows will be refused", async () => {
+  const { at, again, notice, bets, take } = await visit();
+  const refuses = async (says: RegExp) => {
+    press(true);
     await wait(5);
-    return (elements.get("saved")!.children as unknown as (string | { href: string })[]).map((one) => (typeof one === "string" ? one.trim().replace(/\d+ s/, "0 s") : one.href));
+    assert.deepEqual([at.sent, bets()], [[], []]);
+    assert.match(notice(), says);
   };
-  assert.deepEqual(await saved(), ["https://testnet.steexp.com/tx/aa", "0 s ago"]);
-  onStellar = { market };
-  assert.deepEqual(await saved(), ["https://testnet.steexp.com/tx/aa", "0 s ago"]);
-  onStellar = { market: { ...market, played: 2n } };
-  assert.deepEqual(await saved(), ["Saved"]);
-  onStellar = {};
-});
-
-test("a cash-out that can't collect one bet leaves in sight how another ended", async () => {
-  const { at, notice, ended } = await visit({});
-  Object.assign(at.rounds, { "-5": 10, "-4": 0 });
-  localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-5n, -4n].map((n) => String(open + n))));
-  mock.method(Player.prototype, "claim", async () => { throw new Error("Refused"); });
-  mock.method(Player.prototype, "balance", async () => 0n);
-  await elements.get("out")!.click();
-  assert.equal(ended(), "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
-  assert.match(notice(), /^Nothing was sent\. 10 XLM couldn't be collected/);
-});
-
-test("once the market went home, a bet that came back counts once for whoever logs out", async () => {
-  const { again } = await visit({ 0: "runs" });
+  at.has = 3n * TOKEN;
   await again();
-  assert.equal(stays(), "100 XLM and 5 XLM in bets");
-  mock.method(Player.prototype, "market", async () => undefined);
+  await refuses(/^You have 3 XLM for a bet\. Bet less/);
+  at.has = 100n * TOKEN;
+  at.market = { ...at.market, most_up: 4n * TOKEN };
   await again();
-  assert.equal(stays(), "100 XLM");
+  await refuses(/^That's more than our bank takes on one bet/);
+  at.market = { ...at.market, most_up: 0n };
+  await again();
+  await refuses(/^Our bank has as much on that side/);
+  at.market = { ...at.market, most_down: 0n };
+  await again();
+  await refuses(/^Our bank is nearly empty right now/);
+  at.market = { ...at.market, most_down: 100n * TOKEN };
+  at.market = { ...at.market, most_up: 100n * TOKEN, is_open: false };
+  await again();
+  await refuses(/^The market takes no bets right now/);
+  at.market = { ...at.market, is_open: true };
+  await again();
+  now += 701;
+  await refuses(/^The price was a moment late, so nothing was bet/);
+  now += 2300;
+  await refuses(/^No live price right now, so nothing was bet/);
+  take({ price: 48_001 });
+  press(true);
+  assert.equal(at.sent.length, 1);
 });
 
-test("once a round's bets have closed, the buttons are for the next, but for a bet of theirs", async () => {
-  const round = Math.floor(Date.now() / ROUND_MS), text = (id: string) => elements.get(id)!.textContent;
-  mock.method(Date, "now", () => round * ROUND_MS + ROUND_MS - 2000);
-  try {
-    const { at, again } = await visit({});
-    at.open = BigInt(round);
-    mock.method(Player.prototype, "stakes", async () => ({ pots: [40n * TOKEN, 10n * TOKEN], mine: [0n, 0n] }));
+test("a press asks again before it is refused, as nothing tells that the bank was filled or the market is back", async () => {
+  const { at, again, notice } = await visit(), { market } = at;
+  for (const [gone, says] of [[{ most_up: 0n, most_down: 0n }, /^Our bank is nearly empty/], [{ is_open: false }, /^The market takes no bets/]] as const) {
+    at.sent.length = 0;
+    at.market = { ...market, ...gone };
     await again();
-    assert.deepEqual([text("up"), text("down"), text("ifup")], ["0", "0", "5 comes back unless somebody bets on down"]);
-    mock.method(Player.prototype, "stakes", async () => ({ pots: [40n * TOKEN, 10n * TOKEN], mine: [5n * TOKEN, 0n] }));
-    await again();
-    assert.deepEqual([text("up"), text("ifdown")], ["40", "Bets have closed"]);
-    assert.match(text("ifup"), /5/);
-  } finally {
-    mock.restoreAll();
+    press(true);
+    await wait(20);
+    assert.deepEqual(at.sent, []);
+    assert.match(notice(), says);
+    at.market = market;
+    press(true);
+    await wait(20);
+    assert.deepEqual(at.sent, [[true, 5n]], "one press, one bet");
   }
 });
 
-test("a bet that landed is told before the market is read again, and no longer once its round is over", async () => {
-  let now = Number(open) * ROUND_MS + 1000;
-  mock.method(Date, "now", () => now);
-  const { at, again, notice, ended } = await visit({});
+test("a press before the market was read says so, and sends nothing then or later", async () => {
+  const { at, again, notice } = await visit({ isUnread: true });
+  press(true);
+  await wait(20);
+  assert.deepEqual([at.sent, notice()], [[], "One moment, the market is still loading. Press again."]);
   await again();
-  let answer = () => {};
-  const landed = Player.prototype.stake as unknown as (round: bigint) => Promise<void>;
-  mock.method(Player.prototype, "stake", async (round: bigint) => {
-    await landed(round);
-    mock.method(Player.prototype, "market", () => new Promise((done) => { answer = () => done({ id: 1n, open: at.open, start: 1n }); }));
-  });
-  await elements.get("stakeup")!.click();
+  await wait(20);
+  assert.deepEqual(at.sent, []);
+  press(true);
+  await wait(20);
+  assert.deepEqual(at.sent, [[true, 5n]]);
+});
+
+test("a bet that had to wait for that is not sent once the press is old", async () => {
+  const { at, again, notice } = await visit(), { market } = at;
+  at.market = { ...market, is_open: false };
+  await again();
+  mock.method(Player.prototype, "look", (async () => { await wait(750); return market; }) as never);
+  press(true);
+  await wait(800);
+  assert.deepEqual([at.sent, notice()], [[], "The session took too long, so nothing was bet. Press again."]);
+});
+
+test("the page reads the market from time to time by itself", async () => {
+  const { at, tick, text } = await visit();
+  at.has = 42n * TOKEN;
+  tick();
+  await wait(20);
+  assert.equal(text("has"), "42");
+});
+
+test("a bet that landed while the page was closed is told by the next one, once", async () => {
+  const first = await visit(), key = `predict-sent-${app}-${toBase58(address(2))}`;
+  first.at.answer = () => new Promise(() => {});
+  press(true);
   await wait(5);
-  assert.match(notice(), /^5 XLM is on up for .* You were in after \d+ ms\.$/);
-  answer();
-  await wait(5);
-  mock.method(Player.prototype, "market", async () => ({ id: 1n, open: at.open, start: 1n }));
-  now += ROUND_MS;
-  at.open += 1n;
-  await again();
-  assert.match(notice(), /^5 XLM is on up for /, "it runs");
-  now += ROUND_MS;
-  at.open += 1n;
-  at.rounds["0"] = 0;
-  await again();
-  assert.match(ended(), /^You lost 5 XLM on /);
+  const kept = localStorage.getItem(key)!;
+  assert.equal(kept, `[${T0}]`);
+  const { at, told, again, notice, latest } = await visit({ sent: kept });
   assert.equal(notice(), "");
-});
-
-test("a bet that landed isn't said to have failed when the market can't be read after it", async () => {
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  const { at, again, notice } = await visit({});
+  at.past = { settled: [{ bet: told(BigInt(T0) + 40n), end: 1n, paid: 0n }], isWhole: true };
+  now += 16_000;
   await again();
-  mock.method(Player.prototype, "stake", async () => { at.fails = true; });
-  await elements.get("stakeup")!.click();
-  await wait(5);
-  assert.match(notice(), /^5 XLM is on up for /);
-  mock.method(Player.prototype, "stake", async () => { throw new sdk.NoAnswer("lost"); });
-  await elements.get("stakeup")!.click();
-  await wait(5);
-  assert.match(notice(), /^No answer yet/);
-});
-
-test("the open round's bets are asked for with the market, and again if it has another round open", async () => {
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  const { at, again } = await visit({});
+  await wait(600);
+  assert.equal(notice(), "", "it may still land");
+  now += 10_000;
+  now += 1000;
   await again();
-  const asked: bigint[] = [];
-  let answer = () => {};
-  mock.method(Player.prototype, "stakes", async (round: bigint) => { asked.push(round); return { pots: [round * TOKEN, 0n], mine: [0n, 0n] }; });
-  mock.method(Player.prototype, "market", () => new Promise((done) => { answer = () => done({ id: 1n, open: at.open, start: 1n }); }));
-  at.open = open - 1n;
-  const read = again();
-  await wait(5);
-  assert.ok(asked.includes(open) && !asked.includes(open - 9n));
-  asked.splice(0);
-  answer();
-  await read;
-  assert.ok(asked.includes(open - 1n) && asked.includes(open - 2n), "the session is a little behind");
+  await wait(600);
+  assert.deepEqual([notice(), latest(), localStorage.getItem(key)], ["While you were away, you lost 5 XLM.", ["−5"], null]);
 });
 
-test("an amount that can't be read says so on the button, and a decimal comma doesn't make it larger", async () => {
-  mock.method(Date, "now", () => Number(open) * ROUND_MS + 1000);
-  const { again } = await visit({});
+test("a bet that was told is not told again as the one that got no answer, by this page or the next", async () => {
+  const { at, take, over, told } = await visit(), key = `predict-sent-${app}-${toBase58(address(2))}`;
+  at.answer = async () => { throw new NoAnswer("lost"); };
+  press(true);
+  await wait(20);
+  now += 1000;
+  take({ price: 48_010 });
+  at.answer = async () => told(BigInt(now));
+  press(true);
+  await wait(20);
+  const other = told(BigInt(T0) + 1000n), end = over(other, 0n);
+  take(end);
+  assert.equal(localStorage.getItem(key), `[${T0}]`, "the first is still looked for");
+  assert.deepEqual(toldNow(), [other.id]);
+  const [sent, known] = [localStorage.getItem(key)!, localStorage.getItem(key.replace("sent", "told"))!];
+  const next = await visit({ sent });
+  localStorage.setItem(key.replace("sent", "told"), known);
+  next.at.past = { settled: [{ bet: other, end: 1n, paid: 0n }], isWhole: true };
+  now += 30_000;
+  await next.again();
+  await wait(600);
+  assert.deepEqual([next.notice(), next.latest(), localStorage.getItem(key), toldNow()], ["", [], null, []]);
+});
+
+test("a bet is written down as sent only until its answer, or while there is none", async () => {
+  const { at, take, over, told } = await visit(), key = `predict-sent-${app}-${toBase58(address(2))}`;
+  press(true);
+  assert.equal(localStorage.getItem(key), `[${T0}]`);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), null);
+  at.answer = async () => { throw refusal("SideFull"); };
+  press(true);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), null);
+  at.answer = async () => { throw new NoAnswer("lost"); };
+  press(true);
+  await wait(20);
+  assert.equal(localStorage.getItem(key), `[${T0}]`);
+  take({ bet: told(BigInt(T0) + 40n) });
+  take(over(told(BigInt(T0) + 40n), 10n));
+  assert.equal(localStorage.getItem(key), null, "told here, and not again");
+});
+
+test("a price that is too old for a bet puts the fields off, and after three seconds no bet is said to win", async () => {
+  const { take, text, bets } = await visit();
+  const looks = () => (bets(), [drawn.isOn, drawn.isLive, text("closed")]);
+  now += 700;
+  assert.deepEqual(looks(), [true, true, ""]);
+  now += 1;
+  assert.deepEqual(looks(), [false, true, ""]);
+  now += 2299;
+  assert.deepEqual(looks(), [false, false, "No live price right now. Your bets go on."]);
+  take({ price: 48_002 });
+  assert.deepEqual(looks(), [true, true, ""]);
+});
+
+test("with nothing to bet, a press brings test money once and bets nothing by itself", async () => {
+  const { at, again, notice } = await visit();
+  [at.has, at.approved] = [0n, false];
   await again();
-  const says = async (text: string) => { elements.get("amount")!.value = text; await again(); return elements.get("ifup")!.textContent; };
-  assert.equal(await says("1,5"), "1.5 comes back unless somebody bets on down");
-  assert.equal(await says("5.123456789"), "Use at most seven decimal places");
-  assert.equal(await says("0.05"), "Bet at least 0.1 XLM");
-  assert.equal(await says("101"), "You have 100 XLM");
+  press(true);
+  press(true);
+  await wait(20);
+  assert.deepEqual([brought, at.sent], [1, []]);
+  assert.match(notice(), /isn't here yet/);
 });
 
-test("the command to read the market from Stellar has all that the tool asks for", async () => {
-  await visit({});
-  const [, options] = /^stellar contract invoke (.*) -- market$/.exec(elements.get("ask")!.textContent)!;
-  assert.deepEqual(options!.split(" ").filter((_, i) => i % 2 === 0).sort(), ["--id", "--network", "--source-account"]);
-  assert.ok(StrKey.isValidEd25519PublicKey(/--source-account (\S+)/.exec(options!)![1]!));
+test("with everything in open bets a press waits for one of them, and brings no money", async () => {
+  const { at, again, told, take, over, notice } = await visit();
+  [at.has, at.market.bets] = [0n, [told(5n), told(6n)]];
+  await again();
+  press(true);
+  await wait(20);
+  assert.deepEqual([brought, at.sent], [0, []]);
+  assert.equal(notice(), "You have 0 XLM for a bet. Wait for one to end.");
+  const [one, two] = at.market.bets;
+  take(over(one!, 0n), over(two!, 0n));
+  await wait(20);
+  press(true);
+  await wait(20);
+  assert.deepEqual([brought, at.sent], [1, []], "once all are lost");
 });
 
-test("what they are told on coming back stays beside what comes of the side they had pressed", async () => {
-  // Late in a round its bets have closed.
-  wanted = JSON.stringify({ up: true, round: String(Math.floor(Date.now() / ROUND_MS)), amount: "5" });
-  const { notice, ended } = await visit({ "-5": 0 });
-  wanted = undefined;
-  await wait(50);
-  assert.match(ended(), /^While you were away, you lost 5 XLM on /);
-  assert.match(notice(), /^(Bets on .* have closed|5 XLM is on up)/);
+test("a page that starts over shows the open bets and tells once how the others ended", async () => {
+  const { at, bets, latest, notice, again, told } = await visit({ open: [5n], kept: [3n, 4n, 5n] });
+  assert.deepEqual(bets(), ["open"]);
+  at.past = { settled: [{ bet: told(4n), end: 1n, paid: 0n }, { bet: told(3n, true, 1n), end: 1n, paid: 2n * TOKEN }], isWhole: true };
+  await again();
+  await wait(1100);
+  assert.deepEqual([notice(), latest()], ["While you were away, 2 bets ended. In all, you lost 4 XLM.", ["−5", "+1"]]);
+  assert.equal(localStorage.getItem(`predict-open-${app}-${toBase58(address(2))}`), '["5"]');
+});
+
+test("a result that was told is not told again, however old the read that comes after it", async () => {
+  const { at, take, over, again, read, show, has, bets, latest, notice } = await visit();
+  press(true);
+  await wait(20);
+  const [bet] = at.market.bets, old = await read();
+  now += 10_030;
+  const end = over(bet!, 10n) as { settled: Settled };
+  take(end);
+  show(old);
+  assert.deepEqual([bets(), latest()], [["won"], ["+5"]]);
+  at.past = { settled: [end.settled], isWhole: true };
+  now += 2000;
+  await again();
+  await wait(600);
+  assert.deepEqual([bets(), latest(), notice(), has()], [["won"], ["+5"], "", 105]);
+  // Another tab may still have it for open.
+  const key = `predict-open-${app}-${toBase58(address(2))}`;
+  localStorage.setItem(key, JSON.stringify([String(bet!.id)]));
+  await again();
+  await wait(600);
+  assert.deepEqual([latest(), notice(), localStorage.getItem(key)], [["+5"], "", null]);
+});
+
+test("a bet whose answer comes after its end is told once", async () => {
+  const { at, take, over, again, bets, latest, notice } = await visit();
+  const { answer } = at;
+  let done = () => {};
+  at.answer = async (up, stake) => { const bet = await answer(up, stake); await new Promise<void>((does) => { done = does; }); return bet; };
+  press(true);
+  await wait(5);
+  const bet = await answer(true, 5n * TOKEN);
+  now += 10_030;
+  const end = over(bet, 10n) as { settled: Settled };
+  take(end);
+  done();
+  await wait(5);
+  assert.equal(localStorage.getItem(`predict-open-${app}-${toBase58(address(2))}`), null, "a page that starts over now has nothing to tell");
+  await wait(20);
+  at.market = { ...at.market, bets: [] };
+  at.past = { settled: [end.settled], isWhole: true };
+  now += 2000;
+  await again();
+  await wait(600);
+  assert.deepEqual([bets(), latest(), notice()], [["won"], ["+5"], ""]);
+});
+
+test("a bet that the session has no word of any more is told as undone, and only if all was looked through", async () => {
+  const { at, bets, notice, again } = await visit();
+  press(true);
+  await wait(20);
+  at.market = { ...at.market, bets: [] };
+  at.has = 100n * TOKEN;
+  // While it runs there is no result to look for.
+  await again();
+  await wait(600);
+  assert.deepEqual(bets(), ["open"]);
+  now += 11_600;
+  await again();
+  await wait(600);
+  assert.deepEqual([bets(), notice()], [["Undone"], "The session started over and undid a bet. Its stake is back."]);
+});
+
+test("only a bet whose timer never came is settled by the page, and not over and over", async (t) => {
+  let minutes = 0;
+  const { at, tick } = await visit();
+  press(true);
+  await wait(20);
+  now += 19_900;
+  tick();
+  assert.deepEqual(at.settles, []);
+  now += 200;
+  tick();
+  tick();
+  assert.deepEqual(at.settles, [BigInt(T0) + 1n]);
+  const { now: real } = performance;
+  t.mock.method(performance, "now", () => real.call(performance) + 60_000 * ++minutes);
+  for (let i = 0; i < 5; i++) tick();
+  assert.equal(at.settles.length, 2, "twice at most, as by then it is not the timer");
+});
+
+test("a bet whose end is too long ago to find is over, and that is told once", async () => {
+  const { at, bets, notice, again } = await visit(), key = `predict-open-${app}-${toBase58(address(2))}`;
+  press(true);
+  await wait(20);
+  localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key)!), "3"]));
+  [at.market.bets, at.has] = [[], 105n * TOKEN];
+  let looked = 0;
+  mock.method(Player.prototype, "ended", (async () => (looked++, { settled: [], isWhole: false })) as never);
+  now += 3_600_000;
+  await again();
+  await wait(600);
+  assert.deepEqual([bets(), notice(), stays()], [[], "2 bets ended while you were away. Your balance is up to date.", "105 XLM"]);
+  assert.equal(localStorage.getItem(key), null);
+  const before = looked;
+  await again();
+  await again();
+  await wait(600);
+  assert.equal(looked, before);
+});
+
+test("a bet that is found over while another is looked for has its turn after it", async () => {
+  const { bets, latest, again, at, told } = await visit({ open: [5n], kept: [4n, 5n] });
+  at.past = { settled: [{ bet: told(4n), end: 1n, paid: 0n }, { bet: told(5n), end: 1n, paid: 10n * TOKEN }], isWhole: true };
+  at.market.bets = [];
+  await again();
+  await wait(1200);
+  assert.deepEqual([bets(), latest()], [["won"], ["+5", "−5"]]);
+});
+
+test("a bet whose end another tab told is over on this board too", async () => {
+  const { bets, latest, again, at, told } = await visit({ open: [5n], kept: [5n] });
+  at.past = { settled: [{ bet: told(5n), end: 1n, paid: 10n * TOKEN }], isWhole: true };
+  at.market.bets = [];
+  await again();
+  // The list belongs to both tabs, and the other one is done with it.
+  localStorage.removeItem(`predict-open-${app}-${toBase58(address(2))}`);
+  await wait(700);
+  assert.deepEqual([bets(), latest()], [["won"], ["+5"]]);
+});
+
+test("what a bet brought is told although its call got no answer", async () => {
+  const { at, told, take, over, bets, latest } = await visit();
+  let fail = (_: Error) => {};
+  at.answer = () => new Promise((_, no) => { fail = no; });
+  press(true);
+  await wait(5);
+  take(over(told(9n), 10n));
+  fail(new NoAnswer("lost"));
+  await wait(20);
+  assert.deepEqual([bets(), latest()], [["No answer", "won"], ["+5"]]);
+});
+
+test("an unchanged price is explained the first time, a missing one always, and another player's bets are not told", async () => {
+  const { at, take, over, bets, latest, told } = await visit();
+  take({ settled: { bet: told(77n), end: 1n, paid: 0n }, whose: 6 });
+  assert.deepEqual(latest(), []);
+  for (const why of ["Same price", undefined]) {
+    press(true);
+    await wait(20);
+    take(over(at.market.bets[0]!, 5n, 48_000));
+    bets();
+    assert.equal(drawn.bets.at(-1)!.why, why);
+    await wait(20);
+  }
+  press(false);
+  await wait(20);
+  take(over(at.market.bets[0]!, 5n, 0));
+  bets();
+  assert.equal(drawn.bets.at(-1)!.why, "No price");
+  assert.deepEqual(latest(), ["5 back", "5 back", "5 back"]);
+});
+
+test("logging out says what is in the balance and in bets", async () => {
+  await visit();
+  assert.equal(stays(), "100 XLM");
+  press(true);
+  await wait(20);
+  assert.equal(stays(), "95 XLM and 5 XLM in bets");
+});
+
+test("what old rounds owed is told once it has come", async () => {
+  const { at, notice } = await visit();
+  at.came = { came: 13n * TOKEN, left: 0n, isWaiting: false, isFailed: false };
+  changed();
+  await wait(20);
+  assert.equal(notice(), "13 XLM came in from bets on earlier rounds.");
+});
+
+test("old stakes are looked for again after a failure, less and less often, and at the pace of a round while one runs", async () => {
+  const { at } = await visit();
+  const again = async (came: typeof at.came) => {
+    [at.came, waits] = [came, []];
+    changed();
+    await wait(5);
+    return waits.filter((ms) => ms > 10_000);
+  };
+  const nothing = { came: 0n, left: 0n, isWaiting: false, isFailed: false };
+  assert.deepEqual(await again({ ...nothing, isFailed: true }), [12_000]);
+  assert.deepEqual(await again({ ...nothing, isFailed: true }), [24_000]);
+  assert.deepEqual(await again({ ...nothing, isWaiting: true, isFailed: true }), [12_000]);
+  for (let i = 0; i < 6; i++) await again({ ...nothing, isFailed: true });
+  assert.deepEqual(await again({ ...nothing, isFailed: true }), [600_000]);
+  assert.deepEqual(await again(nothing), []);
+  assert.deepEqual(await again({ ...nothing, isFailed: true }), [12_000]);
+});
+
+test("a cash-out says what stays behind: open bets, old stakes, and that those couldn't be read", async () => {
+  const { at, notice } = await visit();
+  const says = async (came: Partial<typeof at.came>) => {
+    at.came = { came: 0n, left: 0n, isWaiting: false, isFailed: false, ...came };
+    await elements.get("out")!.click();
+    await wait(5);
+    return notice();
+  };
+  assert.equal(await says({}), "95 XLM is on its way.");
+  assert.equal(await says({ left: 10n * TOKEN, isWaiting: true }), "95 XLM is on its way. 10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
+  assert.equal(await says({ isFailed: true }), "95 XLM is on its way. What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet.");
+  press(true);
+  await wait(20);
+  assert.equal(await says({}), "95 XLM is on its way. 5 XLM are in bets and stay here.");
+  const box = elements.get("notice")!;
+  arrives("95 XLM has arrived.", " See it");
+  assert.equal(box.children.join(""), "95 XLM has arrived. See it 5 XLM are in bets and stay here.");
+  box.textContent = "Something newer";
+  arrives("a second time");
+  assert.equal(box.children[0], "95 XLM has arrived.", "it takes nothing newer away");
+});
+
+test("after a cash-out that failed the page shows what there is now, as another tab may have taken it", async () => {
+  const { at, text } = await visit();
+  at.has = 0n;
+  leaves = async () => { throw new Says("There is nothing left to cash out."); };
+  await elements.get("out")!.click();
+  await wait(20);
+  leaves = going;
+  assert.deepEqual([text("notice"), text("has")], ["There is nothing left to cash out.", "0"]);
+});
+
+test("a press that had to wait is announced with its own stake", async () => {
+  const { at, again, text } = await visit(), { market } = at;
+  at.market = { ...market, is_open: false };
+  await again();
+  mock.method(Player.prototype, "look", (async () => { await wait(50); return market; }) as never);
+  press(true);
+  (elements.get("stakes")!.children[2] as unknown as { onclick(): void }).onclick();
+  await wait(100);
+  assert.deepEqual([at.sent, text("said")], [[[true, 5n]], "5 on up, for ten seconds."]);
+});
+
+test("before the sign-in a press plays for points, and nothing is sent", async () => {
+  const { at, has, take, tick, bets, latest, text } = await visit({ isIn: false });
+  assert.deepEqual([has(), text("unit")], [100, "points"]);
+  press(true);
+  press(false);
+  assert.deepEqual([has(), bets(), at.sent], [90, ["open", "open"], []]);
+  now += 9000;
+  take({ price: 48_010 });
+  now += 1200;
+  tick();
+  assert.deepEqual([bets(), has(), latest()], [["won", "lost"], 100, ["−5", "+5"]]);
 });

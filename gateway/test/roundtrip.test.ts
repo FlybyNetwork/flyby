@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Asset, contract, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -61,12 +61,18 @@ const sent: string[] = [];
 const met: string[] = [];
 const failed = new Set<string>();
 let under: { hash: string; what: string } | undefined;
+/** How many of the next reads of an account Stellar answers with a 503. */
+let refusals = 0;
 /** Passes everything on to Stellar, and looks at each of an owner's transactions. */
 const watch = createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const body = Buffer.concat(chunks).toString();
   const { method, params } = JSON.parse(body);
+  if (refusals && method === "getLedgerEntries" && params.keys.some((key: string) => xdr.LedgerKey.fromXdr(key, "base64").type === "account")) {
+    refusals--;
+    return void response.writeHead(503).end();
+  }
   let tx: { hash: string; what: string } | undefined;
   if (method === "sendTransaction") {
     const call = TransactionBuilder.fromXdr(params.transaction, net.passphrase) as Transaction;
@@ -515,7 +521,7 @@ test("timers run and dice are rolled, also across a restart", async () => {
     return answered.length >= 2 ? { asked, answered } : undefined;
   });
   assert.deepEqual([asked.length, answered.length], [2, 2]);
-  const { value: key } = await FlybyRandom.v0_1.key.view({ client: session.client, address: session.random });
+  const { value: key } = await whole(() => FlybyRandom.v0_1.key.view({ client: session.client, address: session.random }));
   assert(await checkRandom(asked[0]!, answered[0]!, key));
   assert(await checkRandom(asked[1]!, answered[1]!, key));
   assert(!(await checkRandom(asked[0]!, answered[1]!, key)));
@@ -664,6 +670,49 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
+  // Nobody has to say it again.
+  assert.equal(session.closing, true);
+  await session.stop();
+  errors.length = 0;
+  session = await open(join(dir, "next"));
+  assert.equal(session.closing, true);
+  assert.equal((await xlmPool()).cap, 0n);
+  // Its log doesn't ask for the limit that would let deposits in again.
+  assert(!errors.some((e) => String(e).includes("The faucet brings no")), String(errors));
+  const again = async (xlm: bigint) => {
+    await session.stop();
+    session = await open(join(dir, "next"), { caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", 0n]]) });
+    return [session.closing, (await xlmPool()).cap];
+  };
+  const reopened = () => events.flatMap((e) => (e.kind === "note" ? [e.why.replace(/.*: /, "")] : []));
+  assert.deepEqual(reopened(), []);
+  assert.deepEqual(await again(5n), [false, 5n * TOKEN]);
+  assert.deepEqual(reopened(), ["the hub may now hold 5 XLM and 0 TESTUSD for it"]);
+  // Without deposits, but not about to end.
+  assert.deepEqual(await again(0n), [false, 0n]);
+  assert.equal(reopened().length, 1);
+});
+
+test("a session doesn't start where its hub isn't there, and says so", async () => {
+  await session.stop();
+  const next = join(dir, "next");
+  const file = join(next, "session.json");
+  const was = load(file) as object;
+  save(file, { ...was, hub: StrKey.encodeContract(randomBytes(32)) });
+  await assert.rejects(open(next), /has no contract C.* Keep /);
+  save(file, was);
+  session = await open(next);
+});
+
+test("a session starts although Stellar fails to answer once when its account is read", async () => {
+  await session.stop();
+  errors.length = 0;
+  refusals = 1;
+  session = await open(join(dir, "next"));
+  assert.equal(refusals, 0);
+  // The library says so of any failure.
+  const [first] = errors as Error[];
+  assert.match(`${first?.message} ${first?.cause}`, /does not answer; trying again .*Account not found/);
 });
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {

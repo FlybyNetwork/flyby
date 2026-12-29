@@ -1,135 +1,309 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
-import { type Flyby, TOKEN } from "@flyby/sdk";
+import { type Flyby, isCall, type Kept, NoAnswer, NotTaken, openHub, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { Account, Contract, Keypair, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { COVER, reply } from "../src/bet.ts";
-import { Predict } from "../src/predict.ts";
-import { sign, startHouse } from "./house.ts";
-
-const NONE = [0n, 0n] as const;
-
-test("it adds to the smaller side what that lacks", () => {
-  assert.deepEqual(reply([5n * TOKEN, 0n], NONE, COVER), { up: false, amount: 5n * TOKEN });
-  assert.deepEqual(reply([0n, 7n * TOKEN], NONE, COVER), { up: true, amount: 7n * TOKEN });
-  assert.equal(reply([5n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], COVER), undefined);
-  // They put more on it, or bet on both sides.
-  assert.deepEqual(reply([9n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], COVER), { up: false, amount: 4n * TOKEN });
-  assert.deepEqual(reply([5n * TOKEN, 20n * TOKEN], [0n, 5n * TOKEN], COVER), { up: true, amount: 15n * TOKEN });
-  assert.equal(reply([2n * COVER, COVER], [0n, COVER], COVER), undefined);
-});
-
-test("it stays out of an empty round and an even one, and stakes no more than its most or than it has", () => {
-  assert.equal(reply(NONE, NONE, COVER), undefined);
-  assert.equal(reply([5n * TOKEN, 5n * TOKEN + 1n], NONE, COVER), undefined);
-  assert.equal(reply([1000n * TOKEN, 0n], NONE, 1000n * TOKEN)!.amount, COVER);
-  assert.equal(reply([1000n * TOKEN, 0n], NONE, 3n * TOKEN)!.amount, 3n * TOKEN);
-  // The contract takes no less than a tenth.
-  assert.equal(reply([1000n * TOKEN, 0n], NONE, 0n), undefined);
-});
-
-test("its sign of life is in the page's folder, also if that has a space and an accent in its name", () => {
-  const folder = mkdtempSync(join(tmpdir(), "my dir é ")), word = { app: "a", bot: "b", at: 1 };
-  const page = new URL("public/", pathToFileURL(`${folder}/`));
-  for (const at of [1, 2]) {
-    const file = sign(page, { ...word, at });
-    assert.equal(file, join(folder, "public", "house.json"));
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...word, at });
-  }
-  assert.deepEqual([readdirSync(folder), readdirSync(join(folder, "public"))], [["public"], ["house.json"]]);
-});
+import { predict, Predict } from "../src/predict.ts";
+import { Predict as Rounds } from "../src/rounds.ts";
+import { LOW, MOST, OVERDUE_MS, PURSE, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
+const APP = toBase58(address(7)), BEFORE = toBase58(address(6));
 
-/** A house on a pretended session, with what an earlier run left in its file. */
-async function house(t: TestContext, left: object, balance: bigint, other: object = {}) {
-  const app = toBase58(address(7));
-  const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
-  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, stakes: [], ...left }));
-  const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
-  const calls: string[] = [];
-  let tip = 0n;
-  t.mock.method(market, "view", async () => ({ value: { open: 5n } }));
-  t.mock.method(pots, "view", async () => ({ value: [2n * TOKEN, 0n] }));
-  t.mock.method(stakeOf, "view", async ({ args }: { args: { round: bigint } }) => ({ value: args.round > 0n && args.round < 5n ? [1n, 0n] : [0n, 0n] }));
-  t.mock.method(result, "view", async ({ args }: { args: { round: bigint } }) => ({ value: args.round > 0n && args.round < 4n ? {} : undefined }));
-  t.mock.method(stake, "invocation", (_at: unknown, _gas: unknown, { round, up }: { round: bigint; up: boolean }) => calls.push(`stake ${round} ${up ? "up" : "down"}`));
-  t.mock.method(claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${at[0]}`));
-  const flyby = {
-    client: { getChainTip: async () => ({ blockHeight: ++tip }) },
-    status: { tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
-    // What it sends is seen above, and its answer is not looked at.
-    wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => { throw new Error("sent"); } }),
-    balance: async () => balance,
-    deposit: async () => calls.push("deposit"),
-    faucet: async () => calls.push("faucet"),
-    follow: () => () => {},
-    ...other,
-  } as unknown as Flyby;
-  const said: { kind: string; job?: string; why?: string }[] = [], signs: number[] = [];
-  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]), () => signs.push(calls.length));
-  t.after(stop);
-  return { calls, said, signs, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+interface World {
+  /** None in a market with the contract from before. */
+  banked?: bigint;
+  held: bigint;
+  /** What it has on rounds of the market before, and which of those are over. */
+  stakes?: Record<string, readonly [bigint, bigint]>;
+  over?: string[];
+  /** The round that takes stakes there, and none if that market is gone. */
+  open?: bigint | null;
+  /** What the market's contract told, oldest first: how long ago a bet ended, or that one was settled. */
+  events?: { block: bigint; bet?: readonly [id: bigint, ago: number]; settled?: bigint }[];
+  /** What the contract or the session says to settling a bet. */
+  refuses?: Record<string, string>;
+  /** How long it takes to settle one. */
+  secondsEach?: number;
+  /** Its events can't be read. */
+  isDeaf?: boolean;
+  /** Stellar never answers to a deposit. */
+  isStuck?: boolean;
+  /** What becomes of the call that fills the bank. */
+  fundFails?: Error;
+  /** Friendbot or the faucet gives nothing. */
+  isDry?: boolean;
+  /** A round whose stake can't be read. */
+  broken?: string;
 }
 
-test("a deposit that arrived while it was away is not waited for again", async (t) => {
-  const { said, act, saved } = await house(t, { deposit: "xdr" }, 1000n * TOKEN);
-  await act();
-  await new Promise((done) => setTimeout(done, 100));
-  assert.ok(said.some(({ kind }) => kind === "stocked"), JSON.stringify(said));
-  assert.equal(saved().deposit, undefined);
+const NET = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } as StellarNetwork;
+const HUB = StrKey.encodeContract(Buffer.alloc(32, 1)), XLM = StrKey.encodeContract(Buffer.alloc(32, 2));
+const ME = address(9);
+const hub = openHub(NET, HUB);
+const argsOf = (from: string, amount: bigint) => ({ from, operator: 1, token: XLM, player: Buffer.from(ME), amount });
+
+/** What is kept of a deposit under way. */
+function depositOf(from: string, amount: bigint) {
+  const call = new Contract(HUB).call("deposit", ...hub.spec.funcArgsToScVals("deposit", argsOf(from, amount)));
+  return new TransactionBuilder(new Account(from, "1"), { fee: "100", networkPassphrase: NET.passphrase }).addOperation(call).setTimeout(60).build().toXdr();
+}
+
+/** A house on a pretended session, with what an earlier run left in its file. */
+async function house(t: TestContext, left: object, world: World) {
+  const dir = mkdtempSync(join(tmpdir(), "house-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "house.json");
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: APP, stakes: [], ...left }));
+  const calls: string[] = [];
+  let tip = 0n;
+  t.mock.method(Predict.v0_1.bank, "view", async () => {
+    if (world.banked === undefined) throw new Error("Contract view aborted with unknown selector 0xe562d59059c60ac3");
+    return { value: world.banked };
+  });
+  t.mock.method(Predict.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => (calls.push(`fund ${amount / TOKEN}`), {}));
+  t.mock.method(Rounds.v0_1.stakeOf, "view", async ({ args: { round } }: { args: { round: bigint } }) => {
+    if (String(round) === world.broken) throw new Error("broken");
+    return { value: world.stakes?.[String(round)] ?? [0n, 0n] };
+  });
+  t.mock.method(Rounds.v0_1.market, "view", async () => ({ value: world.open === null ? null : { open: world.open ?? 5n } }));
+  t.mock.method(Rounds.v0_1.result, "view", async ({ args: { round } }: { args: { round: bigint } }) => ({ value: world.over?.includes(String(round)) ? {} : null }));
+  t.mock.method(Rounds.v0_1.claim, "invocation", (at: Uint8Array, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${toBase58(at as ContractAddress) === BEFORE ? "before" : "now"}`));
+  t.mock.method(Predict.v0_1.settle, "invocation", (_at: unknown, _gas: unknown, { id }: { id: bigint }) => {
+    calls.push(`settle ${id}`);
+    if (world.secondsEach) t.mock.timers.setTime(Date.now() + 1000 * world.secondsEach);
+    return world.refuses?.[String(id)];
+  });
+  const { BetEvent, SettleEvent } = predict.v0_1;
+  t.mock.method(BetEvent, "decode", (({ bet }: { bet?: [bigint, number] }) => bet && { fields: { bet: { id: bet[0], ends: BigInt(START - bet[1]) } } }) as never);
+  t.mock.method(SettleEvent, "decode", (({ settled }: { settled?: bigint }) => settled && { fields: { bet: { id: settled } } }) as never);
+  let pages = 0;
+  /** Newest first, two to a page. */
+  const getEvents = async ({ cursor }: { cursor?: string }) => {
+    if (world.isDeaf) throw new Error("no events");
+    pages++;
+    const all = (world.events ?? []).toReversed(), from = Number(cursor ?? 0);
+    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null };
+  };
+  const flyby = {
+    client: { getEvents, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
+    status: { tokens: [{ stellar: XLM, engine: toBase58(address(8)) }], network: NET },
+    // What it sends is seen above.
+    wallet: () => ({ account: { address: ME }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
+      if (typeof invocation === "string") throw new NotTaken(invocation);
+      if (typeof invocation === "object" && world.fundFails) throw world.fundFails;
+      return { receipt: {} };
+    } }),
+    balance: async () => world.held,
+    deposit: async (from: Keypair, token: string, _player: unknown, amount: bigint, kept: Kept) => {
+      // The SDK's own check: it takes up what is kept only if that is the same call.
+      assert.ok(isCall(NET, kept.get()!, hub, "deposit", argsOf(from.publicKey(), amount)), "kept holds a different deposit");
+      assert.equal(token, XLM);
+      calls.push("deposit");
+      if (world.isStuck) await new Promise(() => {});
+    },
+    faucet: async () => {
+      calls.push("faucet");
+      if (world.isDry) throw new Error("Too many requests");
+    },
+    approve: async () => calls.push("approve"),
+  } as unknown as Flyby;
+  const reports: { kind: string; job?: string; why?: string }[] = [];
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]));
+  t.after(stop);
+  const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
+  await (world.isStuck ? turns() : stop.opened);
+  /** Its next looks. */
+  const looks = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      t.mock.timers.tick(5000);
+      await turns();
+    }
+  };
+  const kept = () => JSON.parse(readFileSync(file, "utf8"));
+  return { calls, reports, looks, stop, pages: () => pages, kept, saved: kept() };
+}
+const START = Date.now();
+
+test("it fills a bank that is low, and leaves another alone", async (t) => {
+  assert.deepEqual((await house(t, {}, { banked: LOW - 1n, held: PURSE })).calls, ["fund 1000"]);
+  assert.deepEqual((await house(t, {}, { banked: LOW, held: PURSE })).calls, []);
 });
 
-test("it answers and collects also while no money can be brought, and from a market that was replaced", async (t) => {
-  const old = toBase58(address(6));
-  const { calls, act, saved } = await house(t, { stakes: [{ app: old, round: "3" }, { app: old, round: "0" }] }, TOKEN);
-  await act();
-  assert.equal(calls[0], "stake 5 down");
-  assert.ok(calls.includes("claim 3 of 6"), calls.join());
-  // Neither was confirmed, so both are remembered. Round 0 never had a stake.
-  assert.deepEqual(saved().stakes.map(({ round }: { round: string }) => round), ["3", "5"]);
+test("it fills the bank ten times an hour at most, also when it is started again, and says once that it holds back", async (t) => {
+  const { calls, reports, saved } = await house(t, {}, { banked: 0n, held: PURSE });
+  assert.deepEqual([calls.length, saved.fills.length, reports.map(({ kind }) => kind)], [1, 1, ["stocked"]]);
+  const ago = (...minutes: number[]) => minutes.map((one) => Date.now() - one * 60_000);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const full = await house(t, { fills: ago(59, 50, 45, 40, 35, 30, 25, 20, 15, 10) }, { banked: 0n, held: PURSE });
+  const { bank } = Predict.v0_1 as unknown as { bank: { view: { mock: { callCount(): number } } } };
+  // Its next look.
+  t.mock.timers.tick(5000);
+  for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+  assert.equal(bank.view.mock.callCount(), 2);
+  t.mock.timers.reset();
+  assert.deepEqual([MOST, full.calls, full.reports.map(({ kind }) => kind)], [10, [], ["holding back"]]);
+  const again = await house(t, { fills: ago(61, 50, 45, 40, 35, 30, 25, 20, 15, 10) }, { banked: 0n, held: PURSE });
+  assert.deepEqual([again.calls, again.saved.fills.length], [["fund 1000"], 10]);
 });
 
-test("it plays while its deposit takes long, and one that cannot be made is not asked for at every event", async (t) => {
-  const never = () => new Promise(() => {});
-  const slow = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit: never });
-  await slow.act();
-  assert.equal(slow.calls[0], "stake 5 down");
-
-  const refused = await house(t, { app: toBase58(address(6)) }, 20n * TOKEN, { approve: async () => { throw new Error("no"); } });
-  for (let i = 0; i < 5; i++) await refused.act();
-  assert.deepEqual(refused.calls, ["faucet"], "nor does it stake in a market that may not take its tokens");
+test("a deposit that was under way when it stopped is ended, not made again, also one of the program that still bet", async (t) => {
+  // As the program before this one kept it, for the 1,000 XLM that it always brought.
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from("11".repeat(32), "hex"));
+  const deposit = depositOf(owner.publicKey(), 1000n * TOKEN);
+  const { calls, saved, reports } = await house(t, { deposit }, { banked: 0n, held: PURSE });
+  assert.deepEqual([calls, saved.deposit, reports.map(({ kind }) => kind)], [["deposit", "fund 1000"], undefined, ["stocked"]]);
 });
 
-test("a bet that failed is tried once more at once, if the round still lacks it, and no third time", async (t) => {
-  // Its purse stays under way, as it would look again once that is full.
-  const deposit = () => new Promise(() => {});
-  const { calls, signs, act } = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit });
-  await act();
-  assert.deepEqual([calls, signs], [["stake 5 down", "stake 5 down"], []]);
-  // The first got in, and only its answer was lost.
-  let isIn = false;
-  const executeAndWait = async () => { isIn = true; throw new Error("lost"); };
-  const lost = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit, wallet: () => ({ account: { address: address(9) }, executeAndWait }) });
-  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: isIn ? [2n * TOKEN, 2n * TOKEN] : [2n * TOKEN, 0n] }));
-  await lost.act();
-  assert.deepEqual([lost.calls, lost.signs], [["stake 5 down"], [1]]);
+test("a market that was put there anew is allowed its tokens first", async (t) => {
+  const { calls, saved } = await house(t, { app: BEFORE }, { banked: 0n, held: PURSE });
+  assert.deepEqual([calls, saved.app], [["faucet", "approve", "fund 1000"], APP]);
 });
 
-test("it gives a sign of life only while it can cover bets", async (t) => {
-  const executeAndWait = async () => ({ receipt: { outcome: {} } });
-  const refused = await house(t, { app: toBase58(address(6)) }, COVER, { approve: async () => { throw new Error("no"); } });
-  await refused.act();
-  assert.deepEqual(refused.signs, [], "the market may not take its tokens");
-  const failing = await house(t, {}, COVER);
-  await failing.act();
-  assert.deepEqual(failing.signs, [], "its stake did not go through");
-  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
-  const idle = await house(t, {}, COVER, { wallet: () => ({ account: { address: address(9) }, executeAndWait }) });
-  t.mock.method(Predict.v0_1.pots, "view", async () => ({ value: [0n, 0n] }));
-  await idle.act();
-  assert.ok(idle.signs.length > 0, "nobody bet");
+test("what it had on rounds of the market before is collected, and nothing that is still open is forgotten", async (t) => {
+  const stakes = ["1", "2", "3", "4"].map((round) => ({ app: BEFORE, round }));
+  const { calls, saved, reports } = await house(t, { stakes }, {
+    banked: LOW, held: 0n, stakes: { 1: [5n, 0n], 2: [0n, 0n], 3: [0n, 7n], 4: [1n, 1n] }, over: ["1", "2", "4"],
+  });
+  assert.deepEqual(calls, ["claim 1 of before", "claim 4 of before"]);
+  assert.deepEqual([saved.stakes, reports], [[{ app: BEFORE, round: "3" }], []]);
+});
+
+test("a round that still takes stakes is not forgotten, and one before it without a stake or a result is", async (t) => {
+  const stakes = ["4", "5"].map((round) => ({ app: BEFORE, round }));
+  const { saved } = await house(t, { stakes }, { banked: LOW, held: 0n, open: 5n });
+  assert.deepEqual(saved.stakes, [{ app: BEFORE, round: "5" }]);
+});
+
+test("a round of a market that is gone is forgotten if there is no stake on it, as none can come any more", async (t) => {
+  const stakes = ["4", "5"].map((round) => ({ app: BEFORE, round }));
+  const { saved, reports } = await house(t, { stakes }, { banked: LOW, held: 0n, open: null, stakes: { 4: [5n, 0n] } });
+  assert.deepEqual([saved.stakes, reports], [[{ app: BEFORE, round: "4" }], []]);
+});
+
+const full = { banked: LOW, held: 0n };
+const clock = (t: TestContext) => t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: START });
+
+test("it settles a bet that is still open long after its end, and no other", async (t) => {
+  clock(t);
+  const events = [
+    { block: 1n, bet: [1n, OVERDUE_MS + 5] }, { block: 2n, bet: [2n, OVERDUE_MS + 4] }, { block: 3n, bet: [3n, OVERDUE_MS] }, { block: 4n, bet: [4n, OVERDUE_MS - 1] },
+    { block: 5n, settled: 2n }, { block: 6n, bet: [6n, -9000] },
+  ] as const;
+  const { calls, reports, looks } = await house(t, {}, { ...full, events: [...events] });
+  assert.deepEqual([calls, reports], [["settle 1", "settle 3"], [{ kind: "settled", bet: "1" }, { kind: "settled", bet: "3" }]]);
+  await looks(1);
+  assert.deepEqual(calls.slice(2), ["settle 4"]);
+  await looks(5);
+  assert.deepEqual(calls.slice(3), ["settle 6"]);
+});
+
+test("with every bet settled in time it sends nothing", async (t) => {
+  clock(t);
+  const events = Array.from({ length: 9 }, (_, i) => [{ block: BigInt(2 * i), bet: [BigInt(i + 1), 60_000] as const }, { block: BigInt(2 * i + 1), settled: BigInt(i + 1) }]).flat();
+  const { calls, reports, looks } = await house(t, {}, { ...full, events });
+  await looks(30);
+  assert.deepEqual([calls, reports], [[], []]);
+});
+
+test("started again it reads from the oldest bet that was open, and in a new market everything", async (t) => {
+  clock(t);
+  const events = [...Array.from({ length: 40 }, (_, i) => ({ block: BigInt(i), settled: BigInt(i + 100) })), { block: 50n, bet: [1n, 0] as const }, { block: 51n, settled: 90n }, { block: 60n, settled: 91n }];
+  const first = await house(t, {}, { ...full, events });
+  assert.deepEqual([first.calls, first.saved.since], [[], { app: APP, block: "50" }]);
+  first.stop();
+  t.mock.timers.tick(OVERDUE_MS);
+  const again = await house(t, { since: first.saved.since }, { ...full, events });
+  again.stop();
+  assert.deepEqual([again.calls, again.pages()], [["settle 1"], 2]);
+  const other = await house(t, { since: { app: BEFORE, block: "60" } }, { ...full, events });
+  assert.deepEqual([other.calls, other.pages()], [["settle 1"], 22]);
+});
+
+test("it misses none if it could not read the events for a while", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [{ block: 1n, bet: [1n, 0] }] };
+  const { calls, reports, looks } = await house(t, {}, world);
+  world.isDeaf = true;
+  world.events!.push({ block: 2n, bet: [2n, 0] }, { block: 3n, bet: [3n, 0] }, { block: 4n, bet: [4n, 0] }, { block: 5n, settled: 3n });
+  await looks(3);
+  assert.deepEqual([calls, reports.map(({ kind, job }) => `${kind} ${job}`)], [[], Array(3).fill("retrying settle")]);
+  world.isDeaf = false;
+  await looks(1);
+  assert.deepEqual(calls, ["settle 1", "settle 2", "settle 4"]);
+});
+
+test("a bet that can't be settled holds up no other, and is tried again a minute later", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [1n, 2n, 3n].map((id) => ({ block: id, bet: [id, 60_000] as const })), refuses: { 1: "NotOver", 2: "NoBet" } };
+  const { calls, reports, looks } = await house(t, {}, world);
+  assert.deepEqual([calls, reports], [["settle 1", "settle 2", "settle 3"], [{ kind: "retrying", job: "settle 1", why: "NotOver" }, { kind: "settled", bet: "3" }]]);
+  await looks(11);
+  assert.equal(calls.length, 3);
+  world.refuses = {};
+  await looks(1);
+  assert.deepEqual(calls.slice(3), ["settle 1"]);
+});
+
+test("however many bets are overdue, it looks after the bank in between", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: Array.from({ length: 12 }, (_, i) => ({ block: BigInt(i), bet: [BigInt(i + 1), 60_000] as const })), secondsEach: 2 };
+  const { calls, looks } = await house(t, {}, world);
+  assert.deepEqual(calls, ["settle 1", "settle 2", "settle 3"]);
+  world.banked = 0n;
+  world.held = PURSE;
+  await looks(1);
+  assert.deepEqual(calls.slice(3), ["fund 1000", "settle 4", "settle 5", "settle 6"]);
+});
+
+test("while Stellar takes its time with a deposit, overdue bets are settled and no second one is made", async (t) => {
+  clock(t);
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from("11".repeat(32), "hex"));
+  const world: World = { banked: 0n, held: 0n, isStuck: true, events: [{ block: 1n, bet: [1n, 60_000] }, { block: 2n, bet: [2n, 0] }] };
+  const { calls, looks } = await house(t, { deposit: depositOf(owner.publicKey(), PURSE) }, world);
+  assert.deepEqual(calls, ["deposit", "settle 1"]);
+  await looks(60);
+  assert.deepEqual(calls, ["deposit", "settle 1", "settle 2"]);
+});
+
+test("a filling without an answer counts in the hour, as it may have landed, and one that surely failed doesn't", async (t) => {
+  clock(t);
+  const world: World = { banked: 0n, held: PURSE, fundFails: new NoAnswer("lost") };
+  const lost = await house(t, {}, world);
+  assert.equal(lost.saved.fills.length, 1);
+  await lost.looks(12 * MOST + 12);
+  assert.deepEqual([lost.calls.length, lost.kept().fills.length, lost.reports.at(-1)!.kind], [MOST, MOST, "holding back"]);
+  lost.stop();
+  for (const why of [new NotTaken("full"), Object.assign(new Error("TooSmall"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } })]) {
+    world.fundFails = why;
+    const failed = await house(t, {}, world);
+    await failed.looks(12 * MOST + 12);
+    assert.deepEqual([failed.calls.length > MOST, failed.kept().fills], [true, []]);
+    failed.stop();
+  }
+});
+
+test("after a filling that failed it asks for nothing for a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const { calls, looks } = await house(t, { app: BEFORE }, { banked: 0n, held: 0n, isDry: true });
+  await looks(11);
+  assert.deepEqual(calls, ["faucet"]);
+  await looks(2);
+  assert.deepEqual(calls, ["faucet", "faucet"]);
+});
+
+test("a round that can't be read keeps it from nothing else", async (t) => {
+  const stakes = ["1", "2"].map((round) => ({ app: BEFORE, round }));
+  const { calls, saved, reports } = await house(t, { stakes }, { banked: 0n, held: PURSE, broken: "1", stakes: { 2: [5n, 0n] }, over: ["2"] });
+  assert.deepEqual([calls, saved.stakes], [["fund 1000", "claim 2 of before"], [{ app: BEFORE, round: "1" }]]);
+  assert.deepEqual(reports.filter((one) => one.kind === "retrying"), [{ kind: "retrying", job: "collect 1", why: "broken" }]);
+});
+
+test("at a market that was not replaced it says what to do", async (t) => {
+  const { calls, reports } = await house(t, {}, { held: PURSE });
+  assert.deepEqual([calls, reports.length], [[], 1]);
+  assert.match(reports[0]!.why!, /^This market still has the contract with rounds.* --replace$/);
 });

@@ -45,13 +45,13 @@
       <div id="tape" aria-hidden="true"><i class="earned"></i><i class="paid"></i></div>
 
       <form>
-        <label class="plan">XLM a second <input id="rate" type="number" inputmode="decimal" min="0" step="any" value="0.25" /></label>
-        <label class="plan">Seconds <input id="time" type="number" inputmode="numeric" min="1" max="258600" step="1" value="120" /></label>
+        <label class="plan">XLM a second <input id="rate" type="text" inputmode="decimal" autocomplete="off" value="0.25" /></label>
+        <label class="plan">Seconds <input id="time" type="text" inputmode="numeric" autocomplete="off" value="120" /></label>
         <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Leave empty for your own" aria-describedby="wrong" /></label>
         <button id="example" type="button" class="quiet plan wide">Use a new test account</button>
         <p id="wrong" class="small plan wide" role="status"></p>
         <p id="much" class="small plan wide" role="status"></p>
-        <button id="open" class="solid" disabled>Start paying</button>
+        <button id="open" type="button" class="solid" disabled>Start paying</button>
         <button id="fund" type="button" class="solid" disabled hidden>Add the money</button>
         <button id="pause" type="button" class="solid" disabled hidden>Pause</button>
         <button id="end" type="button" disabled hidden>End it now</button>

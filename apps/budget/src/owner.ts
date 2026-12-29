@@ -5,6 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import { broke } from "../../broke.ts";
+import { ours } from "../../ours.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -91,10 +92,16 @@ export class Owner extends Account {
       if (e instanceof NotTaken) this.#key = key;
       throw e;
     })).unwrap();
-    const { session } = await home.budget({ owner: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
+    const { session, operator } = await home.budget({ owner: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
+    ours(this.flyby, operator, "budget");
     this.#keep(who.address, { id, session, agent: address });
     await this.flyby.arrived(session).catch(unsure);
     return { id, session, key: agent ? undefined : key, owner: who.address };
+  }
+
+  /** Refuses a budget that Stellar gave to another session, which an older page may have kept here: money must not go into its number. */
+  async check({ id, owner = this.stellar.publicKey() }: Place, home: Pick<Home, "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
+    ours(this.flyby, (await home.budget({ owner, id })).result.unwrap().operator, "budget");
   }
 
   async fund(id: bigint, amount: bigint) {

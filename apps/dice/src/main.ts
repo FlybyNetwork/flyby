@@ -177,29 +177,14 @@ function heard(text: string) {
   $("said").textContent = text;
   return "";
 }
-/** How long to leave an empty faucet alone. */
-const REST_S = 30;
 let funding: Promise<void> | undefined;
-/** Waits until this player can pay for calls. The faucet gives only so much an hour, so it can be empty. */
+/** Has this player able to pay for calls. The faucet gives only so much an hour, so it can be empty. A press doesn't wait for more:
+ * the ways out are off while one is at work. */
 function funded() {
-  return funding ??= (async () => {
-    for (;;) {
-      try {
-        return await game.fund();
-      } catch (e) {
-        console.warn(e);
-        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session isn't answering.");
-        for (let left = REST_S; left > 0; left--) {
-          more(`Next try in 0:${String(left).padStart(2, "0")}`, true);
-          await new Promise((done) => setTimeout(done, 1000));
-        }
-      }
-    }
-  })().finally(() => {
-    funding = undefined;
-    more("");
-    draw();
-  });
+  return funding ??= game.fund().catch((e) => {
+    console.warn(e);
+    throw new Told(e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
+  }).finally(() => { funding = undefined; });
 }
 
 /** Opens a game, or finds the one that is open. */
@@ -228,7 +213,7 @@ async function getReady() {
 function topUp(e: unknown) {
   if (!needsTokens(e)) throw e;
   game.isFunded = false;
-  void funded().then(() => say(heard("Ready again.")));
+  void funded().then(() => say(heard("Ready again.")), (e) => say(whyNot(e)));
   return "Getting your game ready";
 }
 

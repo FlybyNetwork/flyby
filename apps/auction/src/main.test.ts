@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import "../../errors.ts";
 
 const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -52,6 +53,8 @@ let again = async () => {};
 /** What the page does on its own: when it is shown again, on news from the session, and at a time it set. */
 const on: Record<string, (e: object) => void> = {};
 let news = (_: object[]) => false;
+/** The same for every page that was opened, each with a clock of its own. */
+const pages: (typeof news)[] = [];
 let alarm: { run: () => void; ms: number } | undefined;
 Object.assign(globalThis, {
   document: {
@@ -150,6 +153,7 @@ mock.module("../../join.ts", { namedExports: { join: async () => ({
     status: { operator: 1, network: { passphrase: "Test" }, feeds: [{ engine: app }], tokens: [{ stellar: "XLM" }] },
     watch: ({ read, show, take }: { read: () => Promise<unknown>; show: (now: unknown) => void; take: typeof news }) => {
       news = take;
+      pages.push(take);
       return { again: (again = async () => show(await read())) };
     },
   },
@@ -650,4 +654,33 @@ test("a link to a lot that is not there says so, after a second look", async () 
     await settled();
     assert.deepEqual([part("#notice").textContent, part("#title").textContent], [answer, title]);
   }
+});
+
+test("a listener hears how long is left to bid, once at first and once near the end", async (t) => {
+  await choose("Lot 2");
+  sales["11"] = open();
+  await choose("Lot 1");
+  const said = () => (ticks.forEach((tick) => tick()), part("#said").textContent);
+  assert.doesNotMatch(said(), /left to bid/, "the clock here may be slow");
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", () => ({ fields: { at: at(0) } }));
+  for (const hear of pages) hear([{}]);
+  await settled();
+  assert.match(said(), /^(59|60|61) seconds left to bid\. Other bidders/);
+  sales["11"] = { ...open(), ends: at(30_000) };
+  await again();
+  assert.match(said(), /^(59|60|61) seconds/, "not again for each second");
+  sales["11"] = { ...open(), ends: at(14_000) };
+  await again();
+  assert.match(said(), /^1[345] seconds left to bid\.$/);
+  sales["11"] = { ...open(), ends: at(600_000) };
+  await choose("Lot 2");
+  await choose("Lot 1");
+  assert.match(said(), /^(10|9) minutes left to bid\. Other/);
+  for (const [left, says] of [[95_000, /^9[456] seconds left/], [170_000, /^2 minutes left/]] as const) {
+    sales["11"] = { ...open(), ends: at(left) };
+    await choose("Lot 2");
+    await choose("Lot 1");
+    assert.match(said(), says, "never more than there is");
+  }
+  sales["11"] = open();
 });

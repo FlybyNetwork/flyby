@@ -1,18 +1,37 @@
-// Stakes on the session, by whoever signed in.
+// Bets on the session, by whoever signed in.
 
-import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { engineAddress, type Flyby, gas, needsTokens, NotTaken, run, TOKEN } from "@flyby/sdk";
+import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
+import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Account } from "../../account.ts";
-import { Told } from "../../money.ts";
-import { due, type Ended, type House, LEAST, type Pair } from "./bet.ts";
-import { Predict } from "./predict.ts";
+import { past } from "../../past.ts";
+import { fund } from "../../storage.ts";
+import { Told as Late } from "../../money.ts";
+import { due } from "./bet.ts";
+import { Predict, predict } from "./predict.ts";
+import { Predict as Rounds } from "./rounds.ts";
+import type { Settled, Told } from "./table.ts";
 
-const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
+const { bet, look, settle } = Predict.v0_1;
+export const { BetEvent, SettleEvent } = predict.v0_1;
 export const START = 100;
-/** Where the rounds that a player has stakes on are kept, by contract and player. */
+/** So many bets the contract lists at once, as in contract/src/lib.rs. */
+const LISTED = 10;
+/** A press that could not be sent for this long is not sent any more. */
+const STALE_MS = 1500;
+/** Where the rounds of earlier contracts that a player has stakes on are kept, by contract and player. */
 const ROUNDS = "predict-rounds-";
-/** Where a player's bets that ended are kept until a page has told of them, and then until their round is forgotten. */
-const ENDED = "predict-ended-";
+/** Where the open bets that this browser knows of are kept, by contract and player, to tell later how they ended. */
+const OPEN = "predict-open-";
+/** And here when bets were sent that nobody has answered yet. */
+const SENT = "predict-sent-";
+/** And those that were told while there were any, so that none of them is taken for one. */
+const TOLD = "predict-told-";
+/** So long after it was sent a bet can still begin, as the session may have restarted, and so far a page's clock may be ahead. */
+export const LANDS_MS = 15_000;
+const AHEAD_MS = 500;
+/** Whether a bet can be the one sent at that time: its number is when it began. */
+export const isFrom = (at: number, id: bigint) => Number(id) >= at - AHEAD_MS && Number(id) < at + LANDS_MS;
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
@@ -23,153 +42,130 @@ export class Player extends Account {
     for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key, both);
   }
 
-  #ask = (app: ContractAddress) => ({ client: this.flyby.client, address: app });
+  #at = (address = this.app) => ({ client: this.flyby.client, address });
 
-  async market(app = this.app) {
-    return (await market.view({ ...this.#ask(app), args: undefined })).value ?? undefined;
+  /** Whether bets are taken, the most on each side, and this player's open ones. */
+  async look() {
+    const ask = async (after: bigint) => (await look.view({ ...this.#at(), args: { player: this.address, after } })).value;
+    const first = await ask(0n), bets = [...first.bets];
+    for (let page = first.bets; page.length >= LISTED;) bets.push(...page = (await ask(page.at(-1)!.id)).bets);
+    return { ...first, bets };
   }
 
-  /** What is on up and on down: from everyone, and from this player. */
-  async stakes(round: bigint, app = this.app) {
-    const [all, mine] = await Promise.all([
-      pots.view({ ...this.#ask(app), args: { round } }),
-      stakeOf.view({ ...this.#ask(app), args: { round, player: this.address } }),
-    ]);
-    return { pots: all.value as Pair, mine: mine.value as Pair };
+  /** Bets once, at the session's price of that moment. */
+  async bet(up: boolean, amount: bigint): Promise<Told> {
+    const pressed = performance.now();
+    return this.#paid(() => this.inTurn(async () => {
+      // Another call was in the way, and the price has gone on since the press.
+      if (performance.now() - pressed > STALE_MS) throw new Late("The session took too long, so nothing was bet. Press again.");
+      const { receipt } = await run(this.wallet, bet.invocation(this.app, gas(), { up, amount }), bet);
+      this.changed(receipt.blockHeight);
+      // An account made the call, so the answer is inside its own.
+      return bet.decodeReturn(DefaultWallet.v0_1.execute.decodeReceipt(receipt).value[0]!);
+    }));
   }
 
-  /** What our computer has on a round, and what it has left. */
-  async house(round: bigint, player: ContractAddress): Promise<House> {
-    const [stake, has] = await Promise.all([
-      stakeOf.view({ ...this.#ask(this.app), args: { round, player } }),
-      this.flyby.balance(engineAddress(this.flyby.status.tokens[0]!.engine), player),
-    ]);
-    return { stake: stake.value as Pair, has };
-  }
-
-  async result(round: bigint, app = this.app) {
-    return (await result.view({ ...this.#ask(app), args: { round } })).value ?? undefined;
-  }
-
-  async stake(round: bigint, up: boolean, amount: bigint) {
-    if (amount < LEAST) throw new Told("Bet at least 0.1 XLM.");
-    // Kept before it is sent, as a stake nobody remembers is never claimed.
-    this.#keep(this.app, [...new Set([...this.#rounds(this.app), round])]);
-    await this.call(stake.invocation(this.app, gas(), { round, up, amount }), stake);
-  }
-
-  /** The rounds that owe this player something. */
-  async owed() {
-    return (await this.bets()).filter(({ amount }) => amount > 0n);
-  }
-
-  /** This player's bets that weren't collected, also on contracts that this one replaced. One on a round that is over stays in `news`
-   * until it was told. */
-  async bets() {
-    const mine = `-${toBase58(this.address)}`;
-    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
-      .map((key) => key.slice(ROUNDS.length, -mine.length));
-    const all = apps.map((app) => engineAddress(app)).map(async (app) => {
-      try {
-        return await this.#betsOn(app);
-      } catch (e) {
-        if (toBase58(app) === toBase58(this.app)) throw e;
-        // An earlier session's contract is gone with it.
-        return [];
-      }
-    });
-    return (await Promise.all(all)).flat();
-  }
-
-  /** Rounds that are over and owe nothing are forgotten. */
-  async #betsOn(app: ContractAddress) {
-    const rounds = this.#rounds(app);
-    if (!rounds.length) return [];
-    // Before the stakes, so that one in a round found over is among them.
-    const open = (await this.market(app))?.open ?? 0n;
-    const seen = await Promise.all(
-      rounds.map(async (round) => {
-        const [closed, { mine }] = await Promise.all([this.result(round, app), this.stakes(round, app)]);
-        const staked = mine[0] + mine[1];
-        // A round that nobody has a stake in never gets a result.
-        const over = !!closed || (round < open && !staked);
-        return { app, round, over, staked, amount: closed ? due(closed, mine) : 0n };
-      }),
-    );
-    this.#note(seen.filter((s) => s.over && s.staked));
-    const settled = seen.filter((s) => s.over && s.amount === 0n);
-    this.#forget(app, settled.map((s) => s.round));
-    for (const lost of settled) {
-      // The contract pays for the storage of a lost stake until it is deleted.
-      if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
-    }
-    return seen.filter((s) => s.staked);
-  }
-
-  /** Bets that ended and that no page has told of yet, whichever tab found them. */
-  get news(): Ended[] {
-    return this.#noted.filter(({ isTold }) => !isTold);
-  }
-
-  /** They were told, in this tab, so no other tells of them again. */
-  told(bets: Ended[]) {
-    this.#noted = this.#noted.map((one) => (bets.some(({ app, round }) => app === one.app && round === one.round) ? { ...one, isTold: true } : one));
-  }
-
-  #note(bets: { app: ContractAddress; round: bigint; staked: bigint; amount: bigint }[]) {
-    const known = this.#noted;
-    // Another tab may have told of one and forgotten its round since this one read it.
-    const more = bets.map((one) => ({ ...one, app: toBase58(one.app), isTold: false }))
-      .filter(({ app, round }) => this.#rounds(engineAddress(app)).includes(round) && !known.some((one) => one.app === app && one.round === round));
-    if (more.length) this.#noted = [...known, ...more];
-  }
-
-  get #noted(): (Ended & { isTold: boolean })[] {
-    const saved: Record<"app" | "round" | "staked" | "amount", string>[] = JSON.parse(localStorage.getItem(ENDED + toBase58(this.address)) ?? "[]");
-    return (saved as (typeof saved[number] & { isTold: boolean })[])
-      .map(({ app, round, staked, amount, isTold }) => ({ app, round: BigInt(round), staked: BigInt(staked), amount: BigInt(amount), isTold }));
-  }
-
-  set #noted(bets) {
-    const stays = bets.filter(({ app, round, isTold }) => !isTold || this.#rounds(engineAddress(app)).includes(round));
-    localStorage.setItem(ENDED + toBase58(this.address), JSON.stringify(stays.map(({ app, round, staked, amount, isTold }) => (
-      { app, round: String(round), staked: String(staked), amount: String(amount), isTold }))));
-  }
-
-  async claim({ app, round }: { app: ContractAddress; round: bigint }) {
+  /** Only a call that surely wasn't taken is sent once more, with new session tokens to pay for it. */
+  async #paid<T>(send: () => Promise<T>) {
     try {
-      await this.call(claim.invocation(app, gas(), { round }), claim);
+      return await send();
     } catch (e) {
-      // Another tab was first, or an older contract paid by another rule.
-      if (!(e instanceof Error) || e.message !== "NothingToClaim") throw e;
+      if (!needsTokens(e) || !(e instanceof NotTaken)) throw e;
+      await fund(this.flyby, this.address);
+      return send();
     }
-    this.#forget(app, [round]);
   }
 
-  /** Collects what ended rounds owe, for a cash-out to take along. Returns how much could not be, which stays owed. */
+  /** Ends a bet that the session's timer has left open. */
+  async settle(id: bigint) {
+    await this.call(settle.invocation(this.app, gas(), { id }), settle);
+  }
+
+  isMine = (player: ContractAddress) => toBase58(player) === toBase58(this.address);
+
+  #place = () => this.mine(OPEN + toBase58(this.app));
+  /** The numbers of the open bets that this browser knew of last. */
+  get open(): bigint[] {
+    return JSON.parse(localStorage.getItem(this.#place()) ?? "[]").map(BigInt);
+  }
+  set open(ids) {
+    if (ids.length) localStorage.setItem(this.#place(), JSON.stringify(ids.map(String)));
+    else localStorage.removeItem(this.#place());
+  }
+
+  /** When bets were sent whose answer this browser has not had, in milliseconds on the session. */
+  get sent(): number[] {
+    return JSON.parse(localStorage.getItem(this.mine(SENT + toBase58(this.app))) ?? "[]");
+  }
+  set sent(times) {
+    const place = this.mine(SENT + toBase58(this.app));
+    if (times.length) localStorage.setItem(place, JSON.stringify(times));
+    else for (const one of [SENT, TOLD]) localStorage.removeItem(this.mine(one + toBase58(this.app)));
+  }
+
+  /** What this browser told while it waited for the answer to another. */
+  get told(): bigint[] {
+    return JSON.parse(localStorage.getItem(this.mine(TOLD + toBase58(this.app))) ?? "[]").map(BigInt);
+  }
+  set told(ids) {
+    localStorage.setItem(this.mine(TOLD + toBase58(this.app)), JSON.stringify(ids.map(String)));
+  }
+
+  /** How these bets ended, and those sent at these times, for a page that did not hear of it. `isWhole` is false if there was more to look through. */
+  async ended(ids: readonly bigint[], sent: readonly number[] = []) {
+    let isWhole = true;
+    const { told } = this, isAsked = (id: bigint) => ids.includes(id) || (sent.some((at) => isFrom(at, id)) && !told.includes(id));
+    const all = await past(this.flyby.client, [SettleEvent.filter({ addresses: [this.app], topics: { player: this.address } })],
+      (e) => SettleEvent.decode(e)?.fields as Settled | undefined,
+      // A bet can be settled long after newer ones, so an old one here doesn't mean that all newer ones were seen.
+      (seen) => !sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id)), 20, () => { isWhole = false; });
+    return { settled: all.filter(({ bet }) => isAsked(bet.id)), isWhole };
+  }
+
+  #rounds = (key: string): bigint[] => JSON.parse(localStorage.getItem(key) ?? "[]").map(BigInt);
+
+  /** Collects what rounds of the contracts before this one still owe. Returns what came, what is known to stay there, and whether
+   * a round still runs or something failed: then there may be more, and it is worth another look. */
   async collect() {
-    let left = 0n;
-    for (const one of await this.owed()) {
-      try {
-        await this.claim(one);
-      } catch (e) {
-        console.warn("Could not collect:", e);
-        left += one.amount;
+    const mine = `-${toBase58(this.address)}`;
+    let [came, left, isWaiting, isFailed] = [0n, 0n, false, false];
+    for (const key of Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))) {
+      const app = engineAddress(key.slice(ROUNDS.length, -mine.length));
+      for (const round of this.#rounds(key)) {
+        let amount = 0n;
+        try {
+          // Before the stakes, so that one in a round found over is among them. Without a market none can come any more.
+          const open = (await Rounds.v0_1.market.view({ ...this.#at(app), args: undefined })).value?.open;
+          const [closed, stake] = await Promise.all([
+            Rounds.v0_1.result.view({ ...this.#at(app), args: { round } }), Rounds.v0_1.stakeOf.view({ ...this.#at(app), args: { round, player: this.address } }),
+          ]);
+          const [up, down] = stake.value;
+          // One that isn't decided yet is looked at again later, and one that a page of that contract may be betting on.
+          if (!closed.value && (up || down || (open !== undefined && round >= open))) {
+            isWaiting = true;
+            left += up + down;
+            continue;
+          }
+          amount = closed.value ? due(closed.value, stake.value) : 0n;
+          // A lost one is claimed too: that deletes it, and the contract pays for its storage until then.
+          if (closed.value && (up || down)) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
+          came += amount;
+        } catch (e) {
+          // An earlier session's contract is gone with it.
+          if (isThruputError(e, "contractViewFailed")) continue;
+          if (!(e instanceof Error) || e.message !== "NothingToClaim") {
+            isFailed = true;
+            console.warn("Could not collect:", e);
+            left += amount;
+            continue;
+          }
+        }
+        // From the list as it is now, as another tab may have changed it.
+        const rest = this.#rounds(key).filter((one) => one !== round);
+        if (rest.length) localStorage.setItem(key, JSON.stringify(rest.map(String)));
+        else localStorage.removeItem(key);
       }
     }
-    return left;
-  }
-
-  #place = (app: ContractAddress) => this.mine(ROUNDS + toBase58(app), both);
-  #rounds = (app: ContractAddress): bigint[] => JSON.parse(localStorage.getItem(this.#place(app)) ?? "[]").map(BigInt);
-
-  #keep(app: ContractAddress, rounds: bigint[]) {
-    localStorage.setItem(this.#place(app), JSON.stringify(rounds.map(String)));
-  }
-
-  /** From the list as it is now: a stake may have joined it meanwhile. */
-  #forget(app: ContractAddress, rounds: bigint[]) {
-    if (rounds.length) this.#keep(app, this.#rounds(app).filter((round) => !rounds.includes(round)));
-    this.#noted = this.#noted;
+    return { came, left, isWaiting, isFailed };
   }
 }

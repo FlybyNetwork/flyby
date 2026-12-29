@@ -21,7 +21,7 @@ export const APPS: [name: string, title: string, port: number, about: string][] 
   ["stream", "Stream", 5171, "Pay someone by the second"],
   ["budget", "Budget", 5179, "Give a bot money, with limits"],
   ["auction", "Sealed bids", 5177, "An auction with hidden bids"],
-  ["predict", "Up or down", 5178, "Guess Bitcoin in 12 seconds"],
+  ["predict", "Up or down", 5178, "Guess Bitcoin in 10 seconds"],
   ["outgrow", CELL, 5184, "Sixteen cells eat each other"],
   ["roulette", "Roulette", 5182, "One table for everyone"],
   ["coinflip", "Coin flip", 5183, "Double or nothing"],

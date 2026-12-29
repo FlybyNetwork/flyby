@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Told } from "../../money.ts";
 import { mock, test } from "node:test";
 import { register } from "node:module";
 import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
@@ -54,6 +55,8 @@ let passed = 0;
 const [today, timer] = [Date.now(), performance.now()];
 Object.assign(Date, { now: () => today });
 performance.now = () => timer + passed;
+/** Hears what a budget is opened with. */
+let opens: ((terms: { total: bigint; perMinute: bigint }) => void) | undefined;
 /** How far the clock is ahead until a price tells the time. */
 let ahead = 0;
 /** Apart from the others, which end with each test. */
@@ -119,7 +122,8 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   approved = async () => true;
   prepare = async () => {};
   look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
-  open = async () => (await does.open(), place ?? mine);
+  open = async (_who: unknown, terms: { total: bigint; perMinute: bigint }) => (opens?.(terms), await does.open(), place ?? mine);
+  check = async () => { if (isOfAnother) throw new Told("Stellar gave your budget to another session"); };
   fund = (_: bigint, amount: bigint) => does.fund(amount);
   find = async () => {
     await does.find();
@@ -134,6 +138,8 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
 } } });
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
+/** Whether Stellar gave the budget to another session. */
+let isOfAnother = false;
 /** Whether Stellar says that more was spent than was signed. */
 let isBroken = false;
 /** The budgets that it was asked about. */
@@ -306,6 +312,10 @@ test("a budget takes no more than was signed, and what is missing of that can be
   part("amount").value = "3";
   const added: bigint[] = [];
   does.fund = async (amount?: bigint) => { added.push(amount!); };
+  isOfAnother = true;
+  await part("add").click();
+  assert.deepEqual([added, text("notice")], [[], "Stellar gave your budget to another session"]);
+  isOfAnother = false;
   await part("add").click();
   assert.deepEqual(added, [TOKEN]);
   part("amount").value = "5";
@@ -453,6 +463,25 @@ test("what was pressed before the sign-in is pressed again, also if the look tak
   wanted = undefined;
   refuses = "NotHere";
   await until(() => spending === 0);
+});
+
+test("a comma in the amount or in the limit is a decimal comma or refused, and never left out", async () => {
+  const opened: { total: bigint; perMinute: bigint }[] = [];
+  const press = async (amount: string, limit: string) => {
+    await visit(undefined, undefined, { open: async () => { throw new Error("far enough"); } });
+    Object.assign(part("amount"), { value: amount });
+    Object.assign(part("limit"), { value: limit });
+    await part("open").click();
+    await wait(100);
+    return text("notice");
+  };
+  opens = (terms) => opened.push(terms);
+  await press("1,5", "0,5");
+  assert.deepEqual(opened.map(({ total, perMinute }) => [total, perMinute]), [[TOKEN * 3n / 2n, TOKEN / 2n]]);
+  assert.match(await press("1,500", "1"), /without a comma/);
+  assert.match(await press("5", "1,000"), /without a comma/);
+  assert.equal(opened.length, 1);
+  opens = undefined;
 });
 
 test("what an older page kept of the fields is filled in, and the others stay as they are", async () => {

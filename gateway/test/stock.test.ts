@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Contract, Keypair, Networks, Operation, rpc, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
-import { comesTrue, leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
+import { comesTrue, findHub, isClosing, leastLimit, orderSize, raised, refillBelow } from "../src/session.ts";
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
@@ -355,6 +358,47 @@ test("only the limit that every session had is raised, for test XLM only", () =>
     assert.equal(raised("TESTUSD", net, old), old);
   }
   assert.equal(raised("XLM", { ...NETWORKS.testnet, passphrase: Networks.PUBLIC }, old), old);
+});
+
+test("a start asks again when Stellar's server fails, and says that the hub is gone only once it has said so twice", async (t) => {
+  const hub = StrKey.encodeContract(Buffer.alloc(32, 7));
+  const found = { latestLedger: 9, entries: [{ key: new Contract(hub).getFootprint().toXdr("base64"), xdr: xdr.LedgerEntryData.ttl(new xdr.TtlEntry({ keyHash: Buffer.alloc(32), liveUntilLedgerSeq: 9 })).toXdr("base64") }] };
+  /** Asks a server whose first answers are these, and whose others are the last. */
+  const start = async (...answers: ((response: ServerResponse) => unknown)[]) => {
+    let asked = 0;
+    const server = createServer((_, response) => void answers[Math.min(asked++, answers.length - 1)]!(response)).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => (server.closeAllConnections(), server.close()));
+    const { port } = server.address() as AddressInfo;
+    const errors: unknown[] = [];
+    const why = await findHub(new rpc.Server(`http://127.0.0.1:${port}`, { allowHttp: true, timeout: 300 }), hub, "data/x", (e) => errors.push(e), 20).then(() => "found", String);
+    return { why, asked, errors: errors.length };
+  };
+  const say = (result: object) => (response: ServerResponse) => response.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+  const fails: Record<string, (response: ServerResponse) => unknown> = {
+    503: (response) => response.writeHead(503).end(),
+    429: (response) => response.writeHead(429).end(),
+    "no answer": () => {},
+    "a lost connection": (response) => response.destroy(),
+    "an empty answer": say({}),
+  };
+  await Promise.all(Object.entries(fails).map(async ([name, fail]) =>
+    assert.deepEqual(await start(fail, say(found)), { why: "found", asked: 2, errors: 1 }, name)));
+  // A server can be behind for a moment.
+  const none = say({ latestLedger: 9, entries: [] });
+  assert.deepEqual(await start(none, say(found)), { why: "found", asked: 2, errors: 0 });
+  const gone = await start(none);
+  assert.match(gone.why, /has no contract C.*Keep data\/x, .*Check first/);
+  assert(gone.asked >= 2);
+});
+
+test("a session is closing until a limit is set again, and one that never took deposits is not", () => {
+  const none = new Map([["XLM", 0n], ["TESTUSD", 0n]]);
+  const some = new Map([["TESTUSD", 1n]]);
+  assert.equal(isClosing({ closing: true, caps: some }, {}), true);
+  for (const caps of [undefined, new Map(), none]) assert.equal(isClosing({ caps }, { closing: true }), true);
+  assert.equal(isClosing({ caps: some }, { closing: true }), false);
+  for (const caps of [undefined, none, some]) assert.equal(isClosing({ caps }, {}), false);
 });
 
 test("a server that answers late and is then behind is asked again, and one that never comes round is given up", async () => {

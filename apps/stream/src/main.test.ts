@@ -620,6 +620,28 @@ test("a next stream that takes more than is left gets test money first, up to wh
   await look();
 });
 
+test("a comma in the rate is a decimal comma or refused, and never left out, and the time is whole seconds", async () => {
+  mine = 100n * TOKEN;
+  const fill = async (rate: string, time: string) => {
+    Object.assign(part("rate"), { value: rate });
+    Object.assign(part("time"), { value: time });
+    await look();
+    return part("open").textContent.trim();
+  };
+  assert.equal(await fill("1,5", "10"), "Start paying 15 XLM");
+  assert.equal(await fill("0,25", "10"), "Start paying 2.5 XLM");
+  for (const [rate, time, says] of [["1,250", "10", /without a comma/], ["1", "1,5", /digits only/], ["1", "1,000", /digits only/]] as const) {
+    assert.equal(await fill(rate, time), "Start paying");
+    did.length = 0;
+    part("open").press();
+    await settled();
+    assert.match(part("notice").textContent, says);
+    assert.deepEqual(did, []);
+  }
+  mine = 5n * TOKEN;
+  await fill("1", "10");
+});
+
 test("whoever names nobody is told that they pay themselves, and one press names a new account", async () => {
   Object.assign(part("to"), { value: "" });
   await look();

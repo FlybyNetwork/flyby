@@ -11,10 +11,10 @@ const LATE_MS = 10_000;
 const RETRY_MS = 5000;
 
 /** Follows Stellar Index's average over exchanges, such as `crypto:BTC` or `native`,
- * in dollars. It has no price while Stellar Index itself does not trust it. */
+ * in dollars. One that Stellar Index itself warns of is marked: it may stop another price, but not vouch for one. */
 export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS, deadMs = DEAD_MS): PriceSource {
   const stopped = new AbortController();
-  let last: { price: number; at: number } | undefined;
+  let last: ReturnType<PriceSource["latest"]>;
   let retry: NodeJS.Timeout | undefined;
 
   function take(message: string) {
@@ -26,8 +26,8 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS, dea
     const price = Number(data.price);
     // Its own clock says when it traded, and ours whether that is a word from long ago.
     const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS && Math.abs(Date.now() - Date.parse(as_of)) < LATE_MS;
-    const sound = price > 0 && fresh && !flags.stale && !flags.divergence_warning;
-    last = sound ? { price, at: Date.now() } : undefined;
+    const sound = price > 0 && fresh && !flags.stale;
+    last = sound ? { price, at: Date.now(), isDoubted: !!flags.divergence_warning } : undefined;
   }
 
   async function follow() {
@@ -86,9 +86,15 @@ export function checked(first: PriceSource, second: PriceSource, most: number): 
   };
 }
 
-/** The price only while at least one of the others has one too, so that a single exchange
+/** Whether a source has a price that it stands by. */
+export function vouches(source: PriceSource) {
+  const now = source.latest();
+  return !!now && !now.isDoubted;
+}
+
+/** The price only while at least one of the others stands by one too, so that a single exchange
  * is never believed alone. They are stopped by whoever compares them. */
 export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSource => ({
-  latest: () => (others.some((other) => other.latest()) ? source.latest() : undefined),
+  latest: () => (others.some(vouches) ? source.latest() : undefined),
   stop: source.stop,
 });

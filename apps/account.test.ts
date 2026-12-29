@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { addressOf, engineAddress, type Flyby, TOKEN } from "@flyby/sdk";
+import { addressOf, engineAddress, type Flyby, NoAnswer, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "./account.ts";
+import { Told } from "./money.ts";
 import { address, localStorage, session, signer } from "./pretend.ts";
+import { isSure } from "./why.ts";
 
 const none = () => {};
 
@@ -467,7 +469,8 @@ test("a page without https, where a browser has no locks, still gets its money, 
 });
 
 test("a call that cannot wait goes beside a cash-out without an answer, and any other after it", async () => {
-  const { flyby } = session();
+  const { flyby, balances } = session();
+  balances[toBase58(address(8))] = TOKEN;
   const sent: string[] = [];
   flyby.wallet = () => ({ account: { address: address(2) }, executeAndWait: async ({ invocation }: { invocation: string }) => (sent.push(invocation), { receipt: { success: true, events: [], blockHeight: 1n } }) }) as never;
   let answer = () => {};
@@ -480,4 +483,50 @@ test("a call that cannot wait goes beside a cash-out without an answer, and any 
   answer();
   await Promise.all([leaving, later]);
   assert.deepEqual(sent, ["now", "later"]);
+});
+
+/** What the SDK throws if a contract said no. */
+const refused = () => Object.assign(new Error("Transaction failed (abort)"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
+
+test("a cash-out that something else got ahead of sends what is left, once", async () => {
+  const { flyby, asked, balances } = session(), coin = toBase58(address(8)), player = new Player(flyby), tried: bigint[] = [];
+  await player.start(none, none);
+  const { withdraw } = flyby;
+  flyby.withdraw = async (wallet, token, to, amount) => {
+    tried.push(amount);
+    // A bet of another tab lands after the balance was read.
+    if (tried.length === 1) balances[coin]! -= 5n * TOKEN;
+    if (amount > balances[coin]!) throw refused();
+    return withdraw(wallet, token, to, amount);
+  };
+  assert.equal(await player.cashOut(player.account), 95n * TOKEN);
+  assert.deepEqual([tried, asked.exits.length, balances[coin]], [[100n * TOKEN, 95n * TOKEN], 1, 0n]);
+});
+
+test("a cash-out is sent again only after a refusal, and only if there is less than before", async () => {
+  const { flyby, balances } = session(), coin = toBase58(address(8)), player = new Player(flyby);
+  await player.start(none, none);
+  let tries = 0, why: Error = refused(), takes = 0n;
+  flyby.withdraw = async () => {
+    tries++;
+    balances[coin]! -= takes;
+    throw why;
+  };
+  await assert.rejects(player.cashOut(player.account), (e) => e instanceof Told && isSure(e) && /refused the cash-out, so nothing was sent/.test(e.message));
+  assert.equal(tries, 1, "the same again would be refused again");
+  [tries, takes] = [0, TOKEN];
+  await assert.rejects(player.cashOut(player.account), Told);
+  assert.equal(tries, 2, "and not for ever");
+  // It may have landed, and a second one would send what came in since.
+  [tries, why] = [0, new NoAnswer("lost")];
+  await assert.rejects(player.cashOut(player.account), NoAnswer);
+  assert.equal(tries, 1);
+});
+
+test("a cash-out of nothing is not sent, and says so", async () => {
+  const { flyby, asked, balances } = session(), player = new Player(flyby);
+  await player.start(none, none);
+  balances[toBase58(address(8))] = 0n;
+  await assert.rejects(player.cashOut(player.account), (e) => e instanceof Told && e.message === "There is nothing left to cash out.");
+  assert.deepEqual(asked.exits, []);
 });
