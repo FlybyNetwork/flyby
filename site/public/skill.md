@@ -72,6 +72,10 @@ Or start from a template, tests included, with `npm run new -- garden --from <na
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
 
+Define the record once, in `apps/garden/stellar/src/record.rs`. Both contracts compile that file, and `record!` gives it `to_state` and
+`from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
+Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+
 Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
 

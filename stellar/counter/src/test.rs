@@ -15,6 +15,12 @@ fn world() -> (Env, TestHub, CounterClient<'static>) {
     (chain, hub, counter)
 }
 
+fn counted(chain: &Env, total: u64) -> Bytes {
+    let mut count = Count::new();
+    count.add(total);
+    count.to_state(chain)
+}
+
 #[test]
 fn a_count_goes_out_and_comes_home() {
     let (chain, hub, counter) = world();
@@ -24,7 +30,7 @@ fn a_count_goes_out_and_comes_home() {
     assert_eq!(counter.try_increment(&user), Err(Ok(Error::Delegated)));
     // What the operator signs once the session has committed, and again to send the record home.
     let commit = |number, count: u64, home| {
-        let state = Bytes::from_array(&chain, &count.to_be_bytes());
+        let state = counted(&chain, count);
         let key = user.clone().to_xdr(&chain);
         hub.commit(&counter.address, &key, id, number, &state, home, None)
     };
@@ -40,7 +46,7 @@ fn only_the_hub_brings_a_count_home() {
     let user = Address::generate(&chain);
     // From here on, nobody has signed anything.
     chain.set_auths(&[]);
-    let state = Bytes::from_array(&chain, &9u64.to_be_bytes());
+    let state = counted(&chain, 9);
     let forged = counter.try_flyby_undelegate(&user.clone().to_xdr(&chain), &state);
     assert!(forged.is_err());
     assert_eq!(counter.count(&user), 0);

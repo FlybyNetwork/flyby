@@ -7,7 +7,7 @@ import { Address, Keypair } from "@stellar/stellar-sdk";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
 
-const { count, increment, countEvery, roll, commit } = Counter.v0_1;
+const { count, record, increment, countEvery, roll, commit } = Counter.v0_1;
 export const TIMER = { ms: 50n, times: 20n };
 
 export class Trip {
@@ -92,6 +92,11 @@ export class Trip {
   async here(client = this.flyby.client) {
     const ask = { client, address: this.#app, args: this.#which };
     return (await count.view(ask)).value;
+  }
+
+  /** The whole record on the session, with every field that record.rs gives it. */
+  async record() {
+    return (await record.view({ client: this.flyby.client, address: this.#app, args: this.#which })).value;
   }
 
   /** What Stellar says: the last committed count while the counter is away. */

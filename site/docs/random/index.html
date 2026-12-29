@@ -18,7 +18,7 @@ fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
         CounterError::NotAllowed,
     );
     let [a, b, c, d, ..] = value;
-    self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as i128 % 6);
+    self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as u64 % 6);
 }</code></pre>
 <p>The page makes a new seed for every call:</p>
 <pre data-name="Your page"><code>import { randomSeed, run } from "@flyby/sdk";

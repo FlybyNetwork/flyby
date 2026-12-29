@@ -24,6 +24,7 @@ npm run dev -w @flyby/garden</code></pre>
 <p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They lock the counter, change it, commit it and release it. The code is in <code>apps/garden</code>:</p>
 <ul>
 <li><code>stellar</code>: the contract that owns the counters</li>
+<li><code>stellar/src/record.rs</code>: what a counter is, for both contracts and the page</li>
 <li><code>contract</code>: the one that changes them on the session</li>
 <li><code>src/trip.ts</code>, which calls both, and <code>src/main.ts</code>, the page</li>
 <li><code>deploy.ts</code>, which deploys the contracts when they change</li>
@@ -37,17 +38,16 @@ npm run dev -w @flyby/garden</code></pre>
 <p>Then add the call, under <code>increment</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
-        self.counts.at_mut(&amp;delegation).increase(1);
+        self.add(delegation, 1);
     }"><code>    pub fn double(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
         let count = self.count(delegation);
         ensure(count &lt; 1000, CounterError::TooBig);
-        self.counts.at_mut(&amp;delegation).increase(count);
+        self.add(delegation, count as u64);
     }</code></pre>
 <ul>
 <li><code>only_player</code> lets in only the key that the counter's owner named when locking it. In code the lock is a <code>delegation</code>.</li>
-<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. Any number of <code>increment</code> calls fit, as they only add.</li>
-<li>If that matters, use a <code>Value</code> and <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. The second call then waits for a later block.</li>
+<li><code>add</code> writes with <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. Of two doubles in one block, the second waits for a later one, so 5 becomes 20.</li>
 </ul>
 </section>
 
@@ -99,6 +99,36 @@ on("double", "", async () => {
 <p>Read it after each commit, under the line that calls <code>trip.commit()</code>.</p>
 <pre data-src="apps/garden/src/main.ts" data-after="  $(&quot;there&quot;).textContent = String(await trip.commit());"><code>  $("best").textContent = String(await trip.best());</code></pre>
 <p>Double a few times and commit.</p>
+</section>
+
+<section id="field">
+<h2>Add a field</h2>
+<p>A counter's fields are in one file. Add one that says how often it was changed, under <code>total</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        pub total: u64,"><code>        pub changes: u32,</code></pre>
+<p>Give it a start, instead of <code>Self { total: 0 }</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-instead="        Self { total: 0 }"><code>        Self { total: 0, changes: 0 }</code></pre>
+<p>And count, under <code>self.total += amount;</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        self.total += amount;"><code>        self.changes += 1;</code></pre>
+<p>Both contracts now store it, send it and check it. The page has it in the types of both clients once you build the contracts. Read it in <code>src/trip.ts</code>, above <code>best</code>:</p>
+<pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
+    return Boolean(await this.#record());
+  }"><code>  changes = async () => ({
+    session: (await this.record())?.changes,
+    stellar: (await this.#home.record({ user: this.#user })).result.unwrap().changes,
+  });</code></pre>
+<p>Test that it makes the trip:</p>
+<pre data-src="apps/garden/contract/tests/session.rs"><code>#[test]
+fn a_record_knows_how_often_it_was_changed() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.increment().assert_success();
+    s.next_block();
+    let record = s.run("alice", || counter().record(1));
+    let record = record.assert_return_as::&lt;Option&lt;Count>>().unwrap();
+    assert_eq!((record.total, record.changes), (6, 2));
+}</code></pre>
+<p>Counters that are on the session go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
 </section>
 
 <section id="yours">

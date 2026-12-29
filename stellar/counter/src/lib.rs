@@ -2,12 +2,15 @@
 //! session updates through an action.
 #![no_std]
 
-use flyby_stellar::HubClient;
+use flyby_stellar::{record, HubClient};
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype,
     xdr::{FromXdr, ToXdr},
     Address, Bytes, BytesN, Env,
 };
+
+pub mod record;
+use record::Count;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -55,9 +58,10 @@ impl Counter {
         if is_delegated(&env, &user) {
             return Err(Error::Delegated);
         }
-        let count = stored(&env, &user) + 1;
+        let mut count = stored(&env, &user);
+        count.add(1);
         env.storage().persistent().set(&Key::Count(user), &count);
-        Ok(count)
+        Ok(count.total)
     }
 
     /// Hands the counter to a session, where `player` may add to it.
@@ -68,7 +72,7 @@ impl Counter {
             .instance()
             .get(&Key::Session)
             .ok_or(Error::NoSession)?;
-        let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
+        let state = stored(&env, &user).to_state(&env);
         Ok(hub(&env).delegate(
             &env.current_contract_address(),
             &user.to_xdr(&env),
@@ -88,18 +92,22 @@ impl Counter {
         user.require_auth();
         let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
         // A session can commit anything. If it is no count, the one it was lent stays.
-        let count = decode(&state).unwrap_or_else(|_| stored(&env, &user));
+        let count = Count::from_state(&state).unwrap_or_else(|| stored(&env, &user));
         env.storage().persistent().set(&Key::Count(user), &count);
-        Ok(count)
+        Ok(count.total)
     }
 
-    /// The count on Stellar: the last committed one while on a session.
-    pub fn count(env: Env, user: Address) -> Result<u64, Error> {
+    /// The record on Stellar: the last committed one while on a session.
+    pub fn record(env: Env, user: Address) -> Result<Count, Error> {
         let key = user.clone().to_xdr(&env);
         match hub(&env).record(&env.current_contract_address(), &key) {
             Some(record) => decode(&record.state),
             None => Ok(stored(&env, &user)),
         }
+    }
+
+    pub fn count(env: Env, user: Address) -> Result<u64, Error> {
+        Ok(Self::record(env, user)?.total)
     }
 
     pub fn high_score(env: Env) -> u64 {
@@ -120,7 +128,7 @@ impl Counter {
         if app != env.current_contract_address() {
             return Err(Error::NotAllowed);
         }
-        let score = decode(&data)?;
+        let score = decode(&data)?.total;
         if score > Self::high_score(env.clone()) {
             env.storage().instance().set(&Key::HighScore, &score);
         }
@@ -142,16 +150,15 @@ fn is_delegated(env: &Env, user: &Address) -> bool {
         .is_some()
 }
 
-fn stored(env: &Env, user: &Address) -> u64 {
+fn stored(env: &Env, user: &Address) -> Count {
     env.storage()
         .persistent()
         .get(&Key::Count(user.clone()))
-        .unwrap_or(0)
+        .unwrap_or_else(Count::new)
 }
 
-fn decode(state: &Bytes) -> Result<u64, Error> {
-    let bytes: BytesN<8> = state.try_into().map_err(|_| Error::BadState)?;
-    Ok(u64::from_be_bytes(bytes.to_array()))
+fn decode(state: &Bytes) -> Result<Count, Error> {
+    Count::from_state(state).ok_or(Error::BadState)
 }
 
 #[cfg(test)]

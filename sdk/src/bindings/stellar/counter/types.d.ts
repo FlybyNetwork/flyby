@@ -21,3 +21,9 @@ export declare const Error: {
         message: string;
     };
 };
+/**
+ * Struct: Count
+ */
+export interface Count {
+    total: bigint;
+}

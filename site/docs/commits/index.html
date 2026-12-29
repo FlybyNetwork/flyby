@@ -8,7 +8,7 @@
 pub fn commit(&amp;mut self, delegation: u64) {
     self.only_player(delegation);
     let Config { port, home, .. } = self.config.get();
-    let state = self.state(delegation);
+    let state = self.counts.at(&amp;delegation).get().to_state();
     let score = state.as_slice().try_into().ok();
     port.client().commit(delegation, state);
     port.client()

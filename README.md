@@ -194,7 +194,7 @@ We found no other project that borrows a record from a contract on Stellar and g
   [the hub](stellar/hub/src/lib.rs#L436) and [the port](engine/port/src/lib.rs#L137) carry the record between two contracts.
 - **The lock.** On Solana the account gets another owner. A Soroban contract's storage
   [can't](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub keeps the locked copy.
-  [Your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives it back](stellar/hub/src/lib.rs#L532).
+  [Your contract refuses changes](stellar/counter/src/lib.rs#L58) until the hub [gives it back](stellar/hub/src/lib.rs#L532).
 
 ## Trust
 

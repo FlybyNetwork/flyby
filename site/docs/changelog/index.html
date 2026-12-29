@@ -3,6 +3,14 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="29-december-2026">
+<h2>29 December 2026</h2>
+<ul>
+<li><a href="/docs/stellar/#record"><code>record!</code></a> defines a record once, for both contracts and the page. A new app has its fields in <code>stellar/src/record.rs</code>. Apps you made before go on as they are.</li>
+<li>The counter's contracts have <code>record</code>, which returns all of its fields. On the session a counter is now a <code>Value</code> instead of a <code>Balance</code>, so of two <code>increment</code> calls on one counter in the same block, the second waits for a later one.</li>
+<li>A <code>deploy.ts</code> can say how its contract on Stellar is made, for a constructor of its own or none, and leave out <code>join</code>.</li>
+</ul>
+</section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <h3>Affects your code</h3>

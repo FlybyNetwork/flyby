@@ -33,11 +33,7 @@ pub trait FlybyApp {
     let config = self.config.get();
     ensure(config.port == get_caller(), CounterError::NotAllowed);
     ensure(*app == config.home, CounterError::Stranger);
-    let count: [u8; 8] = state
-        .as_slice()
-        .try_into()
-        .ok()
-        .or_throw(CounterError::BadState);
+    let count = Count::from_state(&amp;state).or_throw(CounterError::BadState);
     let player: [u8; 32] = data
         .as_slice()
         .try_into()
@@ -46,9 +42,7 @@ pub trait FlybyApp {
     self.players
         .at_mut(&amp;delegation)
         .set(&amp;ContractAddress::new(player));
-    self.counts
-        .at_mut(&amp;delegation)
-        .increase(u64::from_be_bytes(count) as i128);
+    self.counts.at_mut(&amp;delegation).set(&amp;count);
 }
 
 fn flyby_release(&amp;mut self, delegation: u64) {
@@ -56,12 +50,13 @@ fn flyby_release(&amp;mut self, delegation: u64) {
     if get_caller() != port.client().operator() {
         self.only_player(delegation);
     }
-    let state = self.state(delegation);
+    let state = self.counts.at(&amp;delegation).get().to_state();
     // Exclusive, so an increment in this block is refused rather than lost.
     self.counts.at_mut(&amp;delegation).delete_exclusive();
     self.players.at_mut(&amp;delegation).delete_exclusive();
     port.client().release(delegation, state);
 }</code></pre>
+<p><code>Count</code> is the record. Both contracts <a href="/docs/stellar/#record">compile the same file</a> for it.</p>
 <section id="one-block">
 <h2>Calls in one block</h2>
 <p>Calls in a block all see the state from before it, so the wrong kind of write loses changes without an error.</p>
