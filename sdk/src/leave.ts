@@ -21,18 +21,18 @@ export interface Due {
 }
 
 const keyOf = (seed: Uint8Array) => Keypair.fromRawEd25519Seed(seed);
-const addressOf = (key: Keypair) => engineAddress(playerOf(key.rawPublicKey())) as Uint8Array as Buffer;
+const addressOf = (key: Keypair) => engineAddress(playerOf(key.rawPublicKey())) as Uint8Array;
 
 const dueOf = ({ deposited, result, paid }: { deposited: bigint; result: bigint; paid: bigint }) => deposited + result - paid;
 
 /** Whom a session's contracts name for a Stellar address, as `StellarAddress::stand_in` has it there. */
-export const standIn = (address: string) => hash(Buffer.concat([Buffer.from("flyby_stellar_v1"), new Address(address).toScVal().toXdr()])) as Uint8Array as ContractAddress;
+export const standIn = (address: string) => hash(Uint8Array.from([...new TextEncoder().encode("flyby_stellar_v1"), ...new Address(address).toScVal().toXdr()])) as Uint8Array as ContractAddress;
 
 /** What Stellar counts for a player, with the operator or without it: all they put in and won, up to the last results that
  * the operator posted, less what they lost and took out. With `to` also what contracts of the session held for that address on Stellar. */
 export async function dueTo({ network, hub, operator, tokens }: Left, { seed, to }: Pick<LeaveOptions, "seed"> & { to?: string }): Promise<Due[]> {
   const on = openHub(network, hub);
-  const players = [...(seed ? [addressOf(keyOf(seed))] : []), ...(to ? [Buffer.from(standIn(to))] : [])];
+  const players = [...(seed ? [addressOf(keyOf(seed))] : []), ...(to ? [standIn(to) as Uint8Array] : [])];
   return Promise.all(tokens.map(async (token) => {
     const accounts = await Promise.all(players.map((player) => on.account({ operator, token, player })));
     return { token, amount: accounts.reduce((sum, { result }) => sum + dueOf(result), 0n) };
@@ -98,7 +98,7 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   const key = seed && keyOf(seed);
   for (const token of tokens) {
     for (const own of key ? [true, false] : [false]) {
-      const player = own ? addressOf(key!) : Buffer.from(standIn(to));
+      const player = own ? addressOf(key!) : (standIn(to) as Uint8Array);
       const account = async () => (await hub.account({ operator, token, player })).result;
       let before: bigint | undefined;
       try {
