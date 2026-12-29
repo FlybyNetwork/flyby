@@ -237,6 +237,12 @@ fn on_sale(config: &Config, column: u64, now: u64) -> bool {
     starts(column) >= now + config.lead * SECOND
 }
 
+/// What an open tap is known by to the token, with its player. A column has one tap of a player in a row.
+fn tag(column: u64, row: u64) -> u64 {
+    ensure(row <= u32::MAX as u64, TaplineError::NotOnSale);
+    column << 32 | row
+}
+
 impl Tapline {
     fn owned(&self) -> Config {
         let config = self.config.get();
@@ -537,6 +543,8 @@ impl Tapline {
             .token
             .client()
             .transfer_from(&player, &get_current_address(), stake);
+        // Its stake and not what it may win, which is still nobody's word.
+        FlybyTokenClient::new(&config.token).hold_for(tag(column, row), &player, stake);
         log_event(&TapEvent {
             player,
             column,
@@ -604,6 +612,7 @@ impl Tapline {
             self.paid.lazy_increase(paid);
             config.token.client().transfer(player, paid);
         }
+        FlybyTokenClient::new(&config.token).hold_for(tag(column, row), player, 0);
         log_event(&SettleEvent {
             player: *player,
             column,

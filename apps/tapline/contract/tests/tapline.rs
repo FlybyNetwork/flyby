@@ -7,6 +7,9 @@ use thruput_sdk::*;
 #[path = "../../../../engine/testapp/pairs.rs"]
 mod pairs;
 use pairs::every_two_in_one_block;
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
 
 /// Seconds.
 const WEEK: u64 = 7 * 86_400;
@@ -48,6 +51,7 @@ struct Game {
     /// The column that starts at time zero of the test.
     column: u64,
     now: std::cell::Cell<u64>,
+    said: Holds,
 }
 
 impl Game {
@@ -72,6 +76,7 @@ impl Game {
             // whole minute. The odds go by the hour of the week, which must not turn between two games.
             column: (*now / SECOND / WEEK + 1) * WEEK / COLUMN + (12 * 3600 + 605) / COLUMN,
             now: 0.into(),
+            said: Holds::default(),
         };
         g.run("owner", move || {
             feed().initialize(&who("owner"));
@@ -108,7 +113,9 @@ impl Game {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Posts a price `ms` milliseconds from time zero, then opens a block
@@ -1383,14 +1390,20 @@ fn play(mut seed: u64) {
         }
         g.next_block();
 
-        let owed: i128 = open
+        let taps: Vec<(&str, Tap)> = open
             .iter()
-            .filter_map(|(name, ahead, row)| g.tap_of(name, *ahead, *row))
-            .map(|tap| tap.payout)
-            .sum();
+            .filter_map(|(name, ahead, row)| Some((*name, g.tap_of(name, *ahead, *row)?)))
+            .collect();
+        let owed: i128 = taps.iter().map(|(_, tap)| tap.payout).sum();
         let rooms: i128 = (step / 20..step / 20 + 7).filter_map(|c| g.room(c)).sum();
         assert_eq!(g.balance("tapline"), g.free() + rooms + owed, "step {step}");
         assert_eq!(g.totals().owed, owed, "step {step}");
+        for name in PLAYERS {
+            let theirs = taps.iter().filter(|(who, _)| *who == name);
+            let stakes: i128 = theirs.map(|(_, tap)| tap.stake).sum();
+            let said = g.said.of(who("token"), who("tapline"), who(name));
+            assert_eq!(said, stakes, "step {step}");
+        }
         let players: i128 = PLAYERS.iter().map(|name| g.balance(name)).sum();
         assert_eq!(g.balance("tapline") + players, FUND * 4, "step {step}");
     }
