@@ -83,9 +83,12 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   t.mock.method(betsOf, "view", async ({ args }: { args: { round: bigint; player: ContractAddress } }) => ({
     value: bets.get(`${args.round}/${args.player[0]}`) ?? Array(SPOTS).fill(0n),
   }));
-  type Call = (who: number) => void;
-  const invoke = (method: object, does: (of: number, args: never) => Call) =>
-    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never) => does(to[0]!, args)) as never);
+  type Call = (who: number, its: string[]) => void;
+  /** The house of a test before this one may still be filling its bank. */
+  const invoke = (method: object, does: (of: number, args: never) => (who: number) => void) =>
+    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never): Call => (who, its) => {
+      if (its === calls) does(to[0]!, args)(who);
+    }) as never);
   invoke(fund, (_of, { amount }: { amount: bigint }) => (who) => {
     calls.push(`fund ${amount / DOLLAR}`);
     held[who]! -= amount;
@@ -149,7 +152,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
       return {
         account: { address: address(who) },
         executeAndWait: async ({ invocation }: { invocation: Call }) => {
-          invocation(who);
+          invocation(who, calls);
           return { receipt: { blockHeight: ++tip } };
         },
       };
@@ -239,8 +242,7 @@ test("one computer opens a round by itself, again if it came too early, and the 
   it.tick();
   it.tick();
   await new Promise((done) => setTimeout(done, 900));
-  // The bank can still be filling.
-  assert.deepEqual(it.calls.filter((call) => call.startsWith("bet")), [`bet ${ROUND + 1} by 2`]);
+  assert.deepEqual(it.calls, [`bet ${ROUND + 1} by 2`]);
   assert.deepEqual(it.saved().bets, [{ app: APP, round: ROUND + 1, player: 0 }]);
   assert.equal(it.said[0]!.why, "Closed");
 });
