@@ -379,10 +379,12 @@ test("an account that runs low is filled up, and only then", async () => {
 
 test("a bundle too large for Stellar is refused, so that it is made smaller, and the same records in less land", async () => {
   const app = probe.options.contractId, { hub, operator } = calls;
-  const [first, count] = [4, 20];
+  const [first, count] = [20, 20];
   await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first, count, state: Buffer.alloc(8) })).signAndSend();
+  // They count up, after those of the tests before this one.
+  const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, first]) })).result!;
   const send = (from: number, records: number, bytes: number, number: bigint) => {
-    const commits = Array.from({ length: records }, (_, i) => ({ ...commit(from + i, BigInt(from + i + 1), randomBytes(bytes), false), after: number - 1n, number }));
+    const commits = Array.from({ length: records }, (_, i) => ({ ...commit(from + i, delegation + BigInt(from + i - first), randomBytes(bytes), false), after: number - 1n, number }));
     return calls.commit({ app, commits, actions: [] });
   };
   const refuses = (why: RegExp) => (e: Error) => e instanceof Refused && why.test(e.message);
