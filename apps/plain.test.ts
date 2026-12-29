@@ -41,7 +41,7 @@ test("no page shows what an error says, but for what was written for people", ()
   assert.deepEqual(shown("try {} catch (e) { if (e.message === 'Closed' || /x/.test(String(e))) say(e instanceof Told ? e.message : 'No.'); throw new Error(e.message); }"), []);
   // Holdfast still shows some. The exchange only compares it, but keeps it in a variable first.
   const pages = globSync("{*,*/src/*,../site/src/*}.ts", { cwd: import.meta.dirname }).filter((file) => !/test\.ts$|^why\.ts$|^(exchange|holdfast)\//.test(file));
-  assert.ok(pages.length > 60 && pages.includes("signin.ts") && pages.includes("roulette/src/cash.ts") && pages.includes("../site/src/fly.ts"));
+  assert.ok(pages.length > 60 && pages.includes("signin.ts") && pages.includes("roulette/src/player.ts") && pages.includes("../site/src/fly.ts"));
   for (const page of pages) {
     const code = readFileSync(new URL(page, import.meta.url), "utf8");
     // Those run in a terminal.

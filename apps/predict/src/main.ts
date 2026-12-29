@@ -2,14 +2,12 @@ import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices, guesses, whyNot } from "../../buttons.ts";
-import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { Told, xlm } from "../../money.ts";
+import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
-import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
 import { away, type Bet, chip, forgotten, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
@@ -66,7 +64,7 @@ const signIn = startSignIn({
   arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  keeps: "Your XLM and your bets are kept by this browser. Cash out before you clear its data.",
+  keeps: "Your XLM and your bets are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const down = inBets();
     return [balance ? `${xlm(balance)} XLM` : "", down ? `${written(down)} XLM in bets` : ""].filter(Boolean).join(" and ") || undefined;
@@ -91,9 +89,9 @@ const age = () => clock.now() - (prices.at(-1)?.at ?? 0);
 const isLive = () => age() < SILENT_MS;
 const isOn = () => age() <= STALE_MS && (!isIn() || !!now?.is_open);
 
-const { on, say, draw } = buttons(() => ["real", ...(balance >= TOKEN ? ["out"] : [])], () => {
+const { on, say, draw } = buttons(() => ["real", "out"], () => {
   $("real").hidden = isIn();
-  $("out").hidden = !isIn() || balance < TOKEN;
+  $("out").hidden = !isIn();
   $("balance").hidden = false;
   $("unit").textContent = isIn() ? "test XLM" : "points";
   countUp($("has"), isIn() ? balance : BigInt(practice.points) * TOKEN, TOKEN, xlm);
@@ -304,6 +302,8 @@ async function missed(ids: bigint[], times: number[]) {
 }
 
 let [collects, pause] = [0, ROUND_MS / 2];
+/** What they have to know of earlier rounds before they clear this browser's data. */
+let onEarlier = "";
 /** What earlier contracts of this page still owe comes by itself. */
 async function collectOld() {
   const { came, left, isWaiting, isFailed } = await me.collect();
@@ -314,30 +314,19 @@ async function collectOld() {
     notice(`${xlm(came)} XLM came in from bets on earlier rounds.`, AWAY_MS);
     await again();
   }
-  if (left) return `${xlm(left)} XLM are still on earlier rounds. If you clear this browser's data, they are lost.`;
-  return isFailed ? "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet." : "";
+  onEarlier = left ? `${xlm(left)} XLM are still on earlier rounds. If you clear this browser's data, they are lost.`
+    : isFailed ? "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet." : "";
 }
 
 on("real", "", async () => {
   await signIn.need();
   return "";
 });
-on("out", "Cashing out", async () => {
-  const who = await signIn.need();
-  await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
-  say(`Cashing out to ${brief(who.address)}`);
-  const left = await collectOld(), down = inBets();
-  const rest = (down: number) => [down && `${written(down)} XLM are in bets and stay here.`, left].filter(Boolean).map((text) => ` ${text}`).join("");
-  let said = "";
-  const going = await cashOut(me, flyby, again, (...arrived) => {
-    if (["", said].includes($("notice").textContent)) $("notice").replaceChildren(...arrived, rest(inBets()));
-  }).catch((e) => {
-    // Another tab may have come first, and this one still shows what it had.
-    void again().catch(console.warn);
-    throw e;
-  });
-  return (said = going + rest(down));
+const { open } = startMoney({
+  flyby, me, signIn, name: "predict", coins: ["XLM"], say: (text) => notice(text, AWAY_MS), changed: () => void again().catch(console.warn), collect: collectOld,
+  inPlay: () => [inBets() && `${written(inBets())} XLM are in bets and stay here.`, onEarlier].filter(Boolean).join(" "),
 });
+$("out").onclick = () => void open();
 
 const showStake = choices($("stakes"), STAKES, stake, String, (one) => { stake = one; });
 [...$("stakes").children].forEach((chip, i) => chip.setAttribute("aria-keyshortcuts", String(i + 1)));

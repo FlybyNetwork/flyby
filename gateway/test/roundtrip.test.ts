@@ -20,6 +20,7 @@ import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
+  blocksIn,
   checkHub,
   checkRandom,
   clientOptions,
@@ -42,6 +43,7 @@ import {
 } from "@flyby/sdk";
 import { claim } from "../../apps/account.ts";
 import { localStorage } from "../../apps/pretend.ts";
+import { Purse } from "../../apps/purse.ts";
 import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
@@ -373,8 +375,9 @@ test("those dollars come back to Roulette, all but what the account offers for s
   const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
   localStorage.setItem(`roulette-keys-${user}`, JSON.stringify({ stellar: [...randomBytes(32)], engine: [...randomBytes(32)] }));
   assert(claim("roulette", user));
-  const me = new Player(await openFlyby(await gateway(t)), { app: toBase58(game) });
-  assert.equal(await me.there(), 400n * TOKEN);
+  const flyby = await openFlyby(await gateway(t)), me = new Player(flyby, { app: toBase58(game) });
+  const purse = new Purse(flyby, "roulette", me, () => {}, ({ id, isBack }) => isBack && told.push(id)), told: string[] = [], coin = purse.coins.find(({ symbol }) => symbol === "TESTUSD")!;
+  assert.equal((await purse.there(coin)).free, 400n * TOKEN);
 
   const server = new rpc.Server(net.rpcUrl, { allowHttp: true });
   const offer = new TransactionBuilder(await server.getAccount(user), { fee: "10000", networkPassphrase: net.passphrase })
@@ -383,12 +386,43 @@ test("those dollars come back to Roulette, all but what the account offers for s
     .build();
   offer.sign(alice);
   assert.equal((await server.pollTransaction((await server.sendTransaction(offer)).hash)).status, "SUCCESS");
-  assert.equal(await me.there(), 300n * TOKEN);
+  assert.equal((await purse.there(coin)).free, 300n * TOKEN);
 
   let asked = 0;
   const signer = { address: user, signTransaction: contract.basicNodeSigner(alice, net.passphrase).signTransaction };
-  assert.equal(await me.bringBack({ address: user, how: "wallet", signer: async () => signer } as never, { prepare: async () => {}, asks: () => void asked++ }), true);
-  assert.deepEqual([asked, (await me.funds()).held, await me.there(), me.comingBack], [1, 300n * TOKEN, 0n, 0n]);
+  assert.equal(await purse.bring({ address: user, how: "wallet", signer: async () => signer } as never, coin, 300n * TOKEN, { asks: () => void asked++ }), 300n * TOKEN);
+  assert.deepEqual([asked, (await me.funds()).held, (await purse.there(coin)).all, purse.coming(coin)], [1, 300n * TOKEN, 0n, 0n]);
+
+  // And out again, by a call that is kept with the last block it can run in.
+  await fund(session.wallet, me.address, 10n * TOKEN);
+  const before = (await session.hub.paid({ operator: session.operator, token: dollar.stellar, player: me.address, to: user })).result;
+  await purse.withdraw(coin, user, 20n * TOKEN);
+  const [out] = purse.outs, [call] = out!.calls;
+  assert.deepEqual([out!.calls.length, BigInt(call!.until) - BigInt(call!.from), BigInt(out!.total!) - before], [1, blocksIn(300n, flyby.status.blockMs), 20n * TOKEN]);
+  await until("Stellar to pay it", async () => !!purse.outs[0]!.isPaid && !!purse.outs[0]!.tx);
+  assert.deepEqual([(await me.funds()).held, (await purse.there(coin)).all], [280n * TOKEN, 20n * TOKEN]);
+  // Without its answer it is found by its call's hash, and one whose call the session never had is over with the last block that it could run in.
+  const lost = { ...out!, total: undefined, isPaid: undefined, tx: undefined };
+  purse["keep"](lost);
+  assert.equal(await purse["settle"](lost), true);
+  assert.equal(purse.outs[0]!.total, out!.total);
+  purse.saw(purse.untold);
+  // Until then nobody can tell, nothing goes to another address, and the page goes on asking by itself.
+  const { blockHeight: tip } = await flyby.client.getChainTip(), held = (await me.funds()).held;
+  const never = { ...lost, id: "never", calls: [{ hash: toBase58(randomBytes(32)), from: String(tip), until: String(tip + 2000n) }] };
+  purse["keep"](never);
+  assert.equal(await purse["settle"](never, 1000), undefined);
+  await assert.rejects(purse.withdraw(coin, Keypair.random().publicKey(), TOKEN), /We don't know yet what became of the \$20\.00/);
+  assert.equal((await me.funds()).held, held);
+  void purse.resume({ address: user, how: "wallet", signer: async () => signer } as never, () => {});
+  await until("the call to be over", async () => told.length > 0, 300);
+  assert.deepEqual([told, purse.outs.find(({ id }) => id === "never")!.isBack], [["never"], true]);
+  // One that the session refused is over at once, long before that block.
+  let refused = "";
+  await assert.rejects(session.wallet.executeAndWait({ invocation: FlybyToken.v0_1.exit.invocation(coin.engine, gas(), { to: toEngine(user), amount: 10n ** 30n }), gasLimit: gas(200_000_000n) }, { onSigned: (hash) => void (refused = toBase58(hash)) }));
+  const no = { ...lost, id: "no", calls: [{ hash: refused, from: call!.from, until: String(BigInt(call!.until) + 10n ** 9n) }] };
+  purse["keep"](no);
+  assert.deepEqual([await purse["settle"](no), purse.outs.find(({ id }) => id === "no")!.isBack], [false, true]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {

@@ -1,0 +1,558 @@
+// Both ways between the session and Stellar, for one player. Each press moves money once, whatever becomes of the page.
+
+import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, openHub, openRpc, refill, refusal } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
+import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
+import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
+import { type Account, type Call, inTurn, toDeposit } from "./account.ts";
+import { bringMore, type Steps } from "./deposit.ts";
+import { plain, Told } from "./money.ts";
+import type { SignedIn } from "./signin.ts";
+import { ENOUGH, STORAGE } from "./storage.ts";
+import { entryOf, heldThere, isXlm } from "./trust.ts";
+import { isSure, whyNot } from "./why.ts";
+
+const { ExitEvent } = flyby_engine.v0_1;
+/** So long a press waits to hear what became of it or of the one before, and a look that nobody waits for. */
+const [SETTLES_MS, LOOKS_MS] = [15_000, 3000];
+/** Nobody has found out for so long, and the player may know more than this page. */
+const OLD_MS = 10 * 60_000;
+/** A deposit that got no answer is asked about again after this long. */
+const AGAIN_MS = 10_000;
+/** How many are kept to be looked at. */
+const KEPT = 5;
+/** Most ledgers that Stellar's servers look through at once, and one is closed about every five seconds. */
+const [LEDGERS, LEDGER_MS] = [9000, 5000];
+/** And the most events that they give at once. */
+const PER_PAGE = 1000;
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export interface Coin {
+  symbol: string;
+  engine: ContractAddress;
+  stellar: string;
+}
+
+/** One that left the session, or may have. */
+export interface Out {
+  id: string;
+  symbol: string;
+  to: string;
+  amount: string;
+  at: number;
+  /** All that were signed for it, noted before they were sent. One is signed again only after the one before surely didn't run. */
+  calls: Call[];
+  /** All that ever went to that address, this one included. Missing until the session is known to have taken it. */
+  total?: string;
+  isPaid?: boolean;
+  /** It surely never ran. */
+  isBack?: boolean;
+  /** The transaction that paid it. */
+  tx?: string;
+  /** The player hasn't seen yet what became of it: whoever presses then may only mean to send that one again. Only `saw` ends this. */
+  isUntold?: boolean;
+}
+/** All of an amount in the words of the apps' headers. */
+export function amountOf(amount: bigint, symbol: string) {
+  if (symbol !== "TESTUSD") return `${plain(amount)} ${symbol}`;
+  const [whole, part = ""] = plain(amount).split(".");
+  return `$${BigInt(whole!).toLocaleString("en")}.${part.padEnd(2, "0")}`;
+}
+export const sumOf = ({ amount, symbol }: Pick<Out, "amount" | "symbol">) => amountOf(BigInt(amount), symbol);
+
+/** Whether nobody knows yet if it went out. */
+export const isUnknown = ({ total, isBack }: Out) => !total && !isBack;
+/** And that for so long that the player may put an end to it. */
+export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_MS;
+
+/** All that the call's player ever sent where it sent something, as its receipt says. */
+const totalOf = (receipt: Parameters<typeof ExitEvent.singleFromReceipt>[0], { engine }: Coin) => String(ExitEvent.singleFromReceipt(receipt, { address: engine }).fields.total);
+
+/** Said of a withdrawal or a deposit that may have left without an answer, which has its end told later. Whatever else `withdraw`
+ * throws surely moved nothing. `bring` also throws, as it is, what Stellar can't say any more whether it landed. */
+export class NoWord extends Told {}
+/** Said while another tab is at it, and only until there is news. */
+export class Elsewhere extends Told {}
+
+/** Said of one from before that this press found to have left. */
+export class Before extends Told {
+  out: Out;
+  constructor(out: Out) {
+    super(`The ${sumOf(out)} from before did go out, so nothing more was sent. Press again to send this too.`);
+    this.out = out;
+  }
+}
+
+/** For what failed before anything was signed: only then can a page that is offline say for sure that nothing left. */
+export const unsent = (e: unknown) => navigator.onLine === false && !(e instanceof Told) ? new Told("You're offline, so nothing was sent. Connect and try again.", { cause: e }) : e;
+
+type Player = Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
+
+export class Purse {
+  readonly coins: Coin[];
+  private place: string;
+  private comes: string;
+  private following = new Set<string>();
+  /** The deposits that this page goes on with by itself. */
+  private bringing = new Set<string>();
+  private isSettling = false;
+  /** Has its end told by its own press. */
+  private sending?: string;
+  /** Those this page saw without an end, which it tells once any tab has found it, and whether it still has to. */
+  private open = new Map<string, boolean>();
+  /** Those of which the player knows in this tab whether they left. What another tab has said since changes nothing here. */
+  private heard: Set<string>;
+  /** How many deposits of each coin this page has told the end of. */
+  private told: Record<string, number> = {};
+  /** Where the browser has no room to keep them. */
+  private unkept = new Map<string, Out>();
+  private flyby: Flyby;
+  private name: string;
+  private me: Player;
+  private changed: () => void;
+  /** Told what became of a deposit from before. */
+  private came?: (text: string) => void;
+  /** Told once of each withdrawal that Stellar has paid, or that surely never left. */
+  private over: (out: Out) => void;
+
+  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => void = () => {}) {
+    this.flyby = flyby;
+    this.name = name;
+    this.me = me;
+    this.changed = changed;
+    this.over = over;
+    const { hub, operator, tokens } = flyby.status;
+    const whose = `${hub}-${operator}-${toBase58(me.address)}`;
+    this.coins = tokens.map(({ symbol, engine, stellar }) => ({ symbol, engine: engineAddress(engine), stellar }));
+    this.place = `${name}-outs-${whose}`;
+    this.comes = `${name}-in-${whose}`;
+    this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
+  }
+
+  private coinOf(symbol: string) {
+    return this.coins.find((coin) => coin.symbol === symbol)!;
+  }
+
+  /** The last ones that left, the newest first. Each is kept by itself: a tab may not have another one's newest yet, and would write a list back
+   * without it. */
+  get outs(): Out[] {
+    const start = `${this.place}-`;
+    const kept = Object.keys(localStorage).filter((key) => key.startsWith(start) && !this.unkept.has(key.slice(start.length)))
+      .flatMap((key) => localStorage.getItem(key) ?? []).map((text) => JSON.parse(text) as Out);
+    return [...kept, ...this.unkept.values()].sort((a, b) => b.at - a.at);
+  }
+
+  private keep(out: Out, isNeeded = false) {
+    this.put(out, isNeeded);
+    this.tellEnds();
+    this.changed();
+  }
+  private put(out: Out, isNeeded = false) {
+    try {
+      localStorage.setItem(`${this.place}-${out.id}`, JSON.stringify(out));
+      this.unkept.delete(out.id);
+    } catch (e) {
+      if (isNeeded) throw new Told("This browser has no room to note where the money goes, so nothing was sent. Clear some site data and try again.", { cause: e });
+      this.unkept.set(out.id, out);
+    }
+  }
+  private drop(id: string) {
+    this.unkept.delete(id);
+    localStorage.removeItem(`${this.place}-${id}`);
+  }
+  /** What is known of it by now, also if its record is gone. */
+  private now(out: Out) {
+    return this.outs.find(({ id }) => id === out.id) ?? out;
+  }
+  /** One that the player removed meanwhile stays away. */
+  private note(out: Out, more: Partial<Out>) {
+    if (out.id === this.sending || this.outs.some(({ id }) => id === out.id)) this.keep({ ...this.now(out), ...more });
+  }
+  private tellEnds() {
+    for (const out of this.outs) {
+      if (out.id === this.sending) continue;
+      if (!out.isPaid && !out.isBack) {
+        if (!this.open.has(out.id)) this.open.set(out.id, true);
+      } else if (this.open.get(out.id) ?? out.isUntold) {
+        try {
+          this.over(out);
+        } catch (e) {
+          console.warn("The page could not say how a withdrawal ended:", e);
+          continue;
+        }
+        this.open.set(out.id, false);
+      }
+    }
+  }
+  /** Those that left, or surely didn't, without the player having seen that here, the oldest first. */
+  get untold() {
+    return this.outs.filter((out) => !isUnknown(out) && !this.heard.has(out.id)).reverse();
+  }
+  /** The player has seen what became of these. */
+  saw(outs: Out[]) {
+    for (const out of outs) {
+      this.heard.add(out.id);
+      this.put({ ...this.now(out), isUntold: false });
+    }
+  }
+  /** The player looked for themselves, and wants no more word of it. */
+  dismiss(id: string) {
+    this.drop(id);
+    this.changed();
+  }
+
+  /** Sends `amount` to an address that the player confirmed, or to their own account what is left if that was all they had. Done once the session took it, and `outs` says when Stellar has paid. `still` throws
+   * if they don't want it any more, and is asked right before it goes. */
+  async withdraw(coin: Coin, to: string, amount: bigint, step: (text: string) => void = () => {}, still = () => {}) {
+    const isOwn = to === this.me.account, id = toBase58(crypto.getRandomValues(new Uint8Array(16)));
+    const sent = await inTurn(this.place, async () => {
+      for (const earlier of [...this.outs.filter(isUnknown), ...this.untold]) {
+        step("One moment, looking up an earlier withdrawal");
+        const went = await this.settle(earlier);
+        if (went) throw new Before(earlier);
+        // To their own account nothing can be lost, so they need not wait.
+        if (went === undefined && !isOwn) {
+          throw new NoWord(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
+        }
+      }
+      // Whoever never had any can't pay for the call. All others are asked by the session itself. One that has too little for what the call
+      // stores, though enough for the call, is not told apart from no answer, and gets none by pressing again.
+      await this.fund(1n);
+      // Until it has its end no other tab looks for one, also while the faucet is asked before it is signed again.
+      return inTurn(`${this.place}-${id}`, () => this.send(id, coin, to, amount, step, still));
+    }, true);
+    if (!sent) throw new Elsewhere("Your other tab is withdrawing right now, so nothing was sent from this one.");
+    void this.follow(sent);
+    return sent;
+  }
+
+  private async send(id: string, coin: Coin, to: string, amount: bigint, step: (text: string) => void, still: () => void) {
+    let out: Out | undefined;
+    const send = () => this.me.payOut(to, coin.engine, amount, async (sum, call) => {
+      still();
+      const next = { id, symbol: coin.symbol, to, amount: String(sum), at: Date.now(), calls: [...(out?.calls ?? []), call], isUntold: true };
+      this.keep(next, to !== this.me.account);
+      out = next;
+      // Only now, so that every tab has heard the end of those. One that is still open is never pushed out by newer ones.
+      for (const old of this.outs.slice(KEPT)) if (old.isPaid || old.isBack) this.drop(old.id);
+    });
+    this.sending = id;
+    step("Sending it");
+    try {
+      await send().catch(async (e) => {
+        // Only one that surely wasn't taken goes once more.
+        if (!needsTokens(e) || !(e instanceof NotTaken)) throw e;
+        await this.fund();
+        return send();
+      }).catch((e) => {
+        if (!out) throw unsent(e);
+        // What the page itself says came before the call was sent, and none before it ran.
+        if (isSure(e) || e instanceof Told) {
+          this.note(out, { isBack: true, isUntold: false });
+          throw refusal(e) ? new Told("The session refused it, so nothing was sent. Your money is still here.", { cause: e }) : e;
+        }
+        console.warn("No answer to the cash-out:", e);
+        step("No answer yet. Looking up whether it went out");
+      });
+      const went = await this.look(out!, SETTLES_MS);
+      // Its record may be gone, and it is asked about all the same.
+      this.note(out!, { isUntold: went !== false });
+      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
+      if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
+    } finally {
+      this.sending = undefined;
+      // That it didn't leave is said by this press.
+      if (out && this.now(out).isBack) this.heard.add(id);
+      this.tellEnds();
+      void this.settleAll();
+    }
+    return this.now(out!);
+  }
+
+  /** Gets what calls are paid with. Test dollars come along with it, so with `least` only if the session says that they have less. */
+  private async fund(least?: bigint) {
+    const { client } = this.flyby, { address } = this.me;
+    try {
+      if (least === undefined || (await client.getBalance({ address })).rawBalance < least) await this.flyby.faucet(address, undefined, STORAGE);
+    } catch (e) {
+      console.warn("No new funds:", e);
+    }
+  }
+
+  /** Whether one without an answer went out after all, or undefined if nobody can tell yet. One tab looks at a time, and the others take what it found. */
+  private settle(out: Out, ms = SETTLES_MS) {
+    const known = () => {
+      const now = this.now(out);
+      return isUnknown(now) ? undefined : !now.isBack;
+    };
+    return inTurn(`${this.place}-${out.id}`, async () => known() ?? this.look(this.now(out), ms), false, ms).catch((e) => {
+      console.warn("Another tab is looking and doesn't come to an end:", e);
+      return known();
+    });
+  }
+
+  /** Throws if another session answers there now, as its blocks and receipts say nothing of this one's calls. */
+  private async stillHere() {
+    const { url, status: { hub, operator } } = this.flyby;
+    const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) });
+    const now = await answer.json() as Partial<Flyby["status"]>;
+    if (now.hub !== hub || now.operator !== operator) throw new Error("Another session runs here now");
+  }
+
+  /** Only what the session has of its calls ends it: the receipt of one, or all blocks that they could run in without any. Whatever fails, or
+   * is not there to be read any more, leaves it as it is: undefined. */
+  private async look(out: Out, ms: number) {
+    const { client } = this.flyby, coin = this.coinOf(out.symbol);
+    const blockHeight = BigInt(out.calls[0]!.from);
+    const read = async () => {
+      // Before the receipts, which are then there for all up to that block.
+      const { latestIndexedBlockHeight: seen } = await client.getEvents({ filters: [{ addresses: [coin.engine] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } });
+      return Promise.all(out.calls.map(async ({ hash, until }) => {
+        const receipt = await client.getTransactionReceipt({ transactionHash: fromBase58(hash, 32) });
+        if (!receipt) return seen > BigInt(until) ? "never ran" : undefined;
+        const { execution } = receipt;
+        if (execution instanceof UnsupportedRpcValue || execution.result === "other") return undefined;
+        return execution.result === "return" ? { total: totalOf(receipt, coin) } : "refused";
+      }));
+    };
+    for (const end = Date.now() + ms; ; await pause(300)) {
+      try {
+        let ends = await read();
+        // A crash can undo a session's newest block, so what is found counts once it is still there after that.
+        if (ends.some(Boolean)) {
+          await lasting(this.flyby);
+          ends = await read();
+          // After all that was read, as it can be replaced at any moment.
+          await this.stillHere();
+        }
+        const went = ends.find((one) => typeof one === "object");
+        if (went) {
+          this.note(out, went);
+          void this.follow(this.now(out));
+          return true;
+        }
+        if (ends.every(Boolean)) {
+          this.note(out, { isBack: true });
+          return false;
+        }
+      } catch (e) {
+        console.warn("The session does not say whether it went out:", e);
+      }
+      if (Date.now() > end) return undefined;
+    }
+  }
+
+  /** Waits until Stellar has paid it, for as long as the page is open. */
+  private async follow(out: Out) {
+    if (!out.total || this.following.has(out.id)) return;
+    this.following.add(out.id);
+    const { network, hub, operator } = this.flyby.status, token = this.coinOf(out.symbol).stellar;
+    for (let tries = 0, isPaid = false; !isPaid && !this.now(out).isPaid; tries++) {
+      try {
+        // Both count everything this player ever sent there.
+        const { result } = await openHub(network, hub).paid({ operator, token, player: this.me.address, to: out.to });
+        if (result >= BigInt(out.total)) {
+          isPaid = true;
+          this.note(out, { isPaid });
+          const tx = await this.paidIn(out, token);
+          if (tx) this.note(out, { tx });
+          break;
+        }
+      } catch (e) {
+        console.warn("Stellar does not say yet whether it has paid:", e);
+      }
+      await pause(tries < 60 ? 2000 : 15_000);
+    }
+    this.following.delete(out.id);
+  }
+
+  /** The transaction that paid it. Undefined if Stellar's servers don't show it. */
+  private async paidIn({ to, at, total }: Out, token: string) {
+    const { network, hub, operator } = this.flyby.status;
+    const rpc = openRpc(network);
+    const topics = [[nativeToScVal("cashed_out", { type: "symbol" }), nativeToScVal(operator, { type: "u32" }), nativeToScVal(token, { type: "address" })].map((topic) => topic.toXdr("base64"))];
+    const player = this.me.address.join();
+    // A server that is behind shows it a little later.
+    for (let tries = 0; tries < 5; tries++, await pause(2000)) {
+      try {
+        const { oldestLedger, latestLedger } = await rpc.getHealth();
+        const back = Math.min(LEDGERS, Math.ceil((Date.now() - at) / LEDGER_MS) * 2 + 20);
+        const asked = { filters: [{ type: "contract" as const, contractIds: [hub], topics }], limit: PER_PAGE };
+        let page = await rpc.getEvents({ ...asked, startLedger: Math.max(oldestLedger, latestLedger - back) });
+        for (;;) {
+          const found = page.events.find(({ value }) => {
+            const it = scValToNative(value) as { player: Uint8Array; to: string; amount: bigint; total: bigint };
+            // The one that brought what was paid up to this sum, and no later one.
+            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount < BigInt(total!) && Uint8Array.from(it.player).join() === player;
+          });
+          if (found) return found.txHash;
+          if (page.events.length < PER_PAGE) break;
+          page = await rpc.getEvents({ ...asked, cursor: page.cursor });
+        }
+      } catch (e) {
+        console.warn("Stellar does not show the transaction:", e);
+      }
+    }
+    return undefined;
+  }
+
+  /** What the player's account on Stellar has of a coin, and how much of that it can send here. */
+  async there({ stellar }: Coin) {
+    const { network } = this.flyby.status, { account } = this.me;
+    const all = await heldThere(network, account, stellar);
+    if (account.startsWith("C") || !isXlm(network, stellar)) return { all, free: all };
+    const entry = await entryOf(network, account), more = entry?.ext.type === "v1" && entry.ext.v1.ext.type === "v2" ? entry.ext.v1.ext.v2 : undefined;
+    // It also reserves for what it pays for others, and not for what others pay for it.
+    const kept = toDeposit(0n, (entry?.numSubEntries ?? 0) + (more?.numSponsoring ?? 0) - (more?.numSponsored ?? 0));
+    return { all, free: all > kept ? all - kept : 0n };
+  }
+
+  /** The deposit on its way, with the sum it is of: whoever finishes it has to ask for the same. */
+  private deposit({ symbol }: Coin) {
+    const place = `${this.comes}-${this.me.account}-${symbol}`;
+    const kept = () => localStorage.getItem(place)?.split(" ") ?? [];
+    const deposit = {
+      place,
+      sum: BigInt(kept()[0] ?? 0),
+      get: () => kept()[1],
+      set: (xdr?: string) => (xdr ? localStorage.setItem(place, `${deposit.sum} ${xdr}`) : localStorage.removeItem(place)),
+    };
+    return deposit;
+  }
+
+  /** What was approved to come here, in any tab, and has not been seen on the session yet. */
+  coming(coin: Coin) {
+    return this.deposit(coin).sum;
+  }
+
+  /** Brings `amount` from the player's account on Stellar, or without one only goes on with what is on its way. Returns how much this tab saw come, which
+   * can be one from before instead. */
+  async bring(who: SignedIn, coin: Coin, amount?: bigint, steps: Steps = {}, fill = refill) {
+    const { network } = this.flyby.status;
+    const deposit = this.deposit(coin);
+    /** What this one signed, or went on with once no other tab was at it, and is not known to have come or failed. A record that was only
+     * seen before may have had its end in another tab. */
+    let signed: string | undefined, isOurs = false;
+    const { set } = deposit;
+    deposit.set = (xdr) => {
+      set(xdr);
+      signed = xdr;
+      isOurs = true;
+      if (xdr) steps.signed?.();
+    };
+    const waits = () => {
+      const before = this.coming(coin);
+      if (before) throw new Told(`Your ${amountOf(before, coin.symbol)} from before is still on its way. Add more once it's here.`);
+    };
+    if (amount !== undefined) waits();
+    try {
+      const isHere = await bringMore({
+        flyby: this.flyby, me: this.me, who, token: coin.stellar, deposit,
+        sum: async (signer, isNew) => {
+          if (!isNew) {
+            [signed, isOurs] = [deposit.get(), true];
+            return (deposit.sum = this.coming(coin));
+          }
+          waits();
+          const { free } = await this.there(coin).catch((e) => {
+            console.warn("Could not read the account on Stellar:", e);
+            throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.");
+          });
+          if (amount! > free) throw new Told("Your account on Stellar has less than that to send, so nothing was sent.");
+          await this.fund(ENOUGH);
+          // Whoever has a passkey pays no fee.
+          if (!("payer" in signer) && !isXlm(network, coin.stellar)) await fill(network, who.address, toDeposit(0n, (await entryOf(network, who.address))?.numSubEntries));
+          return (deposit.sum = amount!);
+        },
+        again: "You can add it again.",
+        seen: () => this.me.held(coin.engine),
+      }, { ...steps, prepare: amount === undefined ? undefined : steps.prepare ?? (async () => {}) });
+      if (isHere) this.told[coin.symbol] = (this.told[coin.symbol] ?? 0) + 1;
+      return isHere ? deposit.sum : 0n;
+    } catch (e) {
+      if (signed) {
+        console.warn("No answer to the deposit:", e);
+        try {
+          // Its record may be gone, and it is gone on with all the same.
+          if (!this.coming(coin)) set(signed);
+        } catch (e) {
+          console.warn("It could not be kept again:", e);
+        }
+        throw new NoWord(`No answer yet for your ${amountOf(deposit.sum, coin.symbol)}. This page goes on asking, also if you open it again later.`, { cause: e });
+      }
+      if (!isOurs) {
+        // Another tab's may be on its way.
+        if (amount !== undefined) waits();
+        throw unsent(e);
+      }
+      if (!this.coming(coin)) this.told[coin.symbol] = (this.told[coin.symbol] ?? 0) + 1;
+      throw e;
+    } finally {
+      this.changed();
+    }
+  }
+
+  /** Sees everything that is on its way to its end, for as long as the page is open, whichever tab began it. What runs already goes on.
+   * `came` is told what became of it. */
+  async resume(who: SignedIn, came = this.came ?? (() => {})) {
+    this.came = came;
+    this.takeOver();
+    this.tellEnds();
+    for (const out of this.outs) if (!out.isPaid) void this.follow(out);
+    void this.settleAll();
+    await Promise.all(this.coins.map(async (coin) => {
+      const { symbol } = coin;
+      if (this.bringing.has(symbol)) return;
+      this.bringing.add(symbol);
+      const { account } = this.me;
+      let before = 0n, told: number | undefined;
+      while (this.coming(coin)) {
+        [before, told] = [this.coming(coin), this.told[symbol]];
+        try {
+          const sum = await this.bring(who, coin);
+          if (sum) came(`${amountOf(sum, symbol)} from Stellar is here.`);
+        } catch (e) {
+          console.warn("A deposit from before has no end yet:", e);
+          if (!this.coming(coin) && told !== this.told[symbol]) came(whyNot(e));
+        }
+        if (this.coming(coin)) await pause(AGAIN_MS);
+      }
+      this.bringing.delete(symbol);
+      // Another tab has seen it through, and doesn't say here how.
+      if (before && told === this.told[symbol] && account === this.me.account) {
+        this.changed();
+        came(`Your other tab is done with your ${amountOf(before, symbol)} from Stellar. Your balance shows what came.`);
+      }
+    }));
+  }
+
+  /** A deposit that the page kept in another place, before it had this. */
+  private takeOver() {
+    const { hub, operator } = this.flyby.status, { account } = this.me, player = toBase58(this.me.address);
+    const dollars = this.coins.find(({ symbol }) => symbol === "TESTUSD");
+    for (const whose of [`${player}-${account}`, `${account}-${player}`]) {
+      const old = `${this.name}-back-${hub}-${operator}-${whose}`, text = localStorage.getItem(old);
+      if (!text || !dollars) continue;
+      const [sum, xdr] = text.startsWith("{") ? [JSON.parse(text).amount, JSON.parse(text).xdr] : text.split(" ");
+      const deposit = this.deposit(dollars);
+      // With one on its way already it waits until that is through.
+      if (deposit.sum) continue;
+      localStorage.setItem(deposit.place, `${sum} ${xdr}`);
+      localStorage.removeItem(old);
+    }
+  }
+
+  private async settleAll() {
+    if (this.isSettling) return;
+    this.isSettling = true;
+    while (this.outs.some(isUnknown)) {
+      // Not the one that this page is sending right now, which has its own end.
+      for (const out of this.outs.filter((out) => isUnknown(out) && out.id !== this.sending)) {
+        await this.settle(out, LOOKS_MS);
+      }
+      if (this.outs.some(isUnknown)) await pause(AGAIN_MS);
+    }
+    this.isSettling = false;
+  }
+}

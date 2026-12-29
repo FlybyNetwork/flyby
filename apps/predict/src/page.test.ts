@@ -31,8 +31,8 @@ function element(): Element {
 /** What the page does again and again, and with each frame. */
 let [ticks, frame] = [[] as (() => void)[], (_: number) => {}];
 const page = anything({
-  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: () => [],
-  getElementById: (id: string) => elements.get(id) ?? (elements.set(id, element()), elements.get(id)),
+  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["real", "out"].map((id) => elements.get(id)).filter(Boolean) : []),
+  getElementById: (id: string) => elements.get(id) ?? (elements.set(id, Object.assign(element(), { id })), elements.get(id)),
 });
 Object.assign(globalThis, {
   document: page, sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {}, window: globalThis,
@@ -58,13 +58,12 @@ modules.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) =>
 let flyby: sdk.Flyby;
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("./kept.ts", { namedExports: { ...await import("./kept.ts"), readKept: async () => ({}) } });
-modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 /** What the browser remembers as told. */
 const toldNow = () => (JSON.parse(localStorage.getItem(`predict-told-${app}-${toBase58(address(2))}`) ?? "[]") as string[]).map(BigInt);
-const going = async () => "95 XLM is on its way.";
-let leaves = going;
-let arrives: (...what: string[]) => void;
-modules.module("../../cash.ts", { namedExports: { cashOut: (...given: unknown[]) => ((arrives = given[3] as typeof arrives), leaves()) } });
+/** What the page gives the money panel, which has tests of its own. */
+let money: { say(text: string): void; changed(): void; collect(): Promise<unknown>; inPlay(): string };
+let opened = 0;
+modules.module("../../panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => void opened++ }) } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 modules.module("../../arrival.ts", { namedExports: { countUp: (at: Element, to: bigint) => { at.textContent = String(Number(to) / 1e7); } } });
 let now = 0;
@@ -576,36 +575,34 @@ test("old stakes are looked for again after a failure, less and less often, and 
   assert.deepEqual(await again({ ...nothing, isFailed: true }), [12_000]);
 });
 
-test("a cash-out says what stays behind: open bets, old stakes, and that those couldn't be read", async () => {
-  const { at, notice } = await visit();
+test("the money panel says what a withdrawal leaves behind: open bets, old stakes, and that those couldn't be read", async () => {
+  const { at, again } = await visit();
   const says = async (came: Partial<typeof at.came>) => {
     at.came = { came: 0n, left: 0n, isWaiting: false, isFailed: false, ...came };
-    await elements.get("out")!.click();
-    await wait(5);
-    return notice();
+    await money.collect();
+    return money.inPlay();
   };
-  assert.equal(await says({}), "95 XLM is on its way.");
-  assert.equal(await says({ left: 10n * TOKEN, isWaiting: true }), "95 XLM is on its way. 10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
-  assert.equal(await says({ isFailed: true }), "95 XLM is on its way. What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet.");
+  assert.equal(await says({}), "");
+  assert.equal(await says({ left: 10n * TOKEN, isWaiting: true }), "10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
+  assert.equal(await says({ isFailed: true }), "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet.");
   press(true);
   await wait(20);
-  assert.equal(await says({}), "95 XLM is on its way. 5 XLM are in bets and stay here.");
-  const box = elements.get("notice")!;
-  arrives("95 XLM has arrived.", " See it");
-  assert.equal(box.children.join(""), "95 XLM has arrived. See it 5 XLM are in bets and stay here.");
-  box.textContent = "Something newer";
-  arrives("a second time");
-  assert.equal(box.children[0], "95 XLM has arrived.", "it takes nothing newer away");
+  await again();
+  assert.equal(await says({}), "5 XLM are in bets and stay here.");
+  assert.equal(await says({ left: 10n * TOKEN }), "5 XLM are in bets and stay here. 10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
 });
 
-test("after a cash-out that failed the page shows what there is now, as another tab may have taken it", async () => {
-  const { at, text } = await visit();
+test("money that moved shows at once, and the way to it stays also with nothing here", async () => {
+  const { at, text, notice } = await visit(), before = opened;
   at.has = 0n;
-  leaves = async () => { throw new Says("There is nothing left to cash out."); };
-  await elements.get("out")!.click();
+  money.changed();
   await wait(20);
-  leaves = going;
-  assert.deepEqual([text("notice"), text("has")], ["There is nothing left to cash out.", "0"]);
+  const out = elements.get("out")!;
+  assert.deepEqual([text("has"), out.hidden, (out as unknown as HTMLButtonElement).ariaDisabled], ["0", false, "false"]);
+  (out as unknown as { onclick(): void }).onclick();
+  assert.equal(opened, before + 1);
+  money.say("95 XLM has arrived at your account.");
+  assert.equal(notice(), "95 XLM has arrived at your account.");
 });
 
 test("a press that had to wait is announced with its own stake", async () => {

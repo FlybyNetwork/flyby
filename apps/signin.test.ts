@@ -375,12 +375,13 @@ test("a guest whose account is another's game here hears after the page started 
   const stays = () => "A pot of 30";
   const guest = await open(undefined, undefined, { stays });
   assert.equal(guest.signIn.left, undefined);
+  guest.signIn.alsoStays(() => "50 XLM on its way");
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   await look();
   assert.equal(page.reloads, 1);
   leave();
   const [first, second] = [await open(undefined, undefined, { stays }), await open(undefined, undefined, { stays })];
-  assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30", undefined]);
+  assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30, and 50 XLM on its way", undefined]);
   assert.equal(stored()["app-test-keys"], guest.keys, "and is there for whoever signs in next");
 });
 

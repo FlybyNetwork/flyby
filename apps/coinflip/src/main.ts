@@ -2,14 +2,13 @@ import { engineAddress, randomSeed, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices } from "../../buttons.ts";
-import { cashOut } from "../../cash.ts";
 import { sayDraw } from "../../draws.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { Told, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
+import { startMoney } from "../../panel.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
 import { isSure } from "../../why.ts";
 import { startCoin } from "./coin.ts";
 import { began, type Done, type Flip, Flipper, GONE_MS, idOf, LandEvent, type Landed, LOST_MS, type Older, type Sent, STAKES, START, TossEvent, type Waiting } from "./flipper.ts";
@@ -70,7 +69,7 @@ const signIn = startSignIn({
   arrival: async () => (await joined, me.arrival(part(".money"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
-  keeps: "Your XLM and your flips are kept by this browser. Cash out before you clear its data.",
+  keeps: "Your XLM and your flips are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const down = (seat?.stake ?? 0n) + (air?.stake ?? 0n) + (behind?.flip.stake ?? 0n);
     return [balance ? `${xlm(balance)} XLM` : "", down ? `${xlm(down)} XLM on a flip` : ""].filter(Boolean).join(" and ") || undefined;
@@ -97,7 +96,7 @@ const riding = () => (last?.won && !air && !seat ? 2n * last.stake : 0n);
 
 const { on, say, draw } = buttons(
   () => [
-    ...(balance >= TOKEN && !air ? ["out"] : []),
+    ...(signIn.who ? ["out"] : []),
     // Also once the coin has gone home, or their stake would stay behind.
     ...(seat ? ["leave", ...(isShared() ? ["share"] : [])] : air || !now?.is_open ? [] : [
       ...(isMet(stake) && has(stake) ? ["flip"] : []),
@@ -113,7 +112,7 @@ const { on, say, draw } = buttons(
     }
     part(".money").hidden = !signIn.who;
     if (signIn.who) countUp($("balance"), balance, TOKEN, xlm);
-    $("out").hidden = balance < TOKEN;
+    $("out").hidden = !signIn.who;
     const state = air ? "air" : seat ? "seat" : last ? (last.won ? "won" : "lost") : "";
     $("game").dataset.state = state;
     const sum = air ?? seat;
@@ -254,7 +253,7 @@ async function pays(on: bigint) {
     await readAll();
     say("");
   }
-  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or cash out: your next flip then starts with ${START} again.`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or add some from Stellar under "Your money".`);
 }
 
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */
@@ -427,10 +426,11 @@ on("leave", "", async () => {
   await again();
   return `Your ${xlm(stake)} XLM are back.`;
 });
-on("out", "Cashing out", async () => {
-  await payable(flyby.status.network, await signIn.need(), flyby.status.tokens[0]!.stellar, say);
-  return cashOut(me, flyby, again);
-});
+const { open } = startMoney({ flyby, me, signIn, name: "coinflip", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => [
+  air || seat ? `${xlm((air ?? seat)!.stake)} XLM is on the coin.` : "",
+  behind ? `${xlm(behind.flip.stake)} XLM is still in the air in an older version of this game.` : "",
+].filter(Boolean).join(" ") });
+$("out").onclick = () => void open();
 
 const { again } = flyby.watch({
   contracts: [engineAddress(contracts.app)],

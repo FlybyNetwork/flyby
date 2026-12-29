@@ -5,7 +5,7 @@
   <p class="lede">Players bet on bitcoin going up or down in the next 10 seconds. A bet starts at the price of its press, and whoever is right gets the stake twice.</p>
   <pre data-name="In the repository"><code>npm start -- --apps predict</code></pre>
   <p>Then open <code>http://localhost:5178</code>. A plain <code>npm start</code> has it too.</p>
-  <p>Players log in with a Stellar wallet or a passkey, and get 100 test XLM. They can only cash out to that account.</p>
+  <p>Players log in with a Stellar wallet or a passkey, and get 100 test XLM. They can withdraw it to that account or to another address.</p>
   <p>Players bet against a bank in the contract. A program puts in 1,000 test XLM whenever less than 2,000 are free, ten times an hour at most. <code>npm start</code> runs it. For your own copy, start it once the page is up, and again after you change the contract. No call takes money out of the bank again.</p>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/garden</code></pre>
   <section id="why">

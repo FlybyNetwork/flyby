@@ -9,6 +9,9 @@ export const xlm = (amount: bigint) =>
 /** All of an amount of XLM, for a rate or a remainder that can be less than 0.01. */
 export const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 7 });
 
+/** All of an amount as `typed` reads it: with a point, and nothing between the thousands. */
+export const plain = (amount: bigint) => `${amount / TOKEN}.${String(amount % TOKEN).padStart(7, "0")}`.replace(/\.?0+$/, "");
+
 /** What a person typed, in the smallest unit. A comma is a point, but for one that may as well be part of a thousand. A page that
  * then shows it with `xlm` takes two `places` at most, so that it is what they see. */
 export function typed(text: string, places: 2 | 7 = 7) {

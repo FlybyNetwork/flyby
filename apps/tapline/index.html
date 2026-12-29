@@ -28,7 +28,7 @@
         <p id="changes"></p>
       </div>
       <p id="balance" hidden><span>Test balance</span> <b>–</b><i id="coming" aria-hidden="true"></i></p>
-      <button id="cash" type="button" hidden>Cash out</button>
+      <button id="cash" type="button" hidden>Your money</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button" data-sign="out">Sign up / Log in</button>
     </header>
@@ -69,20 +69,9 @@
       <ul id="results"></ul>
       <button id="shut" type="button">Close</button>
     </section>
-    <section id="out" role="dialog" aria-labelledby="sum" hidden>
-      <h2 id="sum">Cash out</h2>
-      <p id="where">It goes to <span id="to"></span>, the account you logged in with.</p>
-      <button id="send" type="button">Send it</button>
-      <button id="old" type="button" hidden></button>
-      <p id="away" hidden>That account has <b id="there"></b> on Stellar.</p>
-      <button id="back" type="button" hidden>Bring it back</button>
-      <p id="step" role="status"></p>
-      <button id="stay" type="button">Keep playing</button>
-    </section>
     <footer>
       <p id="terms"><span id="keeps">In our tests the pool kept about 4 of every 100 staked.</span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
-      <ul id="log"></ul>
-      <p id="chain"><a href="/fair-play/#live">Cash-outs <span>and price hashes are </span>on Stellar</a></p>
+      <p id="chain"><a href="/fair-play/#live">Withdrawals <span>and price hashes are </span>on Stellar</a></p>
       <p id="on"><a href="http://localhost:5172">Built on Flyby</a></p>
       <p id="speed"></p>
       <p id="trip" title="How long the page's calls to the session take, there and back"></p>

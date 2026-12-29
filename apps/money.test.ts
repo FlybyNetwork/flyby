@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exact, typed } from "./money.ts";
+import { exact, plain, typed } from "./money.ts";
 
 test("what is typed is what is meant, to the last place, or refused", () => {
   assert.equal(typed("1"), 10_000_000n);
@@ -27,4 +27,12 @@ test("a comma is a point, unless it may be part of a thousand", () => {
 
 test("a rate reads as it was typed", () => {
   for (const text of ["0.0185", "0.005", "0.0000001", "1", "20.5"]) assert.equal(exact(typed(text)), text);
+});
+
+test("an amount that the page fills in is read back as the same", () => {
+  for (const amount of [0n, 1n, 10n, 10_000_000n, 1_000_000_000n, 12_345_678_901_234n, 10_000_000_001n]) {
+    if (amount) assert.equal(typed(plain(amount)), amount);
+    assert.doesNotMatch(plain(amount), /,|\.$|\.\d*0$/);
+  }
+  assert.deepEqual([plain(0n), plain(1_000_000_000n), plain(15_000_000n)], ["0", "100", "1.5"]);
 });

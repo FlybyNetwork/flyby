@@ -21,7 +21,7 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
 ## On Stellar and on the session
 
 - **Session:** every tap, its odds, its result and its payout.
-- **Stellar:** the test dollars themselves, held by Flyby's hub; each cash-out; and about once a minute while people play, the
+- **Stellar:** the test dollars themselves, held by Flyby's hub; each withdrawal; and about once a minute while people play, the
   totals of all settled taps with a hash of the prices.
 - The contract on Stellar refuses totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. It takes
   reports with a gap in their prices, and doesn't say so.

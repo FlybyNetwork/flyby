@@ -82,6 +82,9 @@ const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: () => ({ get who() { return isIn ? who : undefined; }, need: async () => { if (!isIn) await signsIn(); return who; }, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });
+/** What the money panel says on the page. */
+let sayOfMoney = (_text: string) => {};
+modules.module("../../panel.ts", { namedExports: { startMoney: (given: { say: typeof sayOfMoney }) => ((sayOfMoney = given.say), { open: async () => {} }) } });
 modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, told: async () => { ahead = 0; } }) } });
 const { FundEvent, PayEvent } = budget.v0_1;
 modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: e.to === shop ? 7n : 8n }, fields: { order: 1n, amount: 1n } }) as never);
@@ -229,6 +232,14 @@ test("what was said of a budget goes when it is over, whichever notice it was", 
   assert.equal(text("notice"), "");
   await again();
   assert.equal(text("state"), "The last budget shown here is over. It spent 1 XLM. The other 4 XLM has arrived in your Stellar account.");
+});
+
+test("what was said of a withdrawal stays when the budget is over", async () => {
+  await visit(running());
+  sayOfMoney("20 XLM has arrived at your account.");
+  now = over();
+  await again();
+  assert.equal(text("notice"), "20 XLM has arrived at your account.");
 });
 
 test("an outside program that pays nothing has spent it all, is at the limit, or is waited for", async () => {

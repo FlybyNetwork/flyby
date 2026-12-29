@@ -130,6 +130,14 @@ export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
 /** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */
 export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / BigInt(Math.min(10, blockMs));
 
+/** How `executeAndWait` waits for a call. `onSigned` gets the call's hash before it is sent. Keep it, and after a `NoAnswer` look the
+ * call up: first read `latestIndexedBlockHeight`, which `client.getEvents` gives, then ask for `client.getTransactionReceipt`. No receipt proves
+ * nothing unless that height was past the call's `blockExpiryHeight`: the call may still run, and sending it again can do it twice. A crash
+ * can undo a session's newest block, so before you rely on either answer wait for `lasting` and ask again. If `onSigned` throws, nothing is sent. */
+export interface CallWait extends WaitForTransactionReceiptOptions {
+  onSigned?: (transactionHash: Uint8Array) => void | Promise<void>;
+}
+
 export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) {
   const account = createPubkeyAccount({ signer, nonce: 0n });
   /** The client library gives a deployment 100 blocks from the newest one, and takes no other number. */
@@ -140,7 +148,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
   const plain = createWalletClient({ client, account });
   /** A call that lost to another in its block is tried by the engine a few times and
    * then forgotten, so this puts it in again: one signed call never runs twice. */
-  const kept = async <T>(send: (wallet: typeof plain, wait: WaitForTransactionReceiptOptions) => Promise<T>, wait?: WaitForTransactionReceiptOptions, more?: Partial<Client>): Promise<T> => {
+  const kept = async <T>(send: (wallet: typeof plain, wait: WaitForTransactionReceiptOptions) => Promise<T>, wait?: CallWait, more?: Partial<Client>): Promise<T> => {
     let signedTransaction: Uint8Array | undefined;
     let next = 0;
     let sending = false;
@@ -179,7 +187,9 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       const { rawBalance } = await client.getBalance({ address: account.address });
       if (!rawBalance) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
     };
-    const onSigned = (call: { signedTransaction: Uint8Array }) => {
+    const onSigned = async (call: { signedTransaction: Uint8Array; transactionHash: Uint8Array }) => {
+      // Before anything here counts it as sent: if this throws, it is not.
+      await wait?.onSigned?.(call.transactionHash);
       signedTransaction = call.signedTransaction;
       if (signedTransaction.length > LARGE) next = Date.now() + LARGE_RESEND_MS;
     };
@@ -231,7 +241,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     ...plain,
     deployContractAndWait: ((code, options, wait) => kept((w, wait) => w.deployContractAndWait(code, options, wait), wait, { getChainTip: getDeployTip })) as typeof plain.deployContractAndWait,
     execute: ((request) => plain.execute(inTime(request))) as typeof plain.execute,
-    executeAndWait: ((request, wait) => kept((w, wait) => w.executeAndWait(inTime(request), wait), wait)) as typeof plain.executeAndWait,
+    executeAndWait: ((request, wait) => kept((w, wait) => w.executeAndWait(inTime(request), wait), wait)) as (request: Parameters<typeof plain.executeAndWait>[0], wait?: CallWait) => ReturnType<typeof plain.executeAndWait>,
     executeCallsAndWait: ((request, wait) => kept((w, wait) => w.executeCallsAndWait(inTime(request), wait), wait)) as typeof plain.executeCallsAndWait,
   };
 }

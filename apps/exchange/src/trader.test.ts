@@ -51,9 +51,7 @@ test("the deposit comes from the account that signed in, and all XLM goes back t
   // It was all dollars for a while, and then they bought more than they brought.
   [balances[XLM], balances[DOLLAR]] = [0n, 200n * TOKEN];
   await trader.bring(who, ready);
-  await assert.rejects(trader.cashOut(second), /only to/);
-  assert.deepEqual(asked.exits, []);
-  await trader.cashOut(who.address);
+  await trader.payOut(trader.account, address(8), await trader.held(), async () => {});
   assert.deepEqual([asked.exits, balances[XLM]], [[first], 0n]);
 });
 
@@ -116,8 +114,7 @@ test("the first test money comes once, and not to one who has dollars or offers,
   balances[XLM] = 0n;
   assert.equal(await isHere(), true, "what is spent does not come back by itself");
   balances[XLM] = TOKEN;
-  await assert.rejects(trader.cashOut(second), /only to/);
-  await trader.cashOut(who.address);
+  await trader.payOut(trader.account, address(8), await trader.held(), async () => {});
   assert.deepEqual(asked.exits, [first]);
 });
 
@@ -172,16 +169,6 @@ test("a wallet that holds many things is filled up to more, and a passkey's acco
   await trader.bring({ ...who, how: "passkey", signer: async () => passkey }, ready, fill);
   await trader.bring({ ...who, how: "passkey", signer: async () => passkey }, ready, fill);
   assert.deepEqual(below, [1017n * TOKEN, 1002n * TOKEN, 1002n * TOKEN]);
-});
-
-test("each coin leaves by itself, and only to the account that signed in", async () => {
-  const { flyby, asked, balances } = session();
-  offers([]);
-  const { who, trader } = signedIn(flyby);
-  [balances[XLM], balances[DOLLAR]] = [30n * TOKEN, 200n * TOKEN];
-  await assert.rejects(trader.cashOutDollars(second), /only to/);
-  assert.equal(await trader.cashOutDollars(who.address), 200n * TOKEN);
-  assert.deepEqual([asked.exits, balances[XLM], balances[DOLLAR]], [[first], 30n * TOKEN, 0n]);
 });
 
 test("two tabs see one deposit through together, and a press in the second while the first asks makes no other", async () => {

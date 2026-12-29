@@ -22,7 +22,7 @@
     <header>
       <h1>Coin flip</h1>
       <p class="money" hidden><b id="balance"></b> test XLM</p>
-      <button id="out" class="quiet" disabled hidden>Cash out</button>
+      <button id="out" disabled hidden>Your money</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
@@ -94,11 +94,11 @@
       <h3>What is kept where</h3>
       <dl>
         <div><dt>On the session</dt><dd>Your XLM, every flip and whoever waits. It makes a block <a href="http://localhost:5172/docs/concepts/#pace">about every 10 milliseconds</a> while people use it, on our server.</dd></div>
-        <div><dt>On Stellar</dt><dd>How many coins landed, how many were heads, what was put on them, and one hash of those flips, about once a minute. The proof of a flip compares it with that hash and links to the contract. Coins that land after the game went back to Stellar are paid, but not counted. What you cash out goes there too.</dd></div>
-        <div><dt>In your browser</dt><dd>The key to your money is in this browser. If you clear its data before you cash out, the money is lost.</dd></div>
+        <div><dt>On Stellar</dt><dd>How many coins landed, how many were heads, what was put on them, and one hash of those flips, about once a minute. The proof of a flip compares it with that hash and links to the contract. Coins that land after the game went back to Stellar are paid, but not counted. What you withdraw goes there too.</dd></div>
+        <div><dt>In your browser</dt><dd>The key to your money is in this browser. If you clear its data before you withdraw, the money is lost.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
-      <p>One operator runs the session, holds the XLM there and signs your cash-out. Stellar doesn't check its work.</p>
+      <p>One operator runs the session, holds the XLM there and signs each withdrawal. Stellar doesn't check its work.</p>
       <p>Against our bot, one number is possible for each flip: it follows from the operator's key, a seed from your browser and your count of flips. The contract wants a proof of it. Your browser asks for the key and the count ahead of your flip, before it sends the seed, and the proof compares both. If it had no count by then, or you flipped in another tab in between, the proof says that it can't rule out another number.</p>
       <p>Against a person, the number also follows from their seed. The operator could be that person and pick a seed that makes you lose, or tell whoever joins second how the coin will land. No proof can show that it didn't.</p>
       <p>The operator also runs the bot you flip against, and it learns each number first. If it doesn't answer when you'd win, you only get your stake back, after a minute. It could also drop a flip before the coin goes up.</p>

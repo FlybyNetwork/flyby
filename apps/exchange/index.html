@@ -34,7 +34,7 @@
           <div><dt>XLM</dt><dd id="xlm">–</dd></div>
           <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
         </dl>
-        <button id="more" type="button" title="Bring 1,000 test XLM from your account on Stellar">Deposit</button>
+        <button id="more" type="button" title="Add money or withdraw it">Your money</button>
       </div>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
@@ -90,7 +90,7 @@
         </section>
         <section id="bring" aria-labelledby="bringing" hidden>
           <h2 id="bringing">Deposit again to keep trading</h2>
-          <p id="what">1,000 test XLM from your account <span id="from"></span>. You can cash out to it at any time. You also allow the exchange to take what you trade, up to 1,000,000 of each token.</p>
+          <p id="what">1,000 test XLM from your account <span id="from"></span>. You can withdraw to it at any time. You also allow the exchange to take what you trade, up to 1,000,000 of each token.</p>
           <p id="signs"></p>
           <button id="deposit" type="button"></button>
         </section>
@@ -101,11 +101,7 @@
         <section id="holds" hidden>
           <h2>Your money</h2>
           <p><b id="all"></b> in all</p>
-          <div id="ways">
-            <button id="cash" type="button">Cash out XLM</button>
-            <button id="cash-dollars" type="button">Cash out TESTUSD</button>
-          </div>
-          <p class="hint">Cash out sends all you have of that coin to your account on Stellar.<span id="brings"> Deposit, at the top, brings 1,000 test XLM from there.</span></p>
+          <button id="ways" type="button">Add or withdraw</button>
         </section>
         <section id="kept" aria-labelledby="keeping">
           <h2 id="keeping" hidden>On Stellar</h2>

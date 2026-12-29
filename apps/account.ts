@@ -1,7 +1,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN } from "@flyby/sdk";
-import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
+import { addressOf, blocksIn, type ContractSigner, engineAddress, type Flyby, friendbot, gas, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN, toEngine } from "@flyby/sdk";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
@@ -18,20 +18,25 @@ const RESERVE = TOKEN / 2n;
 export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
+/** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
+const CALL_BLOCKS = 300n;
+/** A signed call as the session knows it, and the blocks it can run in: after `from` and up to `until`. */
+export interface Call { hash: string; from: string; until: string }
 /** What the faucet gave, or may have given, is waited for this long, however often the page is opened again. */
 export const COMES_MS = 120_000;
 /** After this long it is said that it takes longer. */
 const SLOW_MS = 10_000;
 
-let last: Promise<unknown> = Promise.resolve();
+const last = new Map<string, Promise<unknown>>();
 /** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. Gives what the work
- * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. */
-export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false): Promise<T>;
+ * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. It waits for other tabs for `ms` at most, if that is
+ * given, and throws then: a browser may let one sleep. */
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false, ms?: number): Promise<T>;
 export function inTurn<T>(name: string, work: () => Promise<T>, ifFree: boolean): Promise<T | undefined>;
-export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false): Promise<T | undefined> {
-  if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
-  const mine = last.then(work);
-  last = mine.catch(() => {});
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, ms?: number): Promise<T | undefined> {
+  if (navigator.locks) return navigator.locks.request(name, ms ? { signal: AbortSignal.timeout(ms) } : { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
+  const mine = (last.get(name) ?? Promise.resolve()).then(work);
+  last.set(name, mine.catch(() => {}));
   return mine;
 }
 /** What the faucet gives at once, at most. */
@@ -104,7 +109,7 @@ export class Account {
     return localStorage.getItem(this.chosenAt) ?? undefined;
   }
 
-  /** Where the tokens go when the player cashes out: to whoever signed in, and to nobody else. */
+  /** The player's own account on Stellar: that of whoever signed in. Money goes there unless they confirm another address. */
   get account() {
     return owner() ?? this.chosen ?? this.stellar.publicKey();
   }
@@ -371,31 +376,40 @@ export class Account {
     await allowing;
   }
 
-  /** Sends all there is of a token to `to`, which must be the account the player was shown. `paid` is told once
-   * Stellar has it. */
-  cashOut(to: string, paid?: () => void, token = this.coin) {
+  /** What this player holds of a token on the session. */
+  held(token = this.coin) {
+    return token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since);
+  }
+
+  /** Sends `amount` of a token to an address that the player confirmed. `before` is told how much and by which call, once that is signed. If it
+   * throws, nothing is sent. It asks nothing of Stellar, so that nobody has to wait for that. */
+  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint, call: Call) => Promise<void>) {
     return this.inTurn(async () => {
-      if (owner() && to !== owner()) throw new Error(`Money leaves only to ${owner()}, who signed in`);
-      const held = () => (token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since));
-      const send = async (amount: bigint) => {
-        if (!amount) throw new Told("There is nothing left to cash out.");
-        const { receipt } = await this.flyby.withdraw(this.wallet, token, to, amount);
+      const { client, status } = this.flyby;
+      const send = async (sum: bigint) => {
+        const { blockHeight: from } = await client.getChainTip(), until = from + blocksIn(CALL_BLOCKS, status.blockMs);
+        let no: { why: unknown } | undefined;
+        const onSigned = (hash: Uint8Array) => before(sum, { hash: toBase58(hash), from: String(from), until: String(until) }).catch((why) => {
+          no = { why };
+          throw why;
+        });
+        const executeAndWait: typeof this.wallet.executeAndWait = ({ expiryBlocks: _, ...call }, wait) =>
+          this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, { ...wait, onSigned });
+        const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }))
+          .catch((e) => { throw no ? no.why : e; });
         this.changed(receipt.blockHeight);
-        if (paid) this.flyby.paidOut(token, receipt).then(paid, console.warn);
-        return amount;
+        return receipt;
       };
-      const amount = await held();
+      const held = await this.held(token);
+      if (held < amount) throw new Told("You have less than that here by now, so nothing was sent.");
       try {
         return await send(amount);
       } catch (e) {
-        // Only a refusal surely sent nothing. A call of another tab may have come first, and then there is less to send.
-        if (!refusal(e)) throw e;
-        const left = await held();
-        return await (left < amount ? send(left) : Promise.reject(e)).catch((e) => {
-          if (!refusal(e)) throw e;
-          console.warn(e);
-          throw new Told("The session refused the cash-out, so nothing was sent. What you have is still here. Try again later.", { cause: e });
-        });
+        // A refusal surely sent nothing, and a call of another tab may have come first. Whoever sends all they have to themselves wants the rest too.
+        if (!refusal(e) || amount < held || to !== this.account) throw e;
+        const left = await this.held(token);
+        if (!left || left >= amount) throw e;
+        return send(left);
       }
     });
   }

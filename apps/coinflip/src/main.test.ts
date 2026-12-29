@@ -171,6 +171,7 @@ mock.module("../../buttons.ts", { namedExports: { ...buttons, choices: (group: P
   pick[group === part("#sides") ? "side" : "stake"] = take;
   return () => {};
 } } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => (sound: string) => coin.push(sound) } });
 mock.module("../../why.ts", { namedExports: { ...await import("../../why.ts"), isSure: (e: Error) => e.message !== "NoAnswer" } });
 mock.module("./coin.ts", { namedExports: { startCoin: () => ({

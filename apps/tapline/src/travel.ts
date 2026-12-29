@@ -92,7 +92,7 @@ export function startTravel() {
     const events: [number, string, string, number][] = [[0, "Tap", "", 0]];
     if (zoom < 0.55) events.push([CONFIRMED, "Confirmed", "67 ms", 0]);
     if (shown) events.push([TOUCHED, "Line touches, paid", "", shown]);
-    if (zoom > 0.97) events.push([CASHED, "Cash out", "", 1]);
+    if (zoom > 0.97) events.push([CASHED, "Withdraw", "", 1]);
     for (const [at, name, note, alpha] of events) {
       if (alpha) pen.globalAlpha = alpha;
       pen.fillStyle = mark;

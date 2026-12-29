@@ -110,13 +110,9 @@ export class Trader extends Account {
         await fill(network, who.address, toDeposit(sum, holds));
         return sum;
       },
-      again: "Press Deposit to try again.",
+      again: "You can add it again under \"Your money\".",
       seen: () => this.balance(),
     }, steps);
-  }
-
-  cashOutDollars(to: string, paid?: () => void) {
-    return this.cashOut(to, paid, this.dollar);
   }
 
   /** Lets the exchange take what is traded, if the page closed before that. It asks for no approval, as nobody pressed anything. */

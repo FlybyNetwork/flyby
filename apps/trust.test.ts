@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { StellarNetwork, StellarSigner } from "@flyby/sdk";
-import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { heldThere, isTrusting, payable, trust } from "./trust.ts";
 
@@ -10,7 +10,7 @@ const asset = new Asset("TESTUSD", Keypair.random().publicKey());
 const token = asset.contractId(net.passphrase);
 
 /** Stellar as far as `trust` sees it. */
-function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
+function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, hasMemo = false, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
   const seen = { made: 0, sent: 0, asked: 0 };
   const now = () => Math.floor(Date.now() / 1000);
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: name }));
@@ -25,7 +25,7 @@ function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = fals
   });
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds }));
   mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ closeTime: String(now()) }));
-  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: trusts ? [{ val: { value: { balance: 990n, ext: { type: "v0" } } } }] : [] }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => ({ entries: (key.type === "account" ? exists : key.type === "data" ? hasMemo : trusts) ? [{ val: { value: { balance: 990n, ext: { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: trusts ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }));
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
@@ -132,4 +132,38 @@ test("a wallet is asked for nothing to be paid XLM, and its account is made if i
   const owner = wallet(seen);
   await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, Asset.native().contractId(net.passphrase), () => {});
   assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
+});
+
+test("an account that asks for a memo by now is paid nothing, and without an answer to that it gets only its own money from the session", async () => {
+  const seen = stellar({ trusts: true, hasMemo: true });
+  const { getLedgerEntries } = rpc.Server.prototype;
+  const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+  for (const coin of [token, Asset.native().contractId(net.passphrase)]) await assert.rejects(payable(net, who, coin, () => {}), /needs a memo/);
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    if (key.type === "data") throw new Error("Request failed with status code 503");
+    return getLedgerEntries.call(this, key);
+  });
+  await assert.rejects(payable(net, who, token, () => {}), /503/);
+  await payable(net, who, token, () => {}, true);
+  assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
+});
+
+test("XLM is read from the account itself, and one that is not there has none", async () => {
+  const key = Keypair.random().publicKey(), XLM = Asset.native().contractId(net.passphrase);
+  stellar({ trusts: true });
+  assert.equal(await heldThere(net, key, XLM), 990n);
+  stellar({ exists: false });
+  assert.equal(await heldThere(net, key, XLM), 0n);
+});
+
+test("an account is made only if Stellar says that it isn't there, and without an answer XLM can leave all the same", async () => {
+  const seen = stellar();
+  const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+  for (const status of [503, 429]) {
+    mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error(`Request failed with status code ${status}`); });
+    await payable(net, who, Asset.native().contractId(net.passphrase), () => {}, true);
+    // Dollars need a trustline, and nobody knows whether it is there.
+    await assert.rejects(payable(net, who, token, () => {}, true), /status code/);
+  }
+  assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });

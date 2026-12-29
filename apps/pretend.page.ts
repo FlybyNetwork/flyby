@@ -35,7 +35,7 @@ export class Element extends EventTarget {
   close() {
     if (!this.open) return;
     this.open = false;
-    (this.onclose as () => void)();
+    (this.onclose as (() => void) | undefined)?.();
   }
   press() { (this.onclick as () => void)(); }
 }
@@ -70,7 +70,7 @@ Object.assign(globalThis, {
 Object.defineProperty(navigator, "onLine", { value: true, writable: true, configurable: true });
 
 /** So that whatever waits for an answer has it. */
-export const turns = async () => { for (let i = 0; i < 40; i++) await null; };
+export const turns = async () => { for (let i = 0; i < 150; i++) await null; };
 export const dialog = () => body.children.find(({ tag }) => tag === "dialog");
 /** The button with this text or name. */
 export const buttonOf = (label: string) => dialog()!.all.find((one) =>

@@ -12,6 +12,7 @@ import { onlyCloses } from "../../keypad.ts";
 import { clockGap } from "../../clock.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
@@ -103,7 +104,7 @@ const signIn = startSignIn({
   },
   network: async () => (await session).status.network,
   button: $("account"),
-  keeps: "Your money and your offers are kept by this browser. Cancel the offers and cash out before you clear its data.",
+  keeps: "Your money and your offers are kept by this browser. Cancel the offers and withdraw before you clear its data.",
   stays: () => {
     const parts = [
       money.xlm >= TOKEN ? `${count(units(money.xlm), 2)} XLM` : "",
@@ -649,18 +650,12 @@ function showCards() {
   // Without XLM they can still buy some, but may rather bring more.
   $("bring").hidden = !who || !isLooked || arriving || settingUp || isComing() || !(ready || trader?.wasHere) || money.xlm >= TOKEN || mine.length > 0;
   $("purse").hidden = !who || !isLooked;
-  $("brings").hidden = !ready || !$("bring").hidden;
-  $("more").hidden = $("brings").hidden && !isComing();
-  put("more", trader?.isComing ? "On its way" : "Deposit");
-  able($("more"), !isComing());
   $("holds").hidden = !ready;
   const isWaiting = isIdle && !!who && !isLooked;
   if (isWaiting) say("One moment", "Looking up what you have here.");
   isIdle ||= isWaiting;
   $("state").hidden = isIdle && !isWaiting;
   const held = document.activeElement;
-  $("cash").hidden = !ready || !money.xlm;
-  $("cash-dollars").hidden = !ready || !money.dollars;
   if (held?.closest("[hidden]")) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
   if (!who || $("bring").hidden) return;
   $("from").textContent = brief(who.address);
@@ -859,11 +854,9 @@ async function bring() {
   if (!player.isComing && $("head").textContent === DEPOSITING) isIdle = true;
   showCards();
 }
-for (const id of ["more", "deposit"]) {
-  $(id).onclick = () => {
-    if ($(id).ariaDisabled !== "true") void bring();
-  };
-}
+$("deposit").onclick = () => {
+  if ($("deposit").ariaDisabled !== "true") void bring();
+};
 // The keyboard scrolls the list, which has no bar to scroll it back.
 $("trades").addEventListener("focusout", (e) => {
   if (!$("trades").contains(e.relatedTarget as Node | null)) $("trades").scrollTop = 0;
@@ -1067,54 +1060,24 @@ async function open() {
     },
   });
 
-  /** Sends all they have of a coin to the account they signed in with, and nothing asks where to. */
-  const cashOut = async (symbol: "XLM" | "TESTUSD") => {
-    const isXlm = symbol === "XLM";
-    const buttons = [$<HTMLButtonElement>("cash"), $<HTMLButtonElement>("cash-dollars")];
-    if (buttons.some((b) => b.ariaDisabled === "true") || (isXlm ? money.xlm : money.dollars) <= 0n) return;
-    for (const b of buttons) able(b, false);
-    let isSending = false;
-    try {
-      const who = await signIn.need();
-      await payable(status.network, who, status.tokens.find((t) => t.symbol === symbol)!.stellar, (text) => say("Cashing out", `${text}.`));
-      isSending = true;
-      const account = onTestnet(flyby) ? pageOf(who.address) : undefined;
-      const paid = () => {
-        if (line) line.textContent = `${sum} back on Stellar`;
-        if ($("notice").textContent === going) say("Cashed out", `${sum} is back in your account on Stellar.`);
-      };
-      let line: Node | undefined;
-      let sent = 0n;
-      let going = "";
-      guess.begin();
-      try {
-        sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
-        // It sends all there is, which may be more than was shown here.
-        money = { ...money, [isXlm ? "xlm" : "dollars"]: 0n };
-      } finally {
-        guess.end();
-      }
-      const sum = `${count(units(sent), 2)} ${symbol}`;
-      line = log(`${sum} on its way back to Stellar`, account);
-      say("Cashing out", (going = `${sum} is on its way to ${brief(who.address)} on Stellar.`));
-      drawMine();
-    } catch (e) {
-      console.error(e);
-      say(
-        "Not cashed out",
-        e instanceof NotTaken || e instanceof WalletError || e instanceof Told ? whyNot(e) : !isSending
-          ? "Your account isn't ready yet, so nothing was sent. Try again."
-          : refusal(e)
-          ? "The session refused the cash-out. Your balance is untouched."
-          : "No answer yet. Your balance will show whether it went through.",
-      );
-    } finally {
-      for (const b of buttons) able(b, true);
-      void showMine();
-    }
+  const moneyMoved = () => {
+    // What was asked before is too old.
+    guess.begin();
+    guess.end();
+    void showMine();
   };
-  $("cash").onclick = () => void cashOut("XLM");
-  $("cash-dollars").onclick = () => void cashOut("TESTUSD");
+  const purse = startMoney({
+    flyby, me: player, signIn, name: "exchange", coins: ["XLM", "TESTUSD"], comes: () => (player.isComing ? BigInt(START) * TOKEN : 0n), changed: moneyMoved, say: (text) => say("Your money", text),
+    inPlay: () => {
+      const [asks, bids] = [mine.filter(({ buy }) => !buy), mine.filter(({ buy }) => buy)];
+      const sums = [
+        asks.length ? `${xlmOf(asks.reduce((sum, { lots }) => sum + lots, 0))} XLM` : "",
+        bids.length ? `${dollarsOf(bids.reduce((sum, { lots, price }) => sum + lots * price, 0))} TESTUSD` : "",
+      ].filter(Boolean);
+      return sums.length ? `${sums.join(" and ")} more is in open offers. Cancel them to withdraw it.` : "";
+    },
+  });
+  for (const id of ["more", "ways"]) $(id).onclick = () => void purse.open();
   void pressedBefore();
   if (market.home) void followKept(flyby, market.home);
   setInterval(() => {

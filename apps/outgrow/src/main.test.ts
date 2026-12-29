@@ -64,8 +64,14 @@ let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopp
 let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
-/** Stellar has paid the last cash-out. */
-let arrive = () => {}, isSlow = false, refuseSigner = false, giveUp!: (why: Error) => void;
+/** Something has arrived on Stellar while the money panel was closed. */
+let arrive!: () => void;
+/** Whether the money panel is open, or still at something. */
+let isOnMoney = false;
+mock.module("../../panel.ts", { namedExports: { startMoney: ({ say }: { say: (text: string) => void }) => {
+  arrive = () => say("95 XLM has arrived at your account.");
+  return { open: async () => {}, isInUse: () => isOnMoney, close: () => void (isOnMoney = false) };
+} } });
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
     super(watcher);
@@ -83,12 +89,6 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   approved = async () => true;
   keptOf = async () => kept;
   end = async () => ended;
-  account = "GABCWXYZ";
-  cashOut = async (_to: string, paid: () => void) => {
-    arrive = paid;
-    if (isSlow) await new Promise((_, no) => (giveUp = no));
-    return 95n * 10_000_000n;
-  };
   collect = async () => { calls.push("collect"); };
   leave = async () => { calls.push("leave"); };
   wake = async () => { calls.push("wake"); };
@@ -106,7 +106,7 @@ mock.module("../../alone.ts", { namedExports: { Alone: class {
   free = () => void (isHeld = false);
 } } });
 let signedIn!: { stays(): string | undefined };
-mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({ how: "passkey", address: "CABC", signer: async () => { if (refuseSigner) throw new Error("no"); } }), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
+mock.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (how: typeof signedIn) => ((signedIn = how), { who: {}, need: async () => ({ how: "passkey", address: "CABC", signer: async () => {} }), money: async () => assert.fail("nobody pressed"), moneyAgain: async () => { calls.push("money"); balance = 100n * 10_000_000n; }, onChange() {}, wanted: () => undefined }) } });
 mock.module("./painter.ts", { namedExports: { letter: String, Minimap: class { draw() {} }, Painter: class { scale = 1; cut() {} wave() {} look() {} draw(scene: Scene) { drawn = scene; } } } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 const closing = await import("../../closing.ts");
@@ -205,47 +205,36 @@ const later = async () => {
   await new Promise((done) => setTimeout(() => setTimeout(done)));
 };
 
-test("what came of a cash-out never lies on the arena, and is there to read on the panel", async () => {
+const ARRIVED = /^95 XLM has arrived at your account\.$/;
+test("what arrived never lies on the arena, and is there to read on the panel", async () => {
   await reconnect([]);
-  const cash = async () => {
-    part("home").onclick!();
-    await settled();
-    await later();
-  };
-  const comes = { arrives: () => arrive(), fails: () => giveUp(new Error("no")) }, says = { arrives: /^95 XLM has arrived at GABC…WXYZ on Stellar\. ?See the account$/, fails: /^That didn't work/ };
-  for (const what of ["arrives", "fails"] as const) for (const when of ["before", "in the round", "after"]) {
-    isSlow = what === "fails";
+  for (const when of ["before", "in the round", "after"]) {
     const come = async (now: string) => {
       if (when !== now) return;
-      comes[what]();
+      arrive();
       await settled();
       await later();
     };
-    await cash();
     // At once, and the round begins only later.
     await press();
     await come("before");
-    if (when === "before") assert.match(said(), says[what], `${what} ${when}`);
+    if (when === "before") assert.match(said(), ARRIVED, when);
     game.sitters[0]!.isIn = true;
     on.seats!();
     await settled();
     await come("in the round");
     draw();
-    assert.deepEqual([part("panel").hidden, said()], [true, ""], `${what} ${when}`);
+    assert.deepEqual([part("panel").hidden, said()], [true, ""], when);
     out("left");
     await come("after");
     draw();
-    assert.match(said(), says[what], `${what} ${when}`);
+    assert.match(said(), ARRIVED, when);
     part("notice").textContent = "";
   }
-  isSlow = false;
 });
 
-test("a cash-out and the page's other news leave each other alone", async () => {
+test("what arrived and the page's other news leave each other alone", async () => {
   await reconnect([]);
-  part("home").onclick!();
-  await settled();
-  await later();
   part("notice").textContent = "A new version is ready";
   arrive();
   await later();
@@ -259,26 +248,6 @@ test("a cash-out and the page's other news leave each other alone", async () => 
   assert.equal(said(), "A new version is ready");
   part("notice").textContent = "";
   out("left");
-});
-
-test("an earlier cash-out that arrives doesn't replace the refusal of a later one", async () => {
-  await reconnect([]);
-  part("home").onclick!();
-  await settled();
-  refuseSigner = true;
-  part("home").onclick!();
-  await settled();
-  refuseSigner = false;
-  assert.match(said(), /^That didn't work/);
-  arrive();
-  await later();
-  draw();
-  assert.match(said(), /^That didn't work/);
-  part("home").onclick!();
-  await settled();
-  arrive();
-  await later();
-  assert.match(said(), /^95 XLM has arrived/, "the next one is told");
 });
 
 test("a bot is called one also where it wins the round, and where this player ate it", async () => {
@@ -582,18 +551,20 @@ test("whoever comes to an empty arena is not told to wait for the next round", a
   game.round = before;
 });
 
-test("a name card or the list of apps that is open does not stay on the arena, but the account's menu does", async (t) => {
+test("their money, a name card or the list of apps that is open does not stay on the arena, but the account's menu does", async (t) => {
   let hidden = 0;
   const card = { hidePopover: () => void hidden++ };
   t.mock.method(page, "querySelectorAll", (of: string) => (assert.equal(of, ".sign-card, #apps-list"), [card, card]));
   await reconnect([]);
   await press();
+  isOnMoney = true;
   assert.equal(hidden, 0);
   game.sitters[0]!.isIn = true;
   on.seats!();
   await settled();
   assert.ok(part("panel").hidden);
   assert.equal(hidden, 2);
+  assert.equal(isOnMoney, false, "nor does their money, behind which no key steers");
   assert.ok(part("name").inert, "nor can it be opened there");
   out("left");
   await settled();
@@ -640,9 +611,7 @@ test("a new arena waits until its player is out, and has what the old one owes",
   await settled();
   assert.equal(reloads, 0);
   assert.match(part("notice").textContent, /new version is ready/);
-  // What a cash-out came to meanwhile is there to be read before the page goes over.
-  part("home").onclick!();
-  await settled();
+  // What arrived meanwhile is there to be read before the page goes over.
   arrive();
   await later();
   out("left");
@@ -660,6 +629,11 @@ test("a new arena waits until its player is out, and has what the old one owes",
   assert.equal(reloads, 0);
   now += 15_100;
   draw();
+  isOnMoney = true;
+  beat();
+  await settled();
+  assert.equal(reloads, 0, "not while money may be moving");
+  isOnMoney = false;
   beat();
   await settled();
   assert.deepEqual([said(), reloads, calls], ["", 1, ["collect"]]);

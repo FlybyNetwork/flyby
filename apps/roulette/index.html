@@ -22,25 +22,10 @@
     <header>
       <h1>Roulette <small>Test money, on a fast session beside Stellar</small></h1>
       <p class="money" hidden><span>Test balance</span> <b id="balance">–</b></p>
-      <button id="cash" type="button" hidden>Cash out</button>
+      <button id="cash" type="button" hidden>Your money</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
-
-    <section id="out" role="dialog" aria-labelledby="sum" hidden>
-      <h2 id="sum">Cash out</h2>
-      <div id="leave">
-        <p>Your test dollars go to <span id="to"></span>, the account you logged in with, on Stellar's test network.</p>
-        <p>These dollars are kept by this browser. Cash out before you clear its data.</p>
-        <button id="send" type="button">Send it</button>
-      </div>
-      <div id="back" hidden>
-        <p>There is <b id="there"></b> in your account on Stellar. You can bring it back to the table.</p>
-        <button id="bring" type="button">Bring it back</button>
-      </div>
-      <p id="step" role="status"></p>
-      <button id="stay" type="button">Keep playing</button>
-    </section>
 
     <main>
       <div id="wheel">
@@ -111,7 +96,7 @@
         </ul>
         <p>The wheel has a single zero, so the bank keeps about $2.70 of every $100 bet.</p>
         <p>Your winnings are collected for you. If you close the page first, come back in the same browser with the same account.</p>
-        <p>The key to your money is in this browser. If you clear its data before you cash out, the money is lost.</p>
+        <p>The key to your money is in this browser. If you clear its data before you withdraw, the money is lost.</p>
       </section>
       <section>
         <h2>The number</h2>
@@ -132,7 +117,7 @@
         </ul>
         <p>This is why you shouldn't play it with real money. If it refuses a bet or holds the ball back, you keep your chips.</p>
         <p>If no number comes within two minutes, anyone can have all bets of that round returned.</p>
-        <p>The operator also puts the calls in order, holds your dollars while they are on the session and signs your cash-out. If it goes silent, they are stuck.</p>
+        <p>The operator also puts the calls in order, holds your dollars while they are on the session and signs each withdrawal. If it goes silent, they are stuck.</p>
         <p><a href="http://localhost:5172/security/">What an operator can do on any session</a></p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>

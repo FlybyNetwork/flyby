@@ -1,0 +1,83 @@
+/* "Your money" in every app. Its colours are those of the sign-in, which each app gives on :root. */
+
+#your-money {
+  /* Held at its top, or the button would move with each line below it. */
+  --top: max(16px, (100dvh - 680px) / 2);
+  position: fixed; inset: 0; width: min(480px, 100vw - 32px); max-width: none; height: fit-content; max-height: calc(100dvh - var(--top) - 16px); margin: var(--top) auto auto; scroll-padding-bottom: 140px; padding: 0; overflow: auto; overscroll-behavior: contain;
+  color: var(--sign-ink); background: var(--sign-ground); border: 1px solid var(--sign-line); border-radius: var(--sign-radius); box-shadow: 0 16px 48px rgb(0 0 0 / 0.32);
+  font: 400 14px/20px var(--sign-font); letter-spacing: 0; text-align: left; text-transform: none; color-scheme: dark;
+}
+#your-money[open] { animation: money-in 0.16s ease-out; }
+#your-money::backdrop { background: rgb(0 0 0 / 0.5); }
+@keyframes money-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { #your-money[open] { animation: none; } }
+#your-money * { box-sizing: border-box; margin: 0; }
+#your-money [hidden] { display: none !important; }
+#your-money .money-box { display: flex; flex-direction: column; gap: 16px; padding: 0 24px 12px; }
+/* Both stay in view while the rest scrolls behind them. */
+#your-money :is(.money-head, .money-foot) { position: sticky; z-index: 1; margin: 0 -24px; background: var(--sign-ground); }
+#your-money .money-head { top: 0; display: flex; align-items: center; justify-content: space-between; margin-bottom: -10px; padding: 14px 12px 0 24px; }
+#your-money h2 { font: 600 18px/24px var(--sign-title-font); letter-spacing: -0.01em; text-transform: none; color: inherit; }
+#your-money h3 { font: 500 14px/20px var(--sign-font); letter-spacing: 0; text-transform: none; color: inherit; }
+#your-money :is(h2, h3):focus { outline: none; }
+#your-money p { max-width: none; font: inherit; color: inherit; text-wrap: pretty; }
+#your-money p.money-quiet { font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
+#your-money a { color: inherit; font: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+#your-money button {
+  all: unset; box-sizing: border-box; display: grid; place-items: center; min-height: 44px; padding: 0 16px; font: 500 14px/20px var(--sign-font); color: var(--sign-ink); text-align: center;
+  border: 1px solid var(--sign-line); border-radius: calc(var(--sign-radius) * 0.7); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#your-money button:hover { border-color: var(--sign-quiet); }
+#your-money :focus-visible { outline: 2px solid var(--sign-accent); outline-offset: 2px; }
+#your-money button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+
+#your-money details { margin-top: -12px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
+#your-money summary { width: fit-content; padding: 8px 0; cursor: pointer; }
+#your-money summary:hover { color: var(--sign-ink); }
+#your-money .money-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--sign-line); border-radius: calc(var(--sign-radius) * 0.7); }
+#your-money .money-sides section { all: unset; display: block; min-width: 0; padding: 12px 14px; }
+#your-money .money-sides section + section { border-left: 1px solid var(--sign-line); }
+#your-money .money-sides h3 { margin-bottom: 4px; color: var(--sign-quiet); }
+#your-money .money-sum { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-size: 13px; line-height: 28px; color: var(--sign-quiet); }
+#your-money .money-sum span { white-space: nowrap; }
+#your-money .money-sum b { font: 500 20px/28px var(--sign-title-font); color: var(--sign-ink); }
+#your-money .money-sides .money-quiet { margin-top: 4px; }
+
+#your-money .money-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#your-money .money-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+#your-money .money-row[aria-label="What to do"] button { padding: 0 6px; }
+#your-money .money-row button { color: var(--sign-quiet); }
+#your-money .money-row button[aria-checked="true"] { color: var(--sign-ink); border-color: var(--sign-ink); }
+#your-money .money-field { display: grid; gap: 6px; }
+#your-money label { font: inherit; color: var(--sign-quiet); }
+#your-money .money-amount { display: flex; align-items: center; gap: 10px; }
+/* 16px, or a phone zooms in on it. */
+#your-money input {
+  all: unset; box-sizing: border-box; flex: 1; width: 100%; min-width: 0; height: 44px; padding: 0 12px; font: 400 16px/20px var(--sign-font); font-variant-numeric: tabular-nums; color: var(--sign-ink);
+  border: 1px solid var(--sign-line); border-radius: calc(var(--sign-radius) * 0.7); user-select: text; -webkit-user-select: text;
+}
+#your-money input:focus { border-color: var(--sign-accent); }
+#your-money input::placeholder { color: var(--sign-quiet); }
+#your-money #money-address { font-size: 16px; font-family: var(--mono, ui-monospace, Menlo, Consolas, monospace); }
+#your-money button.money-link { justify-self: start; padding: 0; border: 0; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+#your-money button.money-go { color: var(--sign-on-accent); background: var(--sign-accent); border-color: var(--sign-accent); overflow-wrap: anywhere; }
+#your-money button.money-go:hover { background: color-mix(in srgb, var(--sign-accent) 88%, var(--sign-ink)); }
+#your-money .money-full { padding: 12px 14px; font: 500 16px/26px var(--mono, ui-monospace, Menlo, Consolas, monospace); border: 1px solid var(--sign-line); border-radius: calc(var(--sign-radius) * 0.7); user-select: text; -webkit-user-select: text; }
+#your-money .money-moves:empty { display: none; }
+#your-money .money-foot { bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 8px 24px 12px; }
+#your-money .money-says { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; min-height: 40px; }
+#your-money .money-says > * { grid-area: 1 / 1; }
+#your-money .money-says:has(.money-status:not(:empty)) .money-quiet { visibility: hidden; }
+#your-money .money-status { font-weight: 500; }
+/* In the last look there is only what is said, if anything is. */
+#your-money .money-foot:has(.money-go[hidden]):has(.money-status:empty) { padding-block: 0; }
+#your-money .money-foot:has(.money-go[hidden]) .money-says { min-height: 0; }
+#your-money .money-moves { display: grid; gap: 6px; padding: 12px 0 0; list-style: none; font-size: 13px; line-height: 18px; color: var(--sign-quiet); border-top: 1px solid var(--sign-line); }
+#your-money .money-moves li { display: block; padding: 0; border: 0; }
+#your-money button.money-close { width: 44px; padding: 0; font-size: 22px; color: var(--sign-quiet); border: 0; }
+@media (max-width: 30rem) {
+  #your-money .money-box { padding: 0 16px 8px; }
+  #your-money :is(.money-head, .money-foot) { margin-inline: -16px; padding-left: 16px; }
+  #your-money .money-foot { padding-right: 16px; }
+  #your-money .money-sum span { display: block; line-height: 18px; }
+}

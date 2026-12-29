@@ -23,6 +23,8 @@ export interface Steps {
   prepare?: () => Promise<void>;
   /** The account is asked to approve it now. */
   asks?: () => void;
+  /** They have approved it. */
+  signed?: () => void;
   /** Another tab is at one, and this one waits for that. */
   waits?: () => void;
   sent?: (hash: string) => void;
