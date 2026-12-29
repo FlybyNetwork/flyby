@@ -29,6 +29,8 @@ interface World {
   pages?: number;
   /** No ball ever ends, and there is always one more page. */
   isEndless?: boolean;
+  /** By how much the session's list of events is behind, in milliseconds. */
+  behind?: number;
   isPoor?: boolean;
   refuse?: number;
   stop?: number;
@@ -38,7 +40,7 @@ interface World {
   isCleared?: (round: number) => boolean;
 }
 interface Asked {
-  filters: { topics: { round: bigint } }[];
+  filters: [{ addresses: [ContractAddress] }];
   cursor?: string;
   limit: number;
   start?: { order: string; anchor: { blockHeight?: bigint } };
@@ -130,18 +132,21 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   const answered: Record<number, number> = {};
   t.mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args }: { args: { tag: bigint } }) => ({ value: { answer: Number(args.tag) in answered ? { at: BigInt(answered[Number(args.tag)]!) } : null } }));
   /** A block a second. The bets on a round come in its fourth, and its ball lands five after they closed. */
-  function pageOf({ filters, cursor, limit, start }: Asked) {
-    const round = Number(filters[0]!.topics.round), first = BigInt(Math.ceil((world.oldest ?? 1000) / 1000));
-    const from = start?.anchor.blockHeight ?? first;
+  function pageOf({ filters: [{ addresses: [table] }], cursor, limit, start }: Asked) {
+    const first = BigInt(Math.ceil((world.oldest ?? 1000) / 1000)), from = start?.anchor.blockHeight ?? first;
     if (from < first) throw new Error("the session has let go of it");
-    const bets = (placed[round] ?? []).map(([who, spot]) => ({ event: { fields: { player: address(who), spot: BigInt(spot) } }, blockHeight: BigInt(round * 18 + 3) }));
-    const isUp = start?.order === "ascending", ball = world.isEndless ? [] : [{ event: {}, blockHeight: BigInt(round * 18 + 16) }];
-    const events = (isUp ? [...bets, ...ball] : [...ball, ...bets]).filter(({ blockHeight }) => blockHeight >= from);
+    const own = ballsOf(table[0]!);
+    const events = Object.keys(own).flatMap((name) => {
+      const round = Number(name), topics = { round: BigInt(round) };
+      const bets = (placed[round] ?? []).map(([who, spot]) => ({ event: { topics, fields: { player: address(who), spot: BigInt(spot) } }, blockHeight: BigInt(round * 18 + 3) }));
+      return [...bets, ...(world.isEndless || own[round]! < LANDED ? [] : [{ event: { topics }, blockHeight: BigInt(round * 18 + 16) }])];
+    }).filter(({ blockHeight }) => blockHeight >= from);
+    const isUp = start?.order === "ascending";
     // Backwards from the end, what came since is in the way.
     const page = Number(cursor ?? (isUp ? world.pages ?? 0 : 0)), isThere = page >= (world.pages ?? 0);
     return {
-      events: limit === 1 || !isThere ? [] : events, nextCursor: isThere && !world.isEndless ? null : String(page + 1),
-      oldestIndexedBlockHeight: first, latestIndexedBlockHeight: BigInt(Math.floor(now / 1000)),
+      events: limit === 1 || !isThere ? [] : isUp ? events : events.reverse(), nextCursor: isThere && !world.isEndless ? null : String(page + 1),
+      oldestIndexedBlockHeight: first, latestIndexedBlockHeight: BigInt(Math.floor((now - (world.behind ?? 0)) / 1000)),
     };
   }
   const flyby = {
@@ -467,7 +472,50 @@ test("what is left at a table that was replaced is cleared there", async (t) => 
   // At the new one it looks through the last hour, a few rounds at a time.
   for (let i = 0; i < 60; i++) await it.house.act();
   assert.deepEqual(clears(it).slice(1).toSorted(), [`clear ${ROUND + 3} by 1: 21 on 5`, ...[0, 1, 2].map((round) => `clear ${ROUND - round} of 5 by 1: 20 on 17`)].toSorted());
-  assert.deepEqual([it.said.filter(({ kind }) => kind !== "stocked"), it.saved().old, it.saved().aside], [[], [], []]);
+  assert.deepEqual([it.said.filter(({ kind }) => kind !== "stocked"), it.saved().aside], [[], []]);
+});
+
+test("a round is cleared again when the session's list of events is behind", async (t) => {
+  const world: World = { balls: { [ROUND]: LANDED }, behind: CLEAR_MS + 5000 };
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, world);
+  it.placed[ROUND] = [[20, 17]];
+  await it.house.act();
+  assert.deepEqual([clears(it), it.said.map(({ kind, why }) => [kind, why]), it.saved().aside], [[], [["retrying", "The session's list of events is behind"]], [{ app: APP, round: ROUND }]]);
+  world.behind = 0;
+  it.to(late + 2 * CLEAR_MS);
+  await it.house.act();
+  assert.deepEqual([clears(it), it.saved().aside], [[`clear ${ROUND} by 1: 20 on 17`], []]);
+});
+
+test("a table that was replaced is looked after until it takes no more bets, also while the new one has no bank, and when it's back", async (t) => {
+  const old = toBase58(address(5));
+  const world: World = { others: { [ROUND]: LANDED }, banked: 0n, faucet: 0n, isPoor: true };
+  const it = await house(t, late, { app: old, next: ROUND, clear: ROUND }, world);
+  // By the house's own clock, as it isn't open.
+  const at = async (round: number, from: number | undefined) => {
+    it.to(closes(round) + CLEAR_MS + 1600);
+    await until(() => (it.tick(), it.saved().old?.[0]?.from === from));
+  };
+  it.placed[ROUND] = it.placed[ROUND + 3] = it.placed[ROUND + 9] = [[20, 17]];
+  await at(ROUND + 1, ROUND + 2);
+  // Somebody still has the old page open.
+  world.others![ROUND + 3] = LANDED;
+  await at(ROUND + 5, ROUND + 6);
+  assert.deepEqual(clears(it), [ROUND, ROUND + 3].map((round) => `clear ${round} of 5 by 1: 20 on 17`));
+  assert.deepEqual(it.saved().old, [{ app: old, from: ROUND + 6, to: ROUND + 6, isOpen: true }]);
+  // The last bet can come just before it goes home.
+  world.gone = true;
+  world.others![ROUND + 9] = LANDED;
+  await at(ROUND + 6, undefined);
+  let now = closes(ROUND + 12) + CLEAR_MS;
+  await until(() => (it.to(now += 1000), it.tick(), !it.saved().aside.length));
+  assert.deepEqual(clears(it).slice(2), [`clear ${ROUND + 9} of 5 by 1: 20 on 17`]);
+  it.house();
+  const back = await house(t, late, { app: old, clear: ROUND, old: [{ app: APP, from: ROUND - 9, to: ROUND - 2, isOpen: true }] }, { ...world, gone: false });
+  assert.deepEqual([back.saved().clear, back.saved().old], [ROUND - 9, [{ app: old, from: ROUND, to: ROUND, isOpen: true }]]);
+  // A file from before the house kept count.
+  const first = await house(t, late, { app: old }, { ...world, gone: false });
+  assert.deepEqual(first.saved().old, [{ app: old, from: ROUND - 220, to: ROUND - 220, isOpen: true }]);
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {

@@ -89,21 +89,27 @@ impl Market {
 
     fn with(names: &[&'static str]) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
-        let token = flyby_token::register_mock_contract(&env);
-        token.deploy_contract_to(&who("base"));
-        token.deploy_contract_to(&who("quote"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, for `costs`.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/exchange.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("exchange"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, places) in [
+                ("flyby_port", &["port"][..]),
+                ("flyby_feed", &["feed"]),
+                ("flyby_token", &["base", "quote"]),
+                ("exchange", &["exchange"]),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                for at in places {
+                    env.setup_create_deployment(&who(at), &contract);
+                }
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+            let token = flyby_token::register_mock_contract(&env);
+            token.deploy_contract_to(&who("base"));
+            token.deploy_contract_to(&who("quote"));
             exchange::register_mock_contract(&env).deploy_contract_to(&who("exchange"));
         }
         let m = Market {
@@ -720,6 +726,41 @@ fn one_order_can_clear_a_full_book_of_strangers() {
     assert_eq!(m.place(names[0], sell(10, all)).traded, all);
     let book = m.check();
     assert_eq!((book.bids, book.asks), (vec![], vec![]));
+}
+
+/// Everybody in a full book is paid by one call, which then fills its caller's places. The gas is measured on what was built last with `BUILT=1`.
+#[test]
+fn the_largest_call_is_far_from_the_gas_there_is() {
+    let names: Vec<&'static str> = (0..=2 * DEPTH).map(|i| &*format!("p{i}").leak()).collect();
+    let m = Market::with(&names);
+    for (i, name) in names[1..].iter().enumerate() {
+        m.place(name, if i < DEPTH { sell(11, 5) } else { buy(10, 5) });
+    }
+    let all = 5 * DEPTH as u64;
+    let rest = (0..MINE as u64 - 2).map(|i| {
+        if i % 2 == 0 {
+            buy(9 - i / 2, 5)
+        } else {
+            sell(12 + i / 2, 5)
+        }
+    });
+    let orders: Vec<_> = [buy(11, all), sell(10, all)]
+        .into_iter()
+        .chain(rest)
+        .collect();
+    let ran = m.run(names[0], move || {
+        let before = gas_remaining();
+        app().place(&orders, false);
+        before - gas_remaining()
+    });
+    m.env.advance_block();
+    let gas = ran.assert_return_as::<u64>();
+    println!("the largest call: {gas} gas");
+    assert!(gas < 15_000_000, "{gas}");
+    let book = m.check();
+    let theirs = |side: &[Order]| side.iter().filter(|o| o.owner != who(names[0])).count();
+    assert_eq!((theirs(&book.bids), theirs(&book.asks)), (0, 0));
+    assert_eq!(book.bids.len() + book.asks.len(), MINE - 2);
 }
 
 #[test]
