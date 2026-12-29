@@ -14,7 +14,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { joiningIn } from "./change.ts";
-import { leastThreshold, reachedBy, refusedLately } from "./council.ts";
+import { checkThreshold, leastThreshold, reachedBy, refusedLately } from "./council.ts";
 import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
@@ -27,7 +27,7 @@ import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, newAccount, startServer } from "./server.ts";
-import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
+import { checkCaps, clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
 import { hours, load } from "./text.ts";
@@ -107,6 +107,7 @@ const caps = new Map(values.cap.map((given) => {
   if (!symbol || !most) throw new Error(`Write a limit as XLM=5000000, not ${given}`);
   return [symbol, BigInt(most) * TOKEN] as const;
 }));
+checkCaps(caps);
 const takeOver = values["take-over"];
 if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
 const perDay = (name: "app-fees" | "cash-outs") => {
@@ -118,6 +119,8 @@ const [appFees, cashOuts] = [perDay("app-fees"), perDay("cash-outs")];
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
+if (council) checkThreshold(urls.length, council.threshold);
+const keepHours = hours(values["keep-hours"]);
 const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
@@ -148,7 +151,7 @@ const hasCouncil = !!council || (existsSync(saved) && !!load(saved).council);
 const installing = new AbortController();
 parts.push(() => installing.abort());
 // A stop during it ends this program by itself.
-await installUntil(installing.signal, (what) => log({ kind: "installing", what }), Math.max(neededIn(dir, !!values["keep-hours"]), hasCouncil ? neededBy(network) : 0)).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
+await installUntil(installing.signal, (what) => log({ kind: "installing", what }), Math.max(neededIn(dir, !!keepHours), hasCouncil ? neededBy(network) : 0)).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
 if (hasCouncil) await checkForCouncil(network);
 const line = openLine(join(dir, "members.json"));
 /** It only feeds a page, so a full disk must not end the session over it. */
@@ -182,7 +185,7 @@ const session = await startSession({
   closing: values.closing,
   caps,
   takeOver: takeOver ? BigInt(takeOver) : undefined,
-  keepHours: hours(values["keep-hours"]),
+  keepHours,
   appFees: appFees === undefined ? undefined : BigInt(appFees) * STROOPS,
   cashOuts,
   holdFirst: true,

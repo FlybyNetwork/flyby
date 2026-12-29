@@ -168,11 +168,16 @@ export interface Saved {
 
 const JOURNAL = "journal.db";
 
+/** Refuses a limit on a token that no session of ours has. */
+export function checkCaps(caps: ReadonlyMap<string, bigint>) {
+  const strange = [...caps.keys()].find((symbol) => !["XLM", DOLLAR].includes(symbol));
+  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
+}
+
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {
   const { stellar: net } = options;
-  const strange = [...(options.caps?.keys() ?? [])].find((symbol) => !["XLM", DOLLAR].includes(symbol));
-  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
+  if (options.caps) checkCaps(options.caps);
   // The node runs in this folder, so its paths cannot be relative.
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });

@@ -1385,8 +1385,8 @@ test("the link's health tells a silent Stellar from one app's refused record", a
   assert.equal(down.health().waiting, 1);
   assert.equal(saysOf(down), undefined);
   // As if nothing were read from now on.
-  const now = performance.now.bind(performance);
-  t.mock.method(performance, "now", () => now() + 90_000);
+  const now = clock.now.bind(clock);
+  t.mock.method(clock, "now", () => now() + 90_000);
   assert.match(saysOf(down)!, /^Our server can't reach Stellar right now\. Yours goes out by itself/);
   t.mock.restoreAll();
   await down.stop();

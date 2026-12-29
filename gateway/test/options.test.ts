@@ -26,3 +26,15 @@ test("limits and the number to take over are read as they are written, or refuse
   assert.match(said("--take-over=12", "--cap=EUR=1"), /This session has no EUR/);
   assert(!existsSync(join(dir, "keys.json")));
 });
+
+test("a wrong option is refused before an engine is looked for", () => {
+  const installs = (...options: string[]) => {
+    const text = spawnSync(process.execPath, [main, "--dir", dir, "--port", "9671", ...options], { encoding: "utf8", timeout: 60_000, env: { PATH: "/nowhere", FLYBY_ENGINE: join(dir, "nowhere") } });
+    return text.stdout + text.stderr;
+  };
+  for (const [wrong, why] of [[["--cap=EUR=0"], /This session has no EUR/], [["--keep-hours=x"], /Give --keep-hours a number of hours/], [["--council=http://one:1,http://two:1", "--threshold=9"], /it is from 3 to 3, not 9/]] as const) {
+    const all = installs(...wrong);
+    assert.match(all, why);
+    assert.doesNotMatch(all, /installing|FLYBY_ENGINE/);
+  }
+});
