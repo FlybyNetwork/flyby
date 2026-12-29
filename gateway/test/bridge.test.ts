@@ -297,6 +297,7 @@ function open(
   tokens: (typeof XLM)[] = [],
   books?: Books,
   appFees?: bigint,
+  tip?: bigint,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -324,6 +325,7 @@ function open(
     progress,
     payments,
     books: books && asOpen(books, () => books.height),
+    tip,
     save: (p: Progress) => {
       if (saved.fails) throw new Error("disk full");
       saved.current = structuredClone(p);
@@ -912,6 +914,8 @@ function taker(t: TestContext, most?: number) {
   return {
     drain,
     owe: (out: CashOut) => payments.owe([out]),
+    next: () => payments.next(false),
+    paid: (out: CashOut) => payments.paid(out),
     health: () => payments.health(),
     unpaid: () => payments.unpaid().get("xlm"),
     /** How many of so many went at once. */
@@ -937,6 +941,52 @@ test("who cashes out to one account again and again waits after its share of tod
   t.mock.timers.tick(HOUR + 1);
   assert.deepEqual(drain(), ["greedy"]);
   assert.equal(health().spaced, undefined);
+});
+
+test("what strangers pay to someone uses up nothing of what their apps pay them", (t) => {
+  const { drain, owe, next, paid, health } = taker(t, 10);
+  let total = 0n;
+  const [stranger, app] = [8, 9].map((n) => new Uint8Array(32).fill(n));
+  const pay = (payer: Uint8Array) => owe({ ...cashOut("seller", ++total, 1n), payer });
+  let went = 0;
+  for (let i = 0; i < 12; i++) {
+    pay(stranger!);
+    went += drain().length;
+  }
+  assert.deepEqual([went, health().spaced], [10, 1]);
+  // It goes at once, and what waits for the same account goes along.
+  pay(app!);
+  assert.deepEqual([drain(), health()], [["seller"], { waiting: 0, seconds: 0, failed: 0 }]);
+  // Also when a stranger pays more while it is on its way.
+  pay(app!);
+  const sent = next()!;
+  pay(stranger!);
+  pay(app!);
+  pay(stranger!);
+  paid(sent);
+  assert.equal(drain().length, 1);
+  pay(app!);
+  const last = next()!;
+  pay(stranger!);
+  paid(last);
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+  t.mock.timers.tick(24 * HOUR);
+  assert.deepEqual(drain(), ["seller"]);
+});
+
+test("a payout that the hub pays in parts takes one turn", (t) => {
+  const { drain, owe, next, paid, health } = taker(t, 2);
+  owe(cashOut("a", 100n));
+  for (const total of [30n, 60n, 90n]) {
+    paid({ ...next()!, total });
+    assert.deepEqual([health().waiting, health().spaced], [1, undefined]);
+  }
+  paid(next()!);
+  // One more has the second turn, and another none.
+  owe(cashOut("a", 101n, 1n));
+  assert.deepEqual(drain(), ["a"]);
+  owe(cashOut("a", 102n, 1n));
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
 });
 
 test("another number of payouts a day counts at once for those who wait already", (t) => {
@@ -974,6 +1024,66 @@ function counted(hub: PretendHub, engine: PretendEngine, file: string) {
   };
   return { ...b, state, count };
 }
+
+test("somebody who sends their own failed payout again has nobody else's held", async () => {
+  const [hub, engine] = [new PretendHub(), new PretendEngine()];
+  const [stranger, other] = [account(1), account(2)];
+  const { cashOut: pay } = hub.calls;
+  hub.calls.cashOut = async (out, signal) => {
+    // It fails on the ledger, with its signatures in plain sight.
+    if (out.to === stranger) throw Object.assign(new Refused("no trustline"), { fee: 100n });
+    return pay(out, signal);
+  };
+  // Nobody hears of it by asking.
+  hub.calls.hub.paid = (async () => { throw new Error("busy"); }) as never;
+  const s = counted(hub, engine, owing([]));
+  s.count();
+  engine.exit(stranger, coins(50));
+  await until("the refusal", () => s.events.some((e) => e.kind === "stuck" && e.what.includes(stranger)));
+  hub.paid.set(stranger, coins(50));
+  for (let i = 0; i < 3; i++) s.count();
+  assert.equal(s.state.held, false);
+  engine.exit(other, coins(1));
+  await until("the other one", () => hub.paid.get(other) === coins(1));
+  // What isn't there is still missed.
+  s.state.stolen = coins(60);
+  for (let i = 0; i < 2; i++) s.count();
+  assert.equal(s.state.held, true);
+  await s.stop();
+});
+
+test("the rest of a payout in parts can be sent by anyone, so it counts for nothing owed", (t) => {
+  const payments = new Payments(owing([cashOut("a", coins(80))]));
+  t.after(() => payments.close());
+  const out = payments.next(false)!;
+  payments.paid({ ...out, total: coins(50) }, out.total);
+  assert.equal(payments.unpaid().size, 0);
+  payments.owe([cashOut("a", coins(90), coins(10))]);
+  assert.equal(Math.round(Number(payments.unpaid().get("xlm")) / 1e9), 10);
+});
+
+test("whoever pays thousands holds up nobody else, also after a restart", (t) => {
+  const file = owing([]);
+  let payments = new Payments(file);
+  t.after(() => payments.close());
+  const [crowd, one] = [8, 9].map((n) => new Uint8Array(32).fill(n));
+  payments.owe(Array.from({ length: 2000 }, (_, i) => ({ ...cashOut(`many${i}`, 9n), payer: crowd })));
+  const drain = (times: number) => Array.from({ length: times }, (_, i) => {
+    const out = payments.next(i % 2 === 1)!;
+    payments.paid(out);
+    return out.to;
+  });
+  drain(20);
+  payments.owe([{ ...cashOut("a", 1n), payer: one }]);
+  assert(drain(8).includes("a"));
+  payments.close();
+  payments = new Payments(file);
+  payments.owe([{ ...cashOut("b", 1n), payer: one }]);
+  assert(drain(8).includes("b"));
+  // And whoever has waited longest goes on being paid.
+  drain(20);
+  assert(!waiting(file).includes("many10"));
+});
 
 test("payouts held for a cash-out that an older version kept though it was paid go on once the hub was asked", async () => {
   const [hub, engine, file] = [new PretendHub(), new PretendEngine(), owing([])];
@@ -1141,6 +1251,31 @@ test("what a player won is on the hub before it is paid, and results that fail h
   assert.equal(b.health().results?.closed, undefined);
   await b.stop();
   books.close();
+});
+
+test("the first results after a start have in them all that was done before it", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const engine = new PretendEngine();
+  const books = won(coins(60));
+  books.add([], 5n);
+  const b = open(hub, {}, engine, {}, undefined, undefined, undefined, [], books, undefined, 5n);
+  engine.tip = 4n;
+  await sleep(500);
+  assert.equal(results.posts.length, 0);
+  engine.tip = 5n;
+  await until("the results", () => results.said.size === 2);
+  await b.stop();
+  books.close();
+});
+
+test("somebody else can send only what is signed for, not what was added since", (t) => {
+  const payments = new Payments(owing([cashOut("a", coins(50))]));
+  t.after(() => payments.close());
+  const out = payments.next(false)!;
+  payments.owe([cashOut("a", coins(80), coins(30))]);
+  payments.failed(out, true, 13, true);
+  assert.equal(Math.round(Number(payments.unpaid().get("xlm")) / 1e9), 30);
 });
 
 test("results go to the hub although cash-outs are held", async () => {
@@ -1494,8 +1629,9 @@ test("those who wait for a cash-out are owed it, but for one that may have been 
   payments = new Payments(file);
   assert.deepEqual([owed("xlm"), owed("test")], [0, 5]);
   assert.deepEqual(payments.next(false), first);
+  // Nor whether somebody else can send the first try.
   payments.failed(first, true);
-  assert.equal(owed("xlm"), 3);
+  assert.equal(owed("xlm"), 0);
   payments.paid(first);
   assert.deepEqual([...payments.unpaid().keys()], ["test"]);
 });

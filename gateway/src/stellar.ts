@@ -42,6 +42,8 @@ export interface CashOut {
   total: bigint;
   /** How much of the total is still to be paid, as far as we know. */
   amount: bigint;
+  /** Who sent this part on the engine, if that isn't the player: with `pay_out` that is the receiver, whoever pays them. */
+  payer?: Uint8Array;
 }
 
 /** What players won less what they lost, up to and including the session's `block`. */

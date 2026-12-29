@@ -361,6 +361,7 @@ export async function startSession(options: SessionOptions) {
       port,
       tokens,
       progress: saved.progress,
+      tip,
       save: (p: Progress) => {
         saved.progress = p;
         saver.save(toText(saved));
