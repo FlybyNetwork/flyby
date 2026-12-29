@@ -350,7 +350,7 @@ export async function seenLately(net: StellarNetwork, name: string, who: Who) {
 export async function readyBehind(net: StellarNetwork, name: string, who: Who) {
   for (const wait of [0, ...AGAIN_MS]) {
     const isUnmade = !!localStorage.getItem(unmade(who.address));
-    if (!isUnmade && (isRefused(who.address) || wasSeen(who.address, LATELY_MS))) return;
+    if (isRefused(who.address) || (!isUnmade && wasSeen(who.address, LATELY_MS))) return;
     await new Promise((done) => setTimeout(done, wait));
     try {
       if (isUnmade) await ready(net, name, who);

@@ -376,6 +376,24 @@ test("what goes to an account later on has Stellar asked again once an hour, and
   assert.equal(localStorage.getItem(`passkey-checked-${who.address}`), null);
 });
 
+test("one who has just made a passkey hears at once that somebody else made its account", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  localStorage.removeItem(`passkey-checked-${who.address}`);
+  localStorage.setItem(`passkey-unmade-${who.address}`, "yes");
+  seen.rule = { policies: [VERIFIER] };
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let isOver = false;
+  void readyBehind(net, "App", who).then(() => { isOver = true; });
+  mock.timers.tick(0);
+  for (let i = 0; i < 10; i++) await new Promise((done) => setImmediate(done));
+  mock.timers.reset();
+  assert.deepEqual([isRefused(who.address), isOver], [true, true]);
+});
+
 test("an account that nobody could look at when its player came is looked at again soon", async () => {
   const seen = stellar();
   const mine = await device();
