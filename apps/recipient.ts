@@ -8,7 +8,8 @@ import { entryOf, inTime, isXlm, NEEDED_MS, roomFor } from "./trust.ts";
 import { TOO_SMALL } from "./why.ts";
 
 /** A payment of this much opens an account that is not there yet. */
-const OPENS = TOKEN;
+export const OPENS = TOKEN;
+export const OPENS_IT = "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong.";
 
 export interface Asked {
   net: StellarNetwork;

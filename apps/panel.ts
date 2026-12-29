@@ -7,7 +7,7 @@ import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
 import { neverPaid, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
-import { addressIn, canReceive } from "./recipient.ts";
+import { addressIn, canReceive, OPENS_IT } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { CONFIRM, isTrusting, payable } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
@@ -514,7 +514,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     tell("Looking up that address");
     const it = { coin, amount: sum, to }, shows = await canReceive(to, { net: network, ours, token: coin.stellar, symbol: coin.symbol, amount: sum, before: owedTo(to, coin) });
     stillOpen();
-    opens.textContent = shows.opens ? "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong." : "";
+    opens.textContent = shows.opens ? OPENS_IT : "";
     opens.hidden = !shows.opens;
     asks(it, "Is this the right address?", "It can't be undone. An address at an exchange usually needs a memo, which we can't send, and without it the money may be lost.", `Send ${amountOf(sum, coin.symbol)} to this address`);
   }));

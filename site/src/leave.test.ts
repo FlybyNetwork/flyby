@@ -31,11 +31,12 @@ test("money goes only to an account that can send it on, and to a passkey's only
   const kept: Record<string, bigint> = {};
   const left: { to: string; rpc: string }[] = [];
   let fails: sdk.Leaving["failed"] = [];
-  let isSilent = true, lost = "", waits: Promise<void> | undefined;
+  let isOpen = true, isSilent = true, lost = "", waits: Promise<void> | undefined;
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
       friendbot: async () => {},
+      openRpc: () => ({ getLedgerEntries: async () => ({ entries: isOpen ? [{ val: { value: {} } }] : [] }) }),
       passkeyOf: () => there(),
       openHub: () => ({ standing: async () => ({ result: { closed: true, close_from: null }, simulation: { latestLedger: 9 } }) }),
       dueTo: async (_: sdk.Left, { seed, to }: { seed?: Uint8Array; to?: string }) => [{ token: xlm, amount: (seed ? own : 0n) + ((to && kept[to]) || 0n) }],
@@ -184,6 +185,30 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await enter(contract);
   left.length = 2;
 
+  // Nobody has an account there: the player hears that before anything is sent, and the next press means it. Too little can't open one.
+  isOpen = false;
+  own = 10_000_000n;
+  await enter(person);
+  await press();
+  assert.equal(says.textContent, "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong. If it's right, press again.");
+  await enter(person);
+  await press();
+  assert.match(says.textContent, /press again\.$/, "not for an address that was entered anew");
+  assert.equal(left.length, 2);
+  await press();
+  assert.equal(says.textContent, "1 XLM went to your account.");
+  for (const [mine, theirs, word] of [[9_999_999n, 0n, ""], [0n, 9_999_999n, " What an app's contract kept for it waits in the hub until then."]] as const) {
+    [own, kept[person]] = [mine, theirs];
+    await enter(person);
+    for (const _ of [1, 2]) {
+      await press();
+      assert.equal(says.textContent, `There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.${word}`);
+    }
+  }
+  assert.equal(left.length, 3);
+  [isOpen, own, kept[person]] = [true, 0n, 0n];
+  left.length = 2;
+
   // While one press runs there is no second, whatever a look at Stellar finds meanwhile, and the file and the address stay.
   own = 1n;
   let goesOn = () => {};
@@ -216,6 +241,13 @@ test("money goes only to an account that can send it on, and to a passkey's only
   lost = "That address needs a memo, as an exchange's does, which this cannot carry. What the hub holds for it waits there until its entry config.memo_required is taken away";
   await press();
   assert.match(says.textContent, /So nothing was sent\. .* waits in the hub .* config\.memo_required away, then come back\./);
+  // And an account that isn't open, with too little to open it.
+  for (const [why, word] of [["The token refused: there is no account yet, and it takes 1 XLM or more to open it", "Check it, or send at least 1 XLM, which opens it."],
+    ["The token refused: there is no account yet, and it takes 1 XLM or more to open it. What the hub holds for it waits there until then", "Check it, or send at least 1 XLM, which opens it. What an app's contract kept for it waits in the hub until then."]]) {
+    lost = why!;
+    await press();
+    assert.equal(says.textContent, `There's no account at that address yet. ${word}`);
+  }
   left.length = 3;
   await enter(hub);
   go.disabled = false;
@@ -235,10 +267,3 @@ test("money goes only to an account that can send it on, and to a passkey's only
   assert.match(says.textContent, /^Enter the address/);
   assert.deepEqual([left.length, asked], [3, 4]);
 });
-  // And an account that isn't open, with too little to open it.
-  for (const [why, word] of [["The token refused: there is no account yet, and it takes 1 XLM or more to open it", "Check it, or send at least 1 XLM, which opens it."],
-    ["The token refused: there is no account yet, and it takes 1 XLM or more to open it. What the hub holds for it waits there until then", "Check it, or send at least 1 XLM, which opens it. What an app's contract kept for it waits in the hub until then."]]) {
-    lost = why!;
-    await press();
-    assert.equal(says.textContent, `There's no account at that address yet. ${word}`);
-  }
