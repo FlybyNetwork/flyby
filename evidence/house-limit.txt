@@ -1,0 +1,22 @@
+29 December 2026, Apple M1 Max, beside much other work, in a few minutes.
+
+Tapline's program warns in its log if a pool lost more since the last hour's note, or in a day, than its odds make likely. The limit comes
+from the stakes and payouts of the taps themselves: by Bernstein's inequality fair odds cost more than it once in 10,000 times at most. Taps on
+one column share one price, so they are taken to win together. Columns are taken to be independent of each other.
+
+Here made-up players tap at the odds of XLM's board, on its price of 47 hours (xlm-prices-47h.csv.gz). Each line plays every hour 20 times with
+other squares, but the prices are the same each time. A worst of 1 would be a loss as large as the limit, and one below 0 a gain.
+
+What it shows: no player at the real odds came near the limit, though the pool lost money in up to 38% of hours. If every square paid half more
+than it should, no single hour told, but every day did. Bitcoin's board wasn't played here, as its prices aren't in the project.
+
+$ cd apps/tapline
+$ node backtest/income.ts
+XLM's prices, each hour and day played 20 times by each
+                                                          back    hours  lost money   worst loss/limit  over it    days  worst  over it
+24 taps of $1, anywhere                                  87.7%      920          48               0.17        0      20  -1.27        0
+24 taps of $1, all the way the price went                81.1%      920          91               0.24        0      20  -1.51        0
+24 taps of $5, over 10x                                  93.8%      920         349               0.57        0      20  -0.24        0
+1 tap of $5, anywhere                                    87.5%      920         229               0.34        0      20  -0.17        0
+240 taps of $1, on one square                            85.6%      920         240               0.25        0      20  -0.55        0
+24 taps of $1, paid half more than they should be       131.4%      920         920               0.94        0      20   2.82       20

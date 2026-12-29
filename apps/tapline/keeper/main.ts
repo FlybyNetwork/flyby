@@ -12,6 +12,8 @@ import { publish } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
+import { type Board, FILE } from "../src/income.ts";
+import { startIncome } from "./income.ts";
 import { startKeeper } from "./keeper.ts";
 
 const { values } = parseArgs({
@@ -63,6 +65,7 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
+const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
 const rest = watchRest(values.gateway, () => [...keepers, ...ending].some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
@@ -85,6 +88,7 @@ async function open(name: string, pair: Pair) {
     },
   });
   keepers.push(keeper);
+  markets.push({ name: name as Board, app: keeper.app });
   tell();
 }
 const { btc, ...others } = PAIRS;
@@ -112,9 +116,15 @@ for (const [name, pair] of Object.entries(others)) {
     }
   }
 }
+const income = await startIncome(flyby, {
+  file: join(values.dir, `income-${flyby.status.port}.json`),
+  markets,
+  publish: (its) => publish(fileURLToPath(new URL(FILE, page)), { app: its.apps.btc!, ...its }, values.served),
+  report: log,
+});
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
 
-endAfter(() => [...keepers, ...ending].map((keeper) => keeper.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
+endAfter(() => [income, ...keepers, ...ending].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
