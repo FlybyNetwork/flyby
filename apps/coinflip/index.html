@@ -103,7 +103,7 @@
       <p>Nobody knows the number before your secret is open. The operator gives its part while it only has the hash, and that part follows from a key which is on Stellar, so it has no choice. Your browser reads the key there, and "Proof" checks all of it.</p>
       <p>Against a person, their browser has a secret too. One of the two is enough for a fair coin, so it doesn't help if the operator is the other player.</p>
       <p>The operator also runs our bot, and it sees your secret as your browser opens it. If you've won, it could refuse to let that in. Your browser then puts the secret on Stellar, where an honest operator takes it from. The contract can't force a dishonest one, and after an hour the bot would get your stake. But everybody can see then that your secret was there in time.</p>
-      <p>Only this browser has your secret. If you close the page while a coin is in the air, open it again within an hour, or the other side gets your stake. If the operator doesn't answer at all, both stakes go back after a minute. If it goes silent for good, no money leaves the session.</p>
+      <p>Only this browser has your secret. If you close the page while a coin is in the air, open it again within an hour, or the other side gets your stake. If the operator doesn't answer at all, both stakes go back after a minute. If the operator goes silent for good, you can <a href="http://localhost:5172/security/#money">get your money from Stellar yourself</a>, about a day after asking, with the file that “Your money” saves. A coin in the air counts as each player's own stake.</p>
       <p>This is an unaudited prototype on a test network. Use test money only.</p>
     </aside>
     <script type="module" src="/src/main.ts"></script>
