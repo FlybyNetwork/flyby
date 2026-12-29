@@ -67,7 +67,7 @@ test("the list has the newest lots, open ones first, and older ones that this br
 test("what a player sells stays on their list, and is sold by whoever signed in", async () => {
   const bidder = new Bidder(session().flyby, { home, app });
   count = 7n;
-  assert.equal(await bidder.sell(signer(seller.publicKey()), "A postcard", 10_000_000n, 20_000), 7n);
+  assert.equal(await bidder.sell(signer(seller.publicKey()), { title: "A postcard", least: 1n, top: 10_000_000n, length: 20_000 }), 7n);
   assert.equal(opened.at(-1)!.seller, seller.publicKey());
   count = 60n;
   assert.equal((await bidder.lots()).lots.at(-1)!.id, 7n);
@@ -102,7 +102,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   await bidder.bid({ id: 0n, auction: 4n }, 5n);
   const { seal, copy } = sent.pop()![1];
   assert.equal(readCopy(reads, copy!)!.amount, 5n);
-  const sale = { ends: 10_000n * ms, closes: 25_000n * ms, over: false };
+  const sale = { ends: 10_000n * ms, closes: 40_000n * ms, over: false };
   const left = { seal: seal! };
   t.mock.method(bidder, "look", async () => ({ sale, bid: left, reader: there }));
   // Everyone can read what is refused, so nothing goes out early.
@@ -128,7 +128,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   }
   // It sees the end late, or the session was away from 40 minutes before it.
   there = { key: reads.publicKey, at: 1n };
-  for (const [seen, closes, due] of [[24_000n, 25_000n, 24_000n], [22_500n, 25_000n, 23_500n], [2_470_000n, 2_485_000n, 2_475_500n]] as const) {
+  for (const [seen, closes, due] of [[39_000n, 40_000n, 39_000n], [37_500n, 40_000n, 38_500n], [2_470_000n, 2_500_000n, 2_475_500n]] as const) {
     now = 9_999n * ms;
     await bidder.tend(4n);
     [now, sale.closes] = [seen * ms, closes * ms];
@@ -138,11 +138,11 @@ test("a page opens its own bid once the session says that bidding is over, at on
     await bidder.tend(4n);
     assert.equal(sent.pop()?.[0], "open");
   }
-  [sale.closes, there] = [25_000n * ms, undefined];
+  [sale.closes, there] = [40_000n * ms, undefined];
   // Without an answer it goes again at once, and waits no longer than there is time.
   isSilent = true;
   t.mock.method(console, "warn", () => {});
-  for (const [at, most] of [[10_000n, 8000], [20_000n, 5000]] as const) {
+  for (const [at, most] of [[10_000n, 8000], [35_000n, 5000]] as const) {
     now = at * ms;
     const again = (await bidder.tend(4n))!;
     assert.ok(again >= now && again <= now + 500n * ms);
@@ -156,7 +156,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   await assert.rejects(bidder.tend(4n), /No answer in time/);
   assert.ok(performance.now() - asked < 2500);
   // Its timer stopped.
-  now = 31_000n * ms;
+  now = 46_000n * ms;
   await bidder.tend(4n);
   assert.deepEqual([sent.splice(0).map(([name]) => name), waits], [["settle"], [3000]]);
   // The session crashes just after the end, and loses it.
@@ -203,7 +203,7 @@ test("the bids of others come without an amount until they are opened, and it sh
   }
   // The newest first, and in between a page with none of them, as the session looks through a thousand events for one.
   const pages = [
-    [event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 2), event(BidEvent, 6, { seal: 6 })],
+    [event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 2, { kept: 3n }), event(BidEvent, 6, { seal: 6 })],
     [],
     [event(BidEvent, 5, { seal: 5 }), event(BidEvent, 2, { seal: 2 })],
   ];
@@ -214,9 +214,9 @@ test("the bids of others come without an amount until they are opened, and it sh
   const who = (bidder: number) => toBase58(address(bidder));
   const found = await new Bidder(flyby, { home, app }).bids(4n);
   assert.deepEqual(found, [
-    { address: who(2), name: "You", isMine: true, seal: 2, amount: undefined, isBack: true },
-    { address: who(5), name: "", isMine: false, seal: 5, amount: 31n, isBack: false },
-    { address: who(6), name: "", isMine: false, seal: 6, amount: undefined, isBack: false },
+    { address: who(2), name: "You", isMine: true, seal: 2, amount: undefined, isBack: true, kept: 3n },
+    { address: who(5), name: "", isMine: false, seal: 5, amount: 31n, isBack: false, kept: 0n },
+    { address: who(6), name: "", isMine: false, seal: 6, amount: undefined, isBack: false, kept: 0n },
   ]);
   assert.equal(asked, 3);
   const named = await new Bidder(flyby, { home, app }).bids(4n, [who(6)]);
@@ -297,7 +297,7 @@ test("nothing is approved if Stellar's server asks for more than the sale", asyn
   const bidder = new Bidder(session().flyby, { home, app });
   asks = [{}, {}];
   const [before, sold] = [signed, opened.length];
-  await assert.rejects(bidder.sell(signer(seller.publicKey()), "A postcard", 10_000_000n, 20_000), /nothing was signed/);
+  await assert.rejects(bidder.sell(signer(seller.publicKey()), { title: "A postcard", least: 1n, top: 10_000_000n, length: 20_000 }), /nothing was signed/);
   assert.deepEqual([signed, opened.length], [before, sold]);
   asks = [];
 });

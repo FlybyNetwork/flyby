@@ -4,8 +4,8 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { createGunzip } from "node:zlib";
 
-/** How long a bet runs, how far the feed is behind Binance, how long a press takes, and how often the feed posts. */
-const [RUN, BEHIND, PRESS, POST] = [10_000, 200, 100, 100];
+/** How long a bet runs, how far the feed is behind Binance, how often it posts, how late a timer is, and what a win brings for a stake of 1. */
+const [RUN, BEHIND, POST, LATE, WIN] = [10_000, 200, 100, 25, 0.95];
 const all = { spot: { at: [], price: [] }, binfut: { at: [], price: [] } };
 for await (const line of createInterface({ input: createReadStream(process.argv[2]).pipe(createGunzip()) })) {
   const [at, name, price] = line.split(",");
@@ -28,25 +28,25 @@ console.log(`Prices from ${new Date(from).toISOString()} to ${new Date(to).toISO
 /** [lost, came back, won] as shares of 100, and what is gained on a stake. */
 function said([lost, back, won]) {
   const bets = lost + back + won, of = (n, sum) => ((100 * n) / sum).toFixed(2);
-  return `right in ${of(won, won + lost)} of 100, ${of(back, bets)} came back, gains ${of(won - lost, bets)}% of a stake, ${bets} bets`;
+  return `right in ${of(won, won + lost)} of 100, ${of(back, bets)} came back, gains ${of(WIN * won - lost, bets)}% of a stake, ${bets} bets`;
 }
 const kind = (start, end, up) => (end === start ? 1 : end > start === up ? 2 : 0);
 
-console.log(`\nWatches Binance, and bets when it has moved from what the feed shows. Looks twice a second, bets at once or a second after the press`);
-for (const wait of [0, 1000]) for (const [name, seen] of Object.entries(all)) for (const least of [0, 1, 3]) {
+console.log(`\nWatches Binance, and bets when it has moved from what the feed shows. Looks twice a second. The bet starts at the price of the press, or as in the contract at that of a timer 200 ms later`);
+for (const press of [100, 20]) for (const wait of [0, 200 + LATE]) for (const [name, seen] of Object.entries(all)) for (const least of [0, 1, 3]) {
   const [now, shown, start, end] = [reader(seen), reader(seen), reader(spot), reader(spot)], count = [0, 0, 0];
   for (let at = from; at < to; at += 500) {
     const move = now(at) / shown(at - BEHIND) - 1;
     if (!move || Math.abs(move) * 10_000 < least) continue;
-    const begins = at + PRESS + wait - BEHIND, [a, b] = [start(begins), end(begins + RUN)];
+    const lands = at + press - BEHIND, [a, b] = [start(lands + wait), end(lands + RUN + LATE)];
     if (a && b) count[kind(a, b, move > 0)]++;
   }
-  console.log(`${name}, moves over 0.0${least}%, starts ${wait} ms after the press: ${said(count)}`);
+  console.log(`${name}, moves over 0.0${least}%, a press takes ${press} ms, starts ${wait} ms after it: ${said(count)}`);
 }
 
 console.log("\nKnows nothing, but chooses when the bet ends");
 const ways = {
-  "the timer, 25 ms after the end": (seen, late) => late,
+  [`the timer, ${LATE} ms after the end`]: (seen, late) => late,
   "at the first moment if that wins, else the timer": (seen, late, middle, wins) => (wins(seen[0]) ? seen[0] : late),
   "holds the end off for 100 ms, else the second's middle": (seen, late, middle, wins) => seen.find(wins) ?? middle,
 };
@@ -60,7 +60,7 @@ for (const isTimed of [false, true]) {
     // What the feed shows is what Binance had at the last post.
     const phase = Math.floor(roll() * POST), feed = (read, time) => read(Math.floor((time - phase) / POST) * POST + phase - BEHIND);
     const ends = at + RUN, second = Math.floor(ends / 1000) * 1000, up = roll() < 0.5, start = feed(first, at);
-    const seen = Array.from({ length: 11 }, (_, i) => feed(near, ends + i * 10)), late = feed(near, ends + 25);
+    const seen = Array.from({ length: 11 }, (_, i) => feed(near, ends + i * 10)), late = feed(near, ends + LATE);
     const posts = Array.from({ length: 10 }, (_, i) => feed(whole, second + i * POST + phase));
     if (!start || ![...seen, ...posts].every(Boolean)) continue;
     const [low, high] = [Math.min(...posts), Math.max(...posts)], day = new Date(at).toISOString().slice(0, 10);
@@ -72,6 +72,6 @@ for (const isTimed of [false, true]) {
   console.log(isTimed ? "\nThe same, with bets only in the first 100 ms of a second" : "");
   Object.keys(ways).forEach((name, i) => {
     console.log(`${name}: ${said(Object.values(counts[i]).reduce((sum, day) => sum.map((n, k) => n + day[k])))}`);
-    for (const [day, [lost, back, won]] of Object.entries(counts[i])) console.log(`  ${day}: ${((100 * (won - lost)) / (lost + back + won)).toFixed(2)}%`);
+    for (const [day, [lost, back, won]] of Object.entries(counts[i])) console.log(`  ${day}: ${((100 * (WIN * won - lost)) / (lost + back + won)).toFixed(2)}%`);
   });
 }

@@ -129,10 +129,22 @@ export async function randomKeyAt(net: StellarNetwork, owner: string, port: stri
   return { key: bytes32(found.val.data.dataValue.value), since: found.lastModifiedLedgerSeq ?? Infinity };
 }
 
-/** The key that a session's operator put on Stellar before it let anyone in. All its random values follow from that one. */
+/** Whether a contract has no such call, as a hub from before it was added. */
+export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
+
+/** The key that a session's operator put on Stellar before it let anyone in. All its random values follow from that one. It is on the
+ * account that sends the commits, which stays when the operator goes to another owner. */
 export async function randomKeyOf({ network, hub, operator, port }: { network: StellarNetwork; hub: string; operator: number; port: string }) {
-  const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
-  return randomKeyAt(network, owner, port);
+  const reader = openHub(network, hub);
+  const [owner, sender] = await Promise.all([
+    reader.operator({ operator }).then(({ result }) => result.unwrap().owner),
+    reader.sender({ operator }).then(({ result }) => result.unwrap()).catch((e) => {
+      if (!lacksCall(e)) throw e;
+    }),
+  ]);
+  const [key, other] = (await Promise.all([...new Set([owner, sender ?? owner])].map((account) => randomKeyAt(network, account, port)))).filter((one) => !!one);
+  // With another account to send from, both can have it. The owner's counts, and the older of the two if they are the same.
+  return key && other && `${key.key}` === `${other.key}` ? { ...key, since: Math.min(key.since, other.since) } : key;
 }
 
 /** Puts a secret of a sealed request on Stellar, for a session that doesn't take it: as the memo of the smallest payment to its

@@ -69,13 +69,13 @@ Object.assign(globalThis, {
 });
 
 const at = (inMs: number) => BigInt(Date.now() + inMs) * 1_000_000n;
-const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, top: 50n * TOKEN, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
+const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, least: TOKEN / 2n, top: 50n * TOKEN, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
 const app = "11111111111111111111111111111111";
 globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bots: [] }) })) as never;
 const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object; is_off?: boolean }> = {};
 /** This player's bid in each while it is sealed, and all of them. */
 const mine: Record<string, object> = {};
-const others: Record<string, { address?: string; name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
+const others: Record<string, { address?: string; name: string; isMine: boolean; amount?: bigint; isBack?: boolean; kept?: bigint }[]> = {};
 /** What this browser keeps of the bid. */
 let secret: { amount: bigint } | undefined;
 /** Our program that opens the bids, if it is there. */
@@ -103,7 +103,7 @@ const order: string[] = [];
 /** The lots whose end the player has seen. */
 const seen = new Set<bigint>();
 mock.module("./bidder.ts", { namedExports: {
-  LEAST: TOKEN, START: 100, MOST_BIDS: 150, NAME: "auction", opensAlone: (reader?: object) => !!reader,
+  LEAST: TOKEN, FORFEIT: 10n, START: 100, MOST_BIDS: 150, NAME: "auction", opensAlone: (reader?: object) => !!reader,
   Bidder: class {
     lots = async () => ({ lots, more: false });
     address = player(2);
@@ -272,7 +272,7 @@ test("a bid that the session takes for too late is offered to the next lot as we
 test("what cannot work is said in plain words, and nothing is sent", async () => {
   [sales["11"], bids.length] = [open(), 0];
   await choose("Lot 1");
-  for (const [amount, answer] of [["900", "Bids here go up to 50 XLM."], ["", "Enter an amount above zero."], ["-3", "Enter an amount above zero."]] as const) {
+  for (const [amount, answer] of [["900", "Bids here go up to 50 XLM."], ["0.4", "Bids here start at 0.5 XLM."], ["", "Enter an amount above zero."], ["-3", "Enter an amount above zero."]] as const) {
     part("#amount").value = amount;
     await press(part("#bid"));
     assert.equal(part("#notice").textContent, answer);
@@ -282,8 +282,9 @@ test("what cannot work is said in plain words, and nothing is sent", async () =>
   await press(part("#bid"));
   assert.equal(part("#notice").textContent, "Every bidder sets the top price of 200 XLM aside, and you have 100. Pick one with a lower top price.");
   Object.assign(lots[0]!, { top: 50n * TOKEN });
-  for (const [what, price, answer] of [[" ", "10", "Say what it is first."], ["A kite", "0.5", "The top price has to be 1 XLM or more."], ["🪁".repeat(21), "10", "That name is too long."]] as const) {
+  for (const [what, price, answer, lowest = "0.5"] of [[" ", "10", "Say what it is first."], ["A kite", "0.5", "The top price has to be 1 XLM or more."], ["A kite", "10", "Enter an amount above zero.", "0"], ["A kite", "10", "The lowest price can't be above the top price.", "10.01"], ["🪁".repeat(21), "10", "That name is too long."]] as const) {
     part("#what").value = what;
+    part("#lowest-price").value = lowest;
     part("#price").value = price;
     await press(part("#sell"));
     assert.equal(part("#notice").textContent, answer);
@@ -345,6 +346,7 @@ test("nobody bids or asks for more than they are shown", async () => {
     await press(part("#bid"));
     assert.match(part("#notice").textContent, why, text);
     Object.assign(part("#what"), { value: "A postcard" });
+    part("#lowest-price").value = "1";
     part("#price").value = text;
     await press(part("#sell"));
     assert.match(part("#notice").textContent, why, text);
@@ -362,11 +364,14 @@ test("nobody bids or asks for more than they are shown", async () => {
 });
 
 test("what is filled in first can be bid as it is", async () => {
-  Object.assign(lots[1]!, { top: 2000n * TOKEN });
-  await choose("Lot 1");
-  part("#amount").value = "";
-  await choose("Lot 2");
-  assert.equal(part("#amount").value, "1000");
+  for (const [least, amount] of [[TOKEN, "1000"], [1500n * TOKEN, "1500"]] as const) {
+    Object.assign(lots[1]!, { least, top: 2000n * TOKEN });
+    await choose("Lot 1");
+    part("#amount").value = "";
+    await choose("Lot 2");
+    assert.equal(part("#amount").value, amount);
+  }
+  Object.assign(lots[1]!, { least: TOKEN / 2n });
   Object.assign(lots[1]!, { top: 50n * TOKEN });
 });
 
@@ -401,6 +406,9 @@ test("a player is told to stay unless our program is there, and what became of a
   others["11"] = [{ name: "You", isMine: true, isBack: true }];
   await again();
   assert.equal(part("#mine").textContent, "Your bid wasn't opened. The 50 XLM you set aside is back.");
+  others["11"] = [{ name: "You", isMine: true, isBack: true, kept: TOKEN / 20n }];
+  await again();
+  assert.equal(part("#mine").textContent, "Our program found no real bid in yours, so the seller keeps 0.05 XLM. The other 49.95 XLM you set aside are back.");
   // Too long ago to look up what became of it.
   others["11"] = [{ name: "You", isMine: true }];
   await again();

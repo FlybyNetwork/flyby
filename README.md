@@ -17,9 +17,9 @@ It's an unaudited prototype on testnet, on the engine of [Project Thruput](#proj
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
 - **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
-  every five minutes. The contracts of all our apps but
-  [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. So don't use it for real money.
+  every five minutes. Our apps' contracts can take their
+  records back about an hour after asking, as of the last commit. [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can
+  only once the operator is closed, a day after asking. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -89,7 +89,7 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | A program opens the bids |
-| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press |
+| Up or down | Where is Bitcoin in 10 seconds? | A bet starts 0.2 seconds after the press |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone 20 times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once |
@@ -233,13 +233,13 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ## Repository
 
-**The core is 4,080 lines in four files** (`wc -l`). Read them first:
+**The core is 4,095 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
-| [hub/lib.rs](stellar/hub/src/lib.rs) | 1625 | The hub: locks records, checks commits, holds deposits |
+| [hub/lib.rs](stellar/hub/src/lib.rs) | 1630 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
-| [bridge.ts](gateway/src/bridge.ts) | 1107 | The bridge: carries records, commits and tokens between the two |
+| [bridge.ts](gateway/src/bridge.ts) | 1117 | The bridge: carries records, commits and tokens between the two |
 | [member.ts](gateway/src/member.ts) | 1147 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.

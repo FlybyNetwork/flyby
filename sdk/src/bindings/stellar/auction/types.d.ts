@@ -11,6 +11,14 @@ export interface Lot {
      */
     buyer: string | null;
     /**
+     * What the seller also got, of bids that couldn't be opened.
+     */
+    kept: bigint;
+    /**
+     * The least a bid can be. A tenth of it is lost with one that can't be opened.
+     */
+    least: bigint;
+    /**
      * Whose session it went to. Another one uses the same numbers for its own.
      */
     operator: number;

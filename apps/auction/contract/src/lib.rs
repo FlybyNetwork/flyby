@@ -3,8 +3,8 @@
 //! in a seal can open it. The highest bid buys, and the price goes to the seller on
 //! Stellar. Its Stellar half is `apps/auction/stellar`.
 //!
-//! The tokens held are always one top price for each bid still sealed, and one for the
-//! highest opened so far.
+//! The tokens held are always one top price for each bid still sealed, one for the
+//! highest opened so far, and what was kept of bids that could not be opened.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -28,8 +28,13 @@ pub const AWAY_MS: u64 = 3_000;
 pub const MOST_STALLS: u32 = 3;
 /// The lowest top price, 1 XLM: the contract pays for the storage of each bid.
 pub const LEAST: i128 = 10_000_000;
-/// How long bids can be opened. It is over sooner once all of them are.
-pub const OPENING_MS: u64 = 15_000;
+/// How long bids can be opened. It is over sooner once all of them are. Without the opener a lot opens one a block for the
+/// bidders' pages, and 150 of them take a slow machine more than half of this.
+pub const OPENING_MS: u64 = 30_000;
+/// This part of the lowest price is lost with a bid that turns out to be none, or filling a lot with them would be free.
+pub const FORFEIT: i128 = 10;
+/// A bid sealed for the opener's old key until so long after it got a new one is nobody's fault.
+pub const NEW_KEY_MS: u64 = 10_000;
 /// One call surely opens or gives back as many, so who wins never hangs on how many bids there are. They take a third of its gas,
 /// and most of the 64 KB of memory that it has: see `costs` in tests/auction.rs.
 pub const MOST_BIDS: u32 = 150;
@@ -86,6 +91,8 @@ pub struct Best {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub seller: StellarAddress,
+    /// The least a bid can be.
+    pub least: i128,
     /// The most a bid can be, and what every bidder puts down.
     pub top: i128,
     /// Bids are taken until `ends`, then opened until `closes`. Both move on by as
@@ -95,6 +102,8 @@ pub struct Sale {
     pub closes: TimePoint,
     /// The highest bid opened so far.
     pub best: Option<Best>,
+    /// What the seller gets of bids that could not be opened.
+    pub kept: i128,
     /// How often lost time was added.
     pub stalls: u32,
     pub over: bool,
@@ -145,13 +154,15 @@ pub struct OpenEvent {
     pub amount: i128,
 }
 
-/// The bidder got everything back, unopened: the copy did not say what is in the seal, nobody
-/// opened it in time, or the auction was called off.
+/// The bidder got their money back, unopened: the copy did not say what is in the seal or that is
+/// no bid here, nobody opened it in time, or the auction was called off.
 #[derive(Event, Clone, Debug)]
 pub struct RefuseEvent {
     #[topic]
     pub auction: u64,
     pub bidder: ContractAddress,
+    /// What they did not get back: only if the opener was there and the bid was none.
+    pub kept: i128,
 }
 
 /// The auction is over. Nobody buys if no bid was opened, or it was called off.
@@ -170,6 +181,8 @@ pub struct Reader {
     pub key: [u8; 32],
     /// When it last said that it is there, or 0 once it said that it stops.
     pub at: TimePoint,
+    /// Since when it has this key.
+    pub since: TimePoint,
 }
 
 /// The last look at an auction.
@@ -213,15 +226,19 @@ pub fn seal(auction: u64, bidder: &ContractAddress, amount: i128, salt: &[u8; 32
     *sha256(&bid)
 }
 
-/// The price and then the buyer, or nothing.
-fn encode(best: Option<Best>) -> State {
-    let mut bytes = [0; 60];
+/// What was kept, then the price and the buyer if there is one. Nothing at all if the seller gets nothing.
+fn encode(sale: &Sale) -> State {
+    let mut bytes = [0; 76];
     let mut end = 0;
-    if let Some(best) = best {
+    if sale.kept > 0 || sale.best.is_some() {
+        bytes[..16].copy_from_slice(&sale.kept.to_be_bytes());
+        end = 16;
+    }
+    if let Some(best) = sale.best {
         let buyer = best.buyer.to_stellar();
-        end = 16 + buyer.as_slice().len();
-        bytes[..16].copy_from_slice(&best.amount.to_be_bytes());
-        bytes[16..end].copy_from_slice(buyer.as_slice());
+        end = 32 + buyer.as_slice().len();
+        bytes[16..32].copy_from_slice(&best.amount.to_be_bytes());
+        bytes[32..end].copy_from_slice(buyer.as_slice());
     }
     let state = bytes[..end].try_into().ok();
     state.or_throw(AuctionError::BadState)
@@ -279,11 +296,13 @@ impl Auction {
         FlybyTokenClient::new(&token).hold_for(auction, bidder, 0);
     }
 
-    fn give_back(&self, auction: u64, bidder: &ContractAddress, sale: &Sale) {
-        self.pay(auction, bidder, sale.top);
+    fn give_back(&self, auction: u64, bidder: &ContractAddress, sale: &mut Sale, kept: i128) {
+        self.pay(auction, bidder, sale.top - kept);
+        sale.kept += kept;
         log_event(&RefuseEvent {
             auction,
             bidder: *bidder,
+            kept,
         });
     }
 
@@ -367,24 +386,26 @@ impl Auction {
             }
             for bidder in self.page(auction, page) {
                 if self.take(auction, &mut roster, &bidder).is_some() {
-                    self.give_back(auction, &bidder, &sale);
+                    self.give_back(auction, &bidder, &mut sale, 0);
                 }
             }
         }
         let Config { port, token, .. } = self.config.get();
+        let mut due = sale.kept;
         if let Some(Best { bidder, amount, .. }) = sale.best {
             let price = if is_sold { amount } else { 0 };
             self.pay(auction, &bidder, sale.top - price);
-            if is_sold {
-                FlybyTokenClient::new(&token).pay_out(&sale.seller, price);
-            }
+            due += price;
+        }
+        if due > 0 {
+            FlybyTokenClient::new(&token).pay_out(&sale.seller, due);
         }
         sale.over = true;
         sale.is_off = !is_sold;
         sale.best = sale.best.filter(|_| is_sold);
         self.sales.at_mut(&auction).set_exclusive(&sale);
         self.rosters.at_mut(&auction).set_exclusive(&roster);
-        port.client().release(auction, encode(sale.best));
+        port.client().release(auction, encode(&sale));
         log_event(&OverEvent {
             auction,
             best: sale.best,
@@ -408,12 +429,11 @@ impl Auction {
     /// stops, it is not `here` any more. Copies are still sealed for it, as it may come back in time.
     pub fn read_with(&mut self, key: [u8; 32], here: bool) {
         self.check_opener();
-        let at = if here {
-            get_block_timepoint()
-        } else {
-            TimePoint::new(0)
-        };
-        self.reader.set_exclusive(&Reader { key, at });
+        let now = get_block_timepoint();
+        let at = if here { now } else { TimePoint::new(0) };
+        let last = self.reader().filter(|last| last.key == key);
+        let since = last.map_or(now, |last| last.since);
+        self.reader.set_exclusive(&Reader { key, at, since });
     }
 
     pub fn reader(&self) -> Option<Reader> {
@@ -487,18 +507,22 @@ impl Auction {
             bid.seal == seal(auction, bidder, amount, &salt),
             AuctionError::WrongSeal,
         );
-        ensure(amount > 0 && amount <= sale.top, AuctionError::BadAmount);
+        ensure(
+            (sale.least..=sale.top).contains(&amount),
+            AuctionError::BadAmount,
+        );
         self.count(auction, &mut sale, bidder, &bid, amount);
         self.go_on(auction, sale, roster);
     }
 
-    /// Opens all that the opener could read, at once. One that is not as it was sealed goes back in the
-    /// same call. Else one person could seal many, wait for the others to open, and open
-    /// only the cheapest that wins.
+    /// Opens all that the opener could read, at once. One that is not as it was sealed, or no bid
+    /// here, goes back in the same call, less a part that the seller gets. Else one person could
+    /// seal many, wait for the others to open, and open only the cheapest that wins.
     pub fn open_all(&mut self, auction: u64, bids: Vec<Opened>) {
         self.check_opener();
         let mut sale = self.opening(auction);
         let mut roster = self.roster(auction);
+        let since = self.reader().map(|r| *r.since + NEW_KEY_MS * MS);
         for Opened {
             bidder,
             amount,
@@ -509,11 +533,13 @@ impl Auction {
             let Some(bid) = self.take(auction, &mut roster, bidder) else {
                 continue;
             };
-            let is_right = *amount > 0 && *amount <= sale.top;
+            let is_right = (sale.least..=sale.top).contains(amount);
             if is_right && bid.seal == seal(auction, bidder, *amount, salt) {
                 self.count(auction, &mut sale, bidder, &bid, *amount);
             } else {
-                self.give_back(auction, bidder, &sale);
+                let is_known = since.is_some_and(|since| *bid.at >= since);
+                let kept = if is_known { sale.least / FORFEIT } else { 0 };
+                self.give_back(auction, bidder, &mut sale, kept);
             }
         }
         self.go_on(auction, sale, roster);
@@ -547,12 +573,16 @@ impl FlybyApp for Auction {
         let config = self.config.get();
         ensure(config.port == get_caller(), AuctionError::NotAllowed);
         ensure(*app == config.home, AuctionError::Stranger);
-        // How many milliseconds bids are taken, the top price, and the seller.
+        // How many milliseconds bids are taken, the lowest and the top price, and the seller.
         let data = data.as_slice().split_first_chunk();
         let (time, data) = data.or_throw(AuctionError::BadState);
+        let (least, data) = data.split_first_chunk().or_throw(AuctionError::BadState);
         let (top, seller) = data.split_first_chunk().or_throw(AuctionError::BadState);
-        let top = i128::from_be_bytes(*top);
-        ensure(top >= LEAST, AuctionError::BadState);
+        let (least, top) = (i128::from_be_bytes(*least), i128::from_be_bytes(*top));
+        ensure(
+            top >= LEAST && (1..=top).contains(&least),
+            AuctionError::BadState,
+        );
         let ends = *get_block_timepoint() + u32::from_be_bytes(*time) as u64 * MS;
         let seller = StellarAddress::from_stellar(seller).or_throw(AuctionError::BadState);
         self.looks.at_mut(&delegation).set(&Look {
@@ -561,10 +591,12 @@ impl FlybyApp for Auction {
         });
         self.sales.at_mut(&delegation).set_exclusive(&Sale {
             seller,
+            least,
             top,
             ends: TimePoint::new(ends),
             closes: TimePoint::new(ends + OPENING_MS * MS),
             best: None,
+            kept: 0,
             stalls: 0,
             over: false,
             is_off: false,

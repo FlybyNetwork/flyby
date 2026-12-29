@@ -12,12 +12,6 @@ export declare const Error: {
         message: string;
     };
     /**
-     * It says that it holds more of a token than the hub has for all sessions.
-     */
-    3: {
-        message: string;
-    };
-    /**
      * It has fewer trades than before, or is from an earlier time.
      */
     4: {
