@@ -107,7 +107,7 @@ on("double", "", async () => {
   await trip.double();
   await show();
 }, away);</code></pre>
-<p>Stop the page and run <code>npm run dev -w @flyby/garden</code> again, which deploys the new contract. Add one, then double. At 1,024 the page says that the session refused it.</p>
+<p>Press “Bring it home” if the counter is still locked, as a contract stays in use while a record of it is lent. Then stop the page and run <code>npm run dev -w @flyby/garden</code> again, which deploys the new contract. Add one, then double. At 1,024 the page says that the session refused it.</p>
 </section>
 
 <section id="best">
@@ -150,7 +150,7 @@ fn a_record_knows_how_often_it_was_changed() {
     let record = record.assert_return_as::&lt;Option&lt;Count>>().unwrap();
     assert_eq!((record.total, record.changes), (6, 2));
 }</code></pre>
-<p>Contracts that are out go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
+<p>Contracts that are out go by the old fields, so once the counter is home, <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
 <p>For a record of another kind, begin in <code>stellar/src/record.rs</code> too. Then change the calls in <code>contract/src/lib.rs</code> and <code>stellar/src/lib.rs</code>, their tests, <code>src/trip.ts</code>, and last <code>src/main.ts</code> and <code>index.html</code>.</p>
 </section>
 

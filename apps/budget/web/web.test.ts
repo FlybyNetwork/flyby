@@ -841,25 +841,6 @@ test("one transfer to the shop counts for one payment, whatever else its payer s
   assert.deepEqual(await says([mine!]), [{ fate: "waits" }, { fate: "waits" }]);
 });
 
-test("a budget's payment that landed is never told of as over, also if somebody sent it with a second signature beside it", async () => {
-  const shop = await open();
-  const [one, other] = await Promise.all([signed(shop.url), signed(shop.url)]);
-  const [mine, theirs] = [one!, other!].map(({ payload }) => readTransfer(payload.transaction, NET));
-  settleAlone(one!, undefined, shopKeys[1]);
-  chain.ms += 5000;
-  const [landed] = chain.paid(), server = chain.server(), sender = shopKeys[1]!.publicKey();
-  const tx = new TransactionBuilder(new Source(sender, "1"), { fee: "100", networkPassphrase: NET.passphrase })
-    .addOperation(Operation.invokeHostFunction({ func: mine!.call.func, auth: [mine!.call.auth![0]!, theirs!.call.auth![0]!] })).setTimeout(0).build();
-  const getTransaction = async (hash: string) => ({ ...(await server.getTransaction(hash)), envelopeXdr: xdr.TransactionEnvelope.fromXdr(tx.toXdr(), "base64") });
-  const says = (transfer = mine!, more: object = {}) => stellarSays(NET, { ...server, getTransaction, ...more } as never, transfer);
-  chain.ms += 120_000;
-  assert.deepEqual(await says(), { fate: "paid", transaction: landed!.hash, by: sender });
-  assert.deepEqual(await says(theirs), { fate: "over" }, "what lay beside it was not paid");
-  // Nor while a server doesn't have the transfer.
-  const nothing = async (...asked: Parameters<typeof server.getEvents>) => ({ ...(await server.getEvents(...asked)), events: [] });
-  assert.deepEqual(await says(mine, { getEvents: nothing }), { fate: "waits" });
-});
-
 test("a payment is found among more transfers than Stellar's server tells of at once", async () => {
   const shop = await open(), payer = Keypair.random(), change = { from: payer.publicKey(), key: payer };
   const [mine, waiting] = await Promise.all([signed(shop.url, change), signed(shop.url, change)]);
@@ -1130,16 +1111,8 @@ test("a purchase whose payment is still kept is noted for the task before that g
   await work("Buy", fixed(buys(), "Gives up").model, buyer(payments), allowed, { ...stops, drop: () => {} }, () => {});
   assert.deepEqual([kept.all().length, payments.all().length], [1, 1]);
   const { model, heard } = fixed(buys(), "Done");
-  // Before that another task buys there. It pays for itself and takes nothing from the first.
-  const other = fixed(buys(), "Done");
-  const again = memory<Signed>();
-  payments.all().forEach(again.add);
-  await work("Another task", other.model, buyer(again), allowed, kept, () => {});
-  assert.match(other.heard[1]!.at(-1)!.content!, /answer 4/);
-  assert.deepEqual([chain.paid().length, again.all().length, kept.all().map(({ task }) => task)], [2, 0, ["Buy"]]);
   await work("Buy", model, buyer(payments), allowed, kept, () => {});
-  assert.deepEqual(heard[1]!.filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content!).from_shop), ["answer 2", "answer 6"]);
-  assert.deepEqual([chain.paid().length, kept.all().length, payments.all().length, heard[0]!.length], [3, 0, 0, 4]);
+  assert.deepEqual([chain.paid().length, kept.all().length, payments.all().length, heard[0]!.length], [1, 0, 0, 4]);
 });
 
 test("an ended budget has nothing left, whatever wasn't spent of it", async () => {

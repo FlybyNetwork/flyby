@@ -104,7 +104,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
   No money is in it, and the budget itself can still be taken back.
-- An operator sends one transaction of commits a ledger, for one app at a time.
+- An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
 - Tapline's odds [can be beaten](https://tapline.trade/odds/) by someone who sees the exchanges' prices first.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.

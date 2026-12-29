@@ -1,5 +1,5 @@
 <title>Start from a template</title>
-<meta name="description" content="Six small Flyby apps to copy: a counter, an up-or-down market, pay by the second, a budget that programs share, a sealed-bid auction and a dice game." />
+<meta name="description" content="Six small Flyby apps to copy: a counter, an up-or-down market, pay by the second, a budget for a program, a sealed-bid auction and a dice game." />
 <article>
   <h1>Start from a template</h1>
   <p class="lede">Each is a whole app: two contracts, their tests and a page.</p>
@@ -10,7 +10,7 @@
       <tr><td>counter</td><td>A number counts up on the session</td><td>Lock, commit and release. <a href="/docs/first-app/">Your first app</a> starts from it</td></tr>
       <tr><td><a href="/docs/templates/predict/">predict</a></td><td>Up or down in the next 10 seconds</td><td>Live and past prices, timers, a bank</td></tr>
       <tr><td><a href="/docs/templates/stream/">stream</a></td><td>Pay that builds up by the second, and can be paused</td><td>A sum over time without a call a second</td></tr>
-      <tr><td><a href="/docs/templates/budget/">budget</a></td><td>Up to eight programs spend one budget, within limits its owner signed</td><td>Keys with a limit and an end time, stopping one of them, and paying <a href="/docs/templates/budget/#web">shops on the web</a> by x402</td></tr>
+      <tr><td><a href="/docs/templates/budget/">budget</a></td><td>A program spends within limits its owner signed</td><td>A key with a limit and an end time</td></tr>
       <tr><td><a href="/docs/templates/auction/">auction</a></td><td>Bids that other bidders can't read until bidding is over</td><td>A record for each thing anyone opens, ended by a timer. Sealed values, deposits, paying a seller on Stellar</td></tr>
       <tr><td><a href="/docs/templates/dice/">dice</a></td><td>Roll for a pot, and bank it before you roll a one</td><td>Random values, and a table on Stellar</td></tr>
     </tbody>
@@ -24,7 +24,7 @@
       <tbody>
         <tr><td>A market on short price moves</td><td>predict</td><td>Bets that land while the price still holds, settled by a contract that reads the price itself</td><td>You trade real assets, or need Stellar's pools in the same call</td></tr>
         <tr><td>Paid work or a service by the minute</td><td>stream</td><td>Pay by the second that can be paused, paid out to a Stellar account</td><td>You pay once a month. A normal payment is cheaper and trusts nobody</td></tr>
-        <tr><td>Programs that buy data or services</td><td>budget</td><td>One budget for up to eight. Each has one address to pay and a most at once, checked at every payment, and you can stop one alone. Together they can't spend more than was put in. For web shops that take x402 there's a budget on Stellar, for one program</td><td>They pay a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
+        <tr><td>A program that buys data or services</td><td>budget</td><td>One address it can pay, a most at once and an end time, checked at every payment. It can't spend more than was put in</td><td>It pays a few times a minute. A Stellar smart account can have a limit too, and keeps the money yours</td></tr>
         <tr><td>A shop or gallery that sells single items</td><td>auction</td><td>Sealed bids up to the last second. The buyer and the price end on Stellar</td><td>Bids come minutes apart, or our program mustn't see them early</td></tr>
         <tr><td>A game with scores or prizes on Stellar</td><td>dice</td><td>Each move is a contract call, with random values. The score is committed</td><td>Players take turns. Stellar alone is enough, with nobody extra to trust</td></tr>
       </tbody>

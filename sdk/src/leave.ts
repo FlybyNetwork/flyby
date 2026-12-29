@@ -5,7 +5,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { engineAddress } from "./flyby.ts";
 import { playerOf } from "./keys.ts";
 import { NotOnePasskeys, passkeyOf } from "./passkey.ts";
-import { checkHub, isLocked, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
+import { checkHub, checkPayee, isLocked, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
 
 /** Which session, and the addresses of its tokens on Stellar. All of it is in the session's status, which is gone with the operator. */
 export interface Left {
@@ -91,6 +91,7 @@ const LEDGER_SECONDS = 5;
 /** Leaves a session without its operator, one step at a time: asks the operator for a sign of life, closes it when none came in about
  * a day, and then has the player paid all that is due to them. An operator that is there can't be closed: cash out as usual then. */
 export async function leave(session: Left, { seed, to, payer }: LeaveOptions): Promise<Leaving> {
+  checkPayee(to);
   const { network, operator, tokens } = session;
   const hub = openHub(network, session.hub, payer);
   if (to === session.hub) throw new Error("The hub cannot give back what is sent to it");
