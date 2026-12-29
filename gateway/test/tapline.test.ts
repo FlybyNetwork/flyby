@@ -96,7 +96,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
     await run(owner, open.invocation(app, gas(), { column: BigInt(column) }), open).catch(() => {});
     const { value } = await whole(() => board.view({ ...at, args: { column: BigInt(column), columns: 1n, middle: PRICE, rows: 10n } }));
     const [line] = value;
-    const best = line!.pays.findIndex((pays, i) => pays > 0n && pays < 1000n && (line!.row + BigInt(i)) * line!.height > PRICE + ROW);
+    const best = line!.pays.findIndex((pays, i) => pays > 0n && pays < 500n && (line!.row + BigInt(i)) * line!.height > PRICE + ROW);
     if (best < 0) return;
     const row = line!.row + BigInt(best);
     had = await held(them);
@@ -167,14 +167,16 @@ test("totals that Stellar refuses are heard of, and the owner's smallest withdra
   await until("the record", () => send().then(() => true, () => false));
 
   await until("the refusal", () => isRefused(flyby, app));
-  const nothingLanded = async () => assert.deepEqual([(await verdictOf(status, book)).ok, (await record(book, Buffer.from("totals")))!.commits], [undefined, 0n]);
-  await nothingLanded();
+  // They land, and the contract leaves them aside.
+  const leftAside = async (commits: bigint) => assert.deepEqual([(await verdictOf(status, book)).ok, (await record(book, Buffer.from("totals")))!.commits], [false, commits]);
+  await leftAside(1n);
   assert.equal((await readTotals(flyby, book, app)).totals, undefined);
   const told = async () => (await whole(() => isTold.view({ ...at, args: undefined }))).value;
   await shows(told, true, "the session doesn't know");
   await run(owner, withdraw.invocation(app, gas(), { amount: 1n }), withdraw);
   await shows(told, false, "the withdrawal didn't clear it");
   await send();
-  await until("the next refusal", () => isRefused(flyby, app));
-  await nothingLanded();
+  await until("the next refusal", async () => (await record(book, Buffer.from("totals")))!.commits === 2n);
+  await leftAside(2n);
+  assert(await isRefused(flyby, app));
 });

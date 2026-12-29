@@ -340,7 +340,7 @@ function whyNotReady(e: unknown) {
 
 const SMALLER = "Try a smaller stake, or another column.";
 function why(e: unknown) {
-  if (!refusal(e) && !(e instanceof NotTaken)) return "No answer to that tap. If it landed, it will show on the board.";
+  if (!refusal(e) && !(e instanceof NotTaken) && !/Another session/.test(String(e))) return "No answer to that tap. If it landed, it will show on the board.";
   return whyNot(e, {
     StakeTooLarge: `The pool can't cover that much on that square. ${SMALLER}`,
     ColumnClosed: "That square closed first. Your stake is untouched.",
