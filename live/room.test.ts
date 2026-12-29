@@ -59,6 +59,12 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0), /^now: 100 GB free, .* in use, payouts are held as the hub's books have less than the session owes$/);
   more = { cashOuts: { ...cashOuts, seconds: 300 }, link };
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
+  // Until it opens again, by the owner's own limit.
+  const closed = { CDLZ: { why: "limit", seconds: 40_000 }, CAAA: { why: "limit", seconds: 40_000 } };
+  more = { cashOuts: { ...cashOuts, closed }, link };
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts: { ...cashOuts, seconds: 300, closed }, link };
+  assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
   more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
   more = {};

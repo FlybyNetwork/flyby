@@ -1,7 +1,7 @@
 // Copies of a session's folder, and which of them may be used. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,30 +10,37 @@ import { restoreCopy, saveCopy } from "../src/backup.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
 import { accountsIn } from "../src/session.ts";
-import { save } from "../src/text.ts";
+import { load, save as write } from "../src/text.ts";
 
 function world(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "flyby-backup-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [dir, copy, back] = ["session", "copy", "back"].map((name) => join(root, name)) as [string, string, string];
   mkdirSync(join(dir, "chain/logs"), { recursive: true });
-  save(join(dir, "keys.json"), Object.fromEntries(["owner", "payer", "signer", "engine"].map((name) => [name, randomBytes(32).toString("hex")])));
-  save(join(dir, "session.json"), { port: "port", progress: { block: 9n } });
+  write(join(dir, "keys.json"), Object.fromEntries(["owner", "payer", "signer", "engine"].map((name) => [name, randomBytes(32).toString("hex")])));
+  write(join(dir, "session.json"), { port: "port", progress: { block: 9n } });
   const [owner, payer] = accountsIn(dir) as [string, string];
-  save(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
+  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
   new Payments(join(dir, "payments-port.db")).close();
   writeFileSync(join(dir, "chain/logs/1"), randomBytes(5000));
   mkdirSync(join(dir, "index-before"));
   writeFileSync(join(dir, "index-before/1"), "spare");
   holdFolder(dir)();
   const used = new Map([[owner, 7n], [payer, 3n]]);
-  return { dir, copy, back, owner, payer, used, restore: (from = copy, to = back) => restoreCopy(from, to, async (account) => used.get(account)!) };
+  /** What Stellar has of transactions, by their hashes, and since when. */
+  const landed = new Set<string>();
+  const since = { seconds: 0 };
+  const ledger = {
+    lastUsed: async (account: string) => used.get(account)!,
+    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedgerCloseTime: since.seconds }) as never,
+  };
+  return { dir, copy, back, owner, payer, used, landed, since, ledger, save: () => saveCopy(dir, copy, ledger), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
 }
 const read = (...path: string[]) => readFileSync(join(...path)).toString("hex");
 
 test("a lost folder comes back as it was", async (t) => {
-  const { dir, copy, back, restore } = world(t);
-  await saveCopy(dir, copy);
+  const { dir, copy, back, restore, save } = world(t);
+  await save();
   const files = ["keys.json", "session.json", "numbers.json", "payments-port.db", "chain/logs/1"];
   const before = files.map((file) => read(dir, file));
   rmSync(dir, { recursive: true });
@@ -45,8 +52,8 @@ test("a lost folder comes back as it was", async (t) => {
 });
 
 test("a copy is refused once either account sent anything after it", async (t) => {
-  const { dir, copy, back, owner, payer, used, restore } = world(t);
-  await saveCopy(dir, copy);
+  const { dir, copy, back, owner, payer, used, restore, save } = world(t);
+  await save();
   for (const account of [owner, payer]) {
     const before = used.get(account)!;
     used.set(account, before + 1n);
@@ -60,8 +67,8 @@ test("a copy is refused once either account sent anything after it", async (t) =
 });
 
 test("a copy that is damaged, cut short or added to is refused", async (t) => {
-  const { dir, copy, back, restore } = world(t);
-  await saveCopy(dir, copy);
+  const { dir, copy, back, restore, save } = world(t);
+  await save();
   const spoil = async (name: string, how: (bad: string) => void, why: RegExp) => {
     const bad = `${copy}-${name}`;
     cpSync(copy, bad, { recursive: true });
@@ -78,23 +85,73 @@ test("a copy that is damaged, cut short or added to is refused", async (t) => {
 });
 
 test("only a session that is stopped is copied, and only to a new folder", async (t) => {
-  const { dir, copy } = world(t);
+  const { dir, copy, save, ledger } = world(t);
   const letGo = holdFolder(dir);
-  await assert.rejects(saveCopy(dir, copy), /Another gateway is using/);
+  await assert.rejects(save(), /Another gateway is using/);
   letGo();
-  await assert.rejects(saveCopy(dir, join(dir, "copy")), /inside the folder itself/);
+  await assert.rejects(saveCopy(dir, join(dir, "copy"), ledger), /inside the folder itself/);
   mkdirSync(copy);
   writeFileSync(join(copy, "mine"), "");
-  await assert.rejects(saveCopy(dir, copy), /is not empty/);
+  await assert.rejects(save(), /is not empty/);
   assert.deepEqual(readdirSync(copy), ["mine"]);
   rmSync(join(dir, "numbers.json"));
-  await assert.rejects(saveCopy(dir, `${copy}2`), /numbers\.json.* is missing/);
+  await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /numbers\.json.* is missing/);
 });
 
 test("a council member's folder is neither copied nor brought back, as an old one could sign twice", async (t) => {
-  const { dir, copy, restore } = world(t);
-  await saveCopy(dir, copy);
+  const { dir, copy, restore, save, ledger } = world(t);
+  await save();
   for (const where of [dir, copy]) writeFileSync(join(where, "seen.db"), "");
-  await assert.rejects(saveCopy(dir, `${copy}2`), /belongs to a member/);
+  await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /belongs to a member/);
   await assert.rejects(restore(), /seen\.db was added|belongs to a member/);
+});
+
+test("a copy is refused too if someone else took the last number that it knows", async (t) => {
+  const { dir, copy, back, owner, payer, used, landed, since, save, restore } = world(t);
+  const at = Date.now();
+  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["first", "second"], at }, [payer]: 3n });
+  // It was still on its way when the session stopped.
+  used.set(owner, 6n);
+  await save();
+  assert.deepEqual((load(join(copy, "copied.json")) as { landed: string[] }).landed, [payer]);
+  await restore();
+  rmSync(back, { recursive: true });
+  used.set(owner, 7n);
+  await assert.rejects(restore(), /too old/);
+  since.seconds = at / 1000 + 1;
+  await assert.rejects(restore(), /Nobody can tell any more.*--rpc/);
+  assert(!existsSync(back));
+  landed.add("second");
+  await restore();
+});
+
+test("a copy whose last transactions had landed is good for as long as nothing follows, though Stellar forgets them", async (t) => {
+  const { dir, owner, payer, landed, since, save, restore } = world(t);
+  const at = Date.now();
+  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["one"], at }, [payer]: 3n });
+  landed.add("one");
+  await save();
+  landed.clear();
+  since.seconds = at / 1000 + 1;
+  await restore();
+});
+
+test("a copy comes back from where nothing can be written, and a failed one leaves no keys behind", async (t) => {
+  const { dir, copy, back, save, restore } = world(t);
+  await save();
+  chmodSync(copy, 0o500);
+  await restore();
+  assert.deepEqual(readdirSync(join(back, "..")).sort(), ["back", "copy", "session"]);
+  rmSync(back, { recursive: true });
+  chmodSync(copy, 0o700);
+  appendFileSync(join(copy, "chain/logs/1"), "x");
+  await assert.rejects(restore(), /damaged/);
+  assert.deepEqual(readdirSync(join(dir, "..")).sort(), ["copy", "session"]);
+});
+
+test("a session that never let anyone in has nothing to copy, and says so", async (t) => {
+  const { dir, owner, save } = world(t);
+  write(join(dir, "session.json"), { port: "port", isNew: true, progress: { block: 0n } });
+  write(join(dir, "numbers.json"), { [owner]: 7n });
+  await assert.rejects(save(), /never let anyone in.*Start a new one/);
 });

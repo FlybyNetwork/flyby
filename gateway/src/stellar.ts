@@ -103,6 +103,17 @@ export class Refused extends Error {
 /** Whether a contract has no such call, as a hub from before it was added. */
 export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
 
+/** Whether an app took a record back by itself that was gone by `ledger`, or a commit brought it home. Undefined if the hub is too old to say. */
+export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: number, delegation: bigint, ledger: number) {
+  try {
+    const { result, simulation } = await hub.taken_back({ operator, delegation });
+    if (simulation!.latestLedger < ledger) throw new Error("Stellar's server is behind");
+    return result;
+  } catch (e) {
+    if (!lacksCall(e)) throw e;
+  }
+}
+
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
@@ -258,7 +269,7 @@ export interface Landed {
 }
 
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
+  hub: Pick<Hub, "record" | "taken_back" | "sender" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
   operator: number;
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
   commit(bundle: Bundle, signal?: AbortSignal): Promise<Landed>;
@@ -367,7 +378,13 @@ export function hubCalls(o: {
     ...(o.hasResults && { results }),
     commit: async (bundle, signal) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
-      return landed(await send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal));
+      const done = await send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal).catch(async (e) => {
+        if (!(e instanceof Refused && e.message.includes("Error(Auth"))) throw e;
+        const sender = (await hub.sender({ operator })).result.unwrap();
+        // Then it says nothing about the bundle, which would be split and set aside for it.
+        throw sender === o.owner.publicKey() ? e : new Error(`The hub takes commits only from ${sender}, so all of them wait`);
+      });
+      return landed(done);
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);

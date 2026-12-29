@@ -161,6 +161,19 @@ test("a commit that breaks a rule of its app is told from any other refusal", as
   assert.equal((await counter.count({ user: app.publicKey() })).result.unwrap(), 6n);
 });
 
+test("while the hub takes commits from another account, no bundle is blamed for it", async () => {
+  const app = probe.options.contractId;
+  const { hub, operator } = calls;
+  const asOwner = openHub(net, hub.options.contractId, owner!);
+  const name = async (sender: string) => (await (await asOwner.set_sender({ operator, sender })).signAndSend()).result.unwrap();
+  const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, 1]) })).result!;
+  const next = { app, commits: [{ ...commit(1, delegation, Buffer.alloc(8), false), after: 1n, number: 2n }], actions: [] };
+  await name(stranger!.publicKey());
+  await assert.rejects(calls.commit(next), (e: Error) => !(e instanceof Refused) && /takes commits only from G/.test(e.message));
+  await name(owner!.publicKey());
+  await calls.commit(next);
+});
+
 test("an operator announces new signers, and its owner's account sends nothing for it", async () => {
   const { operator, hub: { options: { contractId } } } = calls;
   const next = Keypair.random();
