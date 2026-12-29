@@ -39,7 +39,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 28 December 2026 |
 | We broke the hub's rules in 119 ways, one at a time. Tests caught 109, and the other 10 didn't build | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, 28 December 2026 |
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
-| A build on a Mac gives the same bytes | [build.txt](build.txt) | `npm run contracts -- dice`, then `git status` | Apple M1 Max, 27 December 2026 |
+| All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
 To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For the
 engine with our patches, put `FLYBY_ENGINE=$PWD/.engine` before the first.
@@ -217,8 +217,7 @@ public sessions in the table above, so it shows that the check works, and not th
   one second ahead. 47 hours gave back 87.0%, give or take 0.7. The two squares beside the price gave back 98.8%, give or take 1.8, to
   whoever tapped them just before sales end, and one day can go either way. What someone gets who sees Binance's price first is from
   ten of these hours, in [xlm-prices.csv.gz](xlm-prices.csv.gz). The file also has the runs with the smaller squares of before.
-- **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
-  of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
+- **The build.** CI compares hashes of each contract's source and of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
   build, but doesn't prove that a built file came from its source. To check that, rebuild with `npm run contracts` on a Mac with Apple
   silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version gives other bytes. On Linux (arm64)
   all contracts of a session and its apps came out the same but three: the port, the token and Dice. On Linux (x86-64, 28 December)
