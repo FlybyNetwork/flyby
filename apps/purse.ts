@@ -84,6 +84,9 @@ export class Before extends Told {
   }
 }
 
+/** For a deposit pressed while one is on its way, which nobody should mistake for it. */
+export const stillComing = (sum: bigint, symbol: string) => new Told(`Your ${amountOf(sum, symbol)} from before is still on its way. Add more once it's here.`);
+
 /** For what failed before anything was signed: only then can a page that is offline say for sure that nothing left. */
 export const unsent = (e: unknown) => navigator.onLine === false && !(e instanceof Told) ? new Told("You're offline, so nothing was sent. Connect and try again.", { cause: e }) : e;
 
@@ -455,7 +458,7 @@ export class Purse {
     };
     const waits = () => {
       const before = this.coming(coin);
-      if (before) throw new Told(`Your ${amountOf(before, coin.symbol)} from before is still on its way. Add more once it's here.`);
+      if (before) throw stillComing(before, coin.symbol);
     };
     if (amount !== undefined) waits();
     try {

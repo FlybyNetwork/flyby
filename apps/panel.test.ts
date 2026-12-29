@@ -532,6 +532,14 @@ test("what the app has on its way by itself is in the list too", async () => {
   let sum = 1000n * TOKEN;
   const page = await open({ comes: () => sum });
   assert.ok(says(/^You approved 1000 XLM from Stellar\. It isn't here yet\.$/));
+  const bring = mock.method(Purse.prototype, "bring", async () => 20n * TOKEN);
+  await press("← Add to this app");
+  await turns();
+  page.type("money-amount", "20");
+  await go(page);
+  assert.equal(page.status(), "Your 1000 XLM from before is still on its way. Add more once it's here.");
+  assert.equal(bring.mock.callCount(), 0);
+  bring.mock.restore();
   sum = 0n;
   tell("storage");
   assert.ok(!says(/You approved/));

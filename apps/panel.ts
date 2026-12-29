@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf, unsent } from "./purse.ts";
+import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isXlm, payable, roomFor } from "./trust.ts";
@@ -355,7 +355,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
 
   async function add() {
     const bringing = coin, sum = asked(there.get(coin)?.free, "Your account on Stellar can send");
-    const what = amountOf(sum, bringing.symbol);
+    const what = amountOf(sum, bringing.symbol), before = bringing.symbol === coins[0] ? comes() : 0n;
+    if (before) throw stillComing(before, bringing.symbol);
     const who = await signIn.need();
     // The one that comes can be another tab's, also with the same amount.
     let isSigned = false;
