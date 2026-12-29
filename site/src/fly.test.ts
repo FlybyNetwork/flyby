@@ -100,7 +100,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     async bringHome() { return 5n; }
     async isAway() { return true; }
   }
-  const flyby = { client: {}, status: { network: { passphrase: "Test" }, tokens: [{ engine: "11111111111111111111111111111111" }] }, saw() {}, hasRoom: async () => {} };
+  const flyby = { client: {}, status: { network: { passphrase: "Test" }, tokens: [{ engine: "11111111111111111111111111111111" }] }, saw() {}, hasRoom: async () => {}, turn: async () => {} };
   const beside = (path: string) => new URL(path, import.meta.url).href;
   const mocks = [
     ["@flyby/sdk", { ...sdk, openFlyby: async () => flyby }],
