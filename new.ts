@@ -114,7 +114,7 @@ function own(out: string) {
   }
   change("../../contracts/build.sh",
     [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
-    ['engine="port token counter feed tasks random keys"', 'engine=""'],
+    ['engine="port token counter feed chaos tasks random keys"', 'engine=""'],
     ['stellar="hub counter guard worth standings"', 'stellar=""'],
     ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
     ["sdk/src/bindings/tmp", "contracts/tmp"],
