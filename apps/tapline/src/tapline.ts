@@ -27,6 +27,9 @@ const __gh_entrypoints = {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2f25a6a48d297763")),
       isTold: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("098da5eb0fbce2e4")),
       keep: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("163624319934012f")),
+      land: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4102f242be562d8b")),
+      limit: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("8a75d3850b0a4651")),
+      limited: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("65eeeacb24c8b552")),
       open: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2b1a0e217a4995ee")),
       report: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("684c825d3df72f66")),
       room: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e79a814fb20f5075")),
@@ -55,13 +58,19 @@ export namespace tapline {
 
     export interface Book { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "lead": bigint; "least_stake": bigint; }
+    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "thin": bigint; "soon": bigint; "jumpy": bigint; "most": bigint; "wild": bigint; "cut": bigint; "wildest": bigint; "apart": bigint; "lead": bigint; "least_stake": bigint; "most_payout": bigint; }
 
-    export interface Tap { "stake": bigint; "payout": bigint; }
+    export interface Line { "height": bigint; "row": bigint; "pays": bigint[]; }
+
+    export interface Place { "column": bigint; "row": bigint; "player": __gh_protocol.ContractAddress; }
+
+    export interface Tap { "stake": bigint; "payout": bigint; "height": bigint; "waits": __gh_codegen.tapline$v0_1$Wait[]; }
 
     export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n | 16n | 17n | 18n | 19n;
 
-    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "held": bigint; "owed": bigint; "since": bigint; }
+    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "back": bigint; "held": bigint; "owed": bigint; "since": bigint; }
+
+    export interface Wait { "stake": bigint; "payout": bigint; "least": bigint; "came": bigint; "is_above": boolean; }
 
     export interface CloseEvent extends __gh_client_contract.DecodedContractEvent<
       "CloseEvent",
@@ -70,6 +79,16 @@ export namespace tapline {
     > {}
 
     export type CloseEventFilter = globalThis.Record<string, never>;
+
+    export interface LandEvent extends __gh_client_contract.DecodedContractEvent<
+      "LandEvent",
+      { "player": __gh_protocol.ContractAddress },
+      { "column": bigint; "row": bigint; "stake": bigint; "payout": bigint }
+    > {}
+
+    export interface LandEventFilter {
+      "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+    }
 
     export interface OpenEvent extends __gh_client_contract.DecodedContractEvent<
       "OpenEvent",
@@ -82,7 +101,7 @@ export namespace tapline {
     export interface SettleEvent extends __gh_client_contract.DecodedContractEvent<
       "SettleEvent",
       { "player": __gh_protocol.ContractAddress },
-      { "column": bigint; "row": bigint; "stake": bigint; "paid": bigint }
+      { "column": bigint; "row": bigint; "stake": bigint; "paid": bigint; "height": bigint; "counted": boolean }
     > {}
 
     export interface SettleEventFilter {
@@ -92,7 +111,7 @@ export namespace tapline {
     export interface TapEvent extends __gh_client_contract.DecodedContractEvent<
       "TapEvent",
       { "player": __gh_protocol.ContractAddress },
-      { "column": bigint; "row": bigint; "stake": bigint; "payout": bigint }
+      { "column": bigint; "row": bigint; "stake": bigint; "height": bigint }
     > {}
 
     export interface TapEventFilter {
@@ -131,10 +150,10 @@ export namespace Tapline {
     export interface BoardArgs {
       column: bigint;
       columns: bigint;
-      row: bigint;
+      middle: bigint;
       rows: bigint;
     }
-    export type BoardResult = bigint[];
+    export type BoardResult = __gh_codegen.tapline$v0_1$Line[];
 
     export type BookArgs = void;
     export type BookResult = __gh_codegen.tapline$v0_1$Book | null;
@@ -161,8 +180,17 @@ export namespace Tapline {
       feed: __gh_protocol.ContractAddress;
       row: bigint;
       more: bigint;
+      thin: bigint;
+      soon: bigint;
+      jumpy: bigint;
+      most: bigint;
+      wild: bigint;
+      cut: bigint;
+      wildest: bigint;
+      apart: bigint;
       lead: bigint;
       leastStake: bigint;
+      mostPayout: bigint;
     }
     export type InitializeResult = void;
 
@@ -174,6 +202,19 @@ export namespace Tapline {
     }
     export type KeepResult = void;
 
+    export interface LandArgs {
+      taps: __gh_codegen.tapline$v0_1$Place[];
+    }
+    export type LandResult = void;
+
+    export interface LimitArgs {
+      most: bigint;
+    }
+    export type LimitResult = void;
+
+    export type LimitedArgs = void;
+    export type LimitedResult = bigint | null;
+
     export interface OpenArgs {
       column: bigint;
     }
@@ -184,6 +225,7 @@ export namespace Tapline {
 
     export interface RoomArgs {
       column: bigint;
+      isAbove: boolean;
     }
     export type RoomResult = bigint | null;
 
@@ -270,10 +312,10 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("columns"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-            { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("middle"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("rows"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U32 }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Line") }, args: [] } }, max_len: 4294967295n } },
           effect: null,
         },
         {
@@ -321,8 +363,17 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("soon"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("cut"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("wildest"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("lead"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+            { name: __gh_s("most_payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -340,6 +391,29 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("book"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Book") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("land"),
+          args: [
+            { name: __gh_s("taps"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Place") }, args: [] } }, max_len: 4294967295n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("limit"),
+          args: [
+            { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("limited"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           effect: null,
         },
         {
@@ -361,6 +435,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("room"),
           args: [
             { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("is_above"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           effect: null,
@@ -456,8 +531,41 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("soon"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("cut"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("wildest"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lead"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("most_payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Line") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("height"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("pays"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U32 }, max_len: 4294967295n } } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Place") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
         ],
       },
     },
@@ -469,6 +577,8 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("height"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("waits"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Wait") }, args: [] } }, max_len: 4294967295n } } },
         ],
       },
     },
@@ -484,11 +594,11 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("ColumnClosed"), value: 5n },
           { name: __gh_s("ColumnAlreadyOpen"), value: 6n },
           { name: __gh_s("NotOnSale"), value: 7n },
-          { name: __gh_s("OddsMoved"), value: 8n },
+          { name: __gh_s("TooMany"), value: 8n },
           { name: __gh_s("StakeTooSmall"), value: 9n },
           { name: __gh_s("StakeTooLarge"), value: 10n },
-          { name: __gh_s("ColumnFull"), value: 11n },
-          { name: __gh_s("AlreadyTapped"), value: 12n },
+          { name: __gh_s("OddsMoved"), value: 11n },
+          { name: __gh_s("BetTooLarge"), value: 12n },
           { name: __gh_s("NoTap"), value: 13n },
           { name: __gh_s("TooEarly"), value: 14n },
           { name: __gh_s("PoolTooSmall"), value: 15n },
@@ -508,9 +618,24 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("taps"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("staked"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("back"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("held"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("owed"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Wait") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("least"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("came"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("is_above"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
         ],
       },
     },
@@ -523,6 +648,19 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("LandEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("4be5cd680ee50a9487f2b756115533e58873bb3d550fb8162e96d994e38c1719")),
+      topics: [
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+      ],
+      fields: [
+        { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        { name: __gh_s("payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
       ],
     },
     {
@@ -545,6 +683,8 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
         { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        { name: __gh_s("height"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("counted"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
       ],
     },
     {
@@ -557,7 +697,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-        { name: __gh_s("payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        { name: __gh_s("height"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
       ],
     },
   ],
@@ -663,8 +803,8 @@ export const Tapline = {
           type: spec.interfaces[1]!.methods[0]!.args[1]!.ty,
         },
         {
-          abiName: "row",
-          publicName: "row",
+          abiName: "middle",
+          publicName: "middle",
           type: spec.interfaces[1]!.methods[0]!.args[2]!.ty,
         },
         {
@@ -846,14 +986,59 @@ export const Tapline = {
           type: spec.interfaces[1]!.methods[6]!.args[4]!.ty,
         },
         {
+          abiName: "thin",
+          publicName: "thin",
+          type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
+        },
+        {
+          abiName: "soon",
+          publicName: "soon",
+          type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
+        },
+        {
+          abiName: "jumpy",
+          publicName: "jumpy",
+          type: spec.interfaces[1]!.methods[6]!.args[7]!.ty,
+        },
+        {
+          abiName: "most",
+          publicName: "most",
+          type: spec.interfaces[1]!.methods[6]!.args[8]!.ty,
+        },
+        {
+          abiName: "wild",
+          publicName: "wild",
+          type: spec.interfaces[1]!.methods[6]!.args[9]!.ty,
+        },
+        {
+          abiName: "cut",
+          publicName: "cut",
+          type: spec.interfaces[1]!.methods[6]!.args[10]!.ty,
+        },
+        {
+          abiName: "wildest",
+          publicName: "wildest",
+          type: spec.interfaces[1]!.methods[6]!.args[11]!.ty,
+        },
+        {
+          abiName: "apart",
+          publicName: "apart",
+          type: spec.interfaces[1]!.methods[6]!.args[12]!.ty,
+        },
+        {
           abiName: "lead",
           publicName: "lead",
-          type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[13]!.ty,
         },
         {
           abiName: "least_stake",
           publicName: "leastStake",
-          type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[14]!.ty,
+        },
+        {
+          abiName: "most_payout",
+          publicName: "mostPayout",
+          type: spec.interfaces[1]!.methods[6]!.args[15]!.ty,
         },
       ],
       returnType: spec.interfaces[1]!.methods[6]!.return_type,
@@ -917,6 +1102,85 @@ export const Tapline = {
       ],
       codecs: __gh_codecs,
     }),
+    land: __gh_client_contract.defineContractMethod<
+      Tapline.v0_1.LandArgs,
+      Tapline.v0_1.LandResult,
+      Tapline.v0_1.DeclaredException
+    >({
+      interfaceName: "Tapline",
+      interfaceVersion: "0.1.0",
+      abiName: "land",
+      publicName: "land",
+      entrypoint: __gh_entrypoints.Tapline.v0_1.land,
+      effect: spec.interfaces[1]!.methods[9]!.effect,
+      args: [
+        {
+          abiName: "taps",
+          publicName: "taps",
+          type: spec.interfaces[1]!.methods[9]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[9]!.return_type,
+      throws: [
+        {
+          selector: 0x24166f923cdae47n,
+          name: "TaplineError",
+          type: spec.interfaces[1]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    limit: __gh_client_contract.defineContractMethod<
+      Tapline.v0_1.LimitArgs,
+      Tapline.v0_1.LimitResult,
+      Tapline.v0_1.DeclaredException
+    >({
+      interfaceName: "Tapline",
+      interfaceVersion: "0.1.0",
+      abiName: "limit",
+      publicName: "limit",
+      entrypoint: __gh_entrypoints.Tapline.v0_1.limit,
+      effect: spec.interfaces[1]!.methods[10]!.effect,
+      args: [
+        {
+          abiName: "most",
+          publicName: "most",
+          type: spec.interfaces[1]!.methods[10]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[10]!.return_type,
+      throws: [
+        {
+          selector: 0x24166f923cdae47n,
+          name: "TaplineError",
+          type: spec.interfaces[1]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    limited: __gh_client_contract.defineContractMethod<
+      Tapline.v0_1.LimitedArgs,
+      Tapline.v0_1.LimitedResult,
+      Tapline.v0_1.DeclaredException
+    >({
+      interfaceName: "Tapline",
+      interfaceVersion: "0.1.0",
+      abiName: "limited",
+      publicName: "limited",
+      entrypoint: __gh_entrypoints.Tapline.v0_1.limited,
+      effect: spec.interfaces[1]!.methods[11]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[1]!.methods[11]!.return_type,
+      throws: [
+        {
+          selector: 0x24166f923cdae47n,
+          name: "TaplineError",
+          type: spec.interfaces[1]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     open: __gh_client_contract.defineContractMethod<
       Tapline.v0_1.OpenArgs,
       Tapline.v0_1.OpenResult,
@@ -927,15 +1191,15 @@ export const Tapline = {
       abiName: "open",
       publicName: "open",
       entrypoint: __gh_entrypoints.Tapline.v0_1.open,
-      effect: spec.interfaces[1]!.methods[9]!.effect,
+      effect: spec.interfaces[1]!.methods[12]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[9]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[12]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[9]!.return_type,
+      returnType: spec.interfaces[1]!.methods[12]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -955,10 +1219,10 @@ export const Tapline = {
       abiName: "report",
       publicName: "report",
       entrypoint: __gh_entrypoints.Tapline.v0_1.report,
-      effect: spec.interfaces[1]!.methods[10]!.effect,
+      effect: spec.interfaces[1]!.methods[13]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[10]!.return_type,
+      returnType: spec.interfaces[1]!.methods[13]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -978,15 +1242,20 @@ export const Tapline = {
       abiName: "room",
       publicName: "room",
       entrypoint: __gh_entrypoints.Tapline.v0_1.room,
-      effect: spec.interfaces[1]!.methods[11]!.effect,
+      effect: spec.interfaces[1]!.methods[14]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[11]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[14]!.args[0]!.ty,
+        },
+        {
+          abiName: "is_above",
+          publicName: "isAbove",
+          type: spec.interfaces[1]!.methods[14]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[11]!.return_type,
+      returnType: spec.interfaces[1]!.methods[14]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1006,25 +1275,25 @@ export const Tapline = {
       abiName: "settle",
       publicName: "settle",
       entrypoint: __gh_entrypoints.Tapline.v0_1.settle,
-      effect: spec.interfaces[1]!.methods[12]!.effect,
+      effect: spec.interfaces[1]!.methods[15]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[12]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[15]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[12]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[15]!.args[1]!.ty,
         },
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[1]!.methods[12]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[15]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[12]!.return_type,
+      returnType: spec.interfaces[1]!.methods[15]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1044,30 +1313,30 @@ export const Tapline = {
       abiName: "tap",
       publicName: "tap",
       entrypoint: __gh_entrypoints.Tapline.v0_1.tap,
-      effect: spec.interfaces[1]!.methods[13]!.effect,
+      effect: spec.interfaces[1]!.methods[16]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[13]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[16]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[13]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[16]!.args[1]!.ty,
         },
         {
           abiName: "stake",
           publicName: "stake",
-          type: spec.interfaces[1]!.methods[13]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[16]!.args[2]!.ty,
         },
         {
           abiName: "least",
           publicName: "least",
-          type: spec.interfaces[1]!.methods[13]!.args[3]!.ty,
+          type: spec.interfaces[1]!.methods[16]!.args[3]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[13]!.return_type,
+      returnType: spec.interfaces[1]!.methods[16]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1087,25 +1356,25 @@ export const Tapline = {
       abiName: "tap_of",
       publicName: "tapOf",
       entrypoint: __gh_entrypoints.Tapline.v0_1.tapOf,
-      effect: spec.interfaces[1]!.methods[14]!.effect,
+      effect: spec.interfaces[1]!.methods[17]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[14]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[17]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[14]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[17]!.args[1]!.ty,
         },
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[1]!.methods[14]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[17]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[14]!.return_type,
+      returnType: spec.interfaces[1]!.methods[17]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1125,10 +1394,10 @@ export const Tapline = {
       abiName: "totals",
       publicName: "totals",
       entrypoint: __gh_entrypoints.Tapline.v0_1.totals,
-      effect: spec.interfaces[1]!.methods[15]!.effect,
+      effect: spec.interfaces[1]!.methods[18]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[15]!.return_type,
+      returnType: spec.interfaces[1]!.methods[18]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1148,15 +1417,15 @@ export const Tapline = {
       abiName: "withdraw",
       publicName: "withdraw",
       entrypoint: __gh_entrypoints.Tapline.v0_1.withdraw,
-      effect: spec.interfaces[1]!.methods[16]!.effect,
+      effect: spec.interfaces[1]!.methods[19]!.effect,
       args: [
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[1]!.methods[16]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[19]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[16]!.return_type,
+      returnType: spec.interfaces[1]!.methods[19]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1186,6 +1455,29 @@ export const tapline = {
       ],
       codecs: __gh_codecs,
     }),
+    LandEvent: __gh_client_contract.defineContractEvent<
+      "LandEvent",
+      tapline.v0_1.LandEvent["topics"],
+      tapline.v0_1.LandEvent["fields"],
+      tapline.v0_1.LandEventFilter
+    >({
+      name: "LandEvent",
+      signature: spec.events[1]!.signature,
+      topics: [
+        {
+          name: "player",
+          type: spec.events[1]!.topics[0]!.ty,
+          representation: "address",
+        },
+      ],
+      fields: [
+        { name: "column", type: spec.events[1]!.fields[0]!.ty },
+        { name: "row", type: spec.events[1]!.fields[1]!.ty },
+        { name: "stake", type: spec.events[1]!.fields[2]!.ty },
+        { name: "payout", type: spec.events[1]!.fields[3]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     OpenEvent: __gh_client_contract.defineContractEvent<
       "OpenEvent",
       tapline.v0_1.OpenEvent["topics"],
@@ -1193,11 +1485,11 @@ export const tapline = {
       tapline.v0_1.OpenEventFilter
     >({
       name: "OpenEvent",
-      signature: spec.events[1]!.signature,
+      signature: spec.events[2]!.signature,
       topics: [
       ],
       fields: [
-        { name: "column", type: spec.events[1]!.fields[0]!.ty },
+        { name: "column", type: spec.events[2]!.fields[0]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -1208,29 +1500,6 @@ export const tapline = {
       tapline.v0_1.SettleEventFilter
     >({
       name: "SettleEvent",
-      signature: spec.events[2]!.signature,
-      topics: [
-        {
-          name: "player",
-          type: spec.events[2]!.topics[0]!.ty,
-          representation: "address",
-        },
-      ],
-      fields: [
-        { name: "column", type: spec.events[2]!.fields[0]!.ty },
-        { name: "row", type: spec.events[2]!.fields[1]!.ty },
-        { name: "stake", type: spec.events[2]!.fields[2]!.ty },
-        { name: "paid", type: spec.events[2]!.fields[3]!.ty },
-      ],
-      codecs: __gh_codecs,
-    }),
-    TapEvent: __gh_client_contract.defineContractEvent<
-      "TapEvent",
-      tapline.v0_1.TapEvent["topics"],
-      tapline.v0_1.TapEvent["fields"],
-      tapline.v0_1.TapEventFilter
-    >({
-      name: "TapEvent",
       signature: spec.events[3]!.signature,
       topics: [
         {
@@ -1243,7 +1512,32 @@ export const tapline = {
         { name: "column", type: spec.events[3]!.fields[0]!.ty },
         { name: "row", type: spec.events[3]!.fields[1]!.ty },
         { name: "stake", type: spec.events[3]!.fields[2]!.ty },
-        { name: "payout", type: spec.events[3]!.fields[3]!.ty },
+        { name: "paid", type: spec.events[3]!.fields[3]!.ty },
+        { name: "height", type: spec.events[3]!.fields[4]!.ty },
+        { name: "counted", type: spec.events[3]!.fields[5]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    TapEvent: __gh_client_contract.defineContractEvent<
+      "TapEvent",
+      tapline.v0_1.TapEvent["topics"],
+      tapline.v0_1.TapEvent["fields"],
+      tapline.v0_1.TapEventFilter
+    >({
+      name: "TapEvent",
+      signature: spec.events[4]!.signature,
+      topics: [
+        {
+          name: "player",
+          type: spec.events[4]!.topics[0]!.ty,
+          representation: "address",
+        },
+      ],
+      fields: [
+        { name: "column", type: spec.events[4]!.fields[0]!.ty },
+        { name: "row", type: spec.events[4]!.fields[1]!.ty },
+        { name: "stake", type: spec.events[4]!.fields[2]!.ty },
+        { name: "height", type: spec.events[4]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -1255,11 +1549,11 @@ export const tapline = {
       "ColumnClosed": 5n,
       "ColumnAlreadyOpen": 6n,
       "NotOnSale": 7n,
-      "OddsMoved": 8n,
+      "TooMany": 8n,
       "StakeTooSmall": 9n,
       "StakeTooLarge": 10n,
-      "ColumnFull": 11n,
-      "AlreadyTapped": 12n,
+      "OddsMoved": 11n,
+      "BetTooLarge": 12n,
       "NoTap": 13n,
       "TooEarly": 14n,
       "PoolTooSmall": 15n,
@@ -1271,10 +1565,10 @@ export const tapline = {
   },
 } as const;
 
-export type FlybyAppEvent = tapline.v0_1.CloseEvent | tapline.v0_1.OpenEvent | tapline.v0_1.SettleEvent | tapline.v0_1.TapEvent;
+export type FlybyAppEvent = tapline.v0_1.CloseEvent | tapline.v0_1.LandEvent | tapline.v0_1.OpenEvent | tapline.v0_1.SettleEvent | tapline.v0_1.TapEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return tapline.v0_1.CloseEvent.decode(__gh_event) ?? tapline.v0_1.OpenEvent.decode(__gh_event) ?? tapline.v0_1.SettleEvent.decode(__gh_event) ?? tapline.v0_1.TapEvent.decode(__gh_event);
+  return tapline.v0_1.CloseEvent.decode(__gh_event) ?? tapline.v0_1.LandEvent.decode(__gh_event) ?? tapline.v0_1.OpenEvent.decode(__gh_event) ?? tapline.v0_1.SettleEvent.decode(__gh_event) ?? tapline.v0_1.TapEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
@@ -1282,7 +1576,10 @@ export namespace __gh_codegen {
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
   export type tapline$v0_1$Book = tapline.v0_1.Book;
   export type tapline$v0_1$Config = tapline.v0_1.Config;
+  export type tapline$v0_1$Line = tapline.v0_1.Line;
+  export type tapline$v0_1$Place = tapline.v0_1.Place;
   export type tapline$v0_1$Tap = tapline.v0_1.Tap;
   export type tapline$v0_1$TaplineError = tapline.v0_1.TaplineError;
   export type tapline$v0_1$Totals = tapline.v0_1.Totals;
+  export type tapline$v0_1$Wait = tapline.v0_1.Wait;
 }

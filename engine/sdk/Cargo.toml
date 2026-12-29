@@ -9,6 +9,8 @@ publish.workspace = true
 doctest = false
 
 [features]
+# Only for contracts that need it, so that the others are built as before.
+moments = []
 entrypoints = []
 dev = ["thruput-sdk/dev"]
 
