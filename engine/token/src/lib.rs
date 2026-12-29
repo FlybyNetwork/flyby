@@ -2,7 +2,7 @@
 //! port when a deposit arrives and destroyed when its holder exits.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
-use flyby_engine::{ExitEvent, FlybyToken, StellarAddress};
+use flyby_engine::{ExitEvent, FlybyToken, HoldEvent, HoldTimesEvent, StellarAddress};
 use thruput_erc20_if::*;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
 use thruput_sdk::*;
@@ -157,6 +157,24 @@ impl FlybyToken for Token {
             to: *to,
             amount,
             total,
+        });
+    }
+
+    fn hold_for(&mut self, id: u64, player: &ContractAddress, amount: i128) {
+        ensure(amount >= 0, ERC20Error::TooLarge);
+        log_event(&HoldEvent {
+            holder: get_caller(),
+            player: *player,
+            id,
+            amount,
+        });
+    }
+
+    fn hold_times(&mut self, id: u64, times: u32) {
+        log_event(&HoldTimesEvent {
+            holder: get_caller(),
+            id,
+            times,
         });
     }
 }
