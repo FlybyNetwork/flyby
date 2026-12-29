@@ -226,9 +226,10 @@ test("a stop knows the engines that it ran, waits for them, and names one that d
     assert.deepEqual(await ended(its, 10_000), []);
     assert.deepEqual(ranBy(gateway.pid!), []);
     // One whose runner is gone too is known by its folder, and no other is.
-    const alone = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", "--data-dir", "/tmp/a b/chain"], { stdio: "ignore" });
+    const chain = `/tmp/a ${process.pid}/chain`;
+    const alone = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", "--data-dir", chain], { stdio: "ignore" });
     children.push(alone);
-    assert.deepEqual([ranBy(gateway.pid!, "/tmp/a b/chain"), ranBy(gateway.pid!, "/tmp/a b/ch"), ranBy(gateway.pid!)], [[alone.pid], [], []]);
+    assert.deepEqual([ranBy(gateway.pid!, chain), ranBy(gateway.pid!, chain.slice(0, -3)), ranBy(gateway.pid!)], [[alone.pid], [], []]);
   } finally {
     for (const pid of ranBy(gateway.pid!)) process.kill(pid, "SIGKILL");
   }
