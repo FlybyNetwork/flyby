@@ -8,7 +8,7 @@ export const DAY = 24 * HOUR;
 /** Where the page finds the notes. */
 export const FILE = "income.json";
 /** How long after midnight, UTC, a note still stands for it. */
-const LATE = 600_000;
+export const LATE = 600_000;
 /** So many of the newest notes are kept, which is days of them. Of older days only those of midnight are. */
 const KEPT = 200;
 
@@ -32,6 +32,8 @@ export interface Note {
   at: number;
   /** Only those that answered. */
   boards: Partial<Record<Board, Count>>;
+  /** Markets that ran before, if they had more than when they were last noted: what was open is settled after another took their place. */
+  before?: Partial<Record<Board, Count[]>>;
 }
 export interface Income {
   /** Those with a market that runs, or with notes. */
@@ -55,8 +57,16 @@ export interface Flow {
 export function readNotes({ notes }: { notes?: unknown }): Note[] {
   if (!Array.isArray(notes)) throw new Error("no notes in it");
   const isCount = (one: Count) => [one.taps, one.staked, one.paid, one.held, one.owed].every((sum) => /^-?\d+$/.test(sum)) && Number.isFinite(one.since) && typeof one.app === "string";
-  return notes.filter((note) => Number.isFinite(note?.at)).map(({ at, boards }) => ({ at, boards: Object.fromEntries(Object.entries(boards ?? {}).filter(([name, one]) => name in PAIRS && one && isCount(one as Count))) }));
+  const known = (boards: object) => Object.entries(boards ?? {}).filter(([name]) => name in PAIRS);
+  return notes.filter((note) => Number.isFinite(note?.at)).map(({ at, boards, before }) => ({
+    at,
+    boards: Object.fromEntries(known(boards).filter(([, one]) => one && isCount(one))),
+    ...(before && { before: Object.fromEntries(known(before).map(([name, all]) => [name, Array.isArray(all) ? all.filter((one) => one && isCount(one)) : []])) }),
+  }));
 }
+
+/** Everything that a note says of a board's markets. */
+export const countsOf = ({ boards, before }: Note, name: Board) => [...(before?.[name] ?? []), ...(boards[name] ? [boards[name]] : [])];
 
 const inDollars = (units: bigint) => Number(units) / Number(DOLLAR);
 const keptOf = ({ staked, paid }: Count) => BigInt(staked) - BigInt(paid);
@@ -76,10 +86,8 @@ export function flow(notes: Note[], from: Note | undefined, until: Note, names: 
     const sum = { taps: 0n, staked: 0n, paid: 0n };
     /** The last of each market. One that took the place of another began at nothing, and the other may come back. */
     const last = new Map<string, Count>();
-    for (const { at, boards } of notes) {
-      const one = boards[name];
-      if (!one || at > until.at) continue;
-      if (at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+    for (const note of notes) for (const one of note.at > until.at ? [] : countsOf(note, name)) {
+      if (note.at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
       last.set(one.app, one);
     }
     return sum;
@@ -139,6 +147,6 @@ export function trim({ boards, notes }: Income) {
   return notes.filter((note, i) => {
     /** A market's last one so far, as nothing after it has its sums. */
     const isLast = boards.some((name) => note.boards[name] && note.boards[name].app !== firstOf(notes.slice(i + 1), name)?.app);
-    return i >= notes.length - KEPT || isMidnight(note) || isLast || note === together;
+    return i >= notes.length - KEPT || isMidnight(note) || isLast || note.before || note === together;
   });
 }

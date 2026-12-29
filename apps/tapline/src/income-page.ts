@@ -12,8 +12,10 @@ export const dollars = (sum: number) => {
   return sum < 0 && /[1-9]/.test(text) ? `−${text}` : text;
 };
 const shareOf = (kept: number, staked: number) => (staked ? dollars((100 * kept) / staked) : "–");
-const on = (at: number, more: Intl.DateTimeFormatOptions = {}) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...more });
-const TIME = { hour: "2-digit", minute: "2-digit" } as const;
+const on = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const timeOf = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+/** Put together here, as browsers write other words between a day and a time. */
+const when = (at: number) => `${on(at)}, ${timeOf(at)}`;
 
 /** The day of a flow, or the days if there was no note between them. */
 export function named({ from, until }: Flow) {
@@ -53,7 +55,7 @@ export function tableOf({ boards, notes }: Income) {
   return {
     heads: ["Last 24 hours", ...boards.map((name) => PAIRS[name].name), "Together"],
     // The program may have been away since.
-    under: [`until ${on(notes.at(-1)!.at, TIME)}`, ...day.map((flow) => (flow ? spanOf(flow) : ""))],
+    under: [`until ${when(notes.at(-1)!.at)}`, ...day.map((flow) => (flow ? spanOf(flow) : ""))],
     day: [
       ...sums(day),
       ["Pool", ...pools.map(({ holds }) => (Number.isNaN(holds) ? "–" : `$${Math.floor(holds).toLocaleString("en-US")}`))],
@@ -68,12 +70,13 @@ export function tableOf({ boards, notes }: Income) {
 export function notedOn({ boards, notes }: Income) {
   const newest = notes.at(-1)!, last = (name: Board) => notes.findLast(({ boards }) => boards[name])?.at;
   const missing = boards.filter((name) => !newest.boards[name]);
-  const says = [`Noted on ${on(newest.at, TIME)} UTC.`, ...missing.map((name) => `${PAIRS[name].name} was ${last(name) ? `last noted on ${on(last(name)!, TIME)} UTC` : "not noted yet"}. “Together” and the bars wait for it.`)];
+  const says = [`Noted on ${when(newest.at)} UTC.`, ...missing.map((name) => `${PAIRS[name].name} was ${last(name) ? `last noted on ${when(last(name)!)} UTC` : "not noted yet"}. “Together” and the bars wait for it.`)];
   const columns = [...boards.map((name) => ({ name: PAIRS[name].name, names: [name] })), { name: "Together", names: boards }];
   const waiting = columns.filter(({ names }) => names.every((name) => newest.boards[name]) && !lastDay(notes, names));
-  if (waiting.length) says.push(`There is no note from about a day before for ${waiting.map(({ name }) => name).join(", ")}. The last 24 hours should be back on ${on(Math.max(...waiting.map(({ names }) => dayAgain(notes, names))), TIME)} UTC.`);
+  if (waiting.length) says.push(`There is no note from about a day before for ${waiting.map(({ name }) => name).join(", ")}. The last 24 hours should be back on ${when(Math.max(...waiting.map(({ names }) => dayAgain(notes, names))))} UTC.`);
   return says.join(" ");
 }
+
 /** Round numbers around what the bars reach, with nothing between them. */
 export function scaleOf(sums: number[]) {
   const [high, low] = [Math.max(0, ...sums), Math.min(0, ...sums)];
@@ -88,8 +91,8 @@ export function partOf(flow: Flow) {
   const name = named(flow);
   const [from, until] = [flow.from, flow.until].map((at) => {
     // A note that came late ends the day before a little into the next.
-    const time = on(at, TIME).split(", ").at(-1)!;
-    return time === "00:00" ? "" : name.endsWith(on(at)) || at === flow.from ? time : on(at, TIME);
+    const time = timeOf(at);
+    return time === "00:00" ? "" : name.endsWith(on(at)) || at === flow.from ? time : when(at);
   });
   return `${name}${from ? `, from ${from}` : ""}${until ? `, until ${until}` : ""}${from || until ? " UTC" : ""}`;
 }

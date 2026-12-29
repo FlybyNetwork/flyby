@@ -2,10 +2,10 @@
 
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import type { Flyby } from "@flyby/sdk";
+import { engineAddress, type Flyby } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
-import { type Board, BOARDS, type Count, FILE, HOUR, type Income, readNotes, trim } from "../src/income.ts";
+import { type Board, BOARDS, type Count, countsOf, DAY, FILE, HOUR, type Income, LATE, type Note, readNotes, trim } from "../src/income.ts";
 import { Tapline } from "../src/tapline.ts";
 
 /** Before markets that did not answer are asked again. */
@@ -58,26 +58,44 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   // Or a page would keep those of another session if this start gets no answer.
   publish();
 
-  async function count({ name, app }: Options["markets"][number]): Promise<[Board, Count]> {
-    const { value: { taps, staked, paid, held, owed, since } } = await Tapline.v0_1.totals.view({ client, address: app, args: undefined });
-    return [name, { taps: String(taps), staked: String(staked), paid: String(paid), held: String(held), owed: String(owed), since: Number(since) * 1000, app: toBase58(app) }];
+  const running = markets.map(({ name, app }) => ({ name, app: toBase58(app) }));
+  async function count({ name, app }: { name: Board; app: string }): Promise<[Board, Count]> {
+    const { value: { taps, staked, paid, held, owed, since } } = await Tapline.v0_1.totals.view({ client, address: engineAddress(app), args: undefined });
+    return [name, { taps: String(taps), staked: String(staked), paid: String(paid), held: String(held), owed: String(owed), since: Number(since) * 1000, app }];
   }
 
-  /** Whether this hour needs no more: it has a note of every market. One that did not answer twice can wait, but not one that took another's place. */
+  /** Each market in the notes, as it was last noted. */
+  function noted() {
+    const all = new Map<string, { name: Board; app: string; last: Count }>();
+    for (const note of notes) for (const name of BOARDS) for (const last of countsOf(note, name)) all.set(last.app, { name, app: last.app, last });
+    return all;
+  }
+
+  /** Whether this hour needs no more: it has a note of every market. One that did not answer twice can wait, but not one that took another's place,
+   * and not while a note still stands for midnight. */
   function isNoted() {
     const its = notes.filter(({ at }) => hourOf(at) >= hourOf(clock()));
-    return markets.every(({ name, app }) => {
+    return running.every(({ name, app }) => {
       const last = its.findLast(({ boards }) => boards[name])?.boards[name];
-      return last ? last.app === toBase58(app) : its.length > 1;
+      return last ? last.app === app : its.length > 1 && clock() % DAY + AGAIN_MS > LATE;
     });
   }
 
-  async function note() {
-    const answers = await Promise.allSettled(markets.map(count));
-    answers.forEach((answer, i) => answer.status === "rejected" && report({ kind: "retrying", job: "note the totals", market: markets[i]!.name, why: String(answer.reason) }));
-    const counted = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
-    if (!counted.length) return;
-    notes = trim({ boards, notes: [...notes, { at: clock(), boards: Object.fromEntries(counted) }] });
+  async function ask(all: { name: Board; app: string }[]) {
+    const answers = await Promise.allSettled(all.map(count));
+    answers.forEach((answer, i) => answer.status === "rejected" && report({ kind: "retrying", job: "note the totals", market: all[i]!.name, why: String(answer.reason) }));
+    return answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
+  }
+
+  /** The last one before a stop is only made if it has something new, and has every market, as the page shows the newest. */
+  async function note(isLast = false) {
+    const [counted, old] = await Promise.all([ask(running), ask([...noted().values()].filter((one) => !running.some(({ app }) => app === one.app)))]);
+    const known = noted();
+    const isNew = ([, one]: [Board, Count]) => (["taps", "staked", "paid"] as const).some((part) => one[part] !== known.get(one.app)?.last[part]);
+    if (isLast ? counted.length < running.length || ![...counted, ...old].some(isNew) : !counted.length) return;
+    const before: Note["before"] = {};
+    for (const [name, one] of old.filter(isNew)) (before[name] ??= []).push(one);
+    notes = trim({ boards, notes: [...notes, { at: clock(), boards: Object.fromEntries(counted), ...(Object.keys(before).length && { before }) }] });
     // If it can't now, the next one saves this one too.
     if (canSave) attempt("save the notes", () => save(file, { boards, notes } satisfies Income));
     publish();
@@ -93,9 +111,10 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   else timer = setTimeout(next, HOUR - (clock() % HOUR));
 
   return {
-    stop: () => {
+    stop: async () => {
       isClosed = true;
       clearTimeout(timer);
+      await note(true);
     },
   };
 }
