@@ -142,7 +142,7 @@ test("a bet is ended by the timer and paid by itself, also after a restart, and 
   t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}`);
 });
 
-test("a lost bet that no timer comes for is settled by the bank's program, and its stake stays in the bank", async (t) => {
+test("a bet that no timer comes for never starts, and the bank's program gives its stake back", async (t) => {
   // Nobody looks after these timers, as if the session had none left.
   const { app } = await open(await deploy(session.wallet, engineCode("flyby_tasks"), 20n * TOKEN));
   const { both: [alice, bob] } = await players(app);
@@ -151,8 +151,8 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   const at = { client: session.client, address: app };
   await run(bob, fill.invocation(app, gas(), { amount: 40n * TOKEN }), fill);
   await run(alice, bet.invocation(app, gas(), { up: false, amount: 4n * TOKEN }), bet);
-  const lost = await until("the bet", async () => (await whole(() => look.view({ ...at, args: { player: alice.account.address, after: 0n } }))).value.bets[0]);
-  await sleep(Number(lost.ends) + 3000 - Date.now());
+  const waiting = await until("the bet", async () => (await whole(() => look.view({ ...at, args: { player: alice.account.address, after: 0n } }))).value.bets[0]);
+  await sleep(Number(waiting.ends) + 3000 - Date.now());
   await shows(() => amounts(app), [36n * TOKEN, 8n * TOKEN, 44n * TOKEN]);
   assert.deepEqual(await ends(app), []);
 
@@ -167,7 +167,7 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   t.after(stop);
   const end = await until("the end", async () => (await ends(app))[0]);
   const { bet: same, paid } = SettleEvent.decode(end.event)!.fields;
-  assert.deepEqual([same.id, paid], [lost.id, 0n]);
-  await shows(() => amounts(app), [44n * TOKEN, 0n, 44n * TOKEN]);
+  assert.deepEqual([same.id, same.start, paid], [waiting.id, 0n, 4n * TOKEN]);
+  await shows(() => amounts(app), [40n * TOKEN, 0n, 40n * TOKEN]);
   await until("its report", async () => reports.some(({ kind }) => kind === "settled"));
 });

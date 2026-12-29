@@ -95,7 +95,9 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
   },
 
   async predict(address) {
-    const [bets, ended] = await Promise.all([all(address, "BetEvent", predict.v0_1.BetEvent), all(address, "SettleEvent", predict.v0_1.SettleEvent)]);
+    const [told, ended] = await Promise.all([all(address, "BetEvent", predict.v0_1.BetEvent), all(address, "SettleEvent", predict.v0_1.SettleEvent)]);
+    // Each comes again with its start price.
+    const bets = once(told, (e) => String(e.bet.id));
     const done = new Set(ended.map((e) => e.bet.id as bigint));
     return {
       parts: [
