@@ -27,6 +27,7 @@ npm start        # then open http://localhost:5172/fly/ and send the counter up
 This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` stops them.
 
 - **Set-up:** Node 22.18 or newer and [Rust](https://rustup.rs). With only Docker, use `docker compose up` instead.
+  Its first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads. A smaller machine takes longer.
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts it makes.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
 - **Time:** 3 minutes and 38 seconds from a fresh clone until every page was up, on a clean Linux PC ([each step](evidence/first-start.txt)).
