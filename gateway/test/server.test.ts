@@ -1504,7 +1504,7 @@ test("a refused call is named", async () => {
   await assert.rejects(sent, { message: "NotKeeper" });
 });
 
-// Stock Thruput answers with what was there before now and then.
+// Runs only with our engine build, where a read right after a call shows its result.
 test("whoever has the answer to a call reads what it did", { skip: !process.env.FLYBY_ENGINE }, async () => {
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
   const wallet = openWallet(flyby.client, signer);
