@@ -45,11 +45,18 @@ export interface Client {
         player: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     /**
-     * Takes the score back from a session that did not answer the request. A session can commit
-     * anything: if it is no score, the one it was lent stays.
+     * Takes the score back from a session that did not answer the request.
      */
     rollback(args: {
         user: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * The rule that Stellar holds a session to: neither a score nor a best round goes down.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
      * Chooses where scores go. Whoever runs the session decides what becomes of
@@ -96,6 +103,7 @@ export declare class Client extends ContractClient {
         best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;
@@ -109,6 +117,7 @@ export declare class Client extends ContractClient {
         best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;

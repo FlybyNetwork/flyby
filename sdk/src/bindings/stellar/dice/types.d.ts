@@ -17,6 +17,12 @@ export declare const Error: {
     4: {
         message: string;
     };
+    /**
+     * A score or a best round is less than before.
+     */
+    5: {
+        message: string;
+    };
 };
 /**
  * Struct: Place
