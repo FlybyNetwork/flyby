@@ -405,11 +405,14 @@ export async function startServices(o: ServiceOptions) {
   }
 
   async function tick(job: Ticking) {
-    const { app, tag } = job;
+    const { app, tag, every } = job;
     const { run: method } = FlybyTasks.v0_1;
+    const next = Math.max(job.due + every, Date.now());
     const ok = await attempt(job, (pollMs) =>
       run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method, RUN_MS, pollMs),
     );
+    // Only now, as one that was lost or came too early is still due. News of it may have come first.
+    if (ok && job.every === every) job.due = Math.max(job.due, next);
     const key = keyOf(app, tag);
     if (ok || tasks.get(key) !== job) return;
     if (job.refusals < MAX_REFUSALS) return reload(app, tag);
@@ -503,11 +506,7 @@ export async function startServices(o: ServiceOptions) {
       bytes(app, cost, true);
       served.set(app, ++serving);
       const ticking = tasks.get(key);
-      if (ticking !== job) work(() => fulfil(job as Request));
-      else {
-        ticking.due = Math.max(ticking.due + ticking.every, now);
-        work(() => tick(ticking));
-      }
+      work(() => (ticking === job ? tick(ticking) : fulfil(job as Request)));
     }
   }, o.blockMs);
 

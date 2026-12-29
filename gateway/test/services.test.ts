@@ -273,8 +273,8 @@ test("what an app's calls leave in the session's own contracts counts for the ap
   await until(() => ran >= 200);
   await sleep(4000);
   await stop();
-  // Those that were out before the first was counted, and hardly any more.
-  assert(ran <= 300, `${ran} times a thousand entries`);
+  // Each timer ran twice at most before it showed what its app's calls leave.
+  assert(ran <= 480, `${ran} times a thousand entries`);
 });
 
 test("a game with a timer of 50 ms keeps its beat for good, with all that it logs", async (t) => {
@@ -299,6 +299,48 @@ test("a game with a timer of 50 ms keeps its beat for good, with all that it log
   const now = ran - before;
   await stop();
   assert(now >= 55, `${now} of 80`);
+});
+
+test("a timer whose call was lost or came too early is tried again at once, however long it is", async (t) => {
+  t.after(() => mock.restoreAll());
+  const [now, uptime] = [Date.now.bind(Date), performance.now.bind(performance)];
+  let passed = 0;
+  mock.method(Date, "now", () => now() + passed);
+  mock.method(performance, "now", () => uptime() + passed);
+  /** In steps, so that each is noticed. */
+  const pass = async (ms: number) => {
+    for (let i = 0; i < 100; i++) {
+      passed += ms / 100;
+      await sleep(5);
+    }
+  };
+  const HOUR = 3_600_000;
+  for (const [every, left] of [[720 * HOUR, 1], [HOUR, 99]] as const) for (const fault of ["lost", "refused"]) {
+    let task: object | null = { every_ms: BigInt(every), left: BigInt(left), due: BigInt(Date.now() + every) * 1_000_000n };
+    let calls = 0;
+    views(() => ({ task, at: 60n }));
+    const call = async () => {
+      if (calls++) {
+        task = left === 1 ? null : { every_ms: BigInt(every), left: BigInt(left - 1), due: BigInt(Date.now() + every) * 1_000_000n };
+        return {};
+      }
+      throw fault === "lost" ? new Error("The call was lost") : new ThruputError("transactionFailed", "No", { transaction: { outcome: "failed", hash: new Uint8Array(32) } as any });
+    };
+    const stop = await start(t, { block: "50", tasks: [{ app, tag: "1" }], requests: [] }, [], call).starting;
+    await pass(every * 0.98);
+    assert.equal(calls, 0);
+    await pass(every * 0.03);
+    await sleep(2000);
+    assert.equal(calls, 2, `${fault}, every ${every / HOUR} hours`);
+    await pass(every * 0.9);
+    assert.equal(calls, 2);
+    if (left > 1) {
+      await pass(every * 0.15);
+      await sleep(500);
+      assert.equal(calls, 3);
+    }
+    await stop();
+  }
 });
 
 test("a call that failed while the clock ran ahead is tried again as soon as ever once that is set right", async (t) => {
