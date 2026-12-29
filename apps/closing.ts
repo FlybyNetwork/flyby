@@ -1,7 +1,7 @@
 import { type Flyby, isCrowded, NotTaken } from "@flyby/sdk";
 
 /** Whether a call failed only because this network asks for too much at once. */
-export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken && e.message.startsWith("Too many calls"));
+export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken && /^Too many (calls|questions|requests)/.test(e.message));
 
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
 export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;

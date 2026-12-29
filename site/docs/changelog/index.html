@@ -6,7 +6,8 @@
 <section id="29-december-2026">
 <h2>29 December 2026</h2>
 <ul>
-<li>While a session doesn't answer, <code>flyby.balance</code> and <code>asOf</code> in the SDK ask it ever more seldom, up to about once a second. Before, they asked every 10&nbsp;ms. They still give up after two seconds.</li>
+<li>While a session doesn't answer, all that a page asks it through the SDK by itself waits together. One question goes out about every second, and the first answer lets all of them go at once. Before, <code>flyby.watch</code>, <code>flyby.balance</code>, <code>flyby.arrived</code> and the event stream each went on asking, up to 20 times a second together. A call is sent at once, as before.</li>
+<li>If Stellar's Friendbot fails, <code>flyby.faucet</code> throws <code>NotTaken</code> and says so. Before, it threw <code>NoAnswer</code>, as if the session hadn't answered.</li>
 </ul>
 </section>
 <section id="28-december-2026">

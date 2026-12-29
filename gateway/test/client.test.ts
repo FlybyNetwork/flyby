@@ -10,6 +10,7 @@ import { Account, Address, Asset, Keypair, nativeToScVal, type Operation, rpc as
 import { asOf, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Reach } from "../../sdk/src/reach.ts";
 import { engineCode } from "../src/artifacts.ts";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
@@ -219,6 +220,7 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
   const flyby = await openFlyby(url);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let now = 0, tries: number[] = [];
+  t.mock.method(performance, "now", () => now * 1000);
   t.mock.method(globalThis, "fetch", async (at: string) => {
     if (!String(at).includes("/events")) throw new TypeError("Failed to fetch");
     tries.push(now);
@@ -370,53 +372,99 @@ test("a read that new blocks overtook, or that came to a crowded gateway, is ask
   assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
 });
 
-test("a page that is left open asks a session that is away only now and then", async (t) => {
-  let [isAway, asked] = [false, 0];
-  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
-    if (isAway) {
-      if (String(at).includes("/rpc")) asked++;
-      throw new TypeError("fetch failed");
+/** A page as ours are, on a session that can go away: it watches balances and a view, waits for a record, and has loops of its own on a second client. */
+async function leftOpen(t: TestContext, at: string) {
+  const asked: { at: number; to: string }[] = [];
+  const seen = { shown: 0, looked: 0, arrived: false, streams: 0 };
+  let isAway = false;
+  const word = (byte: number) => `0x${"00".repeat(31)}${byte.toString(16).padStart(2, "0")}`;
+  t.mock.method(globalThis, "fetch", async (to: string, request?: RequestInit) => {
+    asked.push({ at: performance.now(), to: String(to) });
+    if (isAway) throw new TypeError("fetch failed");
+    if (String(to).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10, port: toBase58(contract) });
+    if (String(to).includes("/events")) {
+      seen.streams++;
+      return new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode(": ready 1\n")) }));
     }
-    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 });
     const { id, method } = JSON.parse(String(request!.body));
     const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "simulateInvocation", "faucet_requestAirdrop"] },
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "faucet_requestAirdrop"] },
       getNetworkInfo: { networkHash: "1".repeat(32) },
       getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
+      getChainTip: { blockHeight: "5", blockHash: word(1) },
+      getBalance: { address: toBase58(contract), rawBalance: "7", stateBlockHeight: "5" },
     };
     return Response.json({ jsonrpc: "2.0", id, result: says[method] });
   });
   t.mock.method(console, "warn", () => {});
-  const flyby = await openFlyby("http://127.0.0.1:1");
-  isAway = true;
-  // As our pages read: what fails first ends the read, and the others go on.
-  const { client } = flyby, view = () => ERC20.v0_1.getBalanceOf.view({ client, address: contract, args: { addr: contract } });
-  const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([view(), view(), flyby.balance(contract, contract)]), show: () => assert.fail("It read something") });
-  t.after(stop);
-  await sleep(6000);
-  assert.ok(asked >= 6 && asked < 90, `${asked} requests in 6 seconds`);
+  const [flyby, quiet] = await Promise.all([openFlyby(at), openFlyby(at, { background: true })]);
+  const held = (client = flyby.client) => client.getBalance({ address: contract }).then(({ rawBalance }) => ({ value: rawBalance, stateBlockHeight: 5n }));
+  const go = () => {
+    let isOver = false;
+    const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([held(), asOf(0n, held), asOf(0n, held)]), show: () => seen.shown++ });
+    const loop = async (ms: number, look: () => Promise<unknown>) => {
+      while (!isOver) await look().then(() => seen.looked++, () => {}), await sleep(ms);
+    };
+    void loop(60, () => held(quiet.client));
+    void loop(400, () => held(quiet.client));
+    void until(100, async () => isOver || !!(await held()).value).then(() => (seen.arrived = true));
+    t.after(() => (isOver = true, stop()));
+  };
+  return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is) };
+}
+
+test("a page that is left open asks a session that is away ever more seldom, down to about once a second in all", async (t) => {
+  const { asked, go, away } = await leftOpen(t, "http://left.test");
+  away(true);
+  asked.length = 0;
+  const from = performance.now();
+  go();
+  await sleep(11_000);
+  const between = (a: number, b: number) => asked.filter(({ at }) => at >= from + 1000 * a && at < from + 1000 * b).length;
+  const [first, then, last] = [between(0, 1), between(1, 6), between(6, 11)];
+  assert.ok(first > 5 && first < 25, `${first} in the first second`);
+  // Between 0.5 and 1.5 seconds lie between two.
+  assert.ok(then <= 11 && last >= 3 && last <= 10, `${first}, then ${then} and ${last} in five seconds each`);
 });
 
-test("a read waits as briefly as ever for a block, and ever longer for a session that doesn't answer", async (t) => {
-  const waits: number[] = [];
-  let now = 0;
-  t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "setTimeout", (then: () => void, ms: number) => (waits.push(ms), now += ms, queueMicrotask(then)));
-  const at = (block: bigint) => ({ value: `as of ${block}`, stateBlockHeight: block });
-  let block = 0n;
-  assert.equal(await asOf(5n, async () => at(++block)), "as of 5");
-  assert.deepEqual(waits.splice(0), [10, 10, 10, 10]);
+test("one answer after a while lets all of a page's questions go at once, and a call doesn't wait for it", async (t) => {
+  const { asked, seen, go, away, flyby } = await leftOpen(t, "http://back.test");
+  away(true);
+  go();
+  await sleep(4000);
+  assert.deepEqual(seen, { shown: 0, looked: 0, arrived: false, streams: 0 });
+  away(false);
+  asked.length = 0;
+  // It fails at this gateway, but it's sent, and what it asks first is not held back.
+  const wallet = flyby.wallet(Keypair.random().rawSecretKey());
+  const pressed = performance.now();
+  void wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(contract, gas(), { receiver: contract, amount: 1n }), gasLimit: gas(), expiryBlocks: 100n }).catch(() => {});
+  while (!asked.length) await sleep(1);
+  assert.ok(performance.now() - pressed < 200, `asked after ${performance.now() - pressed} ms`);
+  await sleep(700);
+  assert.ok(seen.shown && seen.looked > 3 && seen.arrived && seen.streams, JSON.stringify(seen));
+});
 
-  // One that failed between two answers is asked again at once.
-  const answers = [at(1n), undefined, at(2n), undefined, at(3n)];
-  assert.equal(await asOf(3n, async () => answers.shift() ?? assert.fail("lost")), "as of 3");
-  const [first, lost, second, lostToo] = waits.splice(0);
-  assert.ok(first === 10 && second === 10 && lost! <= 15 && lostToo! <= 15);
-
-  const from = now;
-  await assert.rejects(asOf(1n, async () => { throw new Error("away"); }), /away/);
-  assert.ok(waits.length < 15 && Math.max(...waits) > 200 && now - from > 2000 && now - from < 2010, `${waits.length} waits: ${waits}`);
-  await assert.rejects(asOf(9n, async () => at(1n)), /does not show block 9 yet/);
+test("a session that fails at one thing only is not taken for gone", async () => {
+  const reach = new Reach();
+  const answer = (status: number) => reach.ask(async () => new Response(null, { status }));
+  await reach.ask(async () => { throw new TypeError("fetch failed"); }).catch(() => {});
+  let rested = false;
+  void reach.rest(300).then(() => { rested = true; });
+  for (let i = 0; i < 5; i++) await answer(502), await answer(200);
+  await sleep(20);
+  // Or a page would read again at once each time, without end.
+  assert.equal(rested, false);
+  const from = performance.now();
+  await answer(429);
+  await reach.turn();
+  assert.ok(performance.now() - from < 5);
+  // A question that its asker called off says nothing about the session.
+  const stop = new AbortController();
+  stop.abort();
+  await reach.ask(async () => { throw stop.signal.reason; }, stop.signal).catch(() => {});
+  await reach.turn();
+  assert.ok(performance.now() - from < 5);
 });
 
 test("a call without an answer says why", async () => {

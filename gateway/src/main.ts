@@ -6,7 +6,7 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
@@ -19,7 +19,7 @@ import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
-import { GIFT, startServer } from "./server.ts";
+import { GIFT, newAccount, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 import { THRUPUT } from "./version.ts";
 
@@ -274,7 +274,7 @@ const stopServer = await startServer({
   xlmLeft: session.xlmLeft,
   faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
-    if (account) await friendbot(stellar, account);
+    if (account) await newAccount(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
     await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.

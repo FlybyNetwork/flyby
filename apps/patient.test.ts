@@ -33,6 +33,18 @@ test("a network that had its share is told so, and when there is more", async (t
   assert.equal(failed, why);
 });
 
+test("one turned away for too many calls isn't told that the faucet is empty", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const said: string[] = [];
+  let [tries, isDone] = [0, false];
+  void patient(async () => { if (!tries++) throw new FaucetEmpty("Too many calls"); }, (text) => said.push(text)).finally(() => { isDone = true; });
+  while (!isDone) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(said[0], "Too many calls come from your network. Trying again in 20 s");
+});
+
 test("what fails for another reason is not tried again, as it may have been sent", async () => {
   let tries = 0;
   for (const why of [new Error("Stellar may have taken the call"), new NoAnswer("No answer from the faucet: Nobody knows whether the XLM came"), new NotTaken("The session did not take the faucet's calls, so no XLM was sent")]) {

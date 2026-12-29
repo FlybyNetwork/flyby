@@ -7,6 +7,7 @@ import { WalletError } from "./wallet.ts";
 /** Whether a call to the session that failed changed nothing for sure. */
 export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
 
+const CROWDED = "Too many calls from your network, so nothing was sent. Wait a few seconds and try again.";
 const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
@@ -40,6 +41,7 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (refusal(e)) return "The session refused that, so nothing changed. Reload the page to see what you have now.";
   const wait = shareIsBack(e);
   if (wait) return `Your network has had its share of test money for now. Try again in ${wait}.`;
+  if (crowdedOut(e)) return CROWDED;
   if (e instanceof FaucetEmpty) return "The test faucet is empty. Try again in a few minutes.";
   if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;
@@ -48,7 +50,7 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   const known = MEANS.find(([said]) => said.test(text));
   if (known) return known[1];
-  if (crowdedOut(e) || /too much at once|^Too many/.test(text)) return "Too many calls from your network, so nothing was sent. Wait a few seconds and try again.";
+  if (/too much at once|^Too many/.test(text)) return CROWDED;
   if (e instanceof NotTaken) return "The session didn't take that, so nothing was sent. Try again in a moment.";
   return otherwise;
 }

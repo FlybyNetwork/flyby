@@ -1,4 +1,5 @@
 import { FaucetEmpty, needsTokens } from "@flyby/sdk";
+import { crowdedOut } from "./closing.ts";
 
 const [TRIES, WAIT_S] = [15, 20];
 
@@ -23,18 +24,19 @@ export const shareIsBack = (e: unknown) => (e instanceof FaucetEmpty ? /^Too man
 /** Does what needs something from the test faucet. While that has nothing for this network, it says so and tries again by itself. */
 export async function patient<T>(work: () => Promise<T>, say: (text: string) => void): Promise<T> {
   for (let i = 1; ; i++) {
-    let wait: string | undefined;
+    let why: string;
     try {
       return await work();
     } catch (e) {
       // Nothing was sent: the faucet refused, or an account it gave nothing to cannot send.
       if (!(e instanceof FaucetEmpty || needsTokens(e))) throw e;
-      wait = shareIsBack(e);
+      const wait = shareIsBack(e);
       if (i === TRIES && wait) throw e;
-      if (i === TRIES) throw new FaucetEmpty("The test faucet is still empty", { cause: e });
+      if (i === TRIES) throw crowdedOut(e) ? e : new FaucetEmpty("The test faucet is still empty", { cause: e });
+      why = wait ? `Your network has had its share of test money. There is more in ${wait}` : crowdedOut(e) ? "Too many calls come from your network" : "The test faucet is empty right now";
     }
     for (let left = WAIT_S; left > 0; left--) {
-      say(`${wait ? `Your network has had its share of test money. There is more in ${wait}` : "The test faucet is empty right now"}. Trying again in ${left} s`);
+      say(`${why}. Trying again in ${left} s`);
       await new Promise((done) => setTimeout(done, 1000));
     }
     say("Asking the test faucet again");

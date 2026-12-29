@@ -43,7 +43,7 @@ import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
-import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
+import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, newAccount, type ServerOptions, startServer } from "../src/server.ts";
 import { giftsFor } from "../src/space.ts";
 import { Unsure } from "../src/stock.ts";
 import { shows } from "./shows.ts";
@@ -1396,6 +1396,18 @@ test("an hour brings an address its XLM again, also if it asked while the faucet
   // Nothing was sent when the session cannot say what is left.
   gives = async () => { throw new Error("The engine did not answer"); };
   assert.deepEqual([await ask(), failed.length], [424, 1]);
+});
+
+test("a new player is told that Stellar's own faucet failed, and that nothing was given", async (t) => {
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) => (String(at).startsWith(NETWORKS.local.friendbot) ? Promise.resolve(new Response("Bad gateway", { status: 502 })) : real(at, init)));
+  let given = 0;
+  const errors: unknown[] = [];
+  t.after(await startServer({ ...options, port: 9791, onError: (e) => errors.push(e), faucet: async (_, account) => (await newAccount(NETWORKS.local, account!), given++, false) }));
+  const session = await openFlyby("http://127.0.0.1:9791");
+  await assert.rejects(session.faucet(operator.account.address, Keypair.random().publicKey()), (e: Error) => e instanceof NotTaken && e.message === "Stellar's Friendbot gave no account, so the session gave nothing. Ask again");
+  assert.equal(given, 0);
+  assert.match(String(errors), /Friendbot gave no account/);
 });
 
 test("an address gets as many storage tokens an hour with more memory, though more at once", async (t) => {

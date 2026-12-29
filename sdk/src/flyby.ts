@@ -5,6 +5,7 @@ import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
+import { type Reach, reachOf } from "./reach.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
@@ -79,18 +80,13 @@ export interface FollowOptions {
 /** What a view gives as of a block or later: a busy engine confirms a block, and streams
  * its events, some milliseconds before reads show it. */
 export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>) {
-  let failed = 0;
-  for (const end = Date.now() + 2000; ;) {
+  for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
     const late = Date.now() > end;
     const read = await view().catch((e) => {
-      if (late) throw e;
+      if (Date.now() > end) throw e;
     });
     if (read && read.stateBlockHeight >= since) return read.value;
     if (late) throw new Error(`The session does not show block ${since} yet`);
-    failed = read ? 0 : failed + 1;
-    // A session that is away is asked ever more seldom, and not by all pages at once.
-    const wait = failed ? Math.min(1000, 10 * 2 ** (failed - 1)) * (0.5 + Math.random()) : 10;
-    await new Promise((done) => setTimeout(done, Math.min(wait, Math.max(1, end + 1 - Date.now()))));
   }
 }
 
@@ -153,7 +149,8 @@ function touchesOf(page: Document) {
 const CROWDED = "Too many calls from your network. Wait a few seconds and try again";
 
 async function statusOf(url: string): Promise<Status> {
-  const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
+  const signal = AbortSignal.timeout(ANSWER_MS);
+  const answer = await reachOf(url).ask(() => fetch(`${url}/status`, { signal }), signal);
   if (answer.status === 429) throw new NotTaken(CROWDED);
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   return answer.json();
@@ -166,6 +163,7 @@ function hasRoom({ full }: Status) {
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
   const asked = clock();
+  const reach = reachOf(url);
   const answer = statusOf(url);
   /** Whether this session is not to be asked any more. */
   let isOff = false;
@@ -181,11 +179,13 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
-    fetch: (rpc, init) => {
+    fetch: async (rpc, init) => {
+      // A call that someone waits for goes at once.
+      if (!/"method":"(send|faucet)/.test(String(init?.body))) await reach.turn(init?.signal);
       if (isOff) throw new Error("The session was not opened");
-      if (alone()) return fetch(`${rpc}&background`, init);
+      if (alone()) return reach.ask(() => fetch(`${rpc}&background`, init), init?.signal);
       called = Date.now();
-      return fetch(rpc, init);
+      return reach.ask(() => fetch(rpc, init), init?.signal);
     },
   }).catch((e) => {
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
@@ -247,7 +247,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       for (const { block } of events) showFrom(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, alone, showFrom, heardOf, crowd);
+    return follow(url, reach, { ...options, take }, alone, showFrom, heardOf, crowd);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -280,6 +280,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const wallet = openWallet(client, signer, status.blockMs);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
         const sent = clock();
+        reach.hurry();
         const done = await wallet.executeAndWait(expiring(request), wait);
         heardOf(done.receipt.blockHeight, sent);
         return done;
@@ -476,7 +477,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
             return;
           } catch (e) {
             console.warn("Could not read the state, trying once more:", e);
-            await new Promise((done) => setTimeout(done, 1000));
+            await reach.rest(1000);
           }
         }
       });
@@ -586,6 +587,7 @@ const REFUSED_MS = 30_000;
 
 function follow(
   url: string,
+  reach: Reach,
   { contracts, take, connected, heard }: FollowOptions,
   alone: () => boolean,
   showFrom: (block: bigint) => void,
@@ -630,7 +632,7 @@ function follow(
         return await connected?.();
       } catch (e) {
         console.warn("Could not read the state again, trying once more:", e);
-        await new Promise((done) => setTimeout(done, 1000));
+        await reach.rest(1000);
       }
     }
   }
@@ -645,10 +647,11 @@ function follow(
         silence = setTimeout((mine: AbortController) => mine.abort(), most, turn);
       };
       wait();
-      const quiet = alone() ? "&background" : "";
-      let opened = clock();
       try {
-        const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
+        await reach.turn(turn.signal);
+        const quiet = alone() ? "&background" : "";
+        let opened = clock();
+        const answer = await reach.ask(() => fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal }), turn.signal);
         const why = answer.ok ? "" : await answer.text();
         // A contract that logs too much gets the same status, and is not the network's.
         if (answer.status === 429 && why.startsWith("Too many")) {

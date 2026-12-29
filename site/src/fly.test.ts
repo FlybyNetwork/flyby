@@ -56,7 +56,7 @@ class Part {
 
 let opened = 0;
 /** Opens the page in a browser that keeps `store`. The first counter it locks has this `number` on the session, and each holds 5 when it's back. */
-async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> | undefined, { number = 7n, isUp = false, ledger = 0, here = () => new Promise<bigint>(() => {}) } = {}) {
+async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> | undefined, { number = 7n, isUp = false, ledger = 0 } = {}) {
   const ids = [...readFileSync(new URL("../fly/index.html", import.meta.url), "utf8").matchAll(/ id="([^"]+)"/g)].map(([, id]) => id!);
   const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: id === "last" || id === "aboard" })]));
   const find = (part: Part, id: string): Part | undefined => (part.id === id ? part : part.children.map((child) => find(child, id)).find(Boolean));
@@ -77,7 +77,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     prepare = async () => prepares;
     async there() { return this.delegation === undefined ? 0n : 5n; }
     // The page's watch, which would never end, asks with a client.
-    async here(client?: object) { return client ? here() : 0n; }
+    async here(client?: object) { return client ? new Promise<bigint>(() => {}) : 0n; }
     async resume() { if (isUp) this.delegation = number; return isUp; }
     async handOver() { this.delegation = number++; }
     async bringHome() { return 5n; }
@@ -122,16 +122,6 @@ test("the ledgers that closed meanwhile are counted from the lock to the release
   await page.press("home");
   page.take([event("d", "Released", 99, { delegation: 8n, released: true })]);
   assert.match(page.at("log").textContent, /^Released, in ledger 99\|dd\|Back on Stellar with 5/);
-});
-
-test("a counter is looked for ever more seldom while the session doesn't answer", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  let looks = 0;
-  const page = await open(t, new Map(), { here: async () => { looks++; throw new Error("away"); } });
-  await page.press("go");
-  await sleep(3000);
-  await page.press("home");
-  assert.ok(looks > 2 && looks < 14, `${looks} looks in 3 seconds`);
 });
 
 test("a release told only after the next counter was asked for is not in that one's list", async (t) => {
