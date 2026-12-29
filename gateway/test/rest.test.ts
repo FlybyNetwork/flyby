@@ -18,6 +18,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { watchRest } from "../../apps/rest.ts";
 import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
+import { firstOnSale } from "../../apps/tapline/src/chart.ts";
 import { LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
 import { isSold } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
@@ -42,6 +43,8 @@ const isInMemory = existsSync(MEMORY) && statfsSync(MEMORY).bavail * statfsSync(
 const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : [30_000, isInMemory ? 500 : 3000, 2500];
 const COLUMN = 5;
 const COLUMNS = 8n;
+/** How much longer the column of a tap sells: a slow machine needs some of it from the look at the board to the tap. */
+const SELLS_MS = 4000;
 const ROWS = 11n;
 
 /** The stock engine makes blocks on demand too, but takes no steady ones besides. */
@@ -154,13 +157,13 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const ticks = (await counted()) - before.count;
   assert(Math.abs(ticks - seconds / 5) <= 1.5, `${ticks} ticks in ${seconds} s`);
 
-  /** Comes to the page, looks at the board as often as it does, and taps the likeliest square once there is one. */
+  /** Comes to the page, looks at the board as often as it does, and taps the likeliest square that sells for some seconds yet, once there is one. */
   const visit = async () => {
     const from = Date.now();
     const reader = await connect(`${url}/rpc`), player = openWallet(reader, signer);
     let age: number | undefined;
     for (;; await sleep(200)) {
-      const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
+      const [column, row] = [BigInt(firstOnSale(Date.now() + SELLS_MS, LEAD * 1000)), (await quote()).price / PAIRS.btc.row - 5n];
       // The gateway asks again too, but a machine that takes longer to read a board than to make a block can be refused every time.
       const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } }));
       age ??= await ageOf();
