@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
+import { deploy, gas, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { bringMore } from "../../apps/deposit.ts";
@@ -506,6 +506,13 @@ test("a cash-out goes on at once if the account can be paid or the trustline loo
   assert.equal(seen.ended, "");
   await pass(1);
   assert.equal(seen.ended, "sent");
+});
+
+test("nothing is sent to a token's own contract, with a session or without its operator", async (t) => {
+  const to = StrKey.encodeContract(new Uint8Array(32).fill(2)), hub = StrKey.encodeContract(new Uint8Array(32).fill(3));
+  const { seen } = await cashOut(t, async () => 0, { to });
+  assert.match(seen.ended, /token's own contract cannot give back/);
+  await assert.rejects(leave({ network: NETWORKS.local, hub, operator: 1, tokens: [to] }, { to, payer: Keypair.random() }), /token's own contract cannot give back/);
 });
 
 test("no trustline is looked for if none is needed or `check` is false, and an account that needs a memo is refused at once", async (t) => {

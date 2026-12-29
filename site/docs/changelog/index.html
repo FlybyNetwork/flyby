@@ -58,6 +58,7 @@
 <li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> throws <code>NotTaken</code> if the account has no trustline for the token. Before, the tokens were sent and waited for one. For that, pass <code>{ check: false }</code>.</li>
 <li><a data-app="outgrow">%CELL%</a>'s folder, contracts and settings had its first name, <code>engulf</code>, and now have <code>outgrow</code>. So has the SDK's import, <code>@flyby/sdk/bindings/stellar/outgrow/index.js</code>. If you run it, <a href="/docs/operator/#outgrow">cash out first, then change your settings</a>.</li>
 <li><code>uploadCode</code> signs no fee over 20&nbsp;XLM any more. Code of over 100&nbsp;KB or so may need more: pass <code>{ mostXlm }</code>.</li>
+<li>The SDK's <code>withdraw</code> and <code>leave</code> refuse a token's own contract on Stellar as the address, as nobody could get the money out of it.</li>
 <li>If your session has a <a href="/docs/council/">council</a>, update the gateway and all its members together. A new member refuses the questions of an older gateway, and an older member those of a new one. A member that has a key no longer starts without its <code>seen.db</code>, which holds what the key signed.</li>
 </ul>
 <h3>New</h3>

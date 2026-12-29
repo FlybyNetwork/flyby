@@ -34,7 +34,7 @@ mock.module("./trust.ts", { namedExports: {
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
   isTrusting: (_net: unknown, to: string, token: string, sum: bigint) => answer(() => stellar.asked.push(token) && to !== stellar.lacks && (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
-  entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, ext: { type: "v0" } } : undefined)),
+  entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [], ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
 const { startMoney } = await import("./panel.ts");

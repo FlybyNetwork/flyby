@@ -3,6 +3,7 @@
 import { dueTo, friendbot, leave, type Left, NETWORKS, openHub } from "@flyby/sdk";
 import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Told } from "../../apps/money.ts";
+import { whyLost } from "../../apps/recipient.ts";
 import { isRefused } from "../../apps/who.ts";
 import { whyNot } from "../../apps/why.ts";
 
@@ -77,7 +78,9 @@ $("leave").onsubmit = async (event) => {
   event.preventDefault();
   if (!mine || go.disabled) return;
   const account = to.value.trim();
-  if (!isAddress(account) || account === mine.session.hub) return says("Enter the address of your account on Stellar. It starts with G or C and has 56 letters and numbers.");
+  if (!isAddress(account)) return says("Enter the address of your account on Stellar. It starts with G or C and has 56 letters and numbers.");
+  const lost = whyLost(account, mine.session.hub, mine.session.tokens);
+  if (lost) return says(`${lost} Enter the address of your own account.`);
   if (isRefused(account) || mine.refused.includes(account)) return says("Somebody else may be able to spend from this passkey account, so nothing is sent to it. Enter another account of yours.");
   go.disabled = true;
   says("Asking Stellar");

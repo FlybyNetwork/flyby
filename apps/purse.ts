@@ -19,6 +19,8 @@ const [SETTLES_MS, LOOKS_MS] = [15_000, 3000];
 const OLD_MS = 10 * 60_000;
 /** A deposit that got no answer is asked about again after this long. */
 const AGAIN_MS = 10_000;
+/** Of an earlier session, those that ended are kept for so long. */
+const PILED_MS = 7 * 86_400_000;
 /** How many are kept to be looked at. */
 const KEPT = 5;
 /** The XLM that an account can't send here: what it keeps for itself, and the fee. */
@@ -156,7 +158,10 @@ export class Purse {
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
       const [hub, operator] = one.split("-");
-      return new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
+      const old = new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
+      // The list doesn't show those that ended and were said, so they don't pile up.
+      for (const out of old.outs) if (hasEnd(out) && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS) old.drop(out.id);
+      return old;
     });
   }
 

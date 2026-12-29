@@ -344,6 +344,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
      * exist waits too, until it exists or this player is owed 1 XLM there. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
+      if (status.tokens.some(({ stellar }) => stellar === to)) throw new Error("A token's own contract cannot give back what is sent to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));
       const lacks = known && lacksTrustline(status.network, known.stellar, to);
       if (await needsMemo(status.network, to)) {

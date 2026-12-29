@@ -88,6 +88,14 @@ test("money that contracts kept for a Stellar address is shown and paid to it, w
   await enter(hub);
   go.disabled = false;
   await press();
+  assert.match(says.textContent, /^That's Flyby's own contract\./);
+  await enter(xlm);
+  go.disabled = false;
+  await press();
+  assert.match(says.textContent, /^That's the coin's own contract\. Money sent there is lost\./);
+  await enter("GABC");
+  go.disabled = false;
+  await press();
   assert.match(says.textContent, /^Enter the address/);
   assert.equal(left.length, 3);
 });

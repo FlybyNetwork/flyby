@@ -13,6 +13,7 @@ import { startMoney } from "../../panel.ts";
 import { notRefused } from "../../passkey.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
+import { whyLost } from "../../recipient.ts";
 import { ended } from "../../send.ts";
 import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -396,7 +397,8 @@ async function start() {
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
   if (isRefused(named)) return "Somebody else may be able to spend from this address, so our apps send nothing to it. Enter another one.";
-  if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
+  const lost = whyLost(named, flyby.status.hub, flyby.status.tokens.map(({ stellar }) => stellar));
+  if (lost) return `${lost} Enter another address.`;
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {

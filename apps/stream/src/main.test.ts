@@ -178,9 +178,9 @@ let me = "ME";
 const stellarAsked: string[] = [];
 /** Told that somebody signed in. */
 const told: (() => void)[] = [];
-const HUB = StrKey.encodeContract(Buffer.alloc(32, 5));
+const HUB = StrKey.encodeContract(Buffer.alloc(32, 5)), COIN = StrKey.encodeContract(Buffer.alloc(32, 6));
 const flyby = {
-  status: { operator: 1, hub: HUB, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
+  status: { operator: 1, hub: HUB, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: COIN }], feeds: [{ engine: "11111111111111111111111111111111" }] },
   watch: ({ read, show, take: takes }: { read(): Promise<unknown>; show(now: unknown): void; take: typeof take }) => {
     take = takes;
     const again = async () => show(await read());
@@ -201,7 +201,7 @@ const brings: boolean[] = [];
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
+mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
 /** An account that somebody else can use, too. */
 let refused: string | undefined;
 mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
@@ -591,16 +591,16 @@ test("no second stream starts while one from another browser runs, or while nobo
   [stream, there] = [over, undefined];
 });
 
-test("nobody can stream to the hub, which could never be paid", async () => {
+for (const [name, to, says] of [["hub", HUB, /^That's Flyby's own contract\./], ["contract of the coin", COIN, /^That's the coin's own contract\. Money sent there is lost\./]] as const) test(`nobody can stream to the ${name}, which could never give it back`, async () => {
   [place, did.length] = [undefined, 0];
-  Object.assign(part("to"), { value: HUB });
+  Object.assign(part("to"), { value: to });
   Object.assign(part("rate"), { value: "1" });
   Object.assign(part("time"), { value: "10" });
   await look();
   part("open").press();
   await settled();
   assert.deepEqual(did, []);
-  assert.match(part("notice").textContent, /^That's Flyby's own contract/);
+  assert.match(part("notice").textContent, says);
   Object.assign(part("to"), { value: "" });
 });
 

@@ -79,6 +79,7 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   const { network, operator, tokens } = session;
   const hub = openHub(network, session.hub, payer);
   if (to === session.hub) throw new Error("The hub cannot give back what is sent to it");
+  if (tokens.includes(to)) throw new Error("A token's own contract cannot give back what is sent to it");
   if (await needsMemo(network, to)) throw new Error("That address needs a memo, as an exchange's does, which this cannot carry. Use an account of your own");
   const { result: standing } = await hub.standing({ operator });
   if (!standing.closed) {

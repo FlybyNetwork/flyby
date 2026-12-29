@@ -1560,6 +1560,20 @@ test("what an earlier session left open is shown and followed, stops nothing new
   assert.ok(!ids(it.open()).includes("x"));
 });
 
+test("what ended in an earlier session goes after a week once it was said, and nothing else does", () => {
+  const it = playing(), { status } = it.flyby, now = status.operator, old = Date.now() - 8 * 86_400_000;
+  status.operator = 1000 + now;
+  const then = it.open(), one = { symbol: "XLM", to: me, amount: String(FIFTY), calls: called(), at: old };
+  keep(then, { ...one, id: "said", total: "1", isPaid: true, isSaid: true });
+  keep(then, { ...one, id: "of old", isBack: true });
+  keep(then, { ...one, id: "lately", total: "1", isPaid: true, isSaid: true, at: Date.now() });
+  keep(then, { ...one, id: "not said", total: "1", isPaid: true, isSaid: false });
+  keep(then, { ...one, id: "on its way", total: "1" });
+  keep(then, { ...one, id: "asked" });
+  status.operator = now;
+  assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
+});
+
 test("test dollars from an earlier session are looked up as that session's, and without a note of which they were, not at all", async () => {
   const it = playing(), { status } = it.flyby, now = status.operator, [, dollar] = it.open().coins;
   status.operator = 1000 + now;
