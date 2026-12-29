@@ -79,8 +79,6 @@ export interface Room {
   hoursLeft?: number;
   /** The share of the engine's memory that is in use. Only Linux tells. */
   memory?: number;
-  /** The share of the blocks its folder can hold that are made. Left out where that is no limit. */
-  folder?: number;
 }
 
 /** How many tokens could still be stored for before the session takes only cash-outs. */
@@ -117,11 +115,6 @@ const EXT4 = 0xef53;
 /** The engine keeps a file for each block in one folder. On ext4 that folder was full at 8.4 million, with the disk nearly empty. */
 const EXT4_BLOCKS = 8_400_000;
 
-/** The share of its blocks that a folder on ext4 has. One with more than all of them was made with `large_dir`, and has no such limit. */
-export const filled = (type: number, blocks: number) => (type === EXT4 && blocks <= EXT4_BLOCKS ? Math.round((blocks / EXT4_BLOCKS) * 1000) / 1000 : undefined);
-/** From here on only cash-outs are taken. What is left lasts for over two hours at full speed, and for days at the slow one. */
-const FULL_FOLDER = 0.9;
-
 /** What to say of a disk that takes no more blocks long before it is full. Linux does not tell us whether it was made with `large_dir`. */
 export function endsEarly(type: number, blocks: number) {
   if (type !== EXT4) return;
@@ -129,12 +122,11 @@ export function endsEarly(type: number, blocks: number) {
   return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
 }
 
-/** Whether it is time to slow down, and whether to take only cash-outs: a full disk, folder or memory stops the engine for good. */
-export const shortOf = ({ freeGb, memory = 0, folder = 0 }: Room) => ({
+/** Whether it is time to slow down, and whether to take only cash-outs: a full disk or memory stops the engine for good. */
+export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   low: [
     freeGb < LOW_GB && `Only ${freeGb} GB of disk are left`,
     memory > LOW_MEMORY && `${Math.round(memory * 100)}% of the engine's memory is in use`,
-    folder > FULL_FOLDER && `Its folder is on ext4 and has ${Math.round(folder * 100)}% of the blocks that fit`,
   ].filter(Boolean).join(" and ") || undefined,
-  full: freeGb < FULL_GB || memory > FULL_MEMORY || folder > FULL_FOLDER,
+  full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });

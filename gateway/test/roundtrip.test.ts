@@ -510,7 +510,8 @@ test("a restart loses nothing and repeats nothing", async () => {
   // Its files say which chain they are of. Another one's blocks are not theirs, though it is as long.
   const file = join(dir, "session.json");
   const saved = load(file);
-  save(file, { ...saved, last: { ...saved.last, hash: "1".repeat(32) } });
+  assert.equal(saved.last.hash.length, 32);
+  save(file, { ...saved, last: { ...saved.last, hash: saved.last.hash.map((byte: number, i: number) => (i ? byte : byte ^ 1)) } });
   await assert.rejects(open(), /has another block \d+ .* older copy/);
   save(file, saved);
   session = await open();

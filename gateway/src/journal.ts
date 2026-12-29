@@ -66,6 +66,10 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
   return answers;
 }
 
+const NO_ROOM = /is full|ENOSPC|EDQUOT/;
+/** A file that took no signature for this long is taken for broken. */
+const FAILS_MS = 60_000;
+
 export class Journal {
   /** Calls given to the engine so far, from anyone. */
   sent = 0;
@@ -78,9 +82,11 @@ export class Journal {
   #writing: Write[] = [];
   #broken?: unknown;
   #isClosing = false;
+  /** Since when each write failed, and not for want of room. */
+  #failsSince?: number;
   #network?: string;
 
-  /** `onBroken` hears of it if no signature can be kept any more, and so no call be sent, until the program starts again. */
+  /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. */
   constructor(file: string, node: string, onBroken?: (why: unknown) => void) {
     this.#node = node;
     this.#db = new DatabaseSync(file);
@@ -93,16 +99,20 @@ export class Journal {
     `);
     this.#there = this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?");
     this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
-    this.#writer.on("message", (why: string) => {
-      for (const { done, failed } of this.#writing.splice(0)) why ? failed(new Error(`A signature could not be kept: ${why}`)) : done();
-      this.#write();
-    });
     // A call whose signature is not kept must not be sent, now or later.
     const gone = (e: unknown) => {
       if (!this.#broken && !this.#isClosing) onBroken?.(e);
       this.#broken ??= e;
       for (const { failed } of [...this.#writing.splice(0), ...this.#waiting.splice(0)]) failed(this.#broken);
     };
+    this.#writer.on("message", (why: string) => {
+      const error = why && new Error(`A signature could not be kept: ${why}`);
+      for (const { done, failed } of this.#writing.splice(0)) error ? failed(error) : done();
+      // A disk that is full can have room again, and a start would not make any.
+      this.#failsSince = error && !NO_ROOM.test(why) ? this.#failsSince ?? performance.now() : undefined;
+      if (this.#failsSince !== undefined && performance.now() - this.#failsSince >= FAILS_MS) return gone(error);
+      this.#write();
+    });
     this.#writer.on("error", gone);
     this.#writer.on("exit", () => gone(new Error("The journal is closed")));
     this.#writer.unref();

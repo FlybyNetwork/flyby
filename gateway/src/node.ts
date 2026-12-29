@@ -121,7 +121,7 @@ export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
 const OUTBOX = "chain/events/indexer-outbox";
-/** The engine's index of all events, made from its records at about 80 blocks a second. */
+/** The engine's index of all events. It keeps up with the blocks, but made anew from its records it gets only about 80 a second. */
 const INDEX = "chain/indexer";
 const DB = "indexer-db";
 /** Copies of it made while the engine runs. A kill can spoil what was indexed last, and

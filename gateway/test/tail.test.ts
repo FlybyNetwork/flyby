@@ -20,31 +20,38 @@ test("nobody is told that it follows before the block to begin from is known", a
   assert(known[0]! >= 2, `asked after ${known[0]} looks at the tip, the first of which failed`);
 });
 
-test("an index that stands still is late from when the chain got past it, also one that gives no answer", async (t) => {
+test("the index is as late as the oldest block that it hasn't got to, also while it moves or gives no answer", async (t) => {
   let [now, tip, indexed, isUp] = [0, 100n, 100n, true];
   t.mock.method(performance, "now", () => now);
   const lag = indexLag({
     getChainTip: async () => ({ blockHeight: tip }),
     getEvents: async () => (isUp ? { latestIndexedBlockHeight: indexed } : Promise.reject(new Error("down"))),
   } as never);
-  const pass = async (seconds: number, index = 0n) => {
-    for (let i = 0; i < seconds; i += 10) {
-      [now, tip, indexed] = [now + 10_000, tip + 1000n, indexed + index];
+  /** Ten seconds at a time, in which the chain makes 1000 blocks. Says how late the index was at each look. */
+  const pass = async (looks: number, index: (tip: bigint) => bigint) => {
+    const late: number[] = [];
+    for (let i = 0; i < looks; i++) {
+      [now, tip] = [now + 10_000, tip + 1000n];
+      indexed = index(tip);
       await lag.look().catch(() => {});
+      late.push(lag.seconds());
     }
-    return lag.seconds();
+    return late;
   };
-  indexed = 1000n;
-  assert.equal(await pass(600, 1000n), 0);
-  assert(await pass(300) >= 290);
-  // It catches up with where the chain was, though never with where it is.
-  indexed = tip;
-  assert.equal(await pass(10), 0);
+  assert.deepEqual(new Set(await pass(60, (tip) => tip)), new Set([0]));
+  // It stands still, and then catches up.
+  const still = indexed;
+  assert.equal((await pass(31, () => still)).at(-1), 300);
+  assert.deepEqual(await pass(1, (tip) => tip), [0]);
+  // It makes 800 blocks while the chain makes 1000, and is never told to have caught up.
+  const falls = await pass(300, () => indexed + 800n);
+  assert(falls.every((late, i) => i < 1 || late >= falls[i - 1]!), String(falls));
+  assert(falls.at(-1)! >= 580 && falls.at(-1)! <= 600, String(falls.at(-1)));
+  // It keeps up, but always 400 seconds late.
+  assert.deepEqual(new Set((await pass(100, (tip) => tip - 40_000n)).slice(50)), new Set([390]));
+  assert.deepEqual(await pass(1, (tip) => tip), [0]);
   isUp = false;
-  assert(await pass(300) >= 290);
-  isUp = true;
-  indexed = tip;
-  assert.equal(await pass(10), 0);
+  assert.equal((await pass(31, () => 0n)).at(-1), 300);
   // One whose chain rests is not late.
   const rests = indexLag({ getChainTip: async () => ({ blockHeight: 5n }), getEvents: async () => ({ latestIndexedBlockHeight: 5n }) } as never);
   await rests.look();

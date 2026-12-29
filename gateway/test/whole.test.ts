@@ -22,12 +22,16 @@ test("a read that new blocks break off goes on past its tries for five seconds, 
   assert.equal(tries, 1);
 });
 
-test("an answer is broken off if the engine's error says so, whatever its caller named it", async () => {
+test("an answer is broken off if the engine's error says so, whatever its caller wrote", async () => {
   const answer = (more: object, id: unknown = 1) => JSON.stringify({ jsonrpc: "2.0", id, ...more });
-  assert(isTorn(answer({ error: { code: -32602, message: "simulation refused: kSyscallErrorCodeInvalidSyscallInput" } })));
-  assert(isTorn(answer({ error: { code: -32050, message: "Backend unavailable", data: { detail: "blocks committed; retry the view" } } })));
+  assert(isTorn(answer({ error: { code: -32602, message: "invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput", data: { kind: "invalidParams" } } })));
+  assert(isTorn(answer({ error: { code: -32050, message: "backend unavailable: hogd-dev ViewGateway: blocks committed during the view and its retry; retry the view", data: { kind: "backendUnavailable" } } })));
   assert(!isTorn(answer({ result: "read" }, "retry the view")));
   assert(!isTorn(answer({ error: { code: -32602, message: "no such contract" } }, "retry the view")));
+  // The engine repeats what it doesn't know.
+  for (const words of ["retry the view", "simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput"])
+    for (const data of [`unknown field \`${words}\`, expected one of \`address\``, `invalid type: string "${words}", expected a named object`])
+      assert(!isTorn(answer({ error: { code: -32602, message: "Invalid params", data } })), data);
   let tries = 0;
   assert.equal(await whole(async () => ++tries, (answer) => answer < 4), 4);
 });

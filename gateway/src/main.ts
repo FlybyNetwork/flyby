@@ -16,9 +16,9 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together, unless } from "./prices.ts";
+import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { reflector } from "./reflector.ts";
-import { endsEarly, filled, lasting, type Room, roomIn, shortOf } from "./space.ts";
+import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 import { indexLag } from "./tail.ts";
@@ -103,14 +103,13 @@ const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
 let room: Room;
-let folder: number | undefined;
 const lastsFor = lasting();
 const isRoomNews = changes(), isEarlyNews = changes();
 const checkRoom = async () => {
   const was = short;
   const { free, ...now } = await roomIn(dir);
   // One failed look does not make room.
-  room = { ...now, hoursLeft: lastsFor(free), memory: now.memory ?? room?.memory, folder };
+  room = { ...now, hoursLeft: lastsFor(free), memory: now.memory ?? room?.memory };
   short = shortOf(room);
   // Written while the session runs, as apps are set up.
   listed = await readFile(join(dir, "ways-out.json"), "utf8").then((text) => {
@@ -170,9 +169,7 @@ pace.spare(!!short.low);
 const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
-  const made = Number((await client.getChainTip()).blockHeight);
-  folder = filled(type, made);
-  const why = endsEarly(type, made);
+  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
   if (why && (isEarlyNews(false) || why !== early)) log({ kind: "warning", why });
   early = why;
 };
@@ -197,20 +194,25 @@ const lag = indexLag(client);
 const looking = setInterval(() => void lag.look().catch(onError), 10_000);
 parts.push(() => clearInterval(looking));
 going(() => (lag.seconds() >= SLOW ? "The engine's index of events has stood still or been behind for five minutes, so nobody hears of new cash-outs and commits" : undefined), "The engine's index of events has caught up");
-/** Prices that the operator has stopped, for as long as their names are in this file. */
-let off: string[] = [];
+/** Prices that the operator has stopped, for as long as their names are in this file. While nobody can tell which, a start posts none. */
+let off = session.feeds.map((f) => f.name);
+let told = "[]";
 const checkFeeds = async () => {
-  const names: unknown = JSON.parse(await readFile(join(dir, "stopped-feeds.json"), "utf8").catch((e) => {
+  const text = await readFile(join(dir, "stopped-feeds.json"), "utf8").catch((e) => {
     if (e.code !== "ENOENT") throw e;
     return "[]";
-  }));
+  });
   const known = session.feeds.map((f) => f.name);
-  if (!Array.isArray(names) || !names.every((name) => known.includes(name))) throw new Error(`stopped-feeds.json should be a list of some of these: ${known.join(", ")}`);
-  if (String(off) !== String(names)) log({ kind: "note", why: names.length ? `Stopped by stopped-feeds.json: ${names.join(", ")}` : "No price is stopped any more" });
-  off = names;
+  const { stopped, unknown } = stoppedIn(text, known);
+  off = stopped;
+  if (text === told) return;
+  told = text;
+  log({ kind: "note", why: stopped.length ? `Stopped by stopped-feeds.json: ${stopped.join(", ")}` : "No price is stopped" });
+  if (unknown.length) log({ kind: "warning", why: `stopped-feeds.json names what is no price here, and stops nothing by it: ${unknown.join(", ")}. The prices are ${known.join(", ")}` });
 };
-await checkFeeds().catch(onError);
-const checkingFeeds = setInterval(() => void checkFeeds().catch(onError), 10_000);
+const unclear = (e: unknown) => onError(new Error(`stopped-feeds.json can't be read, so ${off.length ? `these prices stay stopped: ${off.join(", ")}` : "it stops no price"}. ${e}`));
+await checkFeeds().catch(unclear);
+const checkingFeeds = setInterval(() => void checkFeeds().catch(unclear), 10_000);
 parts.push(() => clearInterval(checkingFeeds));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, from: PriceSource, repeatMs?: number, leastMs?: number) => {

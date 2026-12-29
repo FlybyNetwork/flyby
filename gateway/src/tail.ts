@@ -22,22 +22,20 @@ export type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
 export const allOf = (contracts: ContractAddress[]): Filter[] =>
   groups(contracts, PER_FILTER).map((addresses) => ({ addresses }));
 
-/** For how many seconds the engine's index of events hasn't got to where the chain was. Without it nobody hears of a cash-out,
- * so nothing else says that one waits. */
+/** How many seconds ago the chain made the first block, of those looked at, that isn't in the engine's index of events.
+ * Until it is, nobody hears of a cash-out in it, so nothing else says that one waits. */
 export function indexLag(client: Pick<Client, "getEvents" | "getChainTip">) {
-  let [height, since] = [0n, performance.now()];
-  let isBehind = false;
+  let missing: { height: bigint; at: number }[] = [];
   return {
     async look() {
+      const { blockHeight: height } = await client.getChainTip();
+      if (height > (missing.at(-1)?.height ?? -1n)) missing.push({ height, at: performance.now() });
       const filters = allOf([new Uint8Array(32) as ContractAddress]);
       const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
-      // One that gives no answer is behind too.
-      isBehind = true;
-      const { latestIndexedBlockHeight: at } = await client.getEvents({ filters, start, limit: 1 });
-      isBehind = at < height;
-      if (!isBehind) [height, since] = [(await client.getChainTip()).blockHeight, performance.now()];
+      const { latestIndexedBlockHeight } = await client.getEvents({ filters, start, limit: 1 });
+      missing = missing.filter((seen) => seen.height > latestIndexedBlockHeight);
     },
-    seconds: () => (isBehind ? Math.floor((performance.now() - since) / 1000) : 0),
+    seconds: () => (missing[0] ? Math.floor((performance.now() - missing[0].at) / 1000) : 0),
   };
 }
 

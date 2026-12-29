@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, endsEarly, filled, lasting, mappingsOf, pagesIn, roomIn, shortOf, usedOf, giftsFor } from "../src/space.ts";
+import { bytesOf, endsEarly, lasting, mappingsOf, pagesIn, roomIn, shortOf, usedOf, giftsFor } from "../src/space.ts";
 import { GIFT } from "../src/server.ts";
 
 /** As Linux writes it. */
@@ -85,14 +85,6 @@ test("a session on ext4 is told at its start, and again in good time, that its f
   assert.match(endsEarly(ext4, 2)!, /Use XFS/);
   assert.match(endsEarly(ext4, 5_880_000)!, /Start a new session on XFS soon/);
   assert.equal(endsEarly(xfs, 20_000_000), undefined);
-  // Everyone can still leave, so it takes no more deposits while blocks for that are left.
-  const at = (type: number, blocks: number) => shortOf({ freeGb: 500, folder: filled(type, blocks) });
-  assert.deepEqual([at(ext4, 7_500_000).low, at(ext4, 7_500_000).full], [undefined, false]);
-  assert.match(at(ext4, 7_600_000).low!, /ext4 and has 9\d% of the blocks/);
-  assert(at(ext4, 7_600_000).full && at(ext4, 8_400_000).full);
-  // It was made with `large_dir`, or it would have stopped.
-  assert(!at(ext4, 8_400_001).full);
-  assert(!at(xfs, 8_000_000).full);
 });
 
 test("an address gets storage tokens for less than a third of the engine's memory", () => {
