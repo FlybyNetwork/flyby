@@ -263,8 +263,11 @@ function told() {
         : `${opened().length} of ${bids.length} bids are open. The others have ${seconds(sale!.closes)} s left.`;
     default:
       if (sale?.is_off) return "It was called off.";
-      if (!sale?.best) return bids.length ? "No bid was opened." : "Nobody bid on it.";
-      return !isBest() ? "Sold to the highest bid." : `${lot()!.title} is yours. You pay ${xlm(best)} XLM${back ? `, and ${xlm(back)} came back` : ""}.`;
+      if (!sale?.best && !bids.length) return "Nobody bid on it.";
+      // Each was sealed long before it could be opened, so its seal goes first.
+      const old = bids.some(({ seal, amount, isBack }) => !seal && amount === undefined && !isBack) ? " The bids are from too long ago for this session to show." : "";
+      if (!sale?.best) return `No bid was opened.${old}`;
+      return !isBest() ? `Sold to the highest bid.${old}` : `${lot()!.title} is yours. You pay ${xlm(best)} XLM${back ? `, and ${xlm(back)} came back` : ""}.${old}`;
   }
 }
 

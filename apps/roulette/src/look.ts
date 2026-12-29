@@ -151,7 +151,8 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (!isOurs()) return;
       if (!proven) {
         about.textContent = round === undefined ? "Its round is no longer known" : `Round ${count(round)}`;
-        verdict.textContent = "This round is too old to read. The session no longer has its events, so there is nothing to check here.";
+        verdict.textContent = "This round is older than this session keeps, so there's nothing left to check here.";
+        fact("On Stellar", "The table's commits stay there for good. See ", link(brief(home), explorer && `${explorer}/contract/${home}`));
         return;
       }
       const { asked, answered, ledger, landed, value, is, all } = proven;
@@ -202,8 +203,12 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (owed !== undefined) fact("Owed to players", `${dollars(owed)} that they had won or got back and not collected by then. Bets on balls still in play are in neither sum.`);
       fact("Who says so", "The operator. Stellar keeps these amounts and checks only its signature.");
       const text = fact(`Round ${count(round)}`, "Checking");
-      const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));
-      if (isOurs()) text.replaceChildren(...(proven ? compare(proven, kept) : ["The session no longer has its events to compare."]));
+      const proven = await proofs.prove(round, numbers[0]!).catch((e) => {
+        console.warn("Could not read the round:", e);
+        return "failed" as const;
+      });
+      if (isOurs()) text.replaceChildren(...(proven === "failed" ? ["The session isn't answering. Open it again in a moment."]
+        : proven ? compare(proven, kept) : ["It is older than this session keeps, so there's nothing left to compare."]));
     } catch (e) {
       console.warn("Could not read Stellar:", e);
       if (isOurs()) verdict.textContent = "Stellar didn't answer. Open it again in a moment.";

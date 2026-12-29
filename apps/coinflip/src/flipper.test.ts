@@ -193,6 +193,24 @@ test("whoever returns is told how their flip ended, however many landed since", 
   assert.equal(asked.times, 1);
 });
 
+test("a flip that isn't found is called too old only if it can be from before the oldest block there is", async (t) => {
+  const { me } = await flipped(t);
+  let oldest = 1n;
+  Object.assign((me as unknown as { flyby: Flyby }).flyby.client, {
+    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: oldest }),
+    getBlockByHeight: async () => ({ blockTimepoint: 2_000_000_000_000n }),
+  });
+  const flipAt = (at: bigint) => ({ player: { address: bytes(11), hash: bytes(1) }, rival: null, heads: true, stake: TOKEN, at, tag: 0n });
+  const isOld = async (one: Parameters<typeof me.landed>[0]) => {
+    let is = false;
+    await me.landed(one, undefined, () => { is = true; });
+    return is;
+  };
+  assert.equal(await isOld(sentAt(0)), false);
+  oldest = 50n;
+  assert.deepEqual([await isOld(sentAt(49)), await isOld(sentAt(50)), await isOld(flipAt(1_999_000_000_000n)), await isOld(flipAt(2_000_000_000_000n))], [true, false, true, false]);
+});
+
 test("a flip that is known is found by itself, not by its hash", async (t) => {
   const { me } = await flipped(t, { since: [landingOf(1, 3000, 11, 9), landingOf(1, 2000, 11, 9), landingOf(1, 1000, 11, 9)] });
   const flip = { player: { address: bytes(11), hash: bytes(1) }, rival: null, heads: true, stake: TOKEN, at: 2_000_000_000_000n, tag: 0n };
@@ -287,6 +305,11 @@ test("a coin in the air at one that was replaced is kept until it lands there, a
   log.length = 0;
   now += 5000;
   assert.deepEqual([await me.older(), localStorage.getItem(place)], [undefined, null]);
+  // Nor one whose blocks are gone, and that is told.
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
+  const { flyby } = me as unknown as { flyby: Flyby }, { getEvents } = flyby.client;
+  Object.assign(flyby.client, { getEvents: async (asked: never) => ({ ...await getEvents(asked), oldestIndexedBlockHeight: 50n }) });
+  assert.deepEqual([await me.older(), localStorage.getItem(place), await me.older()], [{ app: bytes(23), isOld: true }, null, undefined]);
   const back: unknown[] = [];
   t.mock.method(Coinflip.v0_1.giveBack, "invocation", ((app: Uint8Array) => back.push(app[0])) as never);
   Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });

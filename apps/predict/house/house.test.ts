@@ -38,6 +38,8 @@ interface World {
   isDry?: boolean;
   /** A round whose stake can't be read. */
   broken?: string;
+  /** The oldest block that the session still has. Each takes a second from when the tests began. */
+  oldest?: bigint;
 }
 
 const NET = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } as StellarNetwork;
@@ -85,11 +87,12 @@ async function house(t: TestContext, left: object, world: World) {
   const getEvents = async ({ cursor }: { cursor?: string }) => {
     if (world.isDeaf) throw new Error("no events");
     pages++;
-    const all = (world.events ?? []).toReversed(), from = Number(cursor ?? 0);
-    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null };
+    const { oldest = 1n } = world, all = (world.events ?? []).filter(({ block }) => oldest === 1n || block >= oldest).toReversed(), from = Number(cursor ?? 0);
+    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null, oldestIndexedBlockHeight: oldest };
   };
+  const getBlockByHeight = async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: (BigInt(START) + blockHeight * 1000n) * 1_000_000n });
   const flyby = {
-    client: { getEvents, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
+    client: { getEvents, getBlockByHeight, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
     status: { tokens: [{ stellar: XLM, engine: toBase58(address(8)) }], network: NET },
     // What it sends is seen above.
     wallet: () => ({ account: { address: ME }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
@@ -225,9 +228,27 @@ test("started again it reads from the oldest bet that was open, and in a new mar
 
 test("it says so if the session let blocks go that it had not read", async (t) => {
   clock(t);
-  const { reports, looks } = await house(t, { since: { app: APP, block: "50" } }, { ...full, events: [{ block: 70n, bet: [2n, 0] }, { block: 71n, settled: 2n }] });
+  const { reports, looks } = await house(t, { since: { app: APP, block: "50" } }, { ...full, oldest: 65n, events: [{ block: 70n, bet: [2n, 0] }, { block: 71n, settled: 2n }] });
   await looks(3);
-  assert.deepEqual(reports, [{ kind: "unseen", from: 50, until: 70 }]);
+  assert.deepEqual(reports, [{ kind: "unseen", from: 50, until: 65 }]);
+});
+
+test("a quiet market is not said to have gone unseen, whether the house ran on or was started again", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [{ block: 1n, bet: [1n, 0] }, { block: 2n, settled: 1n }] };
+  const { reports, looks, kept, stop } = await house(t, {}, world);
+  await looks(20);
+  // Nothing came in the 100 seconds since, and the session has let all from before go.
+  world.oldest = 90n;
+  await looks(1);
+  world.events!.push({ block: 120n, bet: [2n, 0] }, { block: 121n, settled: 2n });
+  await looks(3);
+  assert.deepEqual(reports, []);
+  stop();
+  const { since } = kept(), restarted = async (oldest: bigint) => (await house(t, { since }, { ...full, oldest, events: [] })).reports;
+  assert.deepEqual(await restarted(110n), []);
+  // It was away for longer than the session keeps blocks.
+  assert.deepEqual(await restarted(200n), [{ kind: "unseen", from: Number(since.block), until: 200 }]);
 });
 
 test("it misses none if it could not read the events for a while", async (t) => {

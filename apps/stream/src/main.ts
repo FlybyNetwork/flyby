@@ -90,6 +90,9 @@ const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.add
 const isSelf = () => (now ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
 /** How much of what each stream paid out Stellar has, once that is known. */
 const arrived = new Map<bigint, bigint>();
+const payoutsOf = ({ id, paid }: Pick<NonNullable<typeof now>, "id" | "paid">) => `${id} ${paid}`;
+/** The payouts that the session has let go of. */
+let tooOld = "";
 const landed = () => (now && arrived.get(now.id)) ?? 0n;
 /** Its transactions on Stellar, as far as they were found. */
 let links: Links = {};
@@ -165,10 +168,11 @@ const { on, say, draw } = buttons(() => [
   $("unearned").hidden = isUnseen();
   $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
-  const isKnown = !now || arrived.has(now.id);
+  const isKnown = !now || arrived.has(now.id), isGone = !isKnown && tooOld === payoutsOf(now!);
   $("there").hidden = !isKnown;
   $("paid").textContent = xlm(landed());
-  $("coming").hidden = !now || (isKnown && now.paid <= landed());
+  $("coming").hidden = !now || isGone || (isKnown && now.paid <= landed());
+  $("gone").hidden = !isGone;
   $("coming").textContent = isKnown ? `${exact((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${exact(now!.paid)} XLM has arrived`;
   for (const [id, hash] of [["terms", links.terms], ["payment", links.payout], ["over", links.end]] as const) {
     $(id).hidden = !hash;
@@ -178,7 +182,7 @@ const { on, say, draw } = buttons(() => [
   $("hand").hidden = !!watched || !now || isUnpaid();
   if (now) $<HTMLAnchorElement>("link").href = page(now.id);
   // Before there is one, nobody is named yet.
-  if (now && network.passphrase.startsWith("Test")) $<HTMLAnchorElement>("theirs").href = pageOf(fromEngine(now.to));
+  if (now && network.passphrase.startsWith("Test")) for (const id of ["theirs", "where"]) $<HTMLAnchorElement>(id).href = pageOf(fromEngine(now.to));
   $("flow").classList.toggle("runs", left() > 0 && !isDry && !isPaused && total() < all());
   // What makes no sense now is not there.
   for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.hidden = isOpen || !!watched;
@@ -275,7 +279,7 @@ let awaited = "";
 /** Says that money is with the worker only once Stellar has paid it. */
 async function follow() {
   if (!now?.paid) return;
-  const { id, paid, to } = now, mine = `${id} ${paid}`;
+  const { id, paid, to } = now, mine = payoutsOf(now);
   if (awaited === mine) return;
   awaited = mine;
   const has = (amount: bigint) => {
@@ -286,6 +290,10 @@ async function follow() {
   };
   try {
     const total = await me.landed(id, fromEngine(to), (coming) => has(paid - coming));
+    if (total === undefined) {
+      tooOld = mine;
+      return draw();
+    }
     has(paid);
     if (now?.id !== id) return;
     sent = total;

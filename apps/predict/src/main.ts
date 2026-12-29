@@ -9,7 +9,7 @@ import { Told, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
-import { away, type Bet, chip, forgotten, type Price, RUNS_MS, written } from "./bets.ts";
+import { away, type Bet, chip, forgotten, lostSight, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
 import { BetEvent, isFrom, LANDS_MS, Player, SettleEvent, START } from "./player.ts";
@@ -274,7 +274,7 @@ async function missed(ids: bigint[], times: number[]) {
     const isShown = (id: bigint) => table.running.some((bet) => bet.id === id);
     const left = ids.filter((id) => me.open.includes(id) || isShown(id)), sent = times.filter((at) => me.sent.includes(at));
     if (!left.length && !sent.length) return;
-    const { settled, isWhole } = await me.ended(left, sent), unseen: Bet[] = [];
+    const { settled, isWhole, unknown } = await me.ended(left, sent), unseen: Bet[] = [];
     me.sent = me.sent.filter((at) => !sent.includes(at));
     for (const one of settled) {
       if (table.isOver(one.bet.id)) continue;
@@ -289,7 +289,7 @@ async function missed(ids: bigint[], times: number[]) {
     me.open = me.open.filter((id) => !left.includes(id));
     if (unseen.length && me.sent.length) me.told = [...me.told, ...unseen.map(({ id }) => id!)];
     for (const bet of unseen.toReversed()) latest(bet);
-    const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost)].filter(Boolean);
+    const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost), unknown && lostSight(unknown)].filter(Boolean);
     if (news.length) notice(news.join(" "), AWAY_MS);
     draw();
   } catch (e) {

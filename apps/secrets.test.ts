@@ -40,7 +40,7 @@ function session(prove = prover.prove, oldest = 0n) {
       getEvents: async ({ start }: { start: { anchor: { blockHeight?: bigint } } }) => {
         const data = { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest };
         if ((start.anchor.blockHeight ?? oldest) < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: data.kind, rpcMessage: "gone", data } } as never);
-        return { events, nextCursor: null };
+        return { events, nextCursor: null, oldestIndexedBlockHeight: oldest };
       },
     },
   } as unknown as sdk.Flyby;
@@ -170,6 +170,18 @@ test("one from before the blocks that a session keeps can't be checked, and is n
   const hash = hex(await it.secrets.make());
   await assert.rejects(it.secrets.check(5n, hash, 49n), /is older than this session keeps/);
   await assert.rejects(it.secrets.check(5n, hash, 50n), /no longer has this one, or never got it/);
+  await assert.rejects(it.secrets.check(5n, hash), /is older than this session keeps/);
+});
+
+test("one that the session still has is checked, also if the page last looked at it before the oldest block there is", async () => {
+  const it = session(prover.prove, 50n);
+  await it.secrets.readKey();
+  const hash = await it.secrets.make();
+  await it.ask(hash);
+  assert.equal(await it.secrets.check(5n, hex(hash), 49n), undefined, "it has no number yet");
+  await it.answer();
+  await it.secrets.open(5n, (args) => it.open(args as never));
+  assert.equal((await it.secrets.check(5n, hex(hash), 49n))?.is, "same");
 });
 
 test("secrets of long ago are forgotten", async () => {

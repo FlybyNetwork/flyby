@@ -1,4 +1,4 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, oldestKept, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -150,7 +150,8 @@ export class Owner extends Account {
     return false;
   }
 
-  /** Waits until Stellar has paid the owner what was left of one that ended in the block `over_in`, and says whether it saw that. */
+  /** Waits until Stellar has paid the owner what was left of one that ended in the block `over_in`, and says whether it saw that, or that
+   * the session doesn't go back that far. */
   async returned(id: bigint, { over_in }: { over_in: bigint }) {
     const { client } = this.flyby;
     const filters = [OverEvent.filter({ addresses: [this.app], topics: { budget: id } })];
@@ -162,6 +163,7 @@ export class Owner extends Account {
         // The session tells of an event a moment after what it did.
         if (over) receipt = await client.getTransactionReceipt({ transactionHash: over.transactionHash });
       } catch (e) {
+        if (oldestKept(e) !== undefined) return "too old";
         console.warn("Could not see how it ended yet:", e);
       }
     }
