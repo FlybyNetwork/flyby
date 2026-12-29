@@ -86,7 +86,7 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   name = ME;
   balance = async () => balance;
   owed = async () => owed;
-  approved = async () => true;
+  approved = async () => (calls.push("approved"), true);
   keptOf = async () => kept;
   end = async () => ended;
   collect = async () => { calls.push("collect"); };
@@ -146,6 +146,9 @@ const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
 
 await import("./main.ts");
 await settled();
+const atStart = calls.splice(0);
+
+test("what the game may take is brought back to its limit when the page opens", () => assert(atStart.includes("approved")));
 
 test("whoever wants no motion sees the moment before the catch at once", async () => {
   draw();
