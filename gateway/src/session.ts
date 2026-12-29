@@ -671,7 +671,9 @@ function loadKeys(dir: string) {
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }
-  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
+  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> | undefined = kept(file);
+  // Without what JSON.parse says of it, as that can show a piece of a key.
+  if (!seeds || !(["owner", "payer", "signer", "engine"] as const).every((name) => /^[0-9a-f]{64}$/i.test(seeds[name]))) throw new Error(`${file} is not complete. Only its keys can pay out what this session holds, so put it back from a copy`);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
   return {
     /** Bound to the port: a new session with old keys must not give the values of the last one. */

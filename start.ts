@@ -47,7 +47,14 @@ const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175"
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
-const its: { members: { url: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+const its = ((): { members: { url: string }[]; threshold: number } | undefined => {
+  try {
+    return existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+  } catch {
+    console.error(`${session} is not complete, so nobody knows which session this is. Bring back its whole folder as it was when the session last stopped. Delete nothing there.`);
+    process.exit(1);
+  }
+})();
 const saved = its?.members ?? [];
 const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;

@@ -468,6 +468,15 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 
+test("a session's file that was cut short is told in words, and nothing starts", { timeout: 60_000 }, async () => {
+  const cut = '{"hub":"CHUB","council":{"members":[{"ur';
+  const dir = await folder({ "gateway/data/testnet/session.json": cut });
+  const { over, said } = run(dir, "--apps", "site");
+  assert.equal(await over, 1);
+  assert.match(said(), /^\S*session\.json is not complete, so nobody knows which session this is\. Bring back its whole folder .*Delete nothing there\.\n$/);
+  assert.equal(readFileSync(join(dir, "gateway/data/testnet/session.json"), "utf8"), cut);
+});
+
 test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {
   const server = createServer((_, res) => res.end(JSON.stringify({ hub: "CHUB", network: { passphrase: "Test SDF Network ; September 2015" } }))).listen(0, "127.0.0.1");
   undo.push(() => server.close());
