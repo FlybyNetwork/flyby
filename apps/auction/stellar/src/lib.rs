@@ -4,7 +4,7 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype,
+    contract, contractclient, contracterror, contractimpl, contracttype,
     xdr::{FromXdr, ToXdr},
     Address, Bytes, BytesN, Env, String, Vec,
 };
@@ -20,6 +20,9 @@ const SHORTEST: u32 = 10_000;
 const LONGEST: u32 = 3_600_000;
 /// The lowest top price, 1 XLM, as in `apps/auction/contract`.
 const LEAST: i128 = 10_000_000;
+/// This part of the lowest price is lost with a bid that can't be opened, and a lot takes so many bids. Both as there.
+const FORFEIT: i128 = 10;
+const MOST_BIDS: i128 = 150;
 /// Most lots in one answer.
 const PAGE: u64 = 20;
 
@@ -33,6 +36,14 @@ pub enum Error {
     BadTitle = 4,
     BadTime = 5,
     BadTop = 6,
+    /// The price is not between the two that the seller signed, or more was kept than all bids can lose.
+    BadPrice = 7,
+    /// The lot's operator is not closed, so its session may still sell it.
+    StillOpen = 8,
+    /// The hub counts more for the seller than their lots sold for here. This lot's price may be in it.
+    MaybePaid = 9,
+    /// The lowest price is nothing, or above the top price.
+    BadLeast = 10,
 }
 
 #[contracttype]
@@ -40,6 +51,8 @@ pub enum Error {
 pub struct Lot {
     pub seller: Address,
     pub title: String,
+    /// The least a bid can be. A tenth of it is lost with one that can't be opened.
+    pub least: i128,
     /// The most a bid can be, and what every bidder puts down.
     pub top: i128,
     /// Whose session it went to. Another one uses the same numbers for its own.
@@ -50,6 +63,8 @@ pub struct Lot {
     /// None while it runs, and if nobody bought.
     pub buyer: Option<Address>,
     pub price: i128,
+    /// What the seller also got, of bids that couldn't be opened.
+    pub kept: i128,
 }
 
 #[contracttype]
@@ -60,6 +75,31 @@ enum Key {
     Session,
     Lots,
     Lot(u64),
+    /// What a seller got for their lots on an operator's session.
+    Sold(u32, Address),
+}
+
+/// The hub's own record of the same name.
+#[contracttype]
+pub struct Standing {
+    pub number: u64,
+    pub close_from: Option<u32>,
+    pub closed: bool,
+}
+
+/// The hub's own record of the same name.
+#[contracttype]
+pub struct Account {
+    pub deposited: i128,
+    pub result: i128,
+    pub paid: i128,
+}
+
+/// What the hub knows of an operator that went silent. Once it is closed, no new result comes.
+#[contractclient(name = "ClosedClient")]
+pub trait Closed {
+    fn standing(env: Env, operator: u32) -> Standing;
+    fn account(env: Env, operator: u32, token: Address, player: BytesN<32>) -> Account;
 }
 
 #[contract]
@@ -82,12 +122,13 @@ impl Auction {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Puts something up for sale and returns its number. Bids of at
-    /// most `top` are taken for `time_ms` milliseconds.
+    /// Puts something up for sale and returns its number. Bids from
+    /// `least` to `top` are taken for `time_ms` milliseconds.
     pub fn open(
         env: Env,
         seller: Address,
         title: String,
+        least: i128,
         top: i128,
         time_ms: u32,
     ) -> Result<u64, Error> {
@@ -101,14 +142,18 @@ impl Auction {
         if top < LEAST {
             return Err(Error::BadTop);
         }
+        if !(1..=top).contains(&least) {
+            return Err(Error::BadLeast);
+        }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         let id = Self::lots(env.clone());
         env.storage().instance().set(&Key::Lots, &(id + 1));
         let mut data = Bytes::from_array(&env, &time_ms.to_be_bytes());
+        data.extend_from_array(&least.to_be_bytes());
         data.extend_from_array(&top.to_be_bytes());
         data.append(&seller.clone().to_xdr(&env));
-        let auction = hub(&env).delegate(
+        let auction = hub(&env).delegate_checked(
             &env.current_contract_address(),
             &key(&env, id),
             &Bytes::new(&env),
@@ -119,24 +164,44 @@ impl Auction {
         let lot = Lot {
             seller,
             title,
+            least,
             top,
             operator,
             auction,
             over: false,
             buyer: None,
             price: 0,
+            kept: 0,
         };
         env.storage().persistent().set(&Key::Lot(id), &lot);
         Ok(id)
     }
 
-    /// Calls the auction off. Nobody buys, and bidders get everything back.
-    ///
-    /// There is no `rollback`: the session may have paid the seller already, who
-    /// could then take the lot back as unsold as well.
+    /// Calls the auction off. Nobody buys, and bidders get their money back, but for what false bids cost.
     pub fn cancel(env: Env, id: u64) -> Result<u32, Error> {
         Self::lot(env.clone(), id)?.seller.require_auth();
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
+    }
+
+    /// Gives a lot back to its seller once its operator is closed and the hub's wait after `cancel` is over.
+    /// Bidders take their money out at the hub. A seller who may have been paid for it gets nothing back here.
+    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
+        let lot = Self::lot(env.clone(), id)?;
+        lot.seller.require_auth();
+        let hub = hub(&env);
+        let closed = ClosedClient::new(&env, &hub.address);
+        if !closed.standing(&lot.operator).closed {
+            return Err(Error::StillOpen);
+        }
+        let xlm = env.deployer().with_stellar_asset([0; 4]);
+        let seller = stand_in(&env, &lot.seller);
+        let paid = closed.account(&lot.operator, &xlm.deployed_address(), &seller);
+        // Sales and results reach Stellar in any order. Only below `least` is it sure that this lot's price is not in there.
+        if paid.result > sold(&env, &lot).max(lot.least - 1) {
+            return Err(Error::MaybePaid);
+        }
+        let state = hub.rollback(&env.current_contract_address(), &key(&env, id));
+        end(&env, id, lot, &state)
     }
 
     /// How many lots there have been. The next one gets this number.
@@ -159,11 +224,50 @@ impl Auction {
         Ok(page)
     }
 
+    /// The rule that Stellar holds a session to: a buyer pays no less than the lot's `least` and no more than its `top`. Every
+    /// honest end passes, as there is no other way home for a lot.
+    pub fn flyby_check(env: Env, key: Bytes, _old: Bytes, new: Bytes) -> Result<(), Error> {
+        let (_, lot) = named(&env, &key)?;
+        sale(&env, &lot, &new).map(|_| ())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
-        close(&env, u64::from_be_bytes(id.to_array()), &state)
+        let (id, lot) = named(&env, &key)?;
+        end(&env, id, lot, &state)
     }
+}
+
+fn end(env: &Env, id: u64, mut lot: Lot, state: &Bytes) -> Result<(), Error> {
+    lot.over = true;
+    let (kept, sale) = sale(env, &lot, state)?;
+    lot.kept = kept;
+    if let Some((price, buyer)) = sale {
+        (lot.price, lot.buyer) = (price, Some(buyer));
+    }
+    if lot.price > 0 || kept > 0 {
+        // An honest end always lands, however high the prices.
+        let all = sold(env, &lot)
+            .saturating_add(lot.price)
+            .saturating_add(kept);
+        let key = Key::Sold(lot.operator, lot.seller.clone());
+        env.storage().persistent().set(&key, &all);
+    }
+    env.storage().persistent().set(&Key::Lot(id), &lot);
+    Ok(())
+}
+
+/// What this lot's seller got for lots here on that operator's session.
+fn sold(env: &Env, lot: &Lot) -> i128 {
+    let key = Key::Sold(lot.operator, lot.seller.clone());
+    env.storage().persistent().get(&key).unwrap_or(0)
+}
+
+/// Under which name the session pays an address, as the hub has it.
+fn stand_in(env: &Env, address: &Address) -> BytesN<32> {
+    let mut named = Bytes::from_slice(env, b"flyby_stellar_v1");
+    named.append(&address.clone().to_xdr(env));
+    env.crypto().sha256(&named).to_bytes()
 }
 
 fn hub(env: &Env) -> HubClient<'_> {
@@ -178,18 +282,41 @@ fn key(env: &Env, id: u64) -> Bytes {
     Bytes::from_array(env, &id.to_be_bytes())
 }
 
-/// `state` is the price and the buyer's address, or nothing if nobody bought.
-fn close(env: &Env, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut lot = Auction::lot(env.clone(), id)?;
-    lot.over = true;
-    if !state.is_empty() {
-        if state.len() < 16 {
-            return Err(Error::BadState);
-        }
-        let price: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
-        lot.buyer = Some(Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?);
-        lot.price = i128::from_be_bytes(price.to_array());
+/// The lot that a key of the hub stands for, and its number.
+fn named(env: &Env, key: &Bytes) -> Result<(u64, Lot), Error> {
+    let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
+    let id = u64::from_be_bytes(id.to_array());
+    Ok((id, Auction::lot(env.clone(), id)?))
+}
+
+type Sale = Option<(i128, Address)>;
+
+/// What `state` says was kept of bids, and the price and the buyer unless nobody bought.
+fn sale(env: &Env, lot: &Lot, state: &Bytes) -> Result<(i128, Sale), Error> {
+    if state.is_empty() {
+        return Ok((0, None));
     }
-    env.storage().persistent().set(&Key::Lot(id), &lot);
-    Ok(())
+    let kept = amount(state)?;
+    if !(0..=(lot.least / FORFEIT).max(1).saturating_mul(MOST_BIDS)).contains(&kept) {
+        return Err(Error::BadPrice);
+    }
+    let state = state.slice(16..);
+    if state.is_empty() {
+        return Ok((kept, None));
+    }
+    let price = amount(&state)?;
+    let buyer = Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?;
+    if !(lot.least..=lot.top).contains(&price) {
+        return Err(Error::BadPrice);
+    }
+    Ok((kept, Some((price, buyer))))
+}
+
+/// The number that `state` begins with.
+fn amount(state: &Bytes) -> Result<i128, Error> {
+    if state.len() < 16 {
+        return Err(Error::BadState);
+    }
+    let bytes: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
+    Ok(i128::from_be_bytes(bytes.to_array()))
 }

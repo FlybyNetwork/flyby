@@ -38,7 +38,7 @@
       <section id="play" aria-label="The table">
         <div id="state" role="status">
           <h2>Tap the table to bet</h2>
-          <p>Undo takes your last chip back until bets close.</p>
+          <p>Undo works until the last 3 seconds.</p>
           <span id="left" aria-hidden="true" hidden>Closes in <b></b></span>
         </div>
 
@@ -63,7 +63,7 @@
         <p id="notice" role="status"></p>
 
         <p id="trust">
-          Test money only: the operator can work out each number early, and could refuse a bet or hold back the ball. <a href="#how">What you have to trust</a>.
+          Test money only. Nobody knows a number while bets are open, not even the operator. <a href="#how">What you have to trust</a>.
           Press a number above to check its proof. The latest 20 are <button id="stellar" type="button">on Stellar</button>, with the bank and what it owes.
         </p>
       </section>
@@ -86,7 +86,7 @@
     <section id="how" aria-label="How it works">
       <section>
         <h2>The rounds</h2>
-        <p>A round starts every 18 seconds. It takes bets for 11 and spins for 7. Everyone sees the same ball. If nobody bets, no ball is thrown.</p>
+        <p>A round starts every 18 seconds. It takes bets for 11, and then the ball runs. Everyone sees the same ball. If nobody bets, no ball is thrown.</p>
         <p>Each chip and each Undo is confirmed at once, and you see other players' chips as they land. The contract's own timer asks for the number.</p>
         <p>For each dollar you bet, a win pays, that dollar included:</p>
         <ul>
@@ -100,24 +100,25 @@
       </section>
       <section>
         <h2>The number</h2>
-        <p>When bets close, the table's contract asks for a random value that comes with a proof. The value depends only on the operator's key, the table's address and the round. So no bet can change the number, not even one of the operator's, and no player can work it out early.</p>
-        <p>Another contract on the session checks the proof. Your browser can check it too: press any of the latest numbers. If bets on the round closed before you opened this page, it can't rule out another number, as it didn't have the operator's key by then. It also compares the newest round with the hash of it on Stellar, and an older one if you ask for it.</p>
-        <p>The number is there in about a tenth of a second, before the ball stops.</p>
+        <p>When bets close, the table's contract asks the operator for its part of the number. That follows from a key which is on Stellar and from the round, so the operator has no choice. The first ledger that Stellar closes more than a second later makes the number of it. So nobody knows the number while bets are open, not even the operator.</p>
+        <p>Another contract on the session checks the operator's part, and that one of Stellar's validators signed the ledger. Your browser can check it too: press any of the latest numbers. It reads the key and the ledger from Stellar, which keeps ledgers for about a week. It also compares the newest round with the hash of it on Stellar, and an older one if you ask for it.</p>
+        <p>Stellar closes a ledger about every five seconds, so the ball falls five to ten seconds after bets close. If a ledger is late, the ball runs on while bets are open for the next round.</p>
         <p>A few of our bots bet too, by the same rules, so you don't play alone. Their chips have a dashed edge. The bank is ours as well.</p>
-        <p>Before a round's first bet, the contract sets aside the most the bank could lose on one number. You can bet up to $50 on a number and $100 on any other spot. With a full bank, a spot has room for 20 players at those limits. Others can fill a spot and take their chips back before bets close, so a full spot may open up again.</p>
+        <p>Before a round's first bet, the contract sets aside the most the bank could lose on one number. You can bet up to $50 on a number and $100 on any other spot. With a full bank, a spot has room for 20 players at those limits. Others can fill a spot, but nobody can take a chip back in the last 3 seconds. So a full spot opens up before that, or they play for it.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session and owns the bank. It can't change a number without the proof failing, but with its key it can work out every one before you bet. So it could:</p>
+        <p>One operator runs the session and owns the bank. It can't know a number while bets are open, and it can't change one without the proof failing. But it could:</p>
         <ul>
-          <li>refuse a bet that would win, or an Undo of one that would lose</li>
-          <li>hold the ball back</li>
-          <li>bet on the number itself</li>
+          <li>hold the ball back once it knows the number, and all bets come back. It can't use another ledger, as the contract takes only the first one</li>
+          <li>run the session's clock late, and bet after it saw the ledger</li>
+          <li>work together with one of Stellar's validators, which chooses what goes into its ledgers</li>
+          <li>refuse a bet or an Undo, without knowing what would win</li>
           <li>write a wrong result to Stellar or pay dollars out wrongly, as Stellar checks only its signature</li>
         </ul>
-        <p>This is why you shouldn't play it with real money. If it refuses a bet or holds the ball back, you keep your chips.</p>
-        <p>If no number comes within two minutes, anyone can have all bets of that round returned.</p>
-        <p>The operator also puts the calls in order, holds your dollars while they are on the session and signs each withdrawal. If it goes silent, they are stuck.</p>
+        <p>This is why you shouldn't play it with real money.</p>
+        <p>If the operator's part isn't there within two minutes, or no ledger that counts within an hour, anyone can have all bets of that round returned. The table does it by itself.</p>
+        <p>The operator also puts the calls in order. Stellar holds the test dollars, and a cash-out needs the operator's signature. If it goes silent, you can <a href="http://localhost:5172/security/#money">get your money from Stellar yourself</a>, about a day after asking, with the file that “Your money” saves. Open bets count as what you put on them.</p>
         <p><a href="http://localhost:5172/security/">What an operator can do on any session</a></p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>

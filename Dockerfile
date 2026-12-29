@@ -22,6 +22,7 @@ COPY --chown=node:node apps/budget/package.json apps/budget/
 COPY --chown=node:node apps/stream/package.json apps/stream/
 COPY --chown=node:node apps/roulette/package.json apps/roulette/
 COPY --chown=node:node apps/coinflip/package.json apps/coinflip/
+COPY --chown=node:node apps/offer/package.json apps/offer/
 COPY --chown=node:node apps/holdfast/package.json apps/holdfast/
 COPY --chown=node:node site/package.json site/
 RUN npm ci

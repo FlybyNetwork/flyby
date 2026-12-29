@@ -37,9 +37,9 @@ export namespace budget {
 
   export namespace v0_1 {
 
-    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "agent": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress; "per_minute": bigint; "ends": bigint; "time": bigint; "total": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "full_at": bigint; "over": boolean; "returned": bigint; "over_in": bigint; }
+    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "agent": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress; "per_minute": bigint; "ends": bigint; "time": bigint; "total": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "full_at": bigint; "over": boolean; "returned": bigint; "over_in": bigint; "order": bigint; }
 
-    export type BudgetError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n;
+    export type BudgetError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
@@ -287,6 +287,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("returned"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("over_in"), ty: { v: __gh_contract_spec.ContractTypeKind.I64 } },
+          { name: __gh_s("order"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -306,6 +307,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NotEnough"), value: 9n },
           { name: __gh_s("NotOver"), value: 10n },
           { name: __gh_s("TooMuch"), value: 11n },
+          { name: __gh_s("OrderPaid"), value: 12n },
         ],
       },
     },
@@ -658,6 +660,7 @@ export const budget = {
       "NotEnough": 9n,
       "NotOver": 10n,
       "TooMuch": 11n,
+      "OrderPaid": 12n,
     },
     FundEvent: __gh_client_contract.defineContractEvent<
       "FundEvent",

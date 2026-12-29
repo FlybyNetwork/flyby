@@ -2,13 +2,13 @@
 const [AGAIN_MS, LATER_MS] = [5000, 60_000];
 const OFTEN = 12;
 
-/** Whether the contract on Stellar found that a record came home with more than its signed terms allow. It has that a few seconds
- * after the end on the session, or whenever that lands, so it's asked for as long as the page is open. */
-export async function broke(record: () => Promise<{ over: boolean; broke: boolean }>) {
+/** Whether Stellar refuses what a session made of a record, as it's more than its signed terms allow. One that it takes is home a few
+ * seconds after the end on the session, or whenever that lands. After a minute the contract there is asked if it `allows` it. */
+export async function broke(record: () => Promise<{ over: boolean }>, allows: () => Promise<boolean>) {
   for (let asked = 1; ; asked++) {
     try {
-      const { over, broke } = await record();
-      if (over) return broke;
+      if ((await record()).over) return false;
+      if (asked >= OFTEN && !(await allows())) return true;
     } catch (e) {
       console.warn("Could not read what Stellar has of it yet:", e);
     }

@@ -5,7 +5,7 @@ import timers from "node:timers/promises";
 import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction, type Operation } from "@stellar/stellar-sdk";
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
 import { heardUpTo, remembered } from "./bridge.ts";
-import { type Claim, MOST_BODY, said } from "./council.ts";
+import { MOST_BODY, said, type Sent } from "./council.ts";
 import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
 import { clock, type Compared, describe, Differs, number, unsettled, words } from "./verdict.ts";
@@ -38,7 +38,7 @@ interface Landed {
   at: number;
   /** Its place among all that landed. */
   order: number;
-  claim: Claim;
+  claim: Sent;
   /** It was compared, and no block explained it. */
   isOpen?: boolean;
 }
@@ -61,7 +61,7 @@ class Busy extends Error {}
 class Replaced extends Error {}
 
 /** What a transaction committed, as its events do not say which state it was. */
-export function commitIn(tx: Transaction, hub: string, operator: number): Claim {
+export function commitIn(tx: Transaction, hub: string, operator: number): Sent {
   const func = (tx.operations[0] as Operation.InvokeHostFunction).func;
   if (func?.type === "hostFunctionTypeInvokeContract") {
     const { contractAddress, functionName, args } = func.invokeContract;
@@ -81,7 +81,7 @@ export class OnStellar {
   /** What each call of `commit` holds and the hub has not said yet. Its events can be on two pages. */
   readonly #unsaid = new Map<string, Set<string>>();
   /** Those of a page that is not whole yet, so that asking again gets further. */
-  readonly #got = new Map<string, Claim | string>();
+  readonly #got = new Map<string, Sent | string>();
   /** The commits of each delegation, as they landed. */
   readonly #commits = new Map<bigint, { order: number; number: bigint }[]>();
   readonly #matched: Landed[] = [];
@@ -228,7 +228,7 @@ export class OnStellar {
     });
     if (!page) return;
     const found: Omit<Landed, "claim">[] = [];
-    const claims = new Map<number, Claim>();
+    const claims = new Map<number, Sent>();
     /** All that the hub says of calls of `commit`. */
     const says: { hash: string; what: string; at: number; order: number; ran?: { number: bigint; ok: boolean } }[] = [];
     let unread: { order: number; at: number; why: string } | undefined;
@@ -305,7 +305,7 @@ export class OnStellar {
   }
 
   /** What a transaction committed, or why that can't be read. */
-  async #ask(hash: string): Promise<Claim | string> {
+  async #ask(hash: string): Promise<Sent | string> {
     const answer = await this.#stellar.getTransaction(hash).catch((e: unknown) => {
       throw new Busy(words(e));
     });
@@ -387,6 +387,8 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
       const { kind, what, why, doubt } = event as { kind: string; what?: string; why?: string; doubt?: Doubt };
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
       if (kind === "stuck") ended ??= new Error(why);
+      if (kind === "unchecked") ended ??= new Error(why);
+      if (kind === "refused") ended ??= new Differs(why!);
       if (kind === "disagrees") {
         ended ??= doubt === "garbled" ? new Error(`${why}. Try once more, with an empty folder and over another line`)
           : doubt === "code" ? new Error(`${why}. Take the version of Flyby that the session was opened with`)

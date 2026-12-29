@@ -2,6 +2,8 @@ use ::dice::*;
 use core::cell::Cell;
 use flyby_engine::*;
 use flyby_random::prover::{key, prove, value};
+use flyby_random::seal;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::*;
 
 /// The operator's.
@@ -29,6 +31,21 @@ fn user() -> Key {
     bytes(StellarAddress::Account([1; 32]).to_stellar().as_slice())
 }
 
+/// No ledger has a part in the dice.
+fn nobody() -> Validators {
+    Validators {
+        network: [0; 32],
+        keys: vec![],
+    }
+}
+
+fn random() -> FlybyRandomClient {
+    FlybyRandomClient::new(&who("random"))
+}
+
+/// The operator's part of a roll, and the player's secret.
+type Roll = (Proof, [u8; 32]);
+
 struct Table {
     env: TestEnvironmentHandle,
     rolls: Cell<u64>,
@@ -47,7 +64,7 @@ impl Table {
         };
         t.run("operator", || {
             port().initialize(&who("operator"));
-            FlybyRandomClient::new(&who("random")).initialize(key(SECRET));
+            FlybyRandomClient::new(&who("random")).initialize(key(SECRET), &nobody());
             dice().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
@@ -81,30 +98,61 @@ impl Table {
         self.run("alice", || dice().roll(1, [3; 32]))
     }
 
-    /// Rolls a die that will land on `side`, and returns the proof that lands it.
-    fn aim(&self, side: u32) -> Proof {
+    /// Rolls a die that will land on `side`, and returns what lands it.
+    fn aim(&self, side: u32) -> Roll {
         let count = self.rolls.get() + 1;
         self.rolls.set(count);
-        let (seed, proof) = self
+        let mut game = self.game().unwrap();
+        if game.turns == TURNS {
+            (game.turns, game.round) = (0, 0);
+        }
+        let (proof, secret) = self
             .run("operator", move || {
-                let with = |n| ([n; 32], prove(SECRET, &who("dice"), 1, count, &[n; 32]));
-                let lands = |(_, proof): &([u8; 32], Proof)| face(&value(proof)) == side;
+                let with = |n| {
+                    let seed = seal(&terms(&game), &[*sha256(&[n; 32])]);
+                    (prove(SECRET, &who("dice"), 1, count, &seed), [n; 32])
+                };
+                let lands =
+                    |(proof, secret): &Roll| face(&opened(&value(proof), &[*secret])) == side;
                 (0..=255u8).map(with).find(lands).unwrap()
             })
-            .assert_return_as::<([u8; 32], Proof)>();
-        self.run("alice", move || dice().roll(1, seed))
+            .assert_return_as::<Roll>();
+        self.run("alice", move || dice().roll(1, *sha256(&secret)))
             .assert_success();
         self.env.advance_block();
-        proof
+        (proof, secret)
     }
 
-    fn land(&self, proof: Proof) -> TransactResult {
-        let landed = self.run("operator", move || {
-            FlybyRandomClient::new(&who("random")).fulfil(&who("dice"), 1, &proof)
-        });
-        landed.assert_success();
+    fn answer(&self, proof: Proof) {
+        self.run("operator", move || random().fulfil(&who("dice"), 1, &proof))
+            .assert_success();
         self.env.advance_block();
+    }
+
+    fn open(&self, secret: [u8; 32]) -> TransactResult {
+        let opened = self.run("alice", move || random().open(&who("dice"), 1, 0, secret));
+        self.env.advance_block();
+        opened
+    }
+
+    fn land(&self, (proof, secret): Roll) -> TransactResult {
+        self.answer(proof);
+        let landed = self.open(secret);
+        landed.assert_success();
         landed
+    }
+
+    /// Goes to this long after the last roll began.
+    fn wait(&self, ms: u64) {
+        let rolled = self.game().unwrap().rolled;
+        self.env
+            .advance_block_at(TimePoint::new((rolled + ms) * 1_000_000));
+    }
+
+    fn unroll(&self) -> TransactResult {
+        let back = self.run("anyone", || dice().unroll(1));
+        self.env.advance_block();
+        back
     }
 
     /// Returns what the page is told that a one took.
@@ -159,11 +207,6 @@ fn rolls_add_up_until_they_are_banked() {
     let banked = t.bank();
     banked.assert_success();
     assert_eq!(committed(&banked), [(110, 10)]);
-    let actions = banked.filter_events::<ActionEvent>(&who("port"));
-    let action = actions[0].payload();
-    assert_eq!(action.contract, HOME);
-    let data = [&10u32.to_be_bytes()[..], user().as_slice()].concat();
-    assert_eq!(action.data.as_slice(), data);
     fails(t.bank(), DiceError::NothingToBank);
 }
 
@@ -173,7 +216,6 @@ fn a_lesser_round_is_banked_without_a_new_best() {
     t.throw(2);
     let banked = t.bank();
     assert_eq!(committed(&banked), [(102, 9)]);
-    assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
 }
 
 #[test]
@@ -183,14 +225,6 @@ fn the_best_round_is_the_sum_of_its_turns() {
         t.throw(side);
         let banked = t.bank();
         assert_eq!(committed(&banked), [(100 + sum as u64, sum.max(9))]);
-        // Only a round that beats the best is offered to the table, with its sum.
-        let actions = banked.filter_events::<ActionEvent>(&who("port"));
-        let sums: Vec<_> = actions
-            .iter()
-            .map(|e| e.payload().data.as_slice()[..4].to_vec())
-            .collect();
-        let expected = (sum > 9).then(|| sum.to_be_bytes().to_vec());
-        assert_eq!(sums, Vec::from_iter(expected));
     }
 }
 
@@ -219,7 +253,6 @@ fn a_round_is_ten_turns_and_a_bank_or_a_one_ends_a_turn() {
     assert_eq!(state(), (0, 0));
     let banked = t.bank();
     assert_eq!(committed(&banked), [(129, 25)]);
-    assert!(banked.filter_events::<ActionEvent>(&who("port")).is_empty());
     assert_eq!(state(), (1, 4));
 }
 
@@ -249,10 +282,15 @@ fn a_one_loses_the_pot_but_not_the_score() {
 fn nothing_moves_while_a_die_is_in_the_air() {
     let t = Table::new();
     t.throw(5);
-    let secret = t.aim(1);
+    let (proof, secret) = t.aim(1);
     fails(t.bank(), DiceError::StillRolling);
     fails(t.roll(), DiceError::StillRolling);
-    t.land(secret);
+    // Who knows from the operator's part that they lose can't bank the pot first.
+    t.answer(proof);
+    fails(t.bank(), DiceError::StillRolling);
+    fails(t.roll(), DiceError::StillRolling);
+    assert_eq!(t.pot(), 5);
+    t.open(secret).assert_success();
     assert_eq!(t.pot(), 0);
 }
 
@@ -276,8 +314,10 @@ fn a_game_goes_home_without_its_pot() {
     assert_eq!(committed(&home), [(100, 9)]);
     t.env.advance_block();
     assert_eq!(t.game(), None);
-    // The die lands on an empty table.
-    t.land(secret);
+    // The die has no table to land on.
+    t.answer(secret.0);
+    t.open(secret.1).assert_success();
+    assert_eq!(t.game(), None);
     fails(t.roll(), DiceError::NotHere);
 }
 
@@ -304,4 +344,43 @@ fn strangers_get_nowhere() {
         FlybyAppClient::new(&who("dice")).flyby_receive(2, &HOME, key, state, data)
     };
     fails(t.run("mallory", forged), DiceError::NotAllowed);
+}
+
+#[test]
+fn a_roll_without_an_answer_is_taken_back_and_leaves_the_pot() {
+    let t = Table::new();
+    t.throw(5);
+    fails(t.unroll(), DiceError::NotLost);
+    let (proof, _) = t.aim(1);
+    t.wait(LOST_MS - 100);
+    fails(t.unroll(), DiceError::NotLost);
+    t.wait(LOST_MS);
+    t.unroll().assert_success();
+    let Game {
+        pot,
+        turns,
+        rolling,
+        ..
+    } = t.game().unwrap();
+    assert_eq!((pot, turns, rolling), (5, 0, false));
+    fails(t.unroll(), DiceError::NotLost);
+    // Its answer comes too late, also for the next roll.
+    let late = move || random().fulfil(&who("dice"), 1, &proof);
+    assert!(!t.run("operator", late).is_success());
+    let next = t.aim(6);
+    assert!(!t.run("operator", late).is_success());
+    t.land(next);
+    assert_eq!(t.pot(), 11);
+}
+
+#[test]
+fn a_roll_that_was_answered_is_never_taken_back() {
+    let t = Table::new();
+    t.throw(5);
+    let (proof, secret) = t.aim(1);
+    t.answer(proof);
+    t.wait(1000 * LOST_MS);
+    assert!(!t.unroll().is_success());
+    t.open(secret).assert_success();
+    assert_eq!(t.pot(), 0);
 }

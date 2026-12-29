@@ -2,7 +2,20 @@
 <meta name="description" content="The flyby-stellar crate: the hub client, and the functions your Soroban contract implements." />
 <article>
 <h1>Your contract on Stellar</h1>
-<p class="lede">The <code>flyby-stellar</code> crate: a client for the hub, and the two functions the hub calls on your contract.</p>
+<p class="lede">The <code>flyby-stellar</code> crate: <a href="#record-macro"><code>record!</code></a> for what you lend, a client for the hub, and the functions the hub calls on your contract.</p>
+<section id="record-macro" class="entry">
+<h2><code>record!</code></h2>
+<p>Defines a record once, for this contract and the one on the session. <a href="/docs/stellar/#record">How to use it</a>.</p>
+<pre><code>record! {
+    pub struct Name {
+        pub field: u64,
+    }
+}</code></pre>
+<p>Fields: <code>u32</code>, <code>i32</code>, <code>u64</code>, <code>i64</code>, <code>u128</code>, <code>i128</code>, <code>bool</code>, <code>Address</code>, <code>BytesN&lt;…></code> or another record, 768 bytes in all. The struct gets these two, without <code>env</code> on the session:</p>
+<pre data-src="stellar/sdk/src/lib.rs"><code>pub fn to_state(&amp;self, env: &amp;$crate::fields::Env) -> $crate::fields::Bytes {…
+/// None if a session committed something else.
+pub fn from_state(state: &amp;$crate::fields::Bytes) -> Option&lt;Self> {</code></pre>
+</section>
 <section id="hub-client">
 <h2><code>HubClient</code></h2>
 <p>Make one with <code>HubClient::new(&amp;env, &amp;hub_address)</code>. <code>app</code> is always your own address.</p>
@@ -13,6 +26,11 @@
 <p>For every contract that locks records.</p>
 </section>
 <source-entries src="stellar/sdk/src/lib.rs" item="App"></source-entries>
+<section id="check">
+<h2><code>Check</code></h2>
+<p>Only for records that you lock with <code>delegate_checked</code>. <a href="/docs/stellar/#check">How to use it</a>.</p>
+</section>
+<source-entries src="stellar/sdk/src/lib.rs" item="Check"></source-entries>
 <section id="action">
 <h2><code>Action</code></h2>
 <p>Only if you use <a href="/docs/commits/">actions</a>.</p>

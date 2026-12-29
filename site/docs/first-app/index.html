@@ -24,6 +24,7 @@ npm run dev -w @flyby/garden</code></pre>
 <p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They lock the counter, change it, commit it and release it. The code is in <code>apps/garden</code>:</p>
 <ul>
 <li><code>stellar</code>: the contract that owns the counters</li>
+<li><code>stellar/src/record.rs</code>: what a counter is, for both contracts and the page</li>
 <li><code>contract</code>: the one that changes them on the session</li>
 <li><code>src/trip.ts</code>, which calls both, and <code>src/main.ts</code>, the page</li>
 <li><code>deploy.ts</code>, which deploys the contracts when they change</li>
@@ -37,17 +38,16 @@ npm run dev -w @flyby/garden</code></pre>
 <p>Then add the call, under <code>increment</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
-        self.counts.at_mut(&amp;delegation).increase(1);
+        self.add(delegation, 1);
     }"><code>    pub fn double(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
         let count = self.count(delegation);
         ensure(count &lt; 1000, CounterError::TooBig);
-        self.counts.at_mut(&amp;delegation).increase(count);
+        self.add(delegation, count as u64);
     }</code></pre>
 <ul>
 <li><code>only_player</code> lets in only the key that the counter's owner named when locking it. In code the lock is a <code>delegation</code>.</li>
-<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. Any number of <code>increment</code> calls fit, as they only add.</li>
-<li>If that matters, use a <code>Value</code> and <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. The second call then waits for a later block.</li>
+<li>Two doubles in one block both read 5 and add 5, so it becomes 15. The counter is <a href="/docs/session/#one-block">a sum</a>, which many can add to at once. Where that matters, use a value.</li>
 </ul>
 </section>
 
@@ -66,6 +66,19 @@ fn doubling_stops_at_a_thousand() {
     assert_eq!(refused.assert_abort_as::&lt;CounterError>(), CounterError::TooBig);
 }</code></pre>
 <pre data-name="In the engine folder"><code>cargo test -p garden</code></pre>
+</section>
+
+<section id="on-stellar">
+<h2>The rule on Stellar</h2>
+<p>That rule holds on the session. Your contract on Stellar has one too, and it holds even if the operator signs something else: a count never goes down.</p>
+<pre data-name="Already in apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
+        return Err(Error::GoesDown);
+    }
+    Ok(())
+}</code></pre>
+<p>Stellar calls it before it takes a commit, as the contract locks the counter with <code>delegate_checked</code>. Doubling only goes up, so it passes. If you add a call that lowers the count, change this rule too, or Stellar will refuse the commit. <a href="/docs/stellar/#check">What a check can do</a>.</p>
+<pre data-name="In the stellar folder"><code>cargo test -p flyby-garden</code></pre>
 </section>
 
 <section id="button">
@@ -101,10 +114,40 @@ on("double", "", async () => {
 <p>Double a few times and commit.</p>
 </section>
 
+<section id="field">
+<h2>Add a field</h2>
+<p>A counter's fields are in one file. Add one that says how often it was changed, under <code>total</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        pub total: u64,"><code>        pub changes: u32,</code></pre>
+<p>Give it a start, instead of <code>Self { total: 0 }</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-instead="        Self { total: 0 }"><code>        Self { total: 0, changes: 0 }</code></pre>
+<p>And count, under <code>self.total += amount;</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        self.total += amount;"><code>        self.changes += 1;</code></pre>
+<p>Both contracts now store it, send it and check it. The page has it in the types of both clients once you build the contracts. Read it in <code>src/trip.ts</code>, above <code>best</code>:</p>
+<pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
+    return Boolean(await this.#record());
+  }"><code>  changes = async () => ({
+    session: (await this.record())?.changes,
+    stellar: (await this.#home.record({ user: this.#user })).result.unwrap().changes,
+  });</code></pre>
+<p>Test that it makes the trip:</p>
+<pre data-src="apps/garden/contract/tests/session.rs"><code>#[test]
+fn a_record_knows_how_often_it_was_changed() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.increment().assert_success();
+    s.next_block();
+    let record = s.run("alice", || counter().record(1));
+    let record = record.assert_return_as::&lt;Option&lt;Count>>().unwrap();
+    assert_eq!((record.total, record.changes), (6, 2));
+}</code></pre>
+<p>Contracts that are out go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
+</section>
+
 <section id="yours">
 <h2>Next steps</h2>
 <ul>
-<li>Put anything in a record, up to 4&nbsp;KB.</li>
+<li>Put <a href="/docs/stellar/#record">other fields</a> in the record.</li>
 <li>Add <a href="/docs/timers/">a timer</a>, <a href="/docs/random/">random values</a>, <a href="/docs/prices/">prices</a> or <a href="/docs/tokens/">tokens</a>.</li>
 <li>Read <a href="/security/">what your users have to trust</a>.</li>
 <li><a href="/docs/online/">Put it online</a>.</li>

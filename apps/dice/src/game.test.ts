@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
-import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { localStorage } from "../../pretend.ts";
 import { Address, contract, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 
 /** What went to Stellar. */
@@ -30,6 +30,7 @@ let events: { value: xdr.ScVal; txHash: string }[] = [];
 let asked: { filters: { contractIds: string[]; topics: string[][] }[]; startLedger: number } | undefined;
 mock.module("@flyby/sdk", { namedExports: {
   ...sdk,
+  randomKeyOf: async () => undefined,
   friendbot: async (_: unknown, address: string) => void funded.push(address),
   openRpc: () => ({
     getAccount: async (address: string) => { if (!known.has(address)) throw new Error("Not found"); },
@@ -51,13 +52,11 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
 mock.module("../../agree.ts", { namedExports: { sendAs: async (tx: object, from: object) => (sent.push({ ...tx, from } as never), { unwrap() {} }) } });
 const { Game, wordOf } = await import("./game.ts");
 type Rolled = import("./game.ts").Rolled;
-const { sayDraw } = await import("../../draws.ts");
+const { Secrets } = await import("../../secrets.ts");
 const { Dice, dice } = await import("./dice.ts");
 
 const contracts = { home: "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI", app: "11111111111111111111111111111111" };
 const keys = { stellar: new Uint8Array(32).fill(7), engine: new Uint8Array(32).fill(8) };
-const { key: secret, prove } = sdk.randomProver(new Uint8Array(32).fill(5));
-const key = await secret;
 
 test("the page signs what the contract on Stellar reads", () => {
   // The contract's own test takes the same file.
@@ -68,221 +67,62 @@ test("the page signs what the contract on Stellar reads", () => {
   assert.equal(Buffer.from(wordOf(player, home!, account!)).toString("hex"), signature);
 });
 
-/** A roll as the session's events tell it. */
-async function rolled(seed: number, count: bigint, block: bigint) {
-  const request = { app: new Uint8Array(32), tag: 1n, count, seed: new Uint8Array(32).fill(seed) };
-  const proof = await prove(request);
-  const name = new TextEncoder().encode("flyby_random/val");
-  const value = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...name, ...proof.point])));
-  const { app, ...fields } = request;
-  return {
-    face: 1 + new DataView(value.buffer).getUint32(0) % 6,
-    asked: { topics: { app }, fields: { ...fields, key }, blockHeight: block },
-    answered: { topics: { app }, fields: { tag: 1n, count, proof, value }, blockHeight: block + 3n },
-  };
-}
-
-type Kind = "asked" | "answered" | "landed";
-for (const [kind, of] of [["asked", flyby_engine.v0_1.RandomRequestEvent], ["answered", flyby_engine.v0_1.RandomEvent], ["landed", dice.v0_1.RollEvent]] as [Kind, typeof dice.v0_1.RollEvent][]) {
-  mock.method(of, "filter", ((about: object) => ({ kind, ...about })) as never);
-  mock.method(of, "decode", ((e: { kind: Kind; event: object }) => (e.kind === kind ? e.event : null)) as never);
-}
-/** The engine looks at this many events for a page, whether a filter lets them through or not. */
-const LOOKS = 1000;
-/** A session on which these rolls landed. Those of a `game` that isn't this one's are other players'. */
-function landedOn(all: (Awaited<ReturnType<typeof rolled>> & { game?: bigint })[]) {
-  type Look = { filters: { kind: Kind; topics: { delegation?: bigint } }[]; limit: number; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } } };
-  const client = { getEvents: async ({ filters, limit, cursor, start }: Look) => {
-    const [order, at, skipped] = cursor ? JSON.parse(cursor) as [string, string | null, number] : [start!.order, start!.anchor.blockHeight?.toString() ?? null, 0];
-    const kinds = filters.map(({ kind }) => kind);
-    const log = all.flatMap(({ asked, answered, face, game = 1n }) => [
-      { kind: "asked" as const, game, event: asked, blockHeight: asked.blockHeight }, { kind: "answered" as const, game, event: answered, blockHeight: answered.blockHeight },
-      { kind: "landed" as const, game, event: { topics: { delegation: game }, fields: { face: BigInt(face), lost: 7n } }, blockHeight: answered.blockHeight },
-    ]).filter(({ kind }) => kinds.includes(kind)).sort((a, b) => Number(a.blockHeight - b.blockHeight));
-    if (order === "descending") log.reverse();
-    const left = log.filter(({ blockHeight }) => at === null || (order === "ascending" ? blockHeight >= BigInt(at) : blockHeight <= BigInt(at))).slice(skipped);
-    const events = [];
-    let looked = 0;
-    for (; looked < Math.min(LOOKS, left.length) && events.length < limit; looked++) {
-      const { kind, game } = left[looked]!;
-      if (kind !== "landed" || filters.some((one) => one.kind === kind && one.topics.delegation === game)) events.push({ event: left[looked], blockHeight: left[looked]!.blockHeight });
-    }
-    return { events, nextCursor: looked < left.length ? JSON.stringify([order, at, skipped + looked]) : null };
+/** A session on which dice landed in these blocks, those of game 1 among those of others. */
+function landedOn(...all: { game?: bigint; face: number; block: bigint }[]) {
+  mock.method(dice.v0_1.RollEvent, "filter", ((about: object) => about) as never);
+  mock.method(dice.v0_1.RollEvent, "decode", ((e: object) => e) as never);
+  const client = { getEvents: async ({ filters, start }: { filters: { topics: { delegation: bigint } }[]; start: { order: string; anchor: { blockHeight?: bigint } } }) => {
+    const mine = all.filter(({ game = 1n, block }) => game === filters[0]!.topics.delegation && block >= (start.anchor.blockHeight ?? 0n));
+    const events = mine.map(({ face, block }) => ({ event: { fields: { face: BigInt(face), lost: 7n } }, blockHeight: block }));
+    return { events: start.order === "descending" ? events.reverse() : events, nextCursor: null };
   } };
-  return { all, game: new Game({ client, status: { network, random: contracts.app }, wallet: () => ({}) } as never, contracts, keys) };
+  const sentTo: unknown[] = [];
+  const game = new Game({ client, status: { network, random: contracts.app }, wallet: () => ({ account: { address: "P" }, executeAndWait: async ({ invocation }: { invocation: unknown }) => sentTo.push(invocation) }) } as never, contracts, keys);
+  return { game, all, sentTo };
 }
-const ROLL = { delegation: 1n, seed: "09".repeat(32), key, slot: { tag: 1n, count: 2n }, since: 13n };
-/** Somebody else's, who has a game of their own. */
-const theirs = async (seed: number, block: bigint) => {
-  const roll = await rolled(seed, 1n, block);
-  return { ...roll, game: 2n, asked: { ...roll.asked, fields: { ...roll.asked.fields, tag: 2n } }, answered: { ...roll.answered, fields: { ...roll.answered.fields, tag: 2n } } };
-};
+const ROLL = { delegation: 1n, hash: "09".repeat(32), since: 13n };
 
-test("the proof is of this roll, and holds only with the face it had on the session and the operator's key", async () => {
-  const [before, mine] = [await rolled(3, 1n, 10n), await rolled(9, 2n, 20n)];
-  const { game, all } = landedOn([before, mine]);
-  const { face, lost, isLast, is, asked, answered } = (await game.proof(ROLL))!;
-  assert.deepEqual([face, lost, isLast, is, asked, answered], [mine.face, 7, true, "same", 20n, 23n]);
-  // Somebody sent the same seed in a game of theirs, and both landed at once.
-  all.push({ ...(await theirs(9, 20n)) });
-  assert.deepEqual(await game.proof(ROLL).then((proof) => [proof!.is, proof!.face]), ["same", mine.face]);
-  all[1] = { ...mine, face: mine.face % 6 + 1 };
+test("the proof is of this roll, and holds only with the face it had on the session", async (t) => {
+  // It begins with 2, which is a 3.
+  const number = Uint8Array.from([0, 0, 0, 2, ...new Uint8Array(28)]);
+  let found: object | undefined = { is: "same", number, opened: 20n };
+  const check = t.mock.method(Secrets.prototype, "check", (async () => found) as never);
+  const { game, all } = landedOn({ face: 5, block: 10n }, { game: 2n, face: 6, block: 20n }, { face: 3, block: 20n });
+  const { face, lost, isLast, first, is } = (await game.proof(ROLL))!;
+  assert.deepEqual([face, lost, isLast, first, is], [3, 7, true, 2, "same"]);
+  assert.deepEqual(check.mock.calls[0]!.arguments, [1n, ROLL.hash, 14n]);
+  all.push({ face: 4, block: 25n });
+  assert.equal((await game.proof(ROLL))!.isLast, false, "another tab has rolled since");
+  all[2]!.face = 4;
   assert.equal((await game.proof(ROLL))!.is, "wrong");
-  all[1] = mine;
-  assert.equal((await game.proof({ ...ROLL, key: new Uint8Array(32).fill(4) }))!.is, "wrong");
-  assert.equal((await game.proof({ ...ROLL, slot: { tag: 8n, count: 2n } }))!.is, "tag");
-  // The page still has to know that it landed, and as what.
-  const blind = (await game.proof({ ...ROLL, key: undefined }))!;
-  assert.deepEqual([blind.face, blind.isLast, blind.is], [mine.face, true, undefined]);
-  // Asked for under another contract.
-  const other = { app: new Uint8Array(32).fill(6) } as typeof mine.asked.topics;
-  all[1] = { ...mine, asked: { ...mine.asked, topics: other }, answered: { ...mine.answered, topics: other } };
-  assert.equal((await game.proof(ROLL))!.is, "wrong");
-  // It is in the air, or never got there.
-  all[1] = { ...mine, game: 3n };
-  assert.equal(await game.proof(ROLL), undefined);
-  await assert.rejects(game.proof({ ...ROLL, seed: "aa".repeat(32) }), /no longer has this roll, or never got it/);
+  // Somebody put the secret down, and the die landed later.
+  [all[2]!.face, all[2]!.block] = [3, 22n];
+  assert.equal((await game.proof(ROLL))!.is, "same");
+  all.splice(2, 2);
+  await assert.rejects(game.proof(ROLL), /shows no die for this number/);
+  found = undefined;
+  assert.equal(await game.proof(ROLL), undefined, "it hasn't landed");
 });
 
-/** This many of other players, one in each block from there on. */
-const crowd = async (many: number, block: bigint) => {
-  const one = await theirs(100, 0n);
-  return Array.from({ length: many }, (_, i) => ({
-    ...one, asked: { ...one.asked, blockHeight: block + BigInt(i) }, answered: { ...one.answered, blockHeight: block + BigInt(i) },
-  }));
-};
-
-test("any roll of the round is found, however many of others came before and after it, and also once the game is over", async () => {
-  const mine = await rolled(9, 2n, 2000n);
-  const tabs = [await rolled(4, 1n, 1990n), await rolled(5, 3n, 2010n)];
-  const { game, all } = landedOn([...await crowd(1100, 100n), ...tabs, mine, ...await crowd(1100, 3000n)]);
-  assert.equal(game.delegation, undefined);
-  // From long before it, and from right before it.
-  for (const since of [50n, 1995n]) {
-    const { face, is, isLast } = (await game.proof({ ...ROLL, since }))!;
-    assert.deepEqual([face, is, isLast], [mine.face, "same", false], "another tab rolled after it");
-  }
-  all.splice(all.indexOf(tabs[1]!), 1);
-  assert.equal((await game.proof({ ...ROLL, since: 50n }))!.isLast, true, "nobody else rolled in this game");
-});
-
-test("a roll without an answer hasn't landed, and one that never arrived isn't there, however busy it is", async () => {
-  // The page read the game in the block that the roll before landed in.
-  const before = await rolled(3, 1n, 600n);
-  const mine = await rolled(9, 2n, 610n);
-  const { game, all } = landedOn([...await crowd(60, 500n), before, { ...mine, game: 3n }]);
-  const roll = { ...ROLL, since: 603n };
-  assert.equal(await game.proof(roll), undefined);
-  all.pop();
-  await assert.rejects(game.proof(roll), /no longer has this roll, or never got it/);
-  // There is an end to how far it looks.
-  all.push(...await crowd(21_000, 700n), await rolled(9, 2n, 30_000n));
-  await assert.rejects(game.proof(roll), /couldn't find this roll among so many others/);
-});
-
-test("of all numbers that a seed and a key can give, only the one whose count was known before is the one", async () => {
-  const faces = new Set<number>();
-  for (let count = 1n; count <= 8n; count++) {
-    const mine = await rolled(9, count, 20n), { game } = landedOn([mine]);
-    faces.add(mine.face);
-    const is = async (known?: bigint) => (await game.proof({ ...ROLL, slot: known === undefined ? undefined : { tag: 1n, count: known } }))!.is;
-    assert.deepEqual([await is(3n), await is()], [count === 3n ? "same" : "count", "unread"], `count ${count}`);
-  }
-  assert(faces.size > 2, "others were to be had");
-  // As when another tab rolls between the try and this roll.
-  assert.match(sayDraw("count", "This 4", "rolls")[0], /can't rule out another number/);
-  assert.doesNotMatch(sayDraw("count", "This 4", "rolls")[0], /checks out|picked|operator may/);
-});
-
-test("ahead of a roll the page has the session try one, and a press waits for no answer", async (t) => {
-  t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: key }));
-  t.mock.method(Dice.v0_1.roll, "invocation", () => ({}) as never);
-  t.mock.method(flyby_engine.v0_1.RandomRequestEvent, "decode", ((fields: object) => ({ fields })) as never);
-  t.mock.method(dice.v0_1.RollEvent, "decode", ((e: object) => e) as never);
-  let height = 40n;
-  t.mock.method(Dice.v0_1.play, "view", (async () => ({ value: {}, stateBlockHeight: height })) as never);
-  const tried: { args: { seed: Uint8Array }; caller: string }[] = [];
-  const says = (tag: bigint, count: bigint) => async () => ({ events: [{ tag, count }] });
-  let answer: () => Promise<{ events: object[] }> = says(7n, 5n);
-  t.mock.method(Dice.v0_1.roll, "view", ((asks: typeof tried[number]) => (tried.push(asks), answer())) as never);
-  let page: { read(): Promise<object>; take(events: object[]): boolean; show(now: object): void };
-  let sent = 0;
-  const game = new Game({ status: { network, hub, operator: 3, random: contracts.app }, client: {}, record: async () => ({ delegation: 7n }), arrived: async () => true,
-    wallet: () => ({ account: { address: "P" }, executeAndWait: async () => { sent = performance.now(); return {}; } }), watch: (given: typeof page) => { page = given; } } as never, contracts, keys);
-  const blocks: bigint[] = [];
-  game.watch({ isOld: () => false } as never, (_face, _pot, _lost, block) => blocks.push(block), () => {});
-  const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
-  const land = async (delegation = 7n) => { page.take([{ topics: { delegation }, fields: { face: 2n, pot: 2n, lost: 0n }, block: 30 }]); await settled(); };
+test("a roll sends the hash of a secret that this browser keeps, and says so before it does", async (t) => {
+  t.mock.method(Dice.v0_1.play, "view", (async () => ({ value: {}, stateBlockHeight: 40n })) as never);
+  t.mock.method(Dice.v0_1.roll, "invocation", ((_app: unknown, _gas: unknown, { hash }: { hash: Uint8Array }) => Buffer.from(hash).toString("hex")) as never);
+  const { game, sentTo } = landedOn();
+  Object.assign(game, { delegation: 7n });
+  await game.now();
   let roll: Rolled | undefined;
-  const count = async () => { await game.roll((sent) => { roll = sent; }); return roll!.slot?.count; };
-  await game.resume();
-  await settled();
-  assert.deepEqual([await count(), roll!.key], [5n, key]);
-  assert.deepEqual([tried[0]!.caller, tried[0]!.args.seed.some(Boolean)], ["P", false], "the seed is not in it");
-  answer = says(7n, 6n);
-  await land(8n);
-  assert.deepEqual([tried.length, blocks], [1, []], "another game's");
-  await land();
-  assert.deepEqual(blocks, [30n]);
-  assert.deepEqual([await count(), await count()], [6n, undefined], "each is for one roll");
-  answer = says(8n, 1n);
-  await land();
-  assert.deepEqual([await count(), roll!.slot?.tag], [1n, 8n], "it is another game's, which the proof says");
-  // It is slow, or silent.
-  const late: ((it: { events: object[] }) => void)[] = [];
-  answer = () => new Promise((done) => late.push(done));
-  await land();
-  const start = performance.now();
-  assert.equal(await count(), undefined);
-  assert(sent - start < 5, `sent after ${sent - start} ms`);
-  late[0]!({ events: [{ tag: 7n, count: 7n }] });
-  await settled();
-  assert.equal(await count(), undefined, "an answer from before the last roll says nothing of the next");
-  // What failed is asked for again once the die lies there.
-  answer = async () => { throw new Error("no answer"); };
-  await land();
-  answer = says(7n, 9n);
-  const seen = async (rolling: boolean) => ({ ...(await page.read()), now: { rolling } });
-  page!.show(await seen(true));
-  const before = tried.length;
-  // A roll is in a later block than any that was read before it.
-  height = 30n;
-  await page!.read();
-  await count();
-  assert.equal(roll!.since, 40n);
-  // It was read before the last roll, or while that was being sent.
-  const old = await seen(false);
-  await count();
-  page!.show(old);
-  const sending = game.roll(() => {}), beside = await seen(false);
-  await sending;
-  page!.show(beside);
-  assert.equal(tried.length, before);
-  page!.show(await seen(false));
-  await settled();
-  assert.deepEqual([tried.length, await count()], [before + 1, 9n]);
-});
-
-test("the first roll of a new game is the first of its tag", async (t) => {
-  t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: key }));
-  t.mock.method(Dice.v0_1.roll, "invocation", () => ({}) as never);
-  const game = new Game({ status: { network, hub, operator: 3, random: contracts.app }, client: {}, record: async () => undefined, arrived: async () => true, hasRoom: async () => {},
-    wallet: () => ({ account: { address: "P" }, executeAndWait: async () => ({}) }) } as never, contracts, keys);
-  const steps: string[] = [];
-  const start = game.start((step) => steps.push(step));
-  for (let i = 0; i < 20; i++) await turn();
-  assert.deepEqual(steps, ["Locking your record on Stellar"]);
-  calls.splice(0).forEach(({ answer }) => answer(true));
-  await start;
-  assert.deepEqual(steps.slice(1), ["Your record is locked. Waiting for the session"]);
-  let first: Rolled | undefined;
-  await game.roll((roll) => { first = roll; });
-  assert.deepEqual([first!.delegation, first!.slot?.count, first!.key], [game.delegation, 1n, key]);
+  await game.roll((asked) => {
+    assert.deepEqual(sentTo, []);
+    roll = asked;
+  });
+  assert.deepEqual([sentTo, roll!.delegation, roll!.since], [[roll!.hash], 7n, 40n]);
+  const kept = JSON.parse(localStorage.getItem(`dice-secret-${roll!.hash}`)!) as { secret: string };
+  assert.equal(Buffer.from(await sdk.secretHash(Buffer.from(kept.secret, "hex"))).toString("hex"), roll!.hash);
 });
 
 const hub = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 const network = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test", friendbot: "" };
-const player = () => new Game({ status: { network, hub, operator: 3 }, wallet: () => ({}) } as never, contracts, keys);
+const player = () => new Game({ status: { network, hub, operator: 3, random: contracts.app }, wallet: () => ({}) } as never, contracts, keys);
 
 test("an account that keeps a round signs the call itself, and a wallet's pays for it and may be new", async () => {
   const game = player();
@@ -326,7 +166,7 @@ test("the commit is the last of this player's, among those of this game and oper
 
 test("the calls of the browser's key go to Stellar one after the other, and a press before what nobody pressed for", async () => {
   let record: { delegation: bigint; rollback_from?: number } | undefined;
-  const flyby = { status: { network, hub, operator: 3 }, wallet: () => ({ account: { address: "P" } }), record: async () => record, hasRoom: async () => {}, arrived: async () => true };
+  const flyby = { status: { network, hub, operator: 3, random: contracts.app }, wallet: () => ({ account: { address: "P" } }), record: async () => record, hasRoom: async () => {}, arrived: async () => true };
   const game = new Game(flyby as never, contracts, keys);
   const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
   const names = () => calls.map(({ name }) => name);
@@ -387,7 +227,7 @@ test("the calls of the browser's key go to Stellar one after the other, and a pr
 
 test("a roll goes with the game it was in, however that ends or the next one opens", async () => {
   let record: { delegation: bigint } | undefined = { delegation: 7n };
-  const flyby = { status: { network, hub, operator: 3 }, wallet: () => ({ account: { address: "P" } }), record: async () => record, arrived: async () => true };
+  const flyby = { status: { network, hub, operator: 3, random: contracts.app }, wallet: () => ({ account: { address: "P" } }), record: async () => record, arrived: async () => true };
   const game = new Game(flyby as never, contracts, keys);
   await game.resume();
   assert.equal(game.delegation, 7n);

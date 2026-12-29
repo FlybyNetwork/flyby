@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import * as sdk from "@flyby/sdk";
+import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
+
+test("money that contracts kept for a Stellar address is shown and paid to it, with a key that has nothing", async (t) => {
+  const elements: Record<string, any> = {};
+  Object.assign(globalThis, { document: { getElementById: (id: string) => (elements[id] ??= { textContent: "", value: "" }) } });
+  const xlm = Asset.native().contractId(sdk.NETWORKS.testnet.passphrase);
+  const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const [person, contract] = [Keypair.random().publicKey(), StrKey.encodeContract(Buffer.alloc(32, 2))];
+  const kept: Record<string, bigint> = { [person]: 3_000_000n, [contract]: 70_000_000n };
+  const left: { to: string; rpc: string }[] = [];
+  let lost = false;
+  t.mock.module("@flyby/sdk", {
+    namedExports: {
+      ...sdk,
+      friendbot: async () => {},
+      openHub: () => ({ standing: async () => ({ result: { closed: true, close_from: null }, simulation: { latestLedger: 9 } }) }),
+      dueTo: async (_: sdk.Left, { to }: { to?: string }) => [{ token: xlm, amount: (to && kept[to]) || 0n }],
+      leave: async ({ network }: sdk.Left, { to }: { to: string }) => {
+        left.push({ to, rpc: network.rpcUrl });
+        if (lost) throw new Error("socket hang up at 10.0.0.1");
+        const amount = kept[to]!;
+        kept[to] = 0n;
+        return { paid: [{ token: xlm, amount }], failed: [] };
+      },
+    },
+  });
+  await import("./leave.ts");
+  const [file, to, go, due, says, leave] = ["file", "to", "go", "due", "says", "leave"].map((id) => document.getElementById(id) as any);
+  const choose = async (text: string) => {
+    file.files = [{ text: async () => text }];
+    await file.onchange();
+  };
+  const enter = async (address: string) => {
+    to.value = address;
+    to.onchange();
+    await sleep(5);
+  };
+  const press = () => leave.onsubmit({ preventDefault() {} });
+
+  await choose("not one of ours");
+  assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  assert(go.disabled);
+
+  // The server that the file names is not asked.
+  const network = { ...sdk.NETWORKS.testnet, rpcUrl: "https://operator.example" };
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  assert.match(due.textContent, /counts nothing for you so far\. Enter your address/);
+  assert(go.disabled);
+
+  for (const [address, amount] of [[person, "0.3"], [contract, "7"]] as const) {
+    await enter(address);
+    assert.equal(due.textContent, `The hub counts ${amount} XLM for you.`);
+    assert(!go.disabled);
+    await press();
+    assert.equal(says.textContent, `${amount} XLM went to your account.`);
+    assert.equal(due.textContent, "The hub counts nothing for you.");
+    assert(go.disabled);
+  }
+  assert.deepEqual(left, [person, contract].map((to) => ({ to, rpc: sdk.NETWORKS.testnet.rpcUrl })));
+
+  // What an error says is for the console.
+  t.mock.method(console, "warn", () => {});
+  kept[person] = 1n;
+  lost = true;
+  await enter(person);
+  await press();
+  assert.match(says.textContent, /nobody is paid twice/);
+  assert(!go.disabled);
+  await enter(hub);
+  go.disabled = false;
+  await press();
+  assert.match(says.textContent, /^Enter the address/);
+  assert.equal(left.length, 3);
+});

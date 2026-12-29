@@ -6,7 +6,7 @@ type Page = Awaited<ReturnType<Client["getEvents"]>>;
 export type EngineEvent = Page["events"][number];
 
 /** The engine's limits for one query: 5 filters of 5 contracts each. */
-const PER_FILTER = 5;
+export const PER_FILTER = 5;
 const FILTERS = 5;
 const PER_PAGE = 200;
 /** One read stops at the end of a block after this many, whoever makes more meanwhile. */

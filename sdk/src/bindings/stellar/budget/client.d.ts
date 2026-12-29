@@ -41,6 +41,14 @@ export interface Client {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * The rule that Stellar holds a session to: a budget pays only whom its owner named, and no more than they signed.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * Chooses where budgets go. Whoever runs the session decides what becomes of
      * them there, so this is not up to the user.
      */
@@ -77,6 +85,7 @@ export declare class Client extends ContractClient {
         budget: (json: string) => AssembledTransaction<Result<Budget, Error>>;
         budgets: (json: string) => AssembledTransaction<bigint>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
@@ -87,6 +96,7 @@ export declare class Client extends ContractClient {
         budget: (json: string) => AssembledTransaction<Result<Budget, Error>>;
         budgets: (json: string) => AssembledTransaction<bigint>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };

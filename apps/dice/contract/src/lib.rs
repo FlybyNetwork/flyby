@@ -3,7 +3,10 @@
 //! has ten. Its Stellar half is `apps/dice/stellar`.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
 use flyby_engine::*;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::storage::{Deletable, Map, Value};
 use thruput_sdk::*;
 
@@ -11,6 +14,8 @@ thruput_sdk::declare_mock_contract!();
 
 /// Turns in a round.
 pub const TURNS: u32 = 10;
+/// A roll that the operator has not answered after this long can be taken back.
+pub const LOST_MS: u64 = 60_000;
 
 #[contract_exception]
 pub enum DiceError {
@@ -24,6 +29,8 @@ pub enum DiceError {
     /// The last roll has not landed yet.
     StillRolling = 6,
     NothingToBank = 7,
+    /// There is no roll to take back, the operator has answered it, or still has time to.
+    NotLost = 8,
 }
 
 #[contract_type]
@@ -39,8 +46,6 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {
     pub player: ContractAddress,
-    /// The player's address on Stellar, as the record's key has it.
-    pub user: Key,
     /// Everything banked, and the most banked in one round.
     pub score: u64,
     pub best: u32,
@@ -49,6 +54,8 @@ pub struct Game {
     pub round: u32,
     pub pot: u32,
     pub rolling: bool,
+    /// When the last roll began, in milliseconds.
+    pub rolled: u64,
 }
 
 /// How a roll landed, and what it left in the pot.
@@ -84,6 +91,20 @@ pub fn face(value: &[u8; 32]) -> u32 {
     1 + u32::from_be_bytes([a, b, c, d]) % 6
 }
 
+/// What a roll is about, for the operator's proof: the player and what is at stake.
+pub fn terms(game: &Game) -> [u8; 32] {
+    let mut bytes = [0; 44];
+    bytes[..32].copy_from_slice(game.player.as_slice());
+    for (i, part) in [game.pot, game.turns, game.round].into_iter().enumerate() {
+        bytes[32 + 4 * i..36 + 4 * i].copy_from_slice(&part.to_be_bytes());
+    }
+    *sha256(&bytes)
+}
+
+fn now_ms() -> u64 {
+    *get_block_timepoint() / 1_000_000
+}
+
 impl Dice {
     fn game(&self, delegation: u64) -> Option<Game> {
         self.games.at(&delegation).try_get().none_if_missing()
@@ -115,17 +136,30 @@ impl Dice {
         self.game(delegation)
     }
 
-    /// Asks for a die. It lands in `flyby_random`, a few blocks later. With a `seed`
-    /// from the player, nobody knows the face before they ask.
-    pub fn roll(&mut self, delegation: u64, seed: [u8; 32]) {
+    /// Asks for a die, with the hash of a secret of the player's. It lands once the operator has answered and the
+    /// player then opens the secret at the random contract. Until they do, they can neither roll nor bank.
+    pub fn roll(&mut self, delegation: u64, hash: [u8; 32]) {
         let mut game = self.mine(delegation);
         ensure(!game.rolling, DiceError::StillRolling);
         if game.turns == TURNS {
             [game.turns, game.round] = [0, 0];
         }
-        game.rolling = true;
+        (game.rolling, game.rolled) = (true, now_ms());
         self.put(delegation, &game);
-        self.config.get().random.client().request(delegation, seed);
+        let random = self.config.get().random.client();
+        random.request_sealed(delegation, terms(&game), &alloc::vec![hash]);
+    }
+
+    /// Takes a roll back that the operator never answered, and leaves the pot as it was. Anyone may ask for it.
+    pub fn unroll(&mut self, delegation: u64) {
+        let mut game = self.game(delegation).or_throw(DiceError::NotHere);
+        let is_late = game.rolling && now_ms() >= game.rolled + LOST_MS;
+        ensure(is_late, DiceError::NotLost);
+        let roll = self.config.get().random.client().take_back(delegation);
+        // The player may know the number by now.
+        ensure(roll.answer.is_none(), DiceError::NotLost);
+        game.rolling = false;
+        self.put(delegation, &game);
     }
 
     /// Moves the pot to the score, saves it on Stellar and ends the turn.
@@ -133,26 +167,14 @@ impl Dice {
         let mut game = self.mine(delegation);
         ensure(!game.rolling, DiceError::StillRolling);
         ensure(game.pot > 0, DiceError::NothingToBank);
-        let Config { port, home, .. } = self.config.get();
         game.score = game.score.saturating_add(game.pot as u64);
         game.round = game.round.saturating_add(game.pot);
-        let record = game.round > game.best;
         game.best = game.best.max(game.round);
         game.turns += 1;
         game.pot = 0;
         self.put(delegation, &game);
+        let port = self.config.get().port;
         port.client().commit(delegation, encode(&game));
-        if record {
-            // For the table on Stellar: the round so far, then whose it is.
-            let user = game.user.as_slice();
-            let end = 4 + user.len();
-            let mut data = [0; 132];
-            data[..4].copy_from_slice(&game.best.to_be_bytes());
-            data[4..end].copy_from_slice(user);
-            let data = data[..end].try_into().ok();
-            port.client()
-                .act(delegation, &home, data.or_throw(DiceError::BadState));
-        }
     }
 }
 
@@ -162,7 +184,7 @@ impl FlybyApp for Dice {
         &mut self,
         delegation: u64,
         app: &StellarAddress,
-        key: Key,
+        _key: Key,
         state: State,
         data: Data,
     ) {
@@ -176,13 +198,13 @@ impl FlybyApp for Dice {
             delegation,
             &Game {
                 player: ContractAddress::new(player.or_throw(DiceError::BadState)),
-                user: key,
                 score: u64::from_be_bytes(state[..8].try_into().unwrap()),
                 best: u32::from_be_bytes(state[8..].try_into().unwrap()),
                 turns: 0,
                 round: 0,
                 pot: 0,
                 rolling: false,
+                rolled: 0,
             },
         );
     }

@@ -14,7 +14,7 @@ import { Ed25519Signer, fixedBytes, toBase58 } from "@thruputchain/client";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { connect, deploy, engineAddress, fund, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
+import { connect, deploy, engineAddress, fund, gas, NETWORKS, openRpc, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
 import { startServices } from "../src/services.ts";
@@ -64,7 +64,7 @@ try {
   const { key, prove } = randomProver(randomBytes(32));
   const drawn = await key;
   const random = await deploy(operator, engineCode("flyby_random"), 100n * TOKEN, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn, stellar: { network: drawn, keys: [] } }),
   );
   const counter = await deploy(operator, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     Counter.v0_1.initialize.invocation(at, gas(), {
@@ -133,6 +133,8 @@ try {
     port,
     key: drawn,
     prove,
+    stellar: openRpc(NETWORKS.local),
+    memos: { read: async () => {}, find: () => undefined },
     blockMs,
     owed: { block: String(start), tasks: [], requests: [] },
     save: () => {},

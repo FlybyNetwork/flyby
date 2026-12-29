@@ -7,6 +7,9 @@ use thruput_sdk::*;
 #[path = "../../../../engine/testapp/pairs.rs"]
 mod pairs;
 use pairs::every_two_in_one_block;
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
 
 /// Seconds.
 const WEEK: u64 = 7 * 86_400;
@@ -48,6 +51,7 @@ struct Game {
     /// The column that starts at time zero of the test.
     column: u64,
     now: std::cell::Cell<u64>,
+    said: Holds,
 }
 
 impl Game {
@@ -72,6 +76,7 @@ impl Game {
             // whole minute. The odds go by the hour of the week, which must not turn between two games.
             column: (*now / SECOND / WEEK + 1) * WEEK / COLUMN + (12 * 3600 + 605) / COLUMN,
             now: 0.into(),
+            said: Holds::default(),
         };
         g.run("owner", move || {
             feed().initialize(&who("owner"));
@@ -108,7 +113,9 @@ impl Game {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Posts a price `ms` milliseconds from time zero, then opens a block
@@ -284,7 +291,7 @@ fn port() -> FlybyPortClient {
 fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 136);
+        assert_eq!(state.len(), 152);
         std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
@@ -506,7 +513,7 @@ fn proof(result: &TransactResult) -> (u64, u64, [u8; 32]) {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let state = sent[0].payload().state.as_slice().to_vec();
     let second = |at: usize| u64::from_be_bytes(state[at..at + 8].try_into().unwrap());
-    (second(88), second(96), state[104..].try_into().unwrap())
+    (second(88), second(96), state[104..136].try_into().unwrap())
 }
 
 impl Game {
@@ -521,6 +528,13 @@ impl Game {
         self.run("anyone", move || *crypto::sha256(&bytes))
             .assert_return_as()
     }
+}
+
+/// The lowest and the highest price that a report names.
+fn ends(result: &TransactResult) -> [u64; 2] {
+    let sent = result.filter_events::<CommitEvent>(&who("port"));
+    let state = sent[0].payload().state.as_slice().to_vec();
+    [136, 144].map(|at| u64::from_be_bytes(state[at..at + 8].try_into().unwrap()))
 }
 
 #[test]
@@ -540,9 +554,11 @@ fn each_report_has_a_hash_of_the_prices_since_the_last() {
     g.price(11_100, PRICE);
     g.settle("alice", 2, hit).assert_success();
     g.next_block();
-    let (from, until, hash) = proof(&g.report());
+    let second = g.report();
+    let (from, until, hash) = proof(&second);
     assert_eq!((from, until), (start, start + 11));
     assert_eq!(hash, g.hash(from, until));
+    assert_eq!(ends(&second), [PRICE, PRICE + 2 * ROW]);
     // Another price in the second that touched her square gives another hash.
     assert_ne!(hash, g.hash(from, until - 1));
 
@@ -1383,14 +1399,20 @@ fn play(mut seed: u64) {
         }
         g.next_block();
 
-        let owed: i128 = open
+        let taps: Vec<(&str, Tap)> = open
             .iter()
-            .filter_map(|(name, ahead, row)| g.tap_of(name, *ahead, *row))
-            .map(|tap| tap.payout)
-            .sum();
+            .filter_map(|(name, ahead, row)| Some((*name, g.tap_of(name, *ahead, *row)?)))
+            .collect();
+        let owed: i128 = taps.iter().map(|(_, tap)| tap.payout).sum();
         let rooms: i128 = (step / 20..step / 20 + 7).filter_map(|c| g.room(c)).sum();
         assert_eq!(g.balance("tapline"), g.free() + rooms + owed, "step {step}");
         assert_eq!(g.totals().owed, owed, "step {step}");
+        for name in PLAYERS {
+            let theirs = taps.iter().filter(|(who, _)| *who == name);
+            let stakes: i128 = theirs.map(|(_, tap)| tap.stake).sum();
+            let said = g.said.of(who("token"), who("tapline"), who(name));
+            assert_eq!(said, stakes, "step {step}");
+        }
         let players: i128 = PLAYERS.iter().map(|name| g.balance(name)).sum();
         assert_eq!(g.balance("tapline") + players, FUND * 4, "step {step}");
     }

@@ -11,5 +11,6 @@ export const Error = {
     /**
      * The owner has not chosen a session yet.
      */
-    4: { message: "NoSession" }
+    4: { message: "NoSession" },
+    5: { message: "GoesDown" }
 };

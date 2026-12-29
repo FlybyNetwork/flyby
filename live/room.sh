@@ -16,7 +16,7 @@ SLOW=300
 # Refused for a reason that is not known, so many are hardly each account's own fault: site/src/refused.ts.
 MANY=10
 part() { printf '%s' "$status" | sed -n "s/.*\"$1\":{\([^}]*\)}.*/\1/p"; }
-of() { part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0; }
+of() { part "$1" | sed 's/"closed".*//' | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0; }
 late() { [ "$(of "$1" "$2")" -ge "$SLOW" ]; }
 stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac

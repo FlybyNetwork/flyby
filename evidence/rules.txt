@@ -1,0 +1,45 @@
+2026-12-29T16:52:02.614Z  Stellar testnet
+Hub CCMWI6HP6GUNFIX3MXKFAX6OXRCHYAOBM2SSH47JUXWI6HIHRNDHCQGE, new, and byte for byte contracts/stellar/flyby_hub.wasm
+Operator 1, whose key signs every commit below
+
+A counter, whose rule is that it never goes down
+Its owner lends it to the operator, at 0
+  https://testnet.steexp.com/tx/06f6b0040dfe755beb8c7c73c8e1e5edbd41bceeebe5617af362d3b4d93d0501
+A commit of 5
+  accepted
+  https://testnet.steexp.com/tx/9fcb3f4fa9527b48393bc85a9a73f0f2bbda2bf49b6f149b780f48ea823b870f
+A commit of 3, signed by the operator
+  refused: Refused
+  https://testnet.steexp.com/tx/eabd0165f6c7f6f409742dd01d290869093e3a6bab456183cab285504fa1a805
+The same, together with a high score of 1,000,000
+  refused: Refused
+  https://testnet.steexp.com/tx/d37a42aa203050474853f30139cb6197043498e334e4a57a8b395376404460a9
+  The high score is still 0
+3 as the count that goes home for good, signed by the operator
+  refused: Refused
+  https://testnet.steexp.com/tx/30dcdbbb5eb09ecb2f3ecb0ca6e736530e0f085ae27696298fcbdfb54ff55803
+A commit of 1,000,000 that nobody tapped, in a dry run only: the hub would take it, as no rule of the counter forbids it
+8, as the count that goes home
+  accepted
+  https://testnet.steexp.com/tx/55cf7a4de7d3c36bda1240934a2964323eaee32d8beef9f510a20df2e7e82e92
+  The counter is home, at 8
+
+A budget. Its owner signs that one program may pay one shop 1 XLM a minute, and 10 XLM in all
+It is signed
+  https://testnet.steexp.com/tx/0fb852b83be65847ac7a0063d5567d33b3c9c5062963a8e1abc9b5305d0f10b0
+A commit that the program paid the shop 0.5 XLM
+  accepted
+  https://testnet.steexp.com/tx/6aacde92057f8b4952d63835f0660765df5f312aa4115b567dc9e15e14832ca2
+A commit that it paid the shop 10.0000001 XLM, signed by the operator
+  refused: Refused
+  https://testnet.steexp.com/tx/91d64cb04f8d0196a18c688df6cb2913e558e8ba4bb2880e86ca669f30abacc3
+A commit that it paid 10 XLM all at once, soon after it was signed
+  refused: Refused
+  https://testnet.steexp.com/tx/6694c0ac4c3589296d0d6b4ab47a42a96110e9aa683a687af01053234aac464d
+A commit that it paid someone else 0.5 XLM
+  refused: Refused
+  https://testnet.steexp.com/tx/58865e8811c660a74b0e2fe602c41738b19c1e616d756650bee3c5423b2d408a
+The end, with 1 XLM paid to the shop
+  accepted
+  https://testnet.steexp.com/tx/26ad59c844d6c04f0b03f43a11c68a2e270c6b3f90c1a1f8a8e10e5a38943827
+  The budget is over, and its contract says that 1 XLM were spent

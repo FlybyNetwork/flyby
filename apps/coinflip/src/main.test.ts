@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import "../../errors.ts";
+import { Told } from "../../money.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -45,7 +46,7 @@ Object.assign(globalThis, {
 const X = 10_000_000n;
 const bytes = (n: number) => new Uint8Array(32).fill(n);
 const [ME, RIVAL] = [bytes(7), bytes(9)];
-type Flip = { player: { address: Uint8Array; seed: Uint8Array }; rival: { address: Uint8Array; seed: Uint8Array } | null; heads: boolean; stake: bigint; at: bigint };
+type Flip = { player: { address: Uint8Array; hash: Uint8Array }; rival: { address: Uint8Array; hash: Uint8Array } | null; heads: boolean; stake: bigint; at: bigint };
 /** What was put on the clipboard. */
 const copied: string[] = [];
 Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (text: string) => { copied.push(text); } } } });
@@ -79,16 +80,16 @@ let proven: object | undefined;
 let stellar: ({ number: bigint; flips: bigint; hash?: string; isRight?: boolean } | Error | undefined)[] = [];
 /** The last flip as the browser keeps it. A reload finds it there. */
 let stored: object | undefined;
-/** How often what the next request would be known by was asked for, and what that takes. */
-const refreshes: boolean[] = [];
-let aheads = 0, readsAhead = Promise.resolve();
+/** The coins whose secret was to be opened, and what comes of that. */
+const opened: string[] = [];
+let opens = () => Promise.resolve();
 const orThrow = <T>(one: T | Error) => { if (one instanceof Error) throw one; return one; };
-let tosses = 0n;
+let tosses = 0n, secrets = 100;
 /** Another time for each toss. */
 const at = () => ++tosses;
 let page: { read(): Promise<object>; show(now: object): void; take(events: object[]): void };
 
-const hex = (seed: Uint8Array) => Buffer.from(seed).toString("hex");
+const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
 mock.module("./flipper.ts", { namedExports: {
   START: 100, STAKES: [1n, 5n, 10n, 25n].map((one) => one * X), LOST_MS: 60_000, GONE_MS: 4000, began: ({ at }: Flip) => Number(at), idOf: ({ player, at }: Flip) => `${hex(player.address)}-${at}`,
   TossEvent: { decode: (e: { toss?: object }) => e.toss && { fields: { flip: e.toss } } },
@@ -105,18 +106,18 @@ mock.module("./flipper.ts", { namedExports: {
     get done() { return stored; }
     set done(one) { stored = one; }
     side = (flip: Flip) => flip.heads === (flip.player.address === ME);
-    seedIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.seed : flip.rival!.seed);
+    hashIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.hash : flip.rival!.hash);
+    hasWon = ({ flip, heads, won = heads === null ? null : heads === flip.heads }: { flip: Flip; heads: boolean | null; won?: boolean | null }) => (won === null ? undefined : won === (flip.player.address === ME));
+    open = async (flip: Flip, app?: string) => { opened.push(app ?? hex(flip.player.hash)); await opens(); };
     other = (flip: Flip) => (flip.rival ? "GBrival" : undefined);
     landed = async () => { calls.push("ask"); return hide ? undefined : landed; };
     older = async () => left;
     readKey = async () => {};
-    ahead = async () => { aheads++; await readsAhead; };
-    refresh = (isNew: boolean) => void refreshes.push(isNew);
-    note = (heads: boolean, stake: bigint, seed: Uint8Array) => ({ heads, stake, seed: hex(seed), key: "key", block: 1, since: Date.now() });
+    note = async (heads: boolean, stake: bigint) => ({ heads, stake, hash: hex(bytes(++secrets)), block: 1, since: Date.now() });
     giveBack = async (_: Flip, app?: string) => { calls.push(app ? `give back ${app}` : "give back"); };
-    proof = async (_: object, { seed }: { seed: string }) => { calls.push(`proof ${seed}`); const now = await proven; if (!now) throw new Error("enough"); return now; };
+    proof = async (_: object, { hash }: { hash: string }) => { calls.push(`proof ${hash}`); const now = await proven; if (!now) throw new Error("enough"); return now; };
     onStellar = async () => (calls.push("stellar"), stellar.length ? orThrow(stellar.shift()) : { number: 1n, flips: 1n, isRight: true });
-    flip = async (heads: boolean, stake: bigint, seed: Uint8Array, waits = false) => {
+    flip = async ({ heads, stake, hash }: { heads: boolean; stake: bigint; hash: string }, waits = false) => {
       calls.push(`${waits ? "wait" : "flip"} ${heads ? "heads" : "tails"} ${stake / X}`);
       await trip;
       if (refuse) throw new Error(refuse);
@@ -125,7 +126,7 @@ mock.module("./flipper.ts", { namedExports: {
         seats.push({ player: ME, heads, stake });
         meets();
       }
-      else flying = { player: { address: ME, seed }, rival: null, heads, stake, at: at() };
+      else flying = { player: { address: ME, hash: Buffer.from(hash, "hex") }, rival: null, heads, stake, at: at() };
       if (isInstant) {
         [landed, flying] = [{ flip: flying, heads }, undefined];
         held += 2n * stake;
@@ -196,14 +197,12 @@ await import("./main.ts");
 await settled();
 
 test("what was pressed before the sign-in is kept, with its side and stake", async () => {
-  assert.equal(aheads, 0, "nobody is there yet");
   first("flip");
   assert.deepEqual(JSON.parse(words[0]!), { id: "flip", heads: true, stake: String(5n * X) });
   signIn.who = {};
   changed();
   await settled();
   assert.deepEqual([asked.splice(0), text("balance")], [["by itself"], "100"], "the first money comes without a press");
-  assert.ok(aheads > 0, "what a flip's proof needs is read before the first press");
 });
 
 test("one who has lost all their money is told that the next flip gets them more, and only that press asks", async () => {
@@ -249,7 +248,7 @@ test("a coin that never landed gives the stake back, and a refused one costs not
   const before = text("balance");
   await press("flip");
   await fall(null);
-  assert.deepEqual([text("balance"), text("notice")], [before, "The coin never landed, and your stake is back."]);
+  assert.deepEqual([text("balance"), text("notice")], [before, "The coin never landed. Your stake is back."]);
   refuse = "BankTooSmall";
   await press("flip");
   refuse = undefined;
@@ -285,9 +284,9 @@ test("whoever waits for a person is told who came, and can leave before", async 
   await press("leave");
   assert.deepEqual([calls.splice(0), kept, isOn("flip")], [["leave"], undefined, true]);
   await press("wait");
-  const seed = Buffer.from((kept as { seed: string }).seed, "hex");
+  const hash = Buffer.from((kept as { hash: string }).hash, "hex");
   seats = [];
-  flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
+  flying = { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash }, heads: false, stake: 5n * X, at: at() };
   page.take([{ toss: flying }]);
   assert.match(part("#against span").textContent, /Against GBrival/);
   assert.deepEqual([document.title, part("#share").hidden, part("#flip").hidden], ["Your coin is in the air: Coin flip", true, false]);
@@ -298,8 +297,8 @@ test("whoever waits for a person is told who came, and can leave before", async 
 
 test("of two who waited, the one whom the contract makes the player hears of it too", async () => {
   await press("wait");
-  const seed = Buffer.from((kept as { seed: string }).seed, "hex");
-  [seats, flying] = [[], { player: { address: ME, seed }, rival: { address: RIVAL, seed: bytes(3) }, heads: true, stake: 5n * X, at: at() }];
+  const hash = Buffer.from((kept as { hash: string }).hash, "hex");
+  [seats, flying] = [[], { player: { address: ME, hash }, rival: { address: RIVAL, hash: bytes(3) }, heads: true, stake: 5n * X, at: at() }];
   page.take([{ toss: flying }]);
   assert.equal(document.title, "Your coin is in the air: Coin flip");
   await fall(false);
@@ -336,30 +335,54 @@ const calm = async () => {
   [calls.length, coin.length] = [0, 0];
 };
 
-test("a press sends at once, whatever the read ahead does, and each landing asks for the next", async () => {
+test("the secret of a coin that is up is opened once, whoever tossed it, and again only if that failed", async (t) => {
   await fall(true);
   await calm();
-  let isRead = () => {};
-  readsAhead = new Promise((done) => { isRead = done; });
-  const before = aheads;
-  part("#flip").click();
-  // Without a turn of the loop: the call is out as soon as the press is through.
-  for (let i = 0; i < 10; i++) await null;
-  assert.deepEqual(calls, ["flip heads 5"]);
-  await settled();
-  await fall(true);
-  assert.equal(aheads, before + 1);
+  opened.length = 0;
+  let fails: (why: Error) => void = () => {};
+  opens = () => new Promise((_, no) => { fails = no; });
   await press("flip");
-  assert.equal(calls.filter((call) => call === "flip heads 5").length, 2);
-  await fall(true);
-  isRead();
-  readsAhead = Promise.resolve();
-  // One from another tab moves the count on, so what was read before it is out of date.
   await page.read().then(page.show);
-  const known = aheads;
-  flying = { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: 5n * X, at: at() };
+  page.take([{ toss: flying }]);
+  assert.equal(opened.length, 1);
+  fails(new Error("refused"));
+  await settled();
+  assert.match(text("notice"), /^The session hasn't taken your secret yet/);
+  opens = () => Promise.resolve();
+  await page.read().then(page.show);
+  await page.read().then(page.show);
+  assert.equal(opened.length, 2);
   await fall(true);
-  assert.equal(aheads, known + 1);
+  // One that somebody else tossed.
+  flying = { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash: bytes(6) }, heads: false, stake: 5n * X, at: at() };
+  page.take([{ toss: flying }]);
+  await settled();
+  assert.deepEqual(opened.slice(2), [hex(bytes(3))]);
+  // The browser has lost it, and only that is said.
+  opens = async () => { throw new Told("This browser doesn't have it."); };
+  t.mock.method(console, "warn", () => {});
+  await fall(true);
+  flying = { ...flying!, player: { address: RIVAL, hash: bytes(4) }, rival: { address: ME, hash: bytes(6) }, heads: false, stake: 5n * X, at: at() };
+  page.take([{ toss: flying }]);
+  await settled();
+  assert.equal(text("notice"), "This browser doesn't have it.");
+  opens = () => Promise.resolve();
+  await fall(true);
+});
+
+test("a coin that somebody didn't open tells who got the stakes, and the balance is right", async () => {
+  for (const [isMine, rival, words] of [[true, true, /^The coin never landed\. The other side didn't open its secret within an hour, so you won 5 XLM/],
+    [false, true, /Your browser didn't open its secret within an hour, so the other side got your 5 XLM/], [false, false, /so our bot got your 5 XLM/]] as const) {
+    await calm();
+    await press("flip");
+    const flip = { ...flying!, rival: rival ? { address: RIVAL, hash: bytes(3) } : null };
+    flying = undefined;
+    if (isMine) held += 10n * X;
+    page.take([{ land: { flip, heads: null, won: isMine } }]);
+    await settled();
+    assert.match(text("notice"), words);
+    assert.deepEqual([text("balance"), part("#game").dataset.state], [String(held / X), ""]);
+  }
 });
 
 /** An earlier flip on heads whose answer got lost and that the page has not heard of, and then one on tails for 10 whose call is
@@ -368,7 +391,7 @@ async function twoAtOnce() {
   await calm();
   refuse = "NoAnswer";
   await press("flip");
-  const flip: Flip = { player: { address: ME, seed: Buffer.from((kept as { seed: string }).seed, "hex") }, rival: null, heads: true, stake: 5n * X, at: at() };
+  const flip: Flip = { player: { address: ME, hash: Buffer.from((kept as { hash: string }).hash, "hex") }, rival: null, heads: true, stake: 5n * X, at: at() };
   held -= 5n * X;
   await page.read().then(page.show);
   pick.side!(false as never);
@@ -420,7 +443,7 @@ test("a stake whose call is out is not given up for an old one that is not found
   await calm();
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  kept = { heads: true, stake: 5n * X, seed: "old", since: now - 3_600_000 };
+  kept = { heads: true, stake: 5n * X, hash: "old", since: now - 3_600_000 };
   await page.read().then(page.show);
   const late = await page.read();
   let end = () => {};
@@ -442,7 +465,7 @@ test("an open proof says so once another flip has landed, and looks no further",
   await calm();
   await press("flip");
   await fall(true);
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   const open = async () => {
     void part("#proof").heard.beforetoggle!({ newState: "open" });
     await settled();
@@ -452,9 +475,9 @@ test("an open proof says so once another flip has landed, and looks no further",
   await open();
   assert.match(text("verdict"), /checks out/);
   await press("wait");
-  const seed = Buffer.from((kept as { seed: string }).seed, "hex");
+  const hash = Buffer.from((kept as { hash: string }).hash, "hex");
   seats = [];
-  flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
+  flying = { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash }, heads: false, stake: 5n * X, at: at() };
   page.take([{ toss: flying }]);
   await fall(false);
   assert.deepEqual([text("what"), text("verdict"), part("#proof").dataset.state], ["Lost", "You have flipped again. Open the proof of the new flip.", ""]);
@@ -473,7 +496,7 @@ test("the time of an answer is told only of a flip that this page sent", async (
   await calm();
   await press("flip");
   // Its landing is missed, and one from another device comes.
-  flying = { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: 5n * X, at: at() };
+  flying = { player: { address: ME, hash: bytes(5) }, rival: null, heads: true, stake: 5n * X, at: at() };
   await fall(true);
   assert.deepEqual([text("what"), text("fast")], ["Won", ""]);
 });
@@ -492,7 +515,7 @@ test("only a stake that somebody can join is offered as a link, and the tab tell
   assert.deepEqual([part("#share").hidden, document.title], [true, "Coin flip"]);
   [left, seats] = [undefined, [{ player: ME, heads: true, stake: 5n * X }]];
   await page.read().then(page.show);
-  [seats, flying] = [[], { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
+  [seats, flying] = [[], { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
   page.take([{ toss: flying }]);
   assert.equal(document.title, "Your coin is in the air: Coin flip");
   await fall(true);
@@ -505,37 +528,13 @@ test("the tab says that the coin is up also if only a read tells of it, and if a
   seats = [mine(5n * X), mine(10n * X)];
   await page.read().then(page.show);
   assert.equal(document.title, "Waiting for a person: Coin flip");
-  [seats, flying] = [[mine(10n * X)], { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
+  [seats, flying] = [[mine(10n * X)], { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
   for (let i = 0; i < 2; i++) {
     await page.read().then(page.show);
     assert.equal(document.title, "Your coin is in the air: Coin flip");
   }
   await fall(true);
   assert.equal(document.title, "Waiting for a person: Coin flip");
-});
-
-test("the next count is read again as long as it isn't there", async () => {
-  await calm();
-  refreshes.length = 0;
-  const { read, show } = page;
-  await read().then(show);
-  assert.deepEqual(refreshes, [false]);
-  isReady = false;
-  await read().then(show);
-  assert.deepEqual(refreshes, [false], "without money it can't be");
-  isReady = true;
-  await read().then(show);
-  assert.deepEqual(refreshes, [false, true]);
-  isOpen = false;
-  await read().then(show);
-  assert.equal(refreshes.length, 2, "nor while the game is on Stellar");
-  isOpen = true;
-  await read().then(show);
-  assert.deepEqual(refreshes.splice(2), [true]);
-  await press("flip");
-  await read().then(show);
-  assert.equal(refreshes.length, 2, "nor while the coin is up");
-  await fall(true);
 });
 
 test("whoever is signed in and picked a person is not put against the bot while their money comes", async () => {
@@ -592,7 +591,7 @@ test("what is said of a link goes with the stake", async () => {
   seats = [mine];
   await page.read().then(page.show);
   await press("share");
-  [seats, flying] = [[], { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
+  [seats, flying] = [[], { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash: bytes(6) }, heads: false, stake: 5n * X, at: at() }];
   page.take([{ toss: flying }]);
   assert.equal(text("notice"), "");
   await fall(true);
@@ -634,7 +633,7 @@ test("the last flip can be checked until the next one lands, and says how soon i
   assert.equal(text("fast"), "Answered in 0.10 s. 2 flips within 5 seconds.");
   pick.stake!((10n * X) as never);
   assert.deepEqual([text("what"), text("sum"), text("ride"), isOn("ride")], ["On this flip", "10", "Flip it all again", false]);
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   [stellar, calls.length] = [[{ number: 7n, flips: 9n, hash: "ab12", isRight: true }], 0];
   await part("#proof").heard.beforetoggle!({ newState: "open" });
   assert.match(calls[0]!, /^proof/);
@@ -650,22 +649,22 @@ test("the last flip can be checked until the next one lands, and says how soon i
 test("a page that is loaded again can still check the last flip", async () => {
   await calm();
   await press("flip");
-  const { seed } = kept as { seed: string };
+  const { hash } = kept as { hash: string };
   await fall(true);
   const again = "./main.ts?again", check = part("#proof").heard.beforetoggle;
   await import(again);
   await settled();
-  proven = { value: "0".repeat(64), seed, key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   calls.length = 0;
   await part("#proof").heard.beforetoggle!({ newState: "open" });
   assert.notEqual(part("#proof").heard.beforetoggle, check);
-  assert.equal(calls[0], `proof ${seed}`);
+  assert.equal(calls[0], `proof ${hash}`);
   await part("#proof").heard.beforetoggle!({ newState: "closed" });
 });
 
 test("a right number is called the only one there could be only if its request was known before", async () => {
-  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n };
-  const all = [["same", /could give no other number/, "right"], ["count", /can't rule out another/, "part"], ["tag", /can't rule out another/, "part"], ["shared", /the operator could have been the other player/, "part"], ["unread", /can't rule out another/, "part"], ["wrong", /does not check out/, "wrong"]] as const;
+  const right = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n };
+  const all = [["same", /it could give no other/, "right"], ["unread", /can't rule out another/, "part"], ["wrong", /does not check out/, "wrong"]] as const;
   for (const [is, words, state] of all) {
     proven = { ...right, is };
     void part("#proof").heard.beforetoggle!({ newState: "open" });
@@ -681,7 +680,7 @@ test("a proof looks until Stellar has the flip, and stops once it is closed", as
   await press("flip");
   await fall(true);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
   const asks = async (ms: number) => {
     t.mock.timers.tick(ms);
@@ -707,7 +706,7 @@ test("a proof that is closed and opened again asks once at a time, and goes on a
   await press("flip");
   await fall(true);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  proven = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
   const asks = async (ms: number) => {
     t.mock.timers.tick(ms);
@@ -739,7 +738,7 @@ test("an answer to a proof that was closed does not touch the one that is open n
   await press("flip");
   await fall(true);
   const toggle = (newState: string) => void part("#proof").heard.beforetoggle!({ newState });
-  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
+  const right = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   for (const late of [right, undefined]) {
     let answer = (_: object | undefined) => {};
     proven = new Promise((done) => (answer = done));
@@ -759,22 +758,19 @@ test("an answer to a proof that was closed does not touch the one that is open n
   }
 });
 
-test("whose number the operator could have picked is told only of a flip against a person that checks out", async () => {
-  await calm();
-  await press("flip");
-  flying!.rival = { address: RIVAL, seed: bytes(1) };
-  await fall(true);
-  const open = async (now: object | undefined) => {
-    proven = now;
+test("against the bot the proof tells what its operator could still do", async () => {
+  for (const [rival, words, whose] of [[null, /could refuse to take the secret/, "Your browser's secret"], [{ address: RIVAL, hash: bytes(1) }, /^$/, "Both browsers' secrets"]] as const) {
+    await calm();
+    proven = { value: "0".repeat(64), part: "01", secrets: ["02", "03"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
+    await press("flip");
+    flying!.rival = rival;
+    await fall(true);
     void part("#proof").heard.beforetoggle!({ newState: "open" });
     await settled();
+    assert.match(text("operator"), words);
+    assert.deepEqual([text("whose"), text("secrets")], [whose, "02 03"]);
     void part("#proof").heard.beforetoggle!({ newState: "closed" });
-    return text("operator");
-  };
-  const right = { value: "0".repeat(64), seed: "", key: "key", asked: 1n, answered: 2n, is: "same" };
-  assert.equal(await open(undefined), "");
-  assert.match(await open({ ...right, is: "shared" }), /The operator learns the number first/);
-  assert.equal(await open({ ...right, is: "wrong" }), "");
+  }
 });
 
 test("a read that ends after a later flip has landed does not bring the older one back", async () => {
@@ -834,7 +830,7 @@ test("an older coin that never landed is told also after a newer one", async () 
   await fall(true);
   page.take([{ land: { flip: { ...first, at: first.at - 1n }, heads: null } }]);
   await settled();
-  assert.deepEqual([text("what"), text("notice")], ["Won", "An earlier coin never landed, and its stake is back."]);
+  assert.deepEqual([text("what"), text("notice")], ["Won", "An earlier coin never landed. Your stake is back."]);
 });
 
 test("a page that is loaded again while the coin comes down still knows of the flip", async () => {
@@ -842,9 +838,9 @@ test("a page that is loaded again while the coin comes down still knows of the f
   let isDown = () => {};
   falls = new Promise((done) => (isDown = done));
   await press("flip");
-  const { seed } = kept as { seed: string };
+  const { hash } = kept as { hash: string };
   await fall(true);
-  assert.equal((kept as { seed: string }).seed, seed);
+  assert.equal((kept as { hash: string }).hash, hash);
   isDown();
   falls = Promise.resolve();
   await settled();
@@ -870,7 +866,7 @@ test("somebody who waits with another stake is named, and one press takes the ot
   calls.length = 0;
   await press("flip");
   assert.deepEqual(calls, ["flip tails 10"]);
-  flying!.rival = { address: RIVAL, seed: bytes(1) };
+  flying!.rival = { address: RIVAL, hash: bytes(1) };
   await fall(false);
   assert.match(text("fast"), /^Against GBrival\. Answered in/);
   pick.stake!((5n * X) as never);
@@ -929,11 +925,11 @@ test("a stake whose answer got lost is still there to take back, and only a refu
 test("a second try that finds the player's own seat does not call it somebody else's", async () => {
   await calm();
   // The first try got through after the page looked.
-  kept = { heads: true, stake: 5n * X, seed: "first", since: Date.now() };
+  kept = { heads: true, stake: 5n * X, hash: "first", since: Date.now() };
   seats = [{ player: ME, heads: true, stake: 5n * X }];
   refuse = "SeatTaken";
   await press("wait");
-  assert.deepEqual([text("notice"), isOn("leave"), (kept as { seed: string }).seed], ["", true, "first"]);
+  assert.deepEqual([text("notice"), isOn("leave"), (kept as { hash: string }).hash], ["", true, "first"]);
 });
 
 test("a seat that was taken on another device is shown, and gone once it is left there", async () => {
@@ -958,25 +954,25 @@ test("a flip whose answer got lost can still be checked", async () => {
   await calm();
   isLost = true;
   await press("flip");
-  const { seed } = kept as { seed: string };
+  const { hash } = kept as { hash: string };
   await fall(true);
   await part("#proof").heard.beforetoggle!({ newState: "open" });
-  assert.deepEqual([text("what"), calls.at(-1)], ["Won", `proof ${seed}`]);
+  assert.deepEqual([text("what"), calls.at(-1)], ["Won", `proof ${hash}`]);
 });
 
 test("the landing of another coin leaves alone what is known of the last stake", async () => {
   await calm();
-  kept = { heads: true, stake: 5n * X, seed: "mine", since: Date.now() };
-  page.take([{ land: { flip: { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: X, at: at() }, heads: true } }]);
+  kept = { heads: true, stake: 5n * X, hash: "mine", since: Date.now() };
+  page.take([{ land: { flip: { player: { address: ME, hash: bytes(5) }, rival: null, heads: true, stake: X, at: at() }, heads: true } }]);
   await settled();
-  assert.equal((kept as { seed: string }).seed, "mine");
+  assert.equal((kept as { hash: string }).hash, "mine");
 });
 
 test("a page that cannot find how a flip ended says so, once", async (t) => {
   await calm();
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  kept = { heads: true, stake: 5n * X, seed: "old", since: now - 3_600_000 };
+  kept = { heads: true, stake: 5n * X, hash: "old", since: now - 3_600_000 };
   // The landing may not be among the events yet.
   await page.read().then(page.show);
   await page.read().then(page.show);
@@ -990,9 +986,9 @@ test("a page that cannot find how a flip ended says so, once", async (t) => {
 test("whoever was met while away has their coin after a reload, with their balance and a way to a refund", async (t) => {
   await calm();
   await press("wait");
-  const seed = Buffer.from((kept as { seed: string }).seed, "hex");
+  const hash = Buffer.from((kept as { hash: string }).hash, "hex");
   seats = [];
-  flying = { player: { address: RIVAL, seed: bytes(4) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
+  flying = { player: { address: RIVAL, hash: bytes(4) }, rival: { address: ME, hash }, heads: false, stake: 5n * X, at: at() };
   part("#balance").textContent = "";
   const again = "./main.ts?reload";
   await import(again);
@@ -1052,9 +1048,9 @@ test("a rival who uses a seed again is met again", async () => {
   await calm();
   for (const heads of [false, true]) {
     await press("wait");
-    const seed = Buffer.from((kept as { seed: string }).seed, "hex");
+    const hash = Buffer.from((kept as { hash: string }).hash, "hex");
     seats = [];
-    flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed }, heads: false, stake: 5n * X, at: at() };
+    flying = { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash }, heads: false, stake: 5n * X, at: at() };
     page.take([{ toss: flying }]);
     await fall(heads);
     assert.deepEqual([text("what"), kept], [heads ? "Won" : "Lost", undefined]);
@@ -1064,7 +1060,7 @@ test("a rival who uses a seed again is met again", async () => {
 test("the tab that sent a flip can check it, also if another tab has seen its end first", async () => {
   await calm();
   await press("flip");
-  const { seed } = kept as { seed: string };
+  const { hash } = kept as { hash: string };
   const [first, check] = [page, part("#proof").heard.beforetoggle!];
   const other = "./main.ts?tab";
   await import(other);
@@ -1077,12 +1073,12 @@ test("the tab that sent a flip can check it, also if another tab has seen its en
   assert.equal(kept, undefined);
   first.take([{ land: { flip, heads: true } }]);
   await settled();
-  proven = { value: "0".repeat(64), seed, key: "key", asked: 1n, answered: 2n, is: "same" };
+  proven = { value: "0".repeat(64), part: "01", secrets: ["02"], key: "key", asked: 1n, answered: 2n, opened: 3n, is: "same" };
   await check({ newState: "open" });
-  assert.deepEqual([calls.findLast((call) => call.startsWith("proof")), text("blocks").includes("s after your stake was sent")], [`proof ${seed}`, true]);
+  assert.deepEqual([calls.findLast((call) => call.startsWith("proof")), text("blocks").includes("s after your stake was sent")], [`proof ${hash}`, true]);
   // The other tab was not there when the coin went up, so it has no time to tell.
   await part("#proof").heard.beforetoggle!({ newState: "open" });
-  assert.equal(text("blocks"), "Asked in block 1, answered in block 2");
+  assert.equal(text("blocks"), "Asked in block 1, the operator's part in 2, the secret in 3");
 });
 
 for (const [id, sent] of [["flip", "flip heads 5"], ["wait", "wait heads 5"]] as const) {
@@ -1131,7 +1127,7 @@ test("a press from before the sign-in sends nothing once it would mean something
 
 test("a coin in the air at an older version is given back there, and its end is told", async () => {
   await calm();
-  const flip = { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: 10n * X, at: BigInt(Date.now() - 1000) };
+  const flip = { player: { address: ME, hash: bytes(5) }, rival: null, heads: true, stake: 10n * X, at: BigInt(Date.now() - 1000) };
   left = { app: "older", flip };
   await page.read().then(page.show);
   assert.match(text("notice"), /Your 10 XLM are still in the air in an older version/);
@@ -1144,7 +1140,7 @@ test("a coin in the air at an older version is given back there, and its end is 
   every();
   await settled();
   assert.deepEqual(calls, ["give back older"]);
-  const ends = [[true, /^Heads in an older version of this game. You won 10 XLM/], [false, /You lost 10 XLM/], [null, /never landed .* 10 XLM are back/]] as const;
+  const ends = [[true, /^Heads in an older version of this game. You won 10 XLM/], [false, /You lost 10 XLM/], [null, /never landed in an older version of this game\. Your stake is back/]] as const;
   for (const [heads, words] of ends) {
     left = { app: "older", landed: { flip, heads } };
     const read = page.read();
@@ -1159,7 +1155,7 @@ test("a flip that is refused because another tab has a coin in the air shows tha
   const before = held;
   // The other tab was first, and this page has not heard of it.
   held -= 25n * X;
-  flying = { player: { address: ME, seed: bytes(6) }, rival: null, heads: false, stake: 25n * X, at: at() };
+  flying = { player: { address: ME, hash: bytes(6) }, rival: null, heads: false, stake: 25n * X, at: at() };
   refuse = "InTheAir";
   let answer!: () => void;
   trip = new Promise((done) => { answer = done; });
@@ -1177,7 +1173,7 @@ test("a flip that is refused because another tab has a coin in the air shows tha
 test("a coin that goes up in another tab shows with its stake off the balance", async () => {
   await calm();
   held -= 25n * X;
-  flying = { player: { address: ME, seed: bytes(6) }, rival: null, heads: true, stake: 25n * X, at: at() };
+  flying = { player: { address: ME, hash: bytes(6) }, rival: null, heads: true, stake: 25n * X, at: at() };
   page.take([{ toss: flying }]);
   await settled();
   assert.deepEqual([text("what"), text("balance")], ["On heads", String(held / X)]);
@@ -1189,7 +1185,7 @@ test("whoever is met at once has their stake off the balance while the coin is i
   const before = held;
   meets = () => {
     seats = [];
-    flying = { player: { address: RIVAL, seed: bytes(3) }, rival: { address: ME, seed: Buffer.from((kept as { seed: string }).seed, "hex") }, heads: false, stake: 5n * X, at: at() };
+    flying = { player: { address: RIVAL, hash: bytes(3) }, rival: { address: ME, hash: Buffer.from((kept as { hash: string }).hash, "hex") }, heads: false, stake: 5n * X, at: at() };
     page.take([{ toss: flying }]);
   };
   await press("wait");

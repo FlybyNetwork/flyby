@@ -25,7 +25,7 @@ test("no page's server hands out keys, and each is built with the licences of wh
 });
 
 /** What our programs write that holds no key. A new name is either here or kept in. */
-const OPEN = `package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names stopped-feeds ways-out
+const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names stopped-feeds ways-out
   app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
 const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
@@ -43,7 +43,7 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   for (const name of ["house", "opener", "host", "maker", "shop", "app", "agent", "oracle", "ADDRESS"]) assert(held.some((one) => one.startsWith(`${name}-ADDRESS`)), `${name}'s file is not found`);
   assert(held.includes("keys.json") && held.includes("key.json"));
   // The shortest that an address can be. The last ones no program of ours writes any more, or yet.
-  const files = [...held.map((name) => name.replaceAll("ADDRESS", "1".repeat(32))), "keeper.json", "host.json", "site.json", "groundhog-faucet.key", "server.pem", "server.crt"].flatMap((name) => (name.endsWith(".json") ? ["", ".new", ".ended"] : [""]).map((more) => `apps/budget/old/${name}${more}`));
+  const files = [...held.map((name) => name.replaceAll("ADDRESS", "1".repeat(32))), "keeper.json", "host.json", "site.json", "owner.json", "groundhog-faucet.key", "server.pem", "server.crt"].flatMap((name) => (name.endsWith(".json") ? ["", ".new", ".ended"] : [""]).map((more) => `apps/budget/old/${name}${more}`));
   const project = mkdtempSync(join(tmpdir(), "ignored-"));
   t.after(() => rmSync(project, { recursive: true }));
   spawnSync("git", ["init", "-q"], { cwd: project });

@@ -1,0 +1,10 @@
+Up or down is CD3NRCBCBMG7OBVC2TMATJ7XA2F7S6XOUGLNBZNN5TPVWX3YM7J6LMBG on testnet, and asks the guard CBQO3ORY72NNQOLPH665EDFTZTALARBXGUE4YITZW4HDAQ5UPCH6SX7Z
+A bet at Binance's price, $48243.44: taken over, in transaction c57462fa46c9a073546706d93b7d6c4178e7e5da6c50baa5780700758dbb4c1f for 0.1058431 XLM
+  Bets that Stellar has: 1. Of those compared: 1, the last with the guard's $48260.40
+  The player had 20 XLM before the bet and has 21 now, and the bank has 39
+A bet 6% above it, at $51137.96: refused, in transaction 072a71d62d98adcab6860287485620a262dbd5c9c20407be2590b86c21dbd8fc for 0.0018083 XLM
+  Bets that Stellar has: 1. Of those compared: 1, the last with the guard's $48260.40
+  The player had 21 XLM before the bet and has 22 now, and the bank has 38
+A bet at $48232.11, more than five minutes after that one: taken over, in transaction 78d2b52352b388e9a7d6650e8fe4e99d373b4d5dde9f0d626a2e68728d857a26 for 0.0027708 XLM
+  Bets that Stellar has: 3. Of those compared: 2, the last with the guard's $48260.40
+  The player had 22 XLM before the bet and has 21 now, and the bank has 39

@@ -17,6 +17,10 @@ export const NAMES: Record<string, string> = {
   undelegation_requested: "Release asked for",
   rolled_back: "Taken back",
   cashed_out: "Tokens out",
+  results_posted: "Results posted",
+  closing_requested: "Sign of life wanted",
+  operator_closed: "Operator closed",
+  player_left: "Left with tokens",
 };
 const UNIT = 10_000_000;
 

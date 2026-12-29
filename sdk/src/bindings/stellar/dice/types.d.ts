@@ -5,9 +5,6 @@ export declare const Error: {
     1: {
         message: string;
     };
-    2: {
-        message: string;
-    };
     /**
      * The owner has not chosen a session yet.
      */

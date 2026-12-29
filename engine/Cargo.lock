@@ -107,6 +107,7 @@ dependencies = [
  "flyby-engine",
  "flyby-port",
  "flyby-random",
+ "flyby-tasks",
  "flyby-token",
  "thruput-erc20-if",
  "thruput-sdk",
@@ -335,6 +336,7 @@ version = "0.1.0"
 dependencies = [
  "exchange",
  "flyby-engine",
+ "flyby-feed",
  "flyby-port",
  "flyby-token",
  "thruput-erc20-if",
@@ -346,6 +348,16 @@ name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
+
+[[package]]
+name = "flyby-chaos"
+version = "0.1.0"
+dependencies = [
+ "flyby-chaos",
+ "flyby-engine",
+ "flyby-random",
+ "thruput-sdk",
+]
 
 [[package]]
 name = "flyby-counter"
@@ -404,6 +416,7 @@ name = "flyby-random"
 version = "0.1.0"
 dependencies = [
  "curve25519-dalek",
+ "ed25519-dalek",
  "flyby-engine",
  "flyby-random",
  "flyby-testapp",
@@ -575,6 +588,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "offer"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "offer",
+ "thruput-sdk",
 ]
 
 [[package]]
