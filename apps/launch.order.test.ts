@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
@@ -26,6 +26,8 @@ const dice = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
 };
 
+/** Whether Stellar gives no answer about a contract. */
+let isDown = false;
 /** How often Stellar refuses a call. */
 let fails = 0;
 let random = dice(1), now = 1e12;
@@ -74,6 +76,7 @@ function play() {
 const answers = async () => { await pause(random() * 4000); play(); };
 const hub = {
   record: async ({ app }: { app: string }) => (await answers(), { result: structuredClone(held(app)) }),
+  held: async () => (await answers(), { result: { records: 0 } }),
   url: async ({ operator }: { operator: number }) => (await answers(), { result: sessions[operator]!.tells ? `http://session-${operator}` : undefined }),
 };
 const flybyOf = (operator: number) => ({
@@ -103,7 +106,7 @@ mock.module("./owed.ts", { namedExports: { leftIn: async (flyby: ReturnType<type
   return open ? `${open} bets are open` : undefined;
 } } });
 mock.module("@flyby/sdk", { namedExports: {
-  ...sdk, uploadCode: async () => "hash", lasting: async () => {}, openHub: () => hub, openRpc: () => ({ getLatestLedger: async () => (await answers(), { sequence: Math.floor(now / LEDGER_MS) }), getContractData: async (home: string) => (await answers(), toldOf(WASM, told.get(home))) }),
+  ...sdk, uploadCode: async () => "hash", lasting: async () => {}, openHub: () => hub, openRpc: () => ({ getLatestLedger: async () => (await answers(), { sequence: Math.floor(now / LEDGER_MS) }), getContractData: async (home: string) => { await answers(); if (isDown) throw new Error("fetch failed"); return toldOf(WASM, told.get(home)); } }),
   openFlyby: async (url: string) => {
     const operator = Number(url.at(-1));
     if (!sessions[operator]!.runs) throw new Error("Nobody answers");
@@ -121,9 +124,9 @@ const { launch } = await import("./launch.ts");
 /** One computer with the files of both sessions. Without `shares`, each user of the app has a record, as in the counter. */
 function world(t: TestContext, seed: number, shares = true, holds = shares) {
   random = dice(seed);
-  [now, pauses, made, fails] = [1e12, [], 0, 0];
+  [now, pauses, made, fails, isDown] = [1e12, [], 0, 0, false];
   [told, records, bets, places, closed, wrong] = [new Map(), new Map(), new Map(), new Map(), new Set(), []];
-  sessions = Object.fromEntries([1, 2].map((operator) => [operator, { runs: true, closing: false, takes: 5000, tells: true }]));
+  sessions = Object.fromEntries([1, 2, 3].map((operator) => [operator, { runs: true, closing: false, takes: 5000, tells: true }]));
   const dir = mkdtempSync(join(tmpdir(), "launch-order-")), out = join(dir, "page/app.json");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fileOf = (operator: number) => join(dir, `app-${toBase58(address(100 + operator))}.json`);
@@ -193,7 +196,7 @@ function world(t: TestContext, seed: number, shares = true, holds = shares) {
   const run = (operator: number, ...flags: Flag[]) => pass(setUp(operator, ...flags));
   const wait = (ms: number) => { now += ms; play(); };
   return {
-    said, setUp, run, wait, fileOf,
+    said, setUp, run, wait, fileOf, out,
     /** Until those who bet on the session before have their money. */
     move: async (operator: number) => {
       for (let i = 0; !(await run(operator, "--keep-stellar")); i++) assert(i < 5, said.slice(-5).join("\n")), wait(60_000);
@@ -412,5 +415,39 @@ test("in any order, and with setups at the same time, nobody bets where they may
     const now = its.home && held(its.home);
     const expected: unknown[] = { yes: [undefined], maybe: [undefined, at], no: [at] }[stopped.get(its.home) ?? "no"];
     assert(expected.includes(now?.operator) && !wrong.length, `seed ${seed}: ${did.join(", ")}; ${JSON.stringify([saved(1), saved(2)].map(({ stellar, engine, before, ...rest }) => rest))}\n${said.slice(-20).join("\n")}`);
+  }
+});
+
+test("a move that's refused is refused for the same bets the next time, whichever of the sessions before is asked about", async (t) => {
+  const { run, move, wait, forget, saved, fileOf, said } = world(t, 5);
+  await run(1);
+  await move(2);
+  // Neither file says which of the two had it last, as before a setup wrote that down.
+  forget(1);
+  utimesSync(fileOf(1), 1000, 1000);
+  bets.set(saved(2).app, [now + 200_000]);
+  for (let i = 0; i < 3; i++) {
+    const before = said.length;
+    assert.equal(await run(3, "--keep-stellar"), false);
+    assert.match(said.slice(before).join("\n"), new RegExp(`Not moving dice here from ${saved(2).app} on another session\\. \\d+ bets are open`));
+  }
+  wait(300_000);
+  assert.equal(await run(3, "--keep-stellar"), true);
+  assert.deepEqual(saved(3).before.map(({ app }: { app: string }) => app), [saved(2).app]);
+});
+
+test("while Stellar doesn't answer, the session before leaves the page's file as it is, and one that is wrong is put right by the session that has the app", async (t) => {
+  for (const shares of [true, false]) {
+    const { run, move, page, saved, out } = world(t, 9, shares);
+    await run(1);
+    await move(2);
+    isDown = true;
+    assert.equal(await run(1), true);
+    isDown = false;
+    assert.deepEqual([page().operator, page().app], [2, saved(2).app]);
+    writeFileSync(out, JSON.stringify({ ...page(), operator: 1, app: saved(1).app }));
+    await run(1);
+    await run(2);
+    assert.deepEqual([page().operator, page().app, page().stopped], [2, saved(2).app, undefined]);
   }
 });

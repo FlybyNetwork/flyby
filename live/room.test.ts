@@ -15,11 +15,12 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file = join(mkdtempSync(join(tmpdir(), "room-")), "seen");
-  const now = Math.floor(Date.now() / 1000);
   /** What it says with so much free, after it saw these: hours ago, and GB. */
   let more: object = {};
   const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file, ...pages: string[]) => {
     room = { freeGb, memory, ...more };
+    // At each question, as they can take minutes on a busy computer.
+    const now = Math.floor(Date.now() / 1000);
     writeFileSync(file, seen.map(([hours, gb]) => `${now - hours * 3600} ${gb}\n`).join(""));
     return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep, ...pages], (e, out) => (e ? no(e) : ok(out.trim()))));
   };
@@ -107,7 +108,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   // The programs of the apps.
   more = { cashOuts, link };
   const pages = ["coin", "shop"].map((name) => `${url}/${name}`);
-  files = { "/coin/alive.json": { at: Date.now() - 290_000 }, "/shop/shop.json": { app: "a", address: "b", at: Date.now() } };
+  files = { "/coin/alive.json": { at: Date.now() - 240_000 }, "/shop/shop.json": { app: "a", address: "b", at: Date.now() } };
   assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
   files["/coin/alive.json"] = { at: Date.now() - 310_000 };
   assert.match(await says(100, [], 0, url, file, ...pages), /^now: .* in use, the program of \S+\/coin hasn't done all its jobs for five minutes$/);
