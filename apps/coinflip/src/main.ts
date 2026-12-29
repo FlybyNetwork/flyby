@@ -54,8 +54,6 @@ let done: Done | undefined;
 let quick: number[] = [];
 /** This player's coin in the air at an older version of this contract. */
 let behind: { app: ContractAddress; flip: Flip } | undefined;
-/** What this player has at older versions couldn't be read, so what is known of it stays, and is asked for again. */
-let isUnread = false;
 let row = 0;
 /** The newest first. */
 let past: { heads: boolean; won: boolean }[] = [];
@@ -94,8 +92,6 @@ let elsewhere: ReturnType<typeof waiting>;
 const isMet = (on: bigint) => !!waiting(!heads, on) || on <= (now?.most ?? 0n);
 /** Whether a person can come for the stake that waits. */
 const isShared = () => !!seat && !seat.app && !!now?.is_open;
-/** Whether their stake has to come back before the next flip. One that can't be read may never do. */
-const isSeated = () => !!seat && !(seat.app && isUnread);
 /** What was won and could go on the next flip. */
 const riding = () => (last?.won && !air && !seat ? 2n * last.stake : 0n);
 
@@ -103,8 +99,7 @@ const { on, say, draw } = buttons(
   () => [
     ...(balance >= TOKEN && !air ? ["out"] : []),
     // Also once the coin has gone home, or their stake would stay behind.
-    ...(seat ? ["leave", ...(isShared() ? ["share"] : [])] : []),
-    ...(isSeated() || air || !now?.is_open ? [] : [
+    ...(seat ? ["leave", ...(isShared() ? ["share"] : [])] : air || !now?.is_open ? [] : [
       ...(isMet(stake) && has(stake) ? ["flip"] : []),
       ...(riding() && riding() <= balance && isMet(riding()) ? ["ride"] : []),
       ...(waiting(!heads) || !has(stake) ? [] : [waiting(heads) ? "take" : "wait"]),
@@ -137,7 +132,7 @@ const { on, say, draw } = buttons(
       button.classList.toggle("waits", waits);
       button.ariaLabel = waits ? `${xlm(one)}, somebody waits` : null;
     });
-    for (const button of document.querySelectorAll<HTMLButtonElement>(".row button")) button.disabled = busy || isWanted || !!air || isSeated();
+    for (const button of document.querySelectorAll<HTMLButtonElement>(".row button")) button.disabled = busy || isWanted || !!air || !!seat;
     const [links, ...line] = against();
     write("#against span", line);
     $("take").textContent = `Take ${name(!heads)}`;
@@ -399,7 +394,7 @@ on("wait", "", async () => {
     }
     await again();
     // The seat may be this player's, from a try that got no answer.
-    if (!seat || seat.app) throw e;
+    if (!seat) throw e;
     return "";
   }
   await again();
@@ -429,7 +424,6 @@ on("leave", "", async () => {
     return "";
   }
   if (isIts(me.sent)) me.sent = undefined;
-  seat = undefined;
   await again();
   return `Your ${xlm(stake)} XLM are back.`;
 });
@@ -444,7 +438,7 @@ const { again } = flyby.watch({
     const [sent, before, isSending] = [me.sent, turn, sending];
     const stakes = [...new Set([...STAKES, ...(sent ? [sent.stake] : [])])];
     const [found, old, all, held, approved] = await Promise.all([
-      me.look(stakes), me.older().catch((e) => (console.warn("Could not read an older version:", e), null)), me.count(), ...(signIn.who ? [me.balance(), me.approved()] as const : [0n, false] as const),
+      me.look(stakes), me.older(), me.count(), ...(signIn.who ? [me.balance(), me.approved()] as const : [0n, false] as const),
     ]);
     const seats = found.seats.filter((one) => toBase58(one.player) === toBase58(me.address));
     const { flip } = found;
@@ -459,14 +453,13 @@ const { again } = flyby.watch({
   show: ({ found, all, held, approved, before, done, seat: mine, old, lost }) => {
     const could = ready && !!now?.is_open;
     [now, count, ready] = [found, all, approved && held >= TOKEN];
-    isUnread = old === null;
     if (before === turn) {
-      seat = mine ?? (isUnread && seat?.app ? seat : undefined);
+      seat = mine;
       // What came of a coin shows only once it lies there.
       if (!air) balance = done && !isOver(done.flip) && done.heads === me.side(done.flip) ? held - 2n * done.flip.stake : held;
     }
     if (found.flip) up(found.flip);
-    if (old !== null) follow(old);
+    follow(old);
     if (done) void land(done);
     if (ready && now?.is_open && !air && !sending) me.refresh(!could);
     if (lost) miss(lost);
@@ -537,7 +530,7 @@ function up(flip: Flip) {
   draw();
 }
 setInterval(() => {
-  if (!air && !seat && !me.sent && !behind && !isUnread) return;
+  if (!air && !seat && !me.sent && !behind) return;
   // An event can be missed.
   void again();
   if (air?.flip && performance.now() - air.since > LOST_MS + 1000) me.giveBack(air.flip).catch(console.warn);

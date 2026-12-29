@@ -332,13 +332,13 @@ test("a stake at a coin that was replaced is found there, and forgotten once it 
     if (isLost) throw new Error("no answer");
     return { value: { seats }, stateBlockHeight: 1n };
   }) as never);
-  // One read without an answer is no news, and hides nothing for good.
+  // One read without an answer hides nothing for good.
   isLost = true;
-  await assert.rejects(me.older(), /no answer/);
+  assert.equal(await me.older(), undefined);
   isLost = false;
   // Nor does a view of one that is there, which can fail with the same error as one of a contract that is gone.
   isFaulty = true;
-  await assert.rejects(me.older(), gone);
+  assert.equal(await me.older(), undefined);
   isFaulty = false;
   const found = (await me.older())?.seat;
   assert.deepEqual(found, { heads: false, stake: 5n * TOKEN, app: bytes(22) });
