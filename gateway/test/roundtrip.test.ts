@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Asset, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -61,12 +61,18 @@ const sent: string[] = [];
 const met: string[] = [];
 const failed = new Set<string>();
 let under: { hash: string; what: string } | undefined;
+/** How many of the next reads of an account Stellar answers with a 503. */
+let refusals = 0;
 /** Passes everything on to Stellar, and looks at each of an owner's transactions. */
 const watch = createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const body = Buffer.concat(chunks).toString();
   const { method, params } = JSON.parse(body);
+  if (refusals && method === "getLedgerEntries" && params.keys.some((key: string) => xdr.LedgerKey.fromXdr(key, "base64").type === "account")) {
+    refusals--;
+    return void response.writeHead(503).end();
+  }
   let tx: { hash: string; what: string } | undefined;
   if (method === "sendTransaction") {
     const call = TransactionBuilder.fromXdr(params.transaction, net.passphrase) as Transaction;
@@ -692,6 +698,17 @@ test("a session doesn't start where its hub isn't there, and says so", async () 
   await assert.rejects(open(next), /has no contract C.* Keep /);
   save(file, was);
   session = await open(next);
+});
+
+test("a session starts although Stellar fails to answer once when its account is read", async () => {
+  await session.stop();
+  errors.length = 0;
+  refusals = 1;
+  session = await open(join(dir, "next"));
+  assert.equal(refusals, 0);
+  // The library says so of any failure.
+  const [first] = errors as Error[];
+  assert.match(`${first?.message} ${first?.cause}`, /does not answer; trying again .*Account not found/);
 });
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
